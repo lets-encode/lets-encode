@@ -158,7 +158,7 @@ test("preserved markup keeps the header valid, wherever it belongs", async () =>
   const head = buildSourceHead({
     ...source(),
     extraHeadXml:
-      "<workList>\n      <work><title>The work behind the source</title></work>\n   </workList>\n" +
+      "<encodingDesc>\n      <projectDesc><p>Encoded for a study.</p></projectDesc>\n   </encodingDesc>\n" +
       '   <revisionDesc><change n="1"><changeDesc><p>Created.</p></changeDesc></change></revisionDesc>',
   });
   await checkBothStages(head, "source head with preserved markup");

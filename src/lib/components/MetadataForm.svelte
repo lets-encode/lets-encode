@@ -96,6 +96,15 @@
     if (xmlValid && xmlFor) Object.assign(xmlFor, parseSourceHead(current));
   });
 
+  // Suggestions for the type of score; any other value can be typed.
+  const scoreTypeList = "score-types";
+  const SCORE_TYPES = [
+    "Full score",
+    "Vocal score",
+    "Playing score",
+    "Rehearsal score",
+  ];
+
   function addContributor() {
     meta.contributors = [...meta.contributors, { name: "", role: "" }];
   }
@@ -137,6 +146,14 @@
     return parts.join(" · ");
   });
 </script>
+
+{#if variant === "source"}
+  <datalist id={scoreTypeList}>
+    {#each SCORE_TYPES as type (type)}
+      <option value={type}></option>
+    {/each}
+  </datalist>
+{/if}
 
 <div class="metaform">
   {#if heading}
@@ -256,7 +273,34 @@
             placeholder="e.g. C. Czerny"
           />
         </label>
+        <div class="pair">
+          <label class="field metafield grow">
+            Instrumentation
+            <input
+              class="input"
+              bind:value={meta.instrumentation}
+              placeholder="e.g. voice, piano"
+            />
+          </label>
+          <label class="field metafield year">
+            Year of composition
+            <input
+              class="input"
+              bind:value={meta.compositionDate}
+              placeholder="e.g. 1815"
+            />
+          </label>
+        </div>
         {#if variant === "source"}
+          <label class="field metafield">
+            Type of score
+            <input
+              class="input"
+              list={scoreTypeList}
+              bind:value={meta.scoreType}
+              placeholder="e.g. Vocal score"
+            />
+          </label>
           <div class="pair">
             <label class="field metafield grow">
               Publisher
@@ -309,7 +353,34 @@
             placeholder="e.g. C. Czerny"
           />
         </label>
+        <div class="row">
+          <label class="field metafield grow">
+            Instrumentation
+            <input
+              class="input"
+              bind:value={meta.instrumentation}
+              placeholder="e.g. voice, piano"
+            />
+          </label>
+          <label class="field metafield year">
+            Year of composition
+            <input
+              class="input"
+              bind:value={meta.compositionDate}
+              placeholder="e.g. 1815"
+            />
+          </label>
+        </div>
         {#if variant === "source"}
+          <label class="field metafield">
+            Type of score
+            <input
+              class="input"
+              list={scoreTypeList}
+              bind:value={meta.scoreType}
+              placeholder="e.g. Vocal score"
+            />
+          </label>
           <div class="row">
             <label class="field metafield grow">
               Publisher

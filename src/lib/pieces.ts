@@ -100,9 +100,10 @@ export function createEncodedPiece(
 }
 
 /**
- * A copy of the fields a piece can own — its people and note — for the "copy
- * from the source" and "copy from previous piece" controls. The title and the
- * source-level fields (publication, physical description) are left empty: a
+ * A copy of the fields a piece can own — its people, instrumentation, year of
+ * composition and note — for the "copy from the source" and "copy from
+ * previous piece" controls. The title and the source-level fields
+ * (publication, physical description, type of score) are left empty: a
  * piece's header takes those from the whole-source metadata.
  */
 export function copyMetadata(meta: SourceMetadata): SourceMetadata {
@@ -111,6 +112,8 @@ export function copyMetadata(meta: SourceMetadata): SourceMetadata {
     composer: meta.composer,
     editor: meta.editor,
     lyricist: meta.lyricist,
+    instrumentation: meta.instrumentation,
+    compositionDate: meta.compositionDate,
     contributors: meta.contributors.map((person) => ({ ...person })),
     note: meta.note,
   };

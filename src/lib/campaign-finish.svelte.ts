@@ -263,6 +263,8 @@ export class CampaignFinisher {
               composer: piece.meta.composer,
               editor: piece.meta.editor,
               lyricist: piece.meta.lyricist,
+              instrumentation: piece.meta.instrumentation,
+              compositionDate: piece.meta.compositionDate,
               contributors: piece.meta.contributors,
               note: piece.meta.note,
               license,
@@ -343,6 +345,10 @@ export class CampaignFinisher {
             title: wizard.title.trim(),
             description: wizard.description.trim(),
             license,
+            division: wizard.division,
+            required_validations: wizard.reviews,
+            pass_threshold: wizard.reviews,
+            allow_self_validation: wizard.selfReview,
             sourceKind: wizard.images.length
               ? "facsimile"
               : wizard.encodings.length
