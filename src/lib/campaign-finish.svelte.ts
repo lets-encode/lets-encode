@@ -263,6 +263,8 @@ export class CampaignFinisher {
               composer: piece.meta.composer,
               editor: piece.meta.editor,
               lyricist: piece.meta.lyricist,
+              instrumentation: piece.meta.instrumentation,
+              compositionDate: piece.meta.compositionDate,
               contributors: piece.meta.contributors,
               note: piece.meta.note,
               license,

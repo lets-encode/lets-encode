@@ -7,10 +7,11 @@
 // re-emitted on the next build. That keeps an expert's hand-written additions
 // from being silently dropped without pretending the form models all of MEI.
 //
-// The boundary is deliberately simple: this module owns <fileDesc> and the
-// <manifestationList> holding the source's physical description; any other
-// direct child of <meiHead> (<workList>, <extMeta>, …) is carried through
-// untouched. Unrecognised markup *inside* those two is not preserved.
+// The boundary is deliberately simple: this module owns <fileDesc>, the
+// <workList> holding the work's instrumentation and year of composition, and
+// the <manifestationList> holding the source's physical description; any other
+// direct child of <meiHead> (<encodingDesc>, <extMeta>, …) is carried through
+// untouched. Unrecognised markup *inside* those three is not preserved.
 //
 // Same conventions as mei-facsimile.ts / mei-header.ts: pure regex and string
 // handling, no DOM, filesystem or network access.
@@ -41,6 +42,12 @@ export interface SourceMetadata {
   composer: string;
   editor: string;
   lyricist: string;
+  /** Instruments and voices, comma-separated, e.g. "voice, piano". */
+  instrumentation: string;
+  /** Year of composition (free text, not normalised). */
+  compositionDate: string;
+  /** Type of score, e.g. "vocal score". */
+  scoreType: string;
   /** Long form. */
   contributors: SourcePerson[];
   pubPlace: string;
@@ -59,8 +66,8 @@ export interface SourceMetadata {
   /** Free-text note about the source. */
   note: string;
   /**
-   * Direct children of <meiHead> other than <fileDesc> and <manifestationList>,
-   * preserved verbatim.
+   * Direct children of <meiHead> other than <fileDesc>, <workList> and
+   * <manifestationList>, preserved verbatim.
    */
   extraHeadXml: string;
 }
@@ -73,6 +80,9 @@ export function emptySourceMetadata(): SourceMetadata {
     composer: "",
     editor: "",
     lyricist: "",
+    instrumentation: "",
+    compositionDate: "",
+    scoreType: "",
     contributors: [],
     pubPlace: "",
     edition: "",
@@ -125,6 +135,49 @@ function respStmtBlock(people: SourcePerson[], depth: number): string {
   );
 }
 
+/** The entries of a comma-separated instrumentation, trimmed, empty ones dropped. */
+function instrumentationEntries(value: string): string[] {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * A <workList> describing the work behind the score: its year of composition
+ * and its instrumentation, one <perfRes> per comma-separated entry. <work>
+ * requires a title, so it repeats `title`. Nothing known about the work means
+ * no work list.
+ */
+function workListBlock(
+  title: string,
+  work: Pick<SourceMetadata, "instrumentation" | "compositionDate">,
+): string {
+  const creation = work.compositionDate.trim()
+    ? `${indent(4)}<creation>\n` +
+      optional("date", work.compositionDate, 5) +
+      `${indent(4)}</creation>\n`
+    : "";
+  const instruments = instrumentationEntries(work.instrumentation);
+  const perfMedium = instruments.length
+    ? `${indent(4)}<perfMedium>\n` +
+      `${indent(5)}<perfResList>\n` +
+      instruments.map((name) => optional("perfRes", name, 6)).join("") +
+      `${indent(5)}</perfResList>\n` +
+      `${indent(4)}</perfMedium>\n`
+    : "";
+  if (!creation && !perfMedium) return "";
+  return (
+    `${indent(2)}<workList>\n` +
+    `${indent(3)}<work>\n` +
+    `${indent(4)}<title>${xmlEscape(title.trim())}</title>\n` +
+    creation +
+    perfMedium +
+    `${indent(3)}</work>\n` +
+    `${indent(2)}</workList>\n`
+  );
+}
+
 // The manifestation both headers describe: MEI's <source> carries only
 // bibliographic references (<bibl>/<biblStruct>), so the description of the
 // physical object goes in a <manifestation> that <sourceDesc> points at.
@@ -155,7 +208,7 @@ function manifestationListBlock(parts: string): string {
 /**
  * The manifestation's children describing the source, at depth 4, in the
  * schema's order: identifier, editionStmt, pubStmt, physDesc, physLoc,
- * notesStmt. `titleStmt` (which precedes editionStmt) is the caller's to add.
+ * notesStmt, classification. `titleStmt` (which precedes editionStmt) is the caller's to add.
  *
  * A shelfmark accompanies the <repository> inside <physLoc>; the schema allows
  * an identifier there only after a repository, so a shelfmark without one is
@@ -174,6 +227,7 @@ function sourceDescription(
     | "repository"
     | "shelfmark"
     | "note"
+    | "scoreType"
   >,
 ): { identifier: string; parts: string } {
   const identifier =
@@ -216,14 +270,21 @@ function sourceDescription(
       ? `${indent(4)}<notesStmt>\n` +
         optional("annot", meta.note, 5) +
         `${indent(4)}</notesStmt>\n`
+      : "") +
+    (meta.scoreType.trim()
+      ? `${indent(4)}<classification>\n` +
+        `${indent(5)}<termList>\n` +
+        optional("term", meta.scoreType, 6) +
+        `${indent(5)}</termList>\n` +
+        `${indent(4)}</classification>\n`
       : "");
   return { identifier, parts };
 }
 
 /**
- * Split preserved <meiHead> markup at the position <manifestationList> takes
- * among its siblings: after <encodingDesc>/<workList>, before <extMeta> and
- * <revisionDesc>. Emitting the manifestation at that boundary keeps the child
+ * Split preserved <meiHead> markup at the position <workList> and
+ * <manifestationList> take among its siblings: after <encodingDesc>, before
+ * <extMeta> and <revisionDesc>. Emitting both at that boundary keeps the child
  * order of a rebuilt header valid.
  */
 function splitAtManifestationSlot(extra: string): [string, string] {
@@ -256,6 +317,7 @@ export function buildSourceHead(meta: SourceMetadata): string {
   const manifestation = manifestationListBlock(
     described.identifier + described.parts,
   );
+  const work = workListBlock(meta.title, meta);
 
   const [before, after] = splitAtManifestationSlot(meta.extraHeadXml);
   return addXmlIds(
@@ -270,6 +332,7 @@ export function buildSourceHead(meta: SourceMetadata): string {
       (manifestation ? SOURCE_DESC_BLOCK : "") +
       `${indent(2)}</fileDesc>\n` +
       (before ? `${before}\n` : "") +
+      work +
       manifestation +
       (after ? `${after}\n` : "") +
       `${indent(1)}</meiHead>`,
@@ -282,6 +345,8 @@ export interface PieceHead {
   composer: string;
   editor?: string;
   lyricist?: string;
+  instrumentation?: string;
+  compositionDate?: string;
   contributors?: SourcePerson[];
   /** Free-text note about the piece. */
   note?: string;
@@ -356,6 +421,12 @@ export function buildPieceHead(
       described.parts,
   );
 
+  // The work's details fall back to the source's, as the composer does.
+  const work = workListBlock(piece.title, {
+    instrumentation: piece.instrumentation?.trim() || source.instrumentation,
+    compositionDate: piece.compositionDate?.trim() || source.compositionDate,
+  });
+
   // The change element requires a date; the creator is recorded when known.
   const creationDate = (origin.date ?? new Date().toISOString()).slice(0, 10);
   const creationResp = origin.creator?.trim()
@@ -382,6 +453,7 @@ export function buildPieceHead(
       `${indent(4)}</application>\n` +
       `${indent(3)}</appInfo>\n` +
       `${indent(2)}</encodingDesc>\n` +
+      work +
       manifestation +
       `${indent(2)}<revisionDesc>\n` +
       `${indent(3)}<change n="1" isodate="${xmlEscape(creationDate)}">\n` +
@@ -434,6 +506,15 @@ export function parseSourceHead(xml: string): SourceMetadata {
     meta.contributors.push({ name, role });
   }
 
+  const work = tagInner(tagInner(head, "workList"), "work");
+  meta.compositionDate = tagText(tagInner(work, "creation"), "date");
+  meta.instrumentation = elementsNamedAny(tagInner(work, "perfMedium"), [
+    "perfRes",
+  ])
+    .map((element) => textOf(element.inner))
+    .filter(Boolean)
+    .join(", ");
+
   const manifestation = tagInner(
     tagInner(head, "manifestationList"),
     "manifestation",
@@ -463,11 +544,12 @@ export function parseSourceHead(xml: string): SourceMetadata {
       "identifier",
     );
   meta.note = tagText(tagInner(manifestation, "notesStmt"), "annot");
+  meta.scoreType = tagText(tagInner(manifestation, "classification"), "term");
 
   // Anything beside the blocks this module builds is markup the form does not
   // model; keep it, in the two halves the next build emits it as.
   const stripped = withoutElement(
-    withoutElement(head, "fileDesc"),
+    withoutElement(withoutElement(head, "fileDesc"), "workList"),
     "manifestationList",
   );
   meta.extraHeadXml = splitAtManifestationSlot(stripped)

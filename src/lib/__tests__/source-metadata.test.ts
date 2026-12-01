@@ -71,6 +71,44 @@ test("the edition's year is a date within the edition", () => {
   assert.equal(parseSourceHead(dateOnly).editionDate, "1854");
 });
 
+test("the work's instrumentation and year go in the work list, the type of score in the manifestation", () => {
+  const xml = buildSourceHead({
+    ...filled(),
+    instrumentation: "voice, , piano ",
+  });
+  const work = /<workList\b[\s\S]*<\/workList>/.exec(xml)?.[0] ?? "";
+  assert.match(work, /<work[^>]*>\s*<title[^>]*>Sonate für Klavier<\/title>/);
+  assert.match(
+    work,
+    /<creation[^>]*>\s*<date[^>]*>1798<\/date>\s*<\/creation>/,
+  );
+  assert.deepEqual(
+    [...work.matchAll(/<perfRes\b[^>]*>([^<]*)<\/perfRes>/g)].map((m) => m[1]),
+    ["voice", "piano"],
+  );
+  const manifestation =
+    /<manifestation\b[\s\S]*<\/manifestation>/.exec(xml)?.[0] ?? "";
+  assert.match(
+    manifestation,
+    /<classification[^>]*>\s*<termList[^>]*>\s*<term[^>]*>Playing score<\/term>/,
+  );
+  // The work list sits before the manifestation list, as MEI orders them.
+  assert.ok(xml.indexOf("<workList") < xml.indexOf("<manifestationList"));
+
+  const parsed = parseSourceHead(xml);
+  assert.equal(parsed.instrumentation, "voice, piano");
+  assert.equal(parsed.compositionDate, "1798");
+  assert.equal(parsed.scoreType, "Playing score");
+  assert.equal(parsed.extraHeadXml, "");
+
+  // Nothing known about the work means no work list.
+  assert.ok(
+    !buildSourceHead({ ...emptySourceMetadata(), title: "T" }).includes(
+      "<workList",
+    ),
+  );
+});
+
 test("drops contributors with no name", () => {
   const meta = {
     ...emptySourceMetadata(),
@@ -90,20 +128,20 @@ test("preserves head markup the form does not model, across a round trip", () =>
       <titleStmt><title>Hand written</title></titleStmt>
       <pubStmt></pubStmt>
    </fileDesc>
-   <workList>
-      <work><title>The work behind the source</title></work>
-   </workList>
+   <encodingDesc>
+      <projectDesc><p>Encoded for a study.</p></projectDesc>
+   </encodingDesc>
 </meiHead>`;
   const parsed = parseSourceHead(hand);
   assert.equal(parsed.title, "Hand written");
-  assert.ok(parsed.extraHeadXml.includes("<workList>"));
+  assert.ok(parsed.extraHeadXml.includes("<encodingDesc>"));
 
   // The preserved block survives a rebuild — gaining xml:ids like every other
   // element — and a further parse/rebuild cycle is stable.
   const rebuilt = buildSourceHead(parsed);
   assert.match(
     rebuilt,
-    /<work[^>]*><title[^>]*>The work behind the source<\/title><\/work>/,
+    /<projectDesc[^>]*><p[^>]*>Encoded for a study\.<\/p><\/projectDesc>/,
   );
   assert.equal(parseSourceHead(rebuilt).title, parsed.title);
   assert.equal(buildSourceHead(parseSourceHead(rebuilt)), rebuilt);

@@ -52,6 +52,9 @@ test("copies only the fields a piece can own, without sharing the contributor ob
   original.title = "First piece";
   original.composer = "L. van Beethoven";
   original.lyricist = "J. W. von Goethe";
+  original.instrumentation = "voice, piano";
+  original.compositionDate = "1815";
+  original.scoreType = "Vocal score";
   original.note = "Shared note.";
   original.publisher = "Breitkopf & Härtel";
   original.date = "1802";
@@ -60,6 +63,9 @@ test("copies only the fields a piece can own, without sharing the contributor ob
   const copy = copyMetadata(original);
   assert.equal(copy.composer, "L. van Beethoven");
   assert.equal(copy.lyricist, "J. W. von Goethe");
+  assert.equal(copy.instrumentation, "voice, piano");
+  assert.equal(copy.compositionDate, "1815");
+  assert.equal(copy.scoreType, "");
   assert.equal(copy.note, "Shared note.");
   assert.equal(copy.title, "");
   assert.equal(copy.publisher, "");
