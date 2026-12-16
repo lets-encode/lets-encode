@@ -6,20 +6,21 @@
   below 600px the next task moves under the campaign as a strip.
 -->
 <script lang="ts">
-  import {
-    claimLabel,
-    preTaskHref,
-    reviewHref,
-    workPlace,
-  } from "$lib/campaign-graph.ts";
+  import { taskAction, taskActionHref } from "$lib/campaign-graph.ts";
   import Icon from "$lib/components/Icon.svelte";
-  import { elapsed } from "$lib/campaign-board.ts";
-  import { attentionCount, nextTask } from "$lib/campaign-stats.ts";
+  import PreviewFailed from "./PreviewFailed.svelte";
+  import ProgressBar from "./ProgressBar.svelte";
+  import { timeAgo } from "$lib/campaign-board.ts";
+  import {
+    attentionCount,
+    nextTask,
+    nextTaskMode,
+  } from "$lib/campaign-stats.ts";
   import type { CampaignStats, NextTask } from "$lib/campaign-stats.ts";
   import { login } from "$lib/auth.svelte.ts";
   import { readForge } from "$lib/command-runner.svelte.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
-  import { piecePreview } from "$lib/piece-previews.ts";
+  import { piecePreview, scoreVersion } from "$lib/piece-previews.ts";
   import type { PiecePreview } from "$lib/piece-previews.ts";
   import { systemThumb } from "$lib/system-thumbs.ts";
 
@@ -41,15 +42,10 @@
 
   const next = $derived(nextTask(stats, viewer));
 
-  const pct = $derived(
-    stats.total ? Math.round((stats.done / stats.total) * 100) : 0,
-  );
   const activity = $derived.by(() => {
-    if (stats.lastActivity) {
-      const e = elapsed(stats.lastActivity);
-      return e === "now" ? "active just now" : `active ${e} ago`;
-    }
-    if (stats.createdAt) return `created ${elapsed(stats.createdAt)} ago`;
+    if (timeAgo(stats.lastActivity))
+      return `active ${timeAgo(stats.lastActivity)}`;
+    if (timeAgo(stats.createdAt)) return `created ${timeAgo(stats.createdAt)}`;
     return "no activity yet";
   });
   const attention = $derived(owned ? attentionCount(stats) : 0);
@@ -66,6 +62,9 @@
   const piecePath = $derived(stats.taskDefs.find((t) => t.fragment)?.fragment);
   const repoOwner = $derived(stats.owner);
   const repoName = $derived(stats.repo);
+  const version = $derived(
+    piecePath ? scoreVersion(stats.history, stats.taskDefs, piecePath) : "",
+  );
   let preview = $state<PiecePreview | null>(null);
   // Raised by "Try again" to load a failed preview anew.
   let attempt = $state(0);
@@ -73,9 +72,11 @@
     const path = piecePath;
     void attempt;
     if (!path) return;
-    piecePreview(readForge(), repoOwner, repoName, path, false).then((p) => {
-      preview = p;
-    });
+    piecePreview(readForge(), repoOwner, repoName, path, false, version).then(
+      (p) => {
+        preview = p;
+      },
+    );
   });
 
   // A small image of the first page's first system, cut in the browser and
@@ -116,18 +117,11 @@
     n.action === "review" ||
     (n.action === "continue" && n.kind !== "review" && !n.pre);
 
-  const actLabel = (n: NextTask): string => {
-    if (n.action === "review") return "Claim to review";
-    if (n.action === "continue") return "Open in mei-friend";
-    return claimLabel(n.locator);
-  };
-  const claimTip = (n: NextTask): string =>
-    n.action === "continue"
-      ? "Opens the task you hold in mei-friend."
-      : `Reserves this ${n.action === "review" ? "review" : "task"} for you for a limited time. Give back task releases it.`;
+  // The next task's button: a claim, or the work the viewer holds.
+  const actionOf = (n: NextTask) => taskAction(n, nextTaskMode(n));
 </script>
 
-<div class="shelfrow">
+<div class="shelfrow face-panel">
   <div class="rowmain">
     <span class="spine">
       {#if thumb}
@@ -138,13 +132,7 @@
           aria-hidden="true"><img src={thumb.url} alt="" /></a
         >
       {:else if preview?.failed || (hasSystem && thumbDone)}
-        <button
-          type="button"
-          class="nopreview failed"
-          title="Load the preview again"
-          onclick={retryPreview}
-          >Preview failed<span class="retry">Try again</span></button
-        >
+        <PreviewFailed onretry={retryPreview} />
       {:else if (preview && !hasSystem) || !piecePath}
         <span class="nopreview">No preview</span>
       {/if}
@@ -164,10 +152,7 @@
           >{" · "}{/if}{bylineRest}</span
       >
       <span class="progress">
-        <span class="bar"
-          ><span class="fill" style={`width:${pct}%`}></span></span
-        >
-        <span class="count">{stats.done} of {stats.total} tasks</span>
+        <ProgressBar done={stats.done} total={stats.total} />
       </span>
     </a>
   </div>
@@ -175,34 +160,28 @@
     {#if next}
       <span class="nexttitle" title={next.title}>{next.title}</span>
       {#if claimable(next)}
+        {@const act = actionOf(next)}
         <button
           type="button"
-          class="btn btn-primary {next.action === 'review'
-            ? 'btn-review'
-            : next.pre
-              ? 'btn-pre'
-              : 'btn-enc'}"
-          title={claimTip(next)}
+          class="btn btn-primary btn-{act.stage}"
+          title={act.title}
           disabled={busy ||
             pendingVerdicts.taskProcessing(next.task, stats.repoId)}
           onclick={() => onact(stats, next)}
-          >{actLabel(next)}{#if next.action !== "review" && !next.pre}<Icon
+          >{act.label}{#if act.target === "mei-friend"}<Icon
               name="external"
             />{/if}</button
         >
       {:else if next.action === "continue"}
+        {@const act = actionOf(next)}
         <a
-          class="btn"
-          href={next.kind === "review"
-            ? reviewHref(stats.name, next.locator, next.task)
-            : preTaskHref(stats.name, next.locator, next.task)}
-          >{next.kind === "review"
-            ? "Open review"
-            : `Open ${workPlace(next.locator)}`}</a
+          class="btn btn-{act.stage}"
+          href={taskActionHref(stats.name, next, act)}
+          title={act.title}>{act.label}</a
         >
       {:else if !viewer}
-        <button type="button" class="linkish" onclick={() => login()}
-          >Log in to claim</button
+        <button type="button" class="btn" onclick={() => login()}
+          >Log in with GitHub to claim</button
         >
       {:else}
         <span class="wait"
@@ -225,14 +204,10 @@
   .shelfrow {
     display: flex;
     align-items: stretch;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: var(--shadow-sm);
     overflow: hidden;
     transition:
-      border-color 0.15s ease,
-      box-shadow 0.15s ease;
+      border-color var(--dur-short) var(--ease),
+      box-shadow var(--dur-short) var(--ease);
   }
   @media (hover: hover) {
     .shelfrow:hover {
@@ -284,29 +259,6 @@
     padding: 0 6px;
     color: var(--ink-soft);
   }
-  button.nopreview {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    min-height: 24px;
-    font: inherit;
-    font-size: 12px;
-    background: none;
-    border: 0;
-    cursor: pointer;
-  }
-  .nopreview.failed {
-    font-weight: 600;
-    color: var(--danger);
-  }
-  .retry {
-    color: var(--link);
-  }
-  @media (hover: hover) {
-    button.nopreview:hover .retry {
-      text-decoration: underline;
-    }
-  }
   .rowlink {
     flex: 1;
     min-width: 0;
@@ -357,32 +309,7 @@
     color: var(--owner);
   }
   .progress {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     max-width: 560px;
-  }
-  .bar {
-    flex: 1;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--bg-tint);
-    overflow: hidden;
-  }
-  /* The dark theme's tint sits too close to the card for an empty track. */
-  :global([data-theme="dark"]) .bar {
-    background: var(--line-strong);
-  }
-  .fill {
-    display: block;
-    height: 100%;
-    background: linear-gradient(90deg, var(--blue), var(--green));
-  }
-  .count {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    font-variant-numeric: tabular-nums;
   }
   .nextcol {
     flex: none;
@@ -409,20 +336,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .linkish {
-    min-height: 24px;
-    padding: 0;
-    font: 600 12.5px var(--font);
-    color: var(--link);
-    background: none;
-    border: 0;
-    cursor: pointer;
-  }
-  @media (hover: hover) {
-    .linkish:hover {
-      text-decoration: underline;
-    }
   }
   .wait {
     display: flex;

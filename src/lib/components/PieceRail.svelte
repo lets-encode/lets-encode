@@ -51,7 +51,7 @@
     return [
       { key: "open", label: "open", n: n?.open ?? 0 },
       { key: "encoding", label: "encoding", n: n?.encoding ?? 0 },
-      { key: "validation", label: "in review", n: n?.validation ?? 0 },
+      { key: "validation", label: "review", n: n?.validation ?? 0 },
       { key: "done", label: "done", n: progress.get(path)?.done ?? 0 },
     ];
   };
@@ -73,7 +73,8 @@
         aria-pressed={selected === "all"}
         aria-label="All pieces · {openCount} open"
         title="All pieces · {openCount} open"
-        onclick={() => onselect("all")}><span class="dot"></span></button
+        onclick={() => onselect("all")}
+        ><span class="piecedot dot"></span></button
       >
       {#each pieces as piece, i (piece.path)}
         <button
@@ -84,9 +85,9 @@
           aria-label={tooltip(piece)}
           title={tooltip(piece)}
           onclick={() => onselect(piece.path)}
-          ><span class="dot"
+          ><span class="piecedot dot"
           ></span>{#if (attention.get(piece.path) ?? 0) > 0}<span
-              class="attnmark"
+              class="statusdot attnmark"
             ></span>{/if}</button
         >
       {/each}
@@ -106,9 +107,9 @@
       onclick={() => onselect("all")}
       title="All pieces · {openCount} open"
     >
-      <span class="dot"></span>
+      <span class="piecedot dot"></span>
       <span class="railname">All pieces</span>
-      <span class="openpill">{openCount} open</span>
+      <span class="countpill openpill">{openCount} open</span>
     </button>
     {#each pieces as piece, index (piece.path)}
       {@const count = attention.get(piece.path) ?? 0}
@@ -122,24 +123,10 @@
         title={tooltip(piece)}
       >
         <span class="railtop">
-          <span class="dot"></span>
+          <span class="piecedot dot"></span>
           <span class="railname">{clipTitle(pieceLabel(piece))}</span>
           {#if count > 0}
-            <span class="attn">
-              <svg
-                width="10"
-                height="10"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                ><path
-                  d="M14 7.7c0 2.9-2.7 5.2-6 5.2-.8 0-1.6-.1-2.3-.4L2.5 13.7l.9-2.6C2.5 10.2 2 9 2 7.7 2 4.8 4.7 2.5 8 2.5s6 2.3 6 5.2z"
-                /></svg
-              >{count}</span
-            >
+            <span class="attn"> <Icon name="comment" size={10} />{count}</span>
           {:else if complete(piece.path)}
             <span class="alldone"><Icon name="check" size={11} /></span>
           {/if}
@@ -183,7 +170,7 @@
     cursor: pointer;
     font-family: inherit;
     text-align: left;
-    transition: border-color 0.15s ease;
+    transition: border-color var(--dur-short) var(--ease);
   }
   .railrow.all {
     flex-direction: row;
@@ -206,25 +193,12 @@
   }
   .openpill {
     margin-left: auto;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--bg-tint);
-    border-radius: 999px;
-    padding: 1px 7px;
   }
   .railtop {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-  }
-  /* The piece's tint, as on its board cards. */
-  .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--zone);
   }
   .all .dot {
     display: none;
@@ -285,9 +259,6 @@
     font-weight: 600;
     color: var(--danger);
   }
-  .attn svg {
-    flex: none;
-  }
   .alldone {
     flex: none;
     display: inline-flex;
@@ -315,7 +286,7 @@
     padding: 2px;
     background: var(--bg-inset);
     box-shadow: var(--shadow-inset);
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     box-sizing: border-box;
   }
   .dotbtn {
@@ -328,7 +299,7 @@
     padding: 0;
     background: none;
     border: 1.5px solid transparent;
-    border-radius: 7px;
+    border-radius: var(--radius-strip);
     cursor: pointer;
   }
   @media (pointer: coarse) {
@@ -361,10 +332,7 @@
     position: absolute;
     top: 3px;
     right: 3px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--danger);
+    color: var(--danger);
   }
   .dotsname {
     flex: none;

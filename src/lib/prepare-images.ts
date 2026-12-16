@@ -9,17 +9,23 @@
 // digitised source is read once, cheaply, and only the pages kept cost full
 // rasterisation, a full-size download, and a place in the commit.
 //
-// A PDF is rasterised with pdf.js; raster images are used as-is unless they
-// exceed the size cap, in which case they are downscaled and re-encoded; IIIF
-// canvases are fetched already downscaled via the Image API; MusicXML/MXL is
-// converted to MEI by verovio. Measure detection is not part of this path — it
+// A PDF is rasterised with pdf.js; raster images are used as-is unless their
+// EXIF orientation is not upright, in which case they are re-encoded upright;
+// IIIF canvases are fetched already downscaled via the Image API; MusicXML/MXL
+// is converted to MEI by verovio. Measure detection is not part of this path — it
 // runs per piece once the pieces are known.
 //
 // The browser-only steps (canvas, pdf.js, verovio, fetch) are injectable so the
 // pure logic can be tested outside a browser. The broker's base URL is passed in
 // rather than read from config, keeping this module free of SvelteKit's env.
 
+import {
+  brokerFetch,
+  fromUpstream,
+  RELAY_RETRY_WAITS_MS,
+} from "./forge/github-rest.ts";
 import { pad2 } from "./pieces.ts";
+import { sleep } from "./util.ts";
 
 /** A page image ready to commit: repo-relative path and its bytes. */
 export interface PageImage {
@@ -50,8 +56,13 @@ export interface PageCandidate {
   id: string;
   /** Where the page comes from, e.g. "scan.pdf — page 12". */
   label: string;
-  /** Small raster of the page, for choosing between them. */
-  preview: Blob;
+  /**
+   * Small raster of the page, for choosing between them; null for a canvas
+   * whose source did not deliver it.
+   */
+  preview: Blob | null;
+  /** Why there is no preview. */
+  failure?: string;
   source: PageSource;
 }
 
@@ -83,16 +94,10 @@ export const IIIF_PREVIEW_REQUESTS = 4;
 // under the ceiling, with room left for a manifest fetch beside them. Raising
 // this means raising the relay's own limit with it (see broker/app.py).
 export const IIIF_REQUESTS_PER_SECOND = 16;
-// Waits before re-attempting a request the relay refused, in ms, each longer
-// than the last. The pass as a whole waits, not just the refused request: the
-// budget a 429 reports exhausted is shared by every request in the pass. The
-// relay also refuses while its requests in flight are taken, which a slow
-// source holds for up to RELAY_DEADLINE_S plus the read timeout (see
-// broker/app.py), so the waits add up to more than a minute.
-const IIIF_RETRY_WAITS = [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000];
 const JPEG_QUALITY = 0.85;
 // Committed pages keep the source's resolution, as the OMR staff model is run
-// on the source image itself: uploads are committed byte-for-byte, IIIF images
+// on the source image itself: uploads are committed byte-for-byte (re-encoded
+// at full size only when their EXIF orientation is not upright), IIIF images
 // at the largest size the server gives, and PDF pages rendered at 300dpi (a
 // scale of the 72dpi default page box).
 const PDF_RENDER_SCALE = 300 / 72;
@@ -267,6 +272,8 @@ export interface PrepareImagesOptions {
   renderPdf?: (file: File, options: PdfRenderOptions) => Promise<Blob[]>;
   /** Downscale a raster to fit the cap; injectable for non-browser tests. */
   downscale?: (blob: Blob, maxEdge: number) => Promise<Blob>;
+  /** Re-encode a raster with its EXIF orientation applied; injectable for non-browser tests. */
+  upright?: (blob: Blob) => Promise<Blob>;
   /** MusicXML/MEI → MEI conversion; injectable for non-browser tests. */
   toMei?: (file: File) => Promise<string>;
   /** Network access, for IIIF manifests and canvases. */
@@ -356,6 +363,24 @@ export async function downscaleImage(
     return blob;
   }
   const scale = maxEdge / longEdge;
+  return bitmapToJpeg(bitmap, scale);
+}
+
+/**
+ * Re-encode a raster at full size with its EXIF orientation applied. The
+ * bitmap is decoded already rotated (`from-image`) and drawn as it is, so the
+ * orientation is applied once, by the decoder; the JPEG written carries no
+ * EXIF orientation of its own.
+ */
+export async function uprightImage(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob, {
+    imageOrientation: "from-image",
+  });
+  return bitmapToJpeg(bitmap, 1);
+}
+
+/** Draw a bitmap scaled by `scale` onto a canvas and encode it as JPEG; closes the bitmap. */
+async function bitmapToJpeg(bitmap: ImageBitmap, scale: number): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
@@ -369,25 +394,92 @@ export async function downscaleImage(
   return canvasToJpeg(canvas);
 }
 
+/** The value of the TIFF Orientation tag (0x0112) in IFD0 of a TIFF block, or 1. */
+function tiffOrientation(bytes: Uint8Array, start: number): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (start + 8 > bytes.length) return 1;
+  const order = view.getUint16(start);
+  if (order !== 0x4949 && order !== 0x4d4d) return 1;
+  const little = order === 0x4949;
+  if (view.getUint16(start + 2, little) !== 42) return 1;
+  const ifd = start + view.getUint32(start + 4, little);
+  if (ifd + 2 > bytes.length) return 1;
+  const entries = view.getUint16(ifd, little);
+  for (let i = 0; i < entries; i++) {
+    const entry = ifd + 2 + i * 12;
+    if (entry + 12 > bytes.length) return 1;
+    if (view.getUint16(entry, little) !== 0x0112) continue;
+    const value = view.getUint16(entry + 8, little);
+    return value >= 1 && value <= 8 ? value : 1;
+  }
+  return 1;
+}
+
+/**
+ * The EXIF orientation (1–8) of a JPEG (APP1 "Exif" segment) or PNG (eXIf
+ * chunk), from its bytes. Returns 1, upright, when there is none or the data
+ * cannot be read.
+ */
+export function exifOrientation(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length >= 4 && view.getUint16(0) === 0xffd8) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) return 1;
+      const marker = bytes[offset + 1];
+      // Fill bytes before a marker.
+      if (marker === 0xff) {
+        offset++;
+        continue;
+      }
+      // Start of scan or end of image: no metadata segments follow.
+      if (marker === 0xda || marker === 0xd9) return 1;
+      const length = view.getUint16(offset + 2);
+      const exif = offset + 4;
+      if (
+        marker === 0xe1 &&
+        exif + 6 <= bytes.length &&
+        String.fromCharCode(...bytes.subarray(exif, exif + 6)) === "Exif\0\0"
+      ) {
+        return tiffOrientation(bytes, exif + 6);
+      }
+      offset += 2 + length;
+    }
+    return 1;
+  }
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (png.every((b, i) => bytes[i] === b)) {
+    let offset = 8;
+    while (offset + 8 <= bytes.length) {
+      const length = view.getUint32(offset);
+      const type = String.fromCharCode(
+        ...bytes.subarray(offset + 4, offset + 8),
+      );
+      if (type === "eXIf") return tiffOrientation(bytes, offset + 8);
+      if (type === "IEND") return 1;
+      offset += 12 + length;
+    }
+  }
+  return 1;
+}
+
 /**
  * Convert an uploaded encoding to MEI. MEI files pass through as text; MusicXML
- * is converted by verovio, which takes compressed .mxl as base64.
+ * is converted by verovio, which takes compressed .mxl as a zip buffer.
  */
 async function encodingToMei(file: File): Promise<string> {
   if (/\.mei$/i.test(file.name)) return file.text();
   const [{ default: createVerovioModule }, { VerovioToolkit }] =
     await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
   const toolkit = new VerovioToolkit(await createVerovioModule());
-  const compressed = /\.mxl$/i.test(file.name);
-  const data = compressed ? await blobToBase64(file) : await file.text();
-  if (!toolkit.loadData(data)) {
+  const loaded = /\.mxl$/i.test(file.name)
+    ? toolkit.loadZipDataBuffer(await file.arrayBuffer())
+    : toolkit.loadData(await file.text());
+  if (!loaded) {
     throw new Error(`Could not read ${file.name} as MusicXML.`);
   }
   return toolkit.getMEI();
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Admits its callers one at a time, `1000 / IIIF_REQUESTS_PER_SECOND` ms apart,
@@ -406,18 +498,19 @@ function createPacer(wait: (ms: number) => Promise<void>) {
 
 type Pacer = ReturnType<typeof createPacer>;
 
-// The broker names the origin of every status it returns from the relay: `iiif`
-// is the source server's own answer, passed through, and anything else — its own
-// marker, or no header on the errors it raises before reaching out — is the
-// broker's. So the header's value attributes a failure, not its presence.
-const RELAY_MARKER = "x-lets-encode-upstream";
-const SOURCE_MARKER = "iiif";
+/** A canvas image its source did not deliver; other canvases may load. */
+export class CanvasFailure extends Error {}
+
 // The relay's refusal once an account has used the day's allowance of IIIF
 // downloads carries this header with the value `daily`. The relay refuses every
 // further request until 00:00 UTC, so it is not re-attempted.
 const LIMIT_MARKER = "x-lets-encode-limit";
 
-/** Whether a failed relay request is re-attempted. */
+/**
+ * Whether a failed relay request is re-attempted, after RELAY_RETRY_WAITS_MS.
+ * The pass as a whole waits, not just the refused request: the budget a 429
+ * reports exhausted is shared by every request in the pass.
+ */
 const reattempt = (res: Response) =>
   res.status === 429 && res.headers.get(LIMIT_MARKER) !== "daily";
 
@@ -428,7 +521,7 @@ const reattempt = (res: Response) =>
  * past each, which says nothing about the source it was pointed at.
  */
 function relayFailure(res: Response, what: string): string {
-  if (res.headers.get(RELAY_MARKER) === SOURCE_MARKER) {
+  if (fromUpstream(res, "iiif")) {
     return `${what}: the source server returned ${res.status}.`;
   }
   if (res.headers.get(LIMIT_MARKER) === "daily") {
@@ -456,44 +549,71 @@ async function fetchIiifImage(
   const url = iiifCanvasUrl(canvas, maxEdge);
   for (let attempt = 0; ; attempt++) {
     await pacer.take();
-    const res = await doFetch(iiifProxyUrl(url, brokerUrl));
-    if (res.ok) return res.blob();
-    if (!reattempt(res) || attempt === IIIF_RETRY_WAITS.length) {
+    let res: Response;
+    try {
+      res = await doFetch(iiifProxyUrl(url, brokerUrl));
+    } catch {
+      // fetch() rejects with an opaque TypeError on network and CORS failures.
       throw new Error(
-        relayFailure(res, `Could not fetch the IIIF image at ${url}`),
+        `Could not fetch the IIIF image at ${url}: the image relay could not be reached.`,
       );
     }
-    await pacer.hold(IIIF_RETRY_WAITS[attempt]);
+    if (res.ok) return res.blob();
+    if (!reattempt(res) || attempt === RELAY_RETRY_WAITS_MS.length) {
+      const why = relayFailure(res, `Could not fetch the IIIF image at ${url}`);
+      // The source's own answer, or the relay's when the source was too slow
+      // or out of reach, concerns this image alone.
+      throw fromUpstream(res, "iiif") ||
+        res.status === 502 ||
+        res.status === 504
+        ? new CanvasFailure(why)
+        : new Error(why);
+    }
+    await pacer.hold(RELAY_RETRY_WAITS_MS[attempt]);
   }
 }
 
 /**
  * Fetch for every item, `IIIF_PREVIEW_REQUESTS` at a time, and return the
- * results in the items' own order. The first failure is thrown and stops the
- * rest from being started.
+ * results in the items' own order. An item its source did not deliver has its
+ * CanvasFailure as the result. Any other failure is thrown and stops the rest
+ * from being started, and so does a source that has delivered nothing after
+ * `IIIF_PREVIEW_REQUESTS` items or by the end.
  */
 async function fetchInParallel<T, R>(
   items: T[],
   fetchOne: (item: T) => Promise<R>,
   onFetched: (fetched: number) => void,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
+): Promise<Array<R | CanvasFailure>> {
+  const results = new Array<R | CanvasFailure>(items.length);
   let next = 0;
   let fetched = 0;
+  let failed = 0;
   let stopped = false;
   const worker = async () => {
     for (let i = next++; i < items.length && !stopped; i = next++) {
       try {
         results[i] = await fetchOne(items[i]);
       } catch (err) {
-        stopped = true;
-        throw err;
+        const nothingYet = fetched === failed;
+        if (
+          err instanceof CanvasFailure &&
+          !(nothingYet && failed + 1 >= IIIF_PREVIEW_REQUESTS)
+        ) {
+          results[i] = err;
+          failed++;
+        } else {
+          stopped = true;
+          throw err;
+        }
       }
       onFetched(++fetched);
     }
   };
   const workers = Math.min(IIIF_PREVIEW_REQUESTS, items.length);
   await Promise.all(Array.from({ length: workers }, worker));
+  const first = results.find((r) => r instanceof CanvasFailure);
+  if (first && failed === items.length) throw first;
   return results;
 }
 
@@ -512,7 +632,7 @@ export async function prepareCandidates(
   const renderPdf = options.renderPdf ?? pdfToImages;
   const downscale = options.downscale ?? downscaleImage;
   const toMei = options.toMei ?? encodingToMei;
-  const doFetch = options.fetchFn ?? fetch;
+  const doFetch = options.fetchFn ?? brokerFetch;
   const previewEdge = options.previewEdge ?? PREVIEW_IMAGE_EDGE;
 
   const candidates: PageCandidate[] = [];
@@ -578,10 +698,16 @@ export async function prepareCandidates(
     // Added after the fetches, so the pages follow the manifest's order rather
     // than the order the server happened to answer in.
     for (const [i, preview] of previews.entries()) {
-      await addCandidate(preview, `Canvas ${i + 1}`, {
-        kind: "iiif",
-        canvas: iiifCanvases[i],
-      });
+      const source: PageSource = { kind: "iiif", canvas: iiifCanvases[i] };
+      if (preview instanceof CanvasFailure) {
+        candidates.push({
+          id: `page-${candidates.length + 1}`,
+          label: `Canvas ${i + 1}`,
+          preview: null,
+          failure: preview.message,
+          source,
+        });
+      } else await addCandidate(preview, `Canvas ${i + 1}`, source);
     }
   }
 
@@ -589,6 +715,24 @@ export async function prepareCandidates(
     throw new Error("No images or encodings to process.");
   }
   return { candidates, encodings };
+}
+
+/** Fetch the preview of a canvas whose source did not deliver it before. */
+export async function fetchCanvasPreview(
+  canvas: IiifCanvas,
+  options: PrepareImagesOptions = {},
+): Promise<Blob> {
+  if (!options.brokerUrl)
+    throw new Error("A broker URL is required to fetch IIIF images.");
+  const previewEdge = options.previewEdge ?? PREVIEW_IMAGE_EDGE;
+  const raster = await fetchIiifImage(
+    canvas,
+    previewEdge,
+    options.brokerUrl,
+    options.fetchFn ?? brokerFetch,
+    createPacer(options.wait ?? sleep),
+  );
+  return (options.downscale ?? downscaleImage)(raster, previewEdge);
 }
 
 /**
@@ -603,7 +747,8 @@ export async function resolvePages(
   options: PrepareImagesOptions = {},
 ): Promise<PageImage[]> {
   const renderPdf = options.renderPdf ?? pdfToImages;
-  const doFetch = options.fetchFn ?? fetch;
+  const upright = options.upright ?? uprightImage;
+  const doFetch = options.fetchFn ?? brokerFetch;
   const pacer = createPacer(options.wait ?? sleep);
 
   // Opening a PDF is the expensive part of rendering one page of it, so the
@@ -642,8 +787,14 @@ export async function resolvePages(
       raster = blob;
     } else if (page.source.kind === "file") {
       onProgress?.({ step: `Preparing ${page.label} ${nth}` });
-      raster = page.source.file;
-      extension = imageExtension(page.source.file);
+      const file = page.source.file;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (exifOrientation(bytes) !== 1) {
+        raster = await upright(file);
+      } else {
+        raster = file;
+        extension = imageExtension(file);
+      }
     } else {
       if (!options.brokerUrl) {
         throw new Error("A broker URL is required to fetch IIIF images.");
@@ -682,7 +833,7 @@ export async function fetchIiifCanvases(
     wait?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<IiifCanvas[]> {
-  const doFetch = options.fetchFn ?? fetch;
+  const doFetch = options.fetchFn ?? brokerFetch;
   const wait = options.wait ?? sleep;
   // A request the relay refused is re-attempted, as a canvas's is.
   const fetchManifest = async (): Promise<Response> => {
@@ -696,8 +847,9 @@ export async function fetchIiifCanvases(
         // fetch() rejects with an opaque TypeError on network and CORS failures.
         throw new Error(`Could not reach the IIIF manifest at ${manifestUrl}.`);
       }
-      if (!reattempt(res) || attempt === IIIF_RETRY_WAITS.length) return res;
-      await wait(IIIF_RETRY_WAITS[attempt]);
+      if (!reattempt(res) || attempt === RELAY_RETRY_WAITS_MS.length)
+        return res;
+      await wait(RELAY_RETRY_WAITS_MS[attempt]);
     }
   };
   const res = await fetchManifest();

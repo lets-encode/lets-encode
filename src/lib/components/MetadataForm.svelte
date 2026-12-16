@@ -22,6 +22,8 @@
     parseSourceHead,
     type SourceMetadata,
   } from "$lib/source-metadata.ts";
+  import Icon from "./Icon.svelte";
+  import Notice from "./Notice.svelte";
   import XmlEditor from "./XmlEditor.svelte";
 
   type View = "short" | "long" | "xml";
@@ -94,6 +96,15 @@
     if (xmlValid && xmlFor) Object.assign(xmlFor, parseSourceHead(current));
   });
 
+  // Suggestions for the type of score; any other value can be typed.
+  const scoreTypeList = "score-types";
+  const SCORE_TYPES = [
+    "Full score",
+    "Vocal score",
+    "Playing score",
+    "Rehearsal score",
+  ];
+
   function addContributor() {
     meta.contributors = [...meta.contributors, { name: "", role: "" }];
   }
@@ -136,18 +147,24 @@
   });
 </script>
 
+{#if variant === "source"}
+  <datalist id={scoreTypeList}>
+    {#each SCORE_TYPES as type (type)}
+      <option value={type}></option>
+    {/each}
+  </datalist>
+{/if}
+
 <div class="metaform">
   {#if heading}
     <div class="views-row">{@render heading()}</div>
   {/if}
   {#if subhead}{@render subhead()}{/if}
-  <div class="views" role="group" aria-label="Metadata detail">
+  <div class="seg views" role="group" aria-label="Metadata detail">
     {#each [["short", "Short"], ["long", "Detailed"], ["xml", "XML"]] as const as [id, label] (id)}
       <button
         type="button"
         aria-pressed={view === id}
-        class="pill"
-        class:pill-sm={heading !== undefined}
         class:on={view === id}
         disabled={!xmlValid && id !== "xml"}
         title={!xmlValid && id !== "xml"
@@ -169,7 +186,7 @@
       </p>
       {#if readBack}
         <div class="read-back">
-          <div class="read-back-head">Read from the XML</div>
+          <div class="grouplabel read-back-head">Read from the XML</div>
           <div class="read-back-rows">
             <div class="row">
               <span class="key">Title</span><span class="val"
@@ -212,15 +229,16 @@
       </p>
       <XmlEditor bind:value={xml} />
       {#if !xmlValid}
-        <p class="msg-error" role="alert">
-          Not a well-formed meiHead. The fields keep the last well-formed
-          version.
-        </p>
+        <Notice
+          tone="err"
+          title="Not a well-formed meiHead"
+          detail="The fields keep the last well-formed version."
+        />
       {/if}
     {/if}
   {:else}
     <div class="fields">
-      <label class="field">
+      <label class="field metafield">
         Title
         <input
           class="input"
@@ -231,7 +249,7 @@
         />
       </label>
       {#if view === "short"}
-        <label class="field">
+        <label class="field metafield">
           Composer
           <input
             class="input"
@@ -239,7 +257,7 @@
             placeholder="e.g. L. van Beethoven"
           />
         </label>
-        <label class="field">
+        <label class="field metafield">
           Lyricist
           <input
             class="input"
@@ -247,7 +265,7 @@
             placeholder="e.g. J. W. von Goethe"
           />
         </label>
-        <label class="field">
+        <label class="field metafield">
           Editor
           <input
             class="input"
@@ -255,9 +273,36 @@
             placeholder="e.g. C. Czerny"
           />
         </label>
+        <div class="pair">
+          <label class="field metafield grow">
+            Instrumentation
+            <input
+              class="input"
+              bind:value={meta.instrumentation}
+              placeholder="e.g. voice, piano"
+            />
+          </label>
+          <label class="field metafield year">
+            Year of composition
+            <input
+              class="input"
+              bind:value={meta.compositionDate}
+              placeholder="e.g. 1815"
+            />
+          </label>
+        </div>
         {#if variant === "source"}
+          <label class="field metafield">
+            Type of score
+            <input
+              class="input"
+              list={scoreTypeList}
+              bind:value={meta.scoreType}
+              placeholder="e.g. Vocal score"
+            />
+          </label>
           <div class="pair">
-            <label class="field grow">
+            <label class="field metafield grow">
               Publisher
               <input
                 class="input"
@@ -265,7 +310,7 @@
                 placeholder="e.g. Breitkopf &amp; Härtel"
               />
             </label>
-            <label class="field grow">
+            <label class="field metafield grow">
               Place of publication
               <input
                 class="input"
@@ -273,7 +318,7 @@
                 placeholder="e.g. Leipzig"
               />
             </label>
-            <label class="field year">
+            <label class="field metafield year">
               Year
               <input
                 class="input"
@@ -284,7 +329,7 @@
           </div>
         {/if}
       {:else}
-        <label class="field">
+        <label class="field metafield">
           Composer
           <input
             class="input"
@@ -292,7 +337,7 @@
             placeholder="e.g. L. van Beethoven"
           />
         </label>
-        <label class="field">
+        <label class="field metafield">
           Lyricist
           <input
             class="input"
@@ -300,7 +345,7 @@
             placeholder="e.g. J. W. von Goethe"
           />
         </label>
-        <label class="field">
+        <label class="field metafield">
           Editor
           <input
             class="input"
@@ -308,9 +353,36 @@
             placeholder="e.g. C. Czerny"
           />
         </label>
+        <div class="row">
+          <label class="field metafield grow">
+            Instrumentation
+            <input
+              class="input"
+              bind:value={meta.instrumentation}
+              placeholder="e.g. voice, piano"
+            />
+          </label>
+          <label class="field metafield year">
+            Year of composition
+            <input
+              class="input"
+              bind:value={meta.compositionDate}
+              placeholder="e.g. 1815"
+            />
+          </label>
+        </div>
         {#if variant === "source"}
+          <label class="field metafield">
+            Type of score
+            <input
+              class="input"
+              list={scoreTypeList}
+              bind:value={meta.scoreType}
+              placeholder="e.g. Vocal score"
+            />
+          </label>
           <div class="row">
-            <label class="field grow">
+            <label class="field metafield grow">
               Publisher
               <input
                 class="input"
@@ -318,7 +390,7 @@
                 placeholder="e.g. Breitkopf &amp; Härtel"
               />
             </label>
-            <label class="field grow">
+            <label class="field metafield grow">
               Place of publication
               <input
                 class="input"
@@ -326,7 +398,7 @@
                 placeholder="e.g. Leipzig"
               />
             </label>
-            <label class="field year">
+            <label class="field metafield year">
               Year
               <input
                 class="input"
@@ -336,7 +408,7 @@
             </label>
           </div>
           <div class="row">
-            <label class="field grow">
+            <label class="field metafield grow">
               Edition
               <input
                 class="input"
@@ -344,7 +416,7 @@
                 placeholder="e.g. 2nd revised edition"
               />
             </label>
-            <label class="field year">
+            <label class="field metafield year">
               Year of edition
               <input
                 class="input"
@@ -352,7 +424,7 @@
                 placeholder="e.g. 1854"
               />
             </label>
-            <label class="field grow">
+            <label class="field metafield grow">
               Extent
               <input
                 class="input"
@@ -362,7 +434,7 @@
             </label>
           </div>
           <div class="row">
-            <label class="field grow">
+            <label class="field metafield grow">
               Holding institution
               <input
                 class="input"
@@ -370,7 +442,7 @@
                 placeholder="e.g. Austrian National Library"
               />
             </label>
-            <label class="field grow">
+            <label class="field metafield grow">
               Shelfmark
               <input
                 class="input"
@@ -398,20 +470,20 @@
               />
               <button
                 type="button"
-                class="pill pill-sm"
+                class="btn btn-icon btn-small btn-danger"
                 onclick={() => removeContributor(i)}
+                aria-label="Remove this contributor"
+                title="Remove this contributor"><Icon name="trash" /></button
               >
-                Remove
-              </button>
             </div>
           {/each}
-          <button type="button" class="pill pill-sm" onclick={addContributor}
-            >Add contributor</button
+          <button type="button" class="btn" onclick={addContributor}
+            ><Icon name="plus" />Add contributor</button
           >
         </fieldset>
 
         <div class="row">
-          <label class="field grow">
+          <label class="field metafield grow">
             {variant === "piece"
               ? "Note about the piece"
               : "Note about the source"}
@@ -437,15 +509,13 @@
   }
   /* The view switch sits directly above the fields it switches. */
   .views {
-    display: flex;
-    gap: 6px;
     margin-top: 14px;
   }
   .fields {
     display: grid;
     grid-template-columns: 1fr;
   }
-  .field {
+  .metafield {
     margin-top: 14px;
   }
   /* Fields in a row line up at their inputs when a label wraps. A field
@@ -485,6 +555,9 @@
       width: 110px;
     }
   }
+  .metaform > :global(.notice) {
+    margin-top: 10px;
+  }
   .xml-note {
     margin: 14px 0 0;
     font-size: 12px;
@@ -498,11 +571,6 @@
   }
   .read-back-head {
     padding: 8px 12px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
     background: var(--bg-alt);
     border-bottom: 1px solid var(--line);
   }

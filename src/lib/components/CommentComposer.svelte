@@ -17,6 +17,7 @@
   import { MAX_COMMENT_LENGTH } from "$lib/campaign-submit.ts";
 
   let {
+    repoId,
     task,
     logins,
     runner,
@@ -26,6 +27,8 @@
     oncancel,
     placeholder = "Write a comment…",
   }: {
+    /** The campaign's repository id; task ids repeat across campaigns. */
+    repoId: number;
     /** The task id the composer posts to, e.g. "T0002". */
     task: string;
     logins: Record<string, string>;
@@ -49,7 +52,11 @@
   // Pending from Send until the comment PR's verdict lands: first the
   // foreground command, then its background entry in the verdict store.
   const posting = $derived(
-    sending || pendingVerdicts.isProcessing(`comment:${task}`),
+    sending || pendingVerdicts.isProcessing({ kind: "comment", task }, repoId),
+  );
+  // A comment whose verdict did not land within the wait.
+  const stuck = $derived(
+    pendingVerdicts.timedOut({ kind: "comment", task }, repoId),
   );
 
   async function postComment() {
@@ -64,10 +71,33 @@
       sending = false;
     }
     if (result?.ok) {
+      if (result.background) sent = { text, replyTo };
       text = "";
       replyTo = null;
     }
   }
+
+  // A comment still being processed: back in the field, with its reply
+  // target, when its submission is rejected, so it can be sent again. A failed
+  // run is not a verdict: the submission is followed on until it is decided.
+  let sent: { text: string; replyTo: CommentRow | null } | null = null;
+  $effect(() =>
+    pendingVerdicts.onSettled((entry) => {
+      if (
+        !sent ||
+        entry.runFailed ||
+        entry.repoId !== repoId ||
+        entry.key.kind !== "comment" ||
+        entry.key.task !== task
+      )
+        return;
+      if (entry.state === "rejected" && !text.trim()) {
+        text = sent.text;
+        replyTo = sent.replyTo;
+      }
+      if (entry.state !== "timeout") sent = null;
+    }),
+  );
 
   function cancel() {
     text = "";
@@ -118,9 +148,11 @@
   <div class="composer">
     {#if replyTo}
       <div class="replying">
-        Replying to <strong>{commentLogin(replyTo)}</strong>
-        <button type="button" class="linkish" onclick={() => (replyTo = null)}
-          >Cancel</button
+        <span>Replying to <strong>{commentLogin(replyTo)}</strong></span>
+        <button
+          type="button"
+          class="btn btn-small"
+          onclick={() => (replyTo = null)}>Cancel</button
         >
       </div>
     {/if}
@@ -128,6 +160,14 @@
       <div class="posting">
         <span class="spinner" aria-hidden="true"></span>
         Processing comment…
+      </div>
+    {:else if stuck}
+      <div class="posting">
+        <span
+          >Comment <a href={stuck.prUrl} target="_blank" rel="noreferrer"
+            >#{stuck.prNumber}</a
+          > is still being processed</span
+        >
       </div>
     {/if}
     <textarea
@@ -154,13 +194,13 @@
     <div class="composer-actions">
       <button
         type="button"
-        class="btn"
+        class="btn btn-small"
         onclick={cancel}
         disabled={!oncancel && !text && !replyTo}>Cancel</button
       >
       <button
         type="button"
-        class="btn btn-soft"
+        class="btn btn-small"
         onclick={postComment}
         disabled={runner.busy ||
           !text.trim() ||
@@ -171,16 +211,6 @@
 {/if}
 
 <style>
-  .linkish {
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--link);
-    cursor: pointer;
-  }
   .composer {
     flex: none;
     display: flex;
@@ -193,6 +223,7 @@
     display: flex;
     gap: 8px;
     align-items: center;
+    justify-content: space-between;
   }
   .posting {
     display: flex;
@@ -201,25 +232,6 @@
     font-size: 11px;
     font-weight: 600;
     color: var(--ink-faint);
-  }
-  .spinner {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--line);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .spinner {
-      animation-duration: 2s;
-    }
   }
   .composer-actions {
     display: flex;

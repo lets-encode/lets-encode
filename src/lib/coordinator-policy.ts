@@ -1,12 +1,35 @@
 import {
   COMMENT_COLUMNS,
+  configPieceEntries,
+  configString,
   parseCsv,
   COMMENT_PATH,
+  LOCK_COLUMNS,
   LOCK_PATH,
   STATE_PATH,
 } from "./campaign-tables.ts";
-import type { CommentRow, HistoryRow, TaskRow } from "./campaign-tables.ts";
+import type {
+  CommentRow,
+  HistoryRow,
+  LockRow,
+  TaskRow,
+} from "./campaign-tables.ts";
 import type { CommandEnvelope } from "./command-envelope.ts";
+import { envelopeFromPrBody } from "./command-envelope.ts";
+import { tidyMei } from "./mei-format.ts";
+import { spliceOpeningScoreDef, splicePage } from "./mei-page-splice.ts";
+import {
+  applicationsIn,
+  recordApplications,
+  recordContribution,
+  type Contribution,
+} from "./mei-provenance.ts";
+import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
+import { isPreTask, pageOfLocator } from "./campaign-graph.ts";
+import { reapLocks } from "./campaign-reaper.ts";
+import { replaceMeiHead } from "./mei-facsimile.ts";
+import { firstElementNamed } from "./mei-xml.ts";
+import { UPLOAD_APPLICATION } from "./encoding-merge.ts";
 
 export type PullRequestKind =
   | "claim"
@@ -16,32 +39,105 @@ export type PullRequestKind =
   | "encoding";
 
 /**
- * One quoted scalar field (`kind`, `preparation`, …) of the config.yaml piece
- * whose path is `path`, or null when no piece carries the path or the piece
- * has no such field. Reads the canonical shape configToYaml emits — each
- * piece entry opens with `- id:` and lists its fields as quoted scalars — so
- * the coordinator and the console need no YAML parser.
+ * One scalar field (`kind`, `preparation`, …) of the config.yaml piece whose
+ * path is `path`, quoted or not, read as configPieces reads the pieces; null
+ * when no piece carries the path or the piece has no such field.
  */
 export function pieceFieldForPath(
   configText: string | null,
   path: string,
   key: string,
 ): string | null {
-  for (const entry of (configText ?? "").split(/^\s*- id:/m).slice(1)) {
-    const entryPath = /^\s*path:\s*"((?:[^"\\]|\\.)*)"/m.exec(entry);
-    if (!entryPath || JSON.parse(`"${entryPath[1]}"`) !== path) continue;
-    const value = new RegExp(
-      `^\\s*${key}:\\s*"((?:[^"\\\\]|\\\\.)*)"`,
-      "m",
-    ).exec(entry);
-    return value ? JSON.parse(`"${value[1]}"`) : null;
-  }
-  return null;
+  const entry = configPieceEntries(configText).find(
+    (e) => configString(e, "path") === path,
+  );
+  return (entry && configString(entry, key)) || null;
 }
 
 /**
- * The kind of the piece at `path`: a physical piece's page spans are joined
- * wholesale, a facsimile piece's measures are matched by id.
+ * Whether a task of a piece prepared as `preparation` checks the piece's
+ * opening score definition before its draft, and may change it (mei-page-splice spliceOpeningScoreDef): the
+ * first encoding task of an 'omr-instruments' piece, the page task or
+ * whole-file task that depends on the piece's layout task, or on the
+ * encoding alignment that follows it (planTasks).
+ */
+export function checksOpening(
+  task: TaskRow,
+  tasks: TaskRow[],
+  preparation: string | null | undefined,
+): boolean {
+  return (
+    !isPreTask(task.locator) &&
+    preparation === "omr-instruments" &&
+    tasks.some(
+      (t) =>
+        t.task_id === task.depends_on &&
+        t.subtask_id === "" &&
+        (t.locator === "omr-layout" || t.locator === "encoding-align"),
+    )
+  );
+}
+
+/**
+ * The campaign score a submitted encoding of `task` makes, as the campaign
+ * automation assembles it for its schema check and its commit: for a page
+ * task, the page of `forkMei` spliced into `baseMei`, with the opening score
+ * definition where the task checks it (checksOpening); otherwise `forkMei`
+ * with the header of `baseMei`. Of the fork's header only the applications
+ * the app itself records are carried over: the Musibot recognition models
+ * and the uploaded encoding. Then `contributions` are recorded in the header,
+ * in order, and the score is tidied (tidyMei). Throws when the
+ * campaign has no score at the task's fragment or the page cannot be spliced.
+ */
+export function assembleSubmission({
+  task,
+  tasks,
+  configYaml,
+  baseMei,
+  forkMei,
+  contributions,
+}: {
+  task: TaskRow;
+  tasks: TaskRow[];
+  configYaml: string | null;
+  /** The campaign's score. */
+  baseMei: string | null;
+  forkMei: string;
+  contributions: Contribution[];
+}): string {
+  if (baseMei == null)
+    throw new Error(`${task.fragment} is missing from the campaign.`);
+  let mei = forkMei;
+  if (pageOfLocator(task.locator) !== null) {
+    mei = splicePage(baseMei, forkMei, task.locator);
+    if (
+      checksOpening(
+        task,
+        tasks,
+        pieceFieldForPath(configYaml, task.fragment, "preparation"),
+      )
+    )
+      mei = spliceOpeningScoreDef(mei, forkMei);
+  } else {
+    const head = firstElementNamed(baseMei, "meiHead");
+    if (head)
+      mei = replaceMeiHead(forkMei, baseMei.slice(head.start, head.end));
+  }
+  mei = recordApplications(
+    mei,
+    applicationsIn(forkMei).filter(
+      ({ name }) =>
+        /^Musibot [\w.-]+ [\w.-]+$/.test(name) || name === UPLOAD_APPLICATION,
+    ),
+  );
+  for (const contribution of contributions)
+    mei = recordContribution(mei, contribution);
+  return tidyMei(mei);
+}
+
+/**
+ * The kind of the piece at `path` in config.yaml ('physical-only' for a piece
+ * without facsimile), or null.
  */
 export function pieceKindForPath(
   configText: string | null,
@@ -84,6 +180,22 @@ export function removedRowFromPatch(patch: string | undefined): string | null {
     else if (line.startsWith("+")) added++;
   }
   return added === 0 && removed.length === 1 ? removed[0] : null;
+}
+
+/** The task, subtask and kind a lock.csv row names, parsed as CSV. */
+export function lockIntentFromRow(row: string): {
+  task_id: string;
+  subtask_id: string;
+  kind: string;
+} {
+  const cells = parseCsv(row)[0] ?? [];
+  const cell = (column: string) =>
+    cells[LOCK_COLUMNS.indexOf(column)]?.trim() ?? "";
+  return {
+    task_id: cell("task_id"),
+    subtask_id: cell("subtask_id"),
+    kind: cell("kind"),
+  };
 }
 
 // The CSV records a unified-diff patch removes and adds, parsed with full CSV
@@ -248,6 +360,23 @@ export function touchesCampaignPaths(changedPaths: string[]): boolean {
   );
 }
 
+/**
+ * Whether a pull request is a campaign operation: it changes a tracking or
+ * source file, or — an encoding completed without changes — carries a command
+ * envelope or comes from a task branch.
+ */
+export function isCampaignOperation(
+  changedPaths: string[],
+  body: string | null,
+  headRef: string,
+): boolean {
+  return (
+    touchesCampaignPaths(changedPaths) ||
+    envelopeFromPrBody(body) !== null ||
+    headRef.startsWith("encode-")
+  );
+}
+
 export function classifyPullRequest(changedPaths: string[]): PullRequestKind {
   // A switch from review to editing gives up the review lock and carries the
   // fail comment.
@@ -278,11 +407,90 @@ export function isReviewEdit(
   return false;
 }
 
+/**
+ * How long an operation branch without an open pull request is kept: the app
+ * creates the branch and opens its pull request a moment later.
+ */
+const OPERATION_BRANCH_GRACE_MS = 60 * 60_000;
+
+// The branches the app opens operation pull requests from, each ending in a
+// random suffix of eight hex digits.
+const OPERATION_BRANCH =
+  /^(claim|release|validate|review-edit|comment|resolve|setup|layout|zones|align)-.+-[0-9a-f]{8}$/;
+
+/**
+ * Whether `name` is the name of a branch the app opens operation pull
+ * requests from. Task branches (`encode-`) and kept work (`wip-`) are not.
+ */
+export const isOperationBranch = (name: string): boolean =>
+  OPERATION_BRANCH.test(name);
+
+/**
+ * Whether a campaign branch is an operation branch left without a pull
+ * request: its name is an operation branch's (isOperationBranch), no open
+ * pull request has it as head, and its head commit is older than
+ * OPERATION_BRANCH_GRACE_MS.
+ */
+export function isLeftoverOperationBranch(
+  branch: { name: string; committedAt: string },
+  openHeads: Set<string>,
+  now: number,
+): boolean {
+  return (
+    isOperationBranch(branch.name) &&
+    !openHeads.has(branch.name) &&
+    now - Date.parse(branch.committedAt) > OPERATION_BRANCH_GRACE_MS
+  );
+}
+
+/**
+ * The version of what the coordinator and the app exchange through pull
+ * requests and the tracking tables: raised with every change to it that the
+ * other side must know of. The coordinator's verdict comments carry it
+ * (contractMarker).
+ */
+export const AUTOMATION_CONTRACT = 1;
+
+const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
+
+/** The hidden line that ends every verdict comment of the coordinator. */
+export const contractMarker = (): string =>
+  `<!-- lets-encode-contract: ${AUTOMATION_CONTRACT} -->`;
+
+/**
+ * A verdict comment's text without its contract line, and the contract
+ * number it carries; null for a comment without one.
+ */
+export function splitContract(comment: string): {
+  text: string;
+  contract: number | null;
+} {
+  const match = CONTRACT_MARKER.exec(comment);
+  return match
+    ? { text: comment.slice(0, match.index), contract: Number(match[1]) }
+    : { text: comment, contract: null };
+}
+
+/**
+ * What a rejected operation left changed, for the coordinator's comment: a
+ * claim that had run out is released in the same run, with any unsubmitted
+ * work on an encoding claim's task branch kept; otherwise nothing changed.
+ */
+export function rejectionOutcome(
+  reason: string | undefined,
+  encodingClaim: boolean,
+): string {
+  if (reason !== "claim_expired") return "No changes were made.";
+  return encodingClaim
+    ? "The claim had run out and has been released; any unsubmitted work on its task branch was kept."
+    : "The claim had run out and has been released.";
+}
+
 /** The campaign branch holding the unsubmitted work of a task's expired claims. */
 export const keptWorkBranch = (task_id: string): string => `wip-${task_id}`;
 
 /**
- * Whether a commit on a task branch was made by the console rather than by
+ * Whether a commit on a task branch was made by the app rather than by
  * the claimer: an OMR page draft, the start from kept work, or the commit of
  * a task completed without changes.
  */
@@ -336,6 +544,74 @@ export function keptWorkSince(
   return rows;
 }
 
+/** An open pull request as heldByOpenOperation reads it. */
+export interface PendingOperation {
+  number: number;
+  created_at: string;
+  draft: boolean;
+  user: { id: number };
+  head: { ref: string };
+  body?: string | null;
+}
+
+// Commands whose pull requests need no claim.
+const CLAIMLESS_COMMANDS = new Set([
+  "campaign.submitComment",
+  "campaign.resolveComment",
+]);
+
+/**
+ * Whether an open pull request in `open` still needs `lock`: one by the lock's
+ * holder on the lock's task (named by its command envelope or its head branch
+ * `encode-<task>`), opened before the lock ran out and at most `maxAgeMs` old
+ * at `nowMs`. Its own run judges it at its opening time and must still find
+ * the lock, so the lock is not dropped as expired before then. A discussion
+ * comment needs no claim and does not count.
+ */
+export function heldByOpenOperation(
+  lock: LockRow,
+  open: PendingOperation[],
+  nowMs: number,
+  maxAgeMs: number,
+): boolean {
+  const expires = Date.parse(lock.expires);
+  if (!Number.isFinite(expires)) return false;
+  return open.some((pr) => {
+    const opened = Date.parse(pr.created_at);
+    if (pr.draft || String(pr.user.id) !== lock.user_id) return false;
+    if (!(opened <= expires) || nowMs - opened > maxAgeMs) return false;
+    const envelope = envelopeFromPrBody(pr.body ?? null);
+    if (envelope && CLAIMLESS_COMMANDS.has(envelope.command)) return false;
+    const task =
+      String(envelope?.input?.task_id ?? "") ||
+      (pr.head.ref.startsWith("encode-")
+        ? pr.head.ref.slice("encode-".length)
+        : "");
+    return task === lock.task_id;
+  });
+}
+
+/**
+ * The locks a pull request by `author`, opened at `openedAt`, is decided
+ * against, out of `kept`, the locks lock.csv keeps for the decision; and the
+ * author's locks among `kept` past their `expires` at `openedAt` (`expired`).
+ * lock.csv keeps such a lock while another of the author's open pull requests
+ * needs it (heldByOpenOperation); for this pull request it counts as expired.
+ */
+export function locksAtOpening(
+  kept: LockRow[],
+  author: string,
+  openedAt: string,
+): { decide: LockRow[]; expired: LockRow[] } {
+  const expired = reapLocks({ locks: kept, now: openedAt }).removed.filter(
+    (lock) => lock.user_id === author,
+  );
+  return {
+    decide: kept.filter((lock) => !expired.includes(lock)),
+    expired,
+  };
+}
+
 export function shouldCleanupSubmission(
   kind: "encoding" | "validation",
   accepted: boolean,
@@ -357,6 +633,92 @@ export function priorDecision(
     if (history[i].pr === pr) return history[i];
   return null;
 }
+
+/**
+ * The latest submission made under the claim `lock` when it was rejected:
+ * the holder's newest `submit_<kind>` row on the lock's task and subtask, if
+ * it is newer than the accepted claim that gave them the lock (a
+ * `claim_<kind>`, or for an encoding claim a review edit) and its outcome is
+ * `rejected`. Null otherwise.
+ */
+export function rejectedSubmission(
+  history: HistoryRow[],
+  lock: LockRow,
+): HistoryRow | null {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i];
+    if (h.task_id !== lock.task_id || h.user_id !== lock.user_id) continue;
+    if (
+      lock.kind === "encoding" &&
+      h.action === "review_edit" &&
+      h.outcome === "accepted"
+    )
+      return null;
+    if (h.subtask_id !== lock.subtask_id) continue;
+    if (h.action === `submit_${lock.kind}`)
+      return h.outcome === "rejected" ? h : null;
+    if (h.action === `claim_${lock.kind}` && h.outcome === "accepted")
+      return null;
+  }
+  return null;
+}
+
+// Open non-draft pull requests one author may have on a campaign, counting
+// the one being processed; beyond it a pull request's own run leaves it open,
+// and the scheduled pass processes it.
+export const MAX_OPEN_PRS_PER_AUTHOR = 10;
+
+// Explanations of the rejection codes, for the pull request comment and the
+// app's task panel. The code itself stays in the comment and in the history
+// row.
+export const REASON_TEXT: Record<string, string> = {
+  malformed_claim:
+    "the submission does not add exactly one lock row or remove exactly one",
+  malformed_validation: "the submission is not a single verdict",
+  malformed_comment:
+    "the submission does not append or resolve exactly one comment row",
+  malformed_review_edit:
+    "the submission does not remove exactly one review lock and add one comment",
+  out_of_bounds:
+    "the submission changes files outside the ones this operation may touch",
+  invalid_kind: "unknown claim or comment kind",
+  invalid_target: "the claim addresses the wrong row for its kind",
+  unknown_task: "no such task",
+  dependency_incomplete:
+    "this task opens once the task it depends on is completed",
+  wrong_state: "the task is not in the right state for this operation",
+  already_locked: "someone already holds this claim",
+  review_in_progress:
+    "someone else is reviewing this task; reviews run one at a time",
+  too_many_claims:
+    "you hold as many claims as this campaign allows one person at once; submit or give back one of them first",
+  self_validation: "the encoder cannot review their own work",
+  already_validated: "this person already recorded a verdict on this subtask",
+  no_open_validation_slot: "no review slot is open",
+  not_lock_holder: "the author does not hold the required claim",
+  claim_expired:
+    "the author's claim had run out before the submission was decided",
+  mei_invalid: "the submitted MEI failed the machine check",
+  splice_invalid:
+    "the encoding could not be joined into the campaign's score; this is an error of the platform, not of the encoding",
+  invalid_verdict: "a review verdict must approve or request changes",
+  fail_without_comment:
+    "a change request must carry a note saying what needs to change",
+  no_recorded_fail:
+    "the task has no recorded change request to send it back for",
+  not_permitted:
+    "only a reviewer who requested changes or the campaign owner may do this",
+  empty_comment: "the comment is empty",
+  comment_too_long: `the comment is longer than ${MAX_COMMENT_LENGTH} characters`,
+  invalid_anchor: `the comment's page or measures are longer than ${MAX_ANCHOR_LENGTH} characters, or its piece is not the path of an MEI file`,
+  unknown_parent: "the reply's parent comment does not exist",
+  invalid_parent:
+    "a parent comment must be a top-level comment, and only replies carry one",
+  unknown_comment: "no such comment",
+  already_resolved: "the comment is already resolved",
+  tables_busy:
+    "other operations changed the campaign's tables on every attempt to record this one; nothing was changed, try again",
+};
 
 /** The longest detail a rejection comment carries, in characters. */
 export const MAX_REJECTION_DETAIL = 500;

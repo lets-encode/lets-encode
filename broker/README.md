@@ -30,7 +30,7 @@ mutations and notification muting.
   headers sent a byte at a time can take longer. Each login has a daily
   allowance (see [Relay use](#relay-use)).
 - `/omr/api/<path>` and `/omr/blob?url=…` — relay the Musibot OMR service for
-  the console's OMR preparation: a fixed set of API endpoints (create page,
+  the app's OMR preparation: a fixed set of API endpoints (create page,
   presigned file URLs, start and poll an execution, delete page, list
   pipelines) with the institutional token attached server-side, and file
   transfers to and from the presigned URLs on the service's host. Login-gated
@@ -123,8 +123,7 @@ of the SPA's origin:
 - development: the Vite dev server proxies `/auth` and `/registry` (see
   `vite.config.js`).
 
-The SPA reaches it via `PUBLIC_BROKER_URL` (default `/auth`) and
-`PUBLIC_REGISTRY_URL` (default `/registry`).
+The SPA reaches it at `/auth` and `/registry`.
 
 ## Configure
 
@@ -146,6 +145,7 @@ Environment variables:
 | `RATELIMIT_STORAGE_URI` | optional: flask-limiter counter storage (default `memory://`, per worker process — see Deployment notes)                                                                                                                                                                                                 |
 | `MUSIBOT_URL`           | optional: the Musibot OMR API the `/omr` relay forwards to (default `https://quest.ms.mff.cuni.cz/musibot/api`)                                                                                                                                                                                          |
 | `MUSIBOT_TOKEN`         | the Musibot API token (**secret**, only here); without it `/omr` answers 503 and the OMR preparation cannot run                                                                                                                                                                                          |
+| `PORT`                  | the loopback port `gunicorn_config.py` binds; read by gunicorn before `.env` is loaded, so it comes from the process environment (see Run)                                                                                                                                                               |
 
 The broker loads these from its process environment. The simplest way locally is a
 `broker/.env` file (auto-loaded via python-dotenv, and gitignored):
@@ -219,11 +219,12 @@ they are reported separately from GitHub primary or secondary limits.
   with the request's host. The proxy must send `X-Forwarded-Host` (Apache's
   `mod_proxy` does by default) and `PROXY_FIX_X_FOR` must be set; otherwise the
   host is the proxy's upstream address and every write is answered 403.
-- **Rate-limit counters are per worker by default** — the limiter's `memory://`
-  storage is in-process, so with gunicorn's 2 workers the effective limits are
-  twice the stated ones, and counters reset on restart. Set
-  `RATELIMIT_STORAGE_URI` to a shared store (redis/memcached) for exact,
-  restart-surviving limits.
+- **Rate-limit counters and relay slots are per worker process** — the
+  limiter's `memory://` storage and the relay slots are in-process, so
+  `gunicorn_config.py` runs one worker (with threads); counters reset on
+  restart. With more workers each counts separately; `RATELIMIT_STORAGE_URI`
+  set to a shared store (redis/memcached) shares the limiter's counters, not
+  the relay slots.
 - **Nothing may rewrite the session cookie** — the production cookie name uses
   the `__Host-` prefix, which browsers reject outright unless the cookie is
   `Secure`, scoped to `Path=/`, and carries no `Domain` attribute. A proxy that

@@ -21,6 +21,8 @@ const MUSICXML =
 const record = (): OmrRecord => ({
   cropMargin: 0.9,
   staffPipeline: PIPELINE,
+  staffModel: { name: "musvit-e2e", version: "2026-11-12-130358-e219" },
+  transcribed: "2026-11-20",
   ocr: OCR,
   pages: [
     {
@@ -71,6 +73,18 @@ test("a record survives writing and reading", () => {
   );
 });
 
+test("a record without a model or date reads them as null and ''", () => {
+  const xml = serializeOmrRecord({
+    ...record(),
+    staffModel: null,
+    transcribed: "",
+  });
+  assert.doesNotMatch(xml, /staffModel|isodate/);
+  const back = parseOmrRecord(xml)!;
+  assert.equal(back.staffModel, null);
+  assert.equal(back.transcribed, "");
+});
+
 test("another schema or no file reads as no record", () => {
   assert.equal(parseOmrRecord(null), null);
   assert.equal(parseOmrRecord('<omr schema="2"></omr>'), null);
@@ -81,6 +95,10 @@ test("an entry is reused only for the same zone, box, pipeline and crop margin",
   const box = { ulx: 212, uly: 388, lrx: 1810, lry: 452 };
   assert.equal(
     entryFor(r, "staff-zone-3-1", box, PIPELINE, 0.9)?.label,
+    'Vl. I & "II"',
+  );
+  assert.equal(
+    entryFor(r, "staff-zone-3-1", { ...box, lry: 452.4 }, PIPELINE, 0.9)?.label,
     'Vl. I & "II"',
   );
   assert.equal(
@@ -101,4 +119,12 @@ test("the record sits next to the score", () => {
     omrRecordPath("sources/liszt/score.mei"),
     "sources/liszt/omr.xml",
   );
+});
+
+test("a staff with empty MusicXML keeps its error through writing and reading", () => {
+  const r = record();
+  r.pages[0].staves[1] = { ...r.pages[0].staves[1], musicxml: "" };
+  const back = parseOmrRecord(serializeOmrRecord(r))!;
+  assert.equal(back.pages[0].staves[1].musicxml, null);
+  assert.equal(back.pages[0].staves[1].error, "pipeline execution failed");
 });

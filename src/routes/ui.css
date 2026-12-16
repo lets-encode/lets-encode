@@ -1,10 +1,25 @@
 /* =========================================================================
-   Let's Encode! — shared UI rules for the instigation app.
+   Let's Encode! — shared UI rules for the app.
 
    Everything here is global: the classes are applied in component markup, and
    the components keep only the styling that is theirs alone. Colours, radii
    and fonts come from the tokens in theme.css.
    ========================================================================= */
+
+/* ---- Breakpoints -------------------------------------------------------
+   A media or container query cannot read a custom property, so each rule
+   writes its query out. The query strings in use for the two layout widths:
+     Docked (the side panel below the content; DOCKED_QUERY in
+     side-panels.ts):
+       @media (orientation: portrait) and (max-width: 1100px)
+     Phone:
+       @media (max-width: 560px)       app shell, campaigns page, notices
+       @media (max-width: 599px)       wizard
+       @media (max-width: 640px)       instrument naming
+       @media (orientation: portrait) and (max-width: 559px)
+                                       docked sheet at phone width
+       @container (max-width: 559px)   page viewers, selection panel
+       @container (min-width: 560px)   selection panel */
 
 /* ---- Buttons -----------------------------------------------------------
    One vocabulary for every button in the app. .btn is the soft default: a
@@ -14,7 +29,6 @@
      .btn-primary   solid accent — at most one per surface (page, open dock
                     panel, or wizard footer); its label states the consequence
      .btn-finish    the solid green Pass/complete action (the only solid green)
-     .btn-secondary / .btn-soft   the same soft fill, kept as names
      .btn-danger    red label on the soft fill — danger actions are never solid
      .btn-icon      round icon-only button (32×32)
    Buttons are at most 32px tall; sizing comes from context, not new
@@ -32,9 +46,20 @@
   color: var(--ink);
   background: var(--btn-bg, var(--soft));
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--btn-shadow, none);
   white-space: nowrap;
+}
+/* A button that belongs to one item of a surface: 26px with a mouse, the
+   height of a toggle pill; 32px on a coarse pointer. */
+.btn.btn-small {
+  min-height: 26px;
+  padding: 4px 12px;
+}
+@media (pointer: coarse) {
+  .btn.btn-small {
+    min-height: 32px;
+  }
 }
 /* Links styled as buttons drop their underline. */
 a.btn {
@@ -157,6 +182,24 @@ a.btn[aria-disabled="true"] {
   border-radius: 50%;
   flex: none;
 }
+/* A small icon button, on one item's row: 26px with a mouse, 32px on a
+   coarse pointer. */
+.btn-icon.btn-small {
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+@media (pointer: coarse) {
+  .btn-icon.btn-small {
+    width: 32px;
+    min-height: 32px;
+  }
+}
+/* An icon button whose panel or menu is open, in the stage tint. */
+.btn-icon.on {
+  color: var(--st);
+  background: var(--st-tint);
+}
 
 /* ---- Stage colour -------------------------------------------------------
    A workspace takes its stage's colour as its accent: the active step, a
@@ -217,7 +260,7 @@ a.btn[aria-disabled="true"] {
   padding: 3px;
   background: var(--bg-tint);
   box-shadow: inset 0 0 0 1px var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .seg > button {
   cursor: pointer;
@@ -230,7 +273,7 @@ a.btn[aria-disabled="true"] {
   color: var(--ink-soft);
   background: transparent;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
 }
 @media (hover: hover) {
@@ -241,42 +284,10 @@ a.btn[aria-disabled="true"] {
 .seg > button.on {
   color: var(--ink);
   background: var(--card);
-  box-shadow: 0 1px 3px rgba(31, 36, 51, 0.22);
+  box-shadow: var(--shadow-segment);
 }
-.seg > button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* A small pill control: view switchers, inline actions. `.on` marks the active
-   one of a set. `.pill-sm` is the tighter size used inside dense cards. */
-button.pill {
-  cursor: pointer;
-  font: 12px var(--font);
-  padding: 6px 16px;
-  min-height: 24px;
-  color: var(--ink-soft);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-}
-@media (hover: hover) {
-  button.pill:hover:not(:disabled):not(.on) {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-}
-button.pill.on {
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent-btn);
-  border-color: var(--accent-btn);
-}
-button.pill.pill-sm {
-  font-size: 11.5px;
-  padding: 4px 11px;
-}
-button.pill:disabled {
+.seg > button:disabled,
+.seg > button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -290,7 +301,7 @@ button.pill:disabled {
   color: var(--ink-soft);
   background: var(--btn-bg, var(--soft));
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--btn-shadow, none);
 }
 @media (hover: hover) {
@@ -308,6 +319,23 @@ button.pill:disabled {
   color: var(--st);
   background: var(--st-tint);
 }
+/* The Draw toggle after a tap on a box while draw mode is off: its fill
+   blinks twice in the accent tint. */
+.tbtn.drawhint {
+  color: var(--accent);
+  background: var(--accent-tint-strong);
+  animation: drawhint 0.4s ease-out 4 alternate;
+}
+@keyframes drawhint {
+  from {
+    background: var(--card);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tbtn.drawhint {
+    animation: none;
+  }
+}
 /* A .tbtn holding only a glyph. */
 .tbtn-icon {
   display: inline-flex;
@@ -316,29 +344,31 @@ button.pill:disabled {
   line-height: 0;
 }
 
-/* A small status chip, green by default. */
+/* A small status chip: neutral for a task's state, coloured for a result
+   (.chip-ok, .chip-fail) or something that needs attention (.chip-fail,
+   .chip-note). */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--ok);
-  background: var(--ok-bg);
-  border: 1px solid var(--ok-line);
-  border-radius: 999px;
+  color: var(--ink-soft);
+  background: var(--bg-tint);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
   line-height: 1;
   padding: 4px 10px;
   white-space: nowrap;
 }
+.chip.chip-ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
 button.chip {
   min-height: 24px;
   cursor: pointer;
-}
-.chip.chip-err {
-  color: var(--danger);
-  background: var(--danger-bg);
-  border-color: var(--danger-line);
 }
 /* Attention chips on a task (fails, comments) and measure-anchor chips. */
 .chip.chip-fail {
@@ -356,6 +386,53 @@ button.chip {
   background: var(--info-bg);
   border-color: var(--info-line);
 }
+/* A count beside a heading or label, tinted from the text colour so it
+   shows on a card, a tinted header and a coloured lane alike. */
+.countpill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+/* Buttons on a tinted background sit on paper: a soft button inside (or
+   the element itself) takes the card's colour and a light shadow. */
+.on-tint {
+  --btn-bg: var(--card);
+  --btn-shadow: var(--shadow-lift);
+  --btn-bg-hover: color-mix(in srgb, var(--ink) 5%, var(--card));
+}
+/* A task's standing among the viewer's tasks: your next task, just
+   completed, just submitted. Filled in the task's stage colour (data-stage),
+   green once done. A page places it, e.g. on a card's top edge. */
+.taskbadge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  color: #fff;
+  background: var(--st-solid);
+}
+.taskbadge.done {
+  background: var(--ok-solid);
+}
+/* A 6px dot in the text colour of its place. */
+.statusdot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .chip .chip-dot {
   flex: none;
   width: 6px;
@@ -364,10 +441,33 @@ button.chip {
   background: currentColor;
 }
 
+/* A person's initial in a 20px circle. */
+.avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-btn);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* An 8px circle in a piece's colour (--zone). */
+.piecedot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--zone);
+}
+
 /* An on/off toggle: a soft pill at rest, the stage tint with the stage's
    colour when on; aria-pressed carries the state. Markup: <button
-   class="chip-switch" class:on aria-pressed> label </button>; a leading
-   <span class="sw"></span> from older markup is not drawn. */
+   class="chip-switch" class:on aria-pressed> label </button>. */
 .chip-switch {
   cursor: pointer;
   display: inline-flex;
@@ -379,12 +479,9 @@ button.chip {
   color: var(--ink-soft);
   background: var(--btn-bg, var(--soft));
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--btn-shadow, none);
   white-space: nowrap;
-}
-.chip-switch .sw {
-  display: none;
 }
 @media (hover: hover) {
   .chip-switch:hover:not(:disabled):not(.on) {
@@ -405,18 +502,80 @@ button.chip {
   cursor: default;
 }
 
-/* A button that reads as a link, for actions inside a sentence. */
-.linkish {
-  font: inherit;
-  display: inline-flex;
+/* ---- Spinner -----------------------------------------------------------
+   A running action: 12px inline, .spinner-lg on the full-screen overlay. */
+.spinner {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.spinner.spinner-lg {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
+}
+
+/* ---- Drag handle -------------------------------------------------------
+   A row's handle for reordering (Icon "grip"): dragged, the row moves with
+   the pointer; clicked, the row is picked and a click on another row's
+   handle moves it there (.target); the arrow keys move it by one. */
+.grip {
+  position: relative;
+  display: flex;
   align-items: center;
-  min-height: 24px;
+  justify-content: center;
+  width: 12px;
+  height: 28px;
   padding: 0;
-  color: var(--link);
-  background: none;
-  border: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  color: var(--ink-soft);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.grip::after {
+  content: "";
+  position: absolute;
+  inset: -6px -6px;
+}
+.grip svg {
+  width: 12px;
+  height: 18px;
+}
+.grip:active {
+  cursor: grabbing;
+}
+@media (hover: hover) {
+  .grip:hover {
+    color: var(--ink);
+    background: var(--line);
+  }
+}
+.grip.target {
   cursor: pointer;
-  text-decoration: underline;
+}
+/* The row moving with the pointer. */
+.dragged {
+  background: var(--accent-tint-strong);
+  box-shadow: var(--shadow-md);
 }
 
 /* ---- Pane divider --------------------------------------------------------
@@ -435,7 +594,7 @@ button.chip {
   content: "";
   width: 3px;
   height: 2.5rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--line);
 }
 @media (hover: hover) {
@@ -449,11 +608,11 @@ button.chip {
    preview of review and View score) has one toolbar, .vtoolbar, in one
    order at every
    width: undo and redo · the view options · the zoom, then at the right end
-   the paging (.pgnav: .btn-icon .pgbtn arrows around a .pglabel), the help
-   and the ⋯ menu. Groups are divided by a .vline; where the toolbar
-   narrows, groups give way or move into the ⋯ menu, none changes place. It
-   sits above the pages, below them only on a narrow touch screen.
-   Its buttons are 32px soft circles (.btn-icon, .tbtn-icon). */
+   the paging (.pgnav: PageNav's .pgbtn arrows around a .pglabel), the help
+   and the ⋯ menu (ViewerToolbar). Groups are divided by a .vline; where the
+   toolbar narrows, groups give way or move into the ⋯ menu, none changes
+   place. It sits above the pages, below them only on a narrow touch screen.
+   Its icon buttons are 32px soft circles, .tbtn-icon. */
 .vtoolbar {
   flex: none;
   min-height: 46px;
@@ -467,6 +626,9 @@ button.chip {
   border-radius: 24px;
   box-shadow: var(--shadow-sm);
   overflow-x: auto;
+}
+.vtoolbar .tbtn {
+  white-space: nowrap;
 }
 .vtoolbar .tbtn-icon {
   box-sizing: border-box;
@@ -485,10 +647,6 @@ button.chip {
   white-space: nowrap;
   text-align: center;
   flex: none;
-}
-.btn-icon.pgbtn {
-  width: 32px;
-  min-height: 32px;
 }
 /* The paging cluster. It is not sticky: Safari leaves text that changes
    inside a sticky element in a sideways-scrolling toolbar unpainted. */
@@ -521,27 +679,6 @@ button.chip {
   min-width: 38px;
   text-align: center;
   white-space: nowrap;
-}
-
-/* A small toggle chip in a viewer toolbar: the soft pill, the stage tint
-   when on. */
-.tchip {
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  padding: 4px 11px;
-  min-height: 26px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: var(--btn-bg, var(--soft));
-  color: var(--ink-soft);
-  cursor: pointer;
-  flex: none;
-  white-space: nowrap;
-}
-.tchip.on {
-  background: var(--st-tint);
-  color: var(--st);
 }
 
 /* ---- Touch screens ------------------------------------------------------
@@ -577,6 +714,43 @@ button.chip {
   }
 }
 
+/* ---- Press area ---------------------------------------------------------
+   A 32px control takes a 44px press through an invisible ::after that
+   reaches 6px past each edge. The class goes on the control and names the
+   condition: .press always, .press-touch on a coarse pointer, .press-docked
+   on the docked query. .presses-docked goes on a container, for every .btn
+   and .tbtn inside it. */
+.press {
+  position: relative;
+}
+.press::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+@media (pointer: coarse) {
+  .press-touch {
+    position: relative;
+  }
+  .press-touch::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
+@media (orientation: portrait) and (max-width: 1100px) {
+  .press-docked,
+  .presses-docked :is(.btn, .tbtn) {
+    position: relative;
+  }
+  .press-docked::after,
+  .presses-docked :is(.btn, .tbtn)::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
+
 /* ---- Form controls ----------------------------------------------------- */
 .input {
   display: block;
@@ -591,7 +765,7 @@ button.chip {
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line-input);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .input:focus-visible {
   outline: 2px solid var(--accent);
@@ -603,8 +777,7 @@ button.chip {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.btn:focus-visible,
-.linkish:focus-visible {
+.btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -622,11 +795,215 @@ textarea.input {
   resize: vertical;
 }
 
+/* A compact text field or select, 32px high, for controls set in rows. */
+.ctl {
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+/* The select draws its own arrow: a 12px chevron of two gradient strokes,
+   8px in from the right edge, with the right padding keeping the text clear
+   of it. The Content-Security-Policy's img-src admits no data: image. */
+select.ctl {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 4px 22px 4px 6px;
+  --ctl-arrow: var(--ink-soft);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 1.25px),
+      var(--ctl-arrow) calc(50% - 0.5px),
+      var(--ctl-arrow) calc(50% + 0.5px),
+      transparent calc(50% + 1.25px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 1.25px),
+      var(--ctl-arrow) calc(50% - 0.5px),
+      var(--ctl-arrow) calc(50% + 0.5px),
+      transparent calc(50% + 1.25px)
+    );
+  background-position:
+    right 14px center,
+    right 8px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+.ctl:disabled {
+  color: var(--ink-faint);
+  background-color: var(--bg-tint);
+  cursor: not-allowed;
+}
+select.ctl:disabled {
+  --ctl-arrow: var(--ink-faint);
+}
+
+/* A search field: a label that holds the search icon and the input. */
+.search {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  color: var(--ink-faint);
+  background: var(--card);
+  border: 1px solid var(--line-input);
+  border-radius: 8px;
+}
+/* The input has no outline of its own; the field shows the focus. */
+.search:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0;
+  font: 400 14px var(--font);
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.search input::placeholder {
+  color: var(--ink-faint);
+}
+
 /* Label text above a control. The control's own top margin sets the gap. */
 .field {
   display: block;
   font-size: 13px;
   font-weight: 600;
+}
+/* A small label (a span) stacked above its control. */
+.mfield {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.mfield > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+/* ---- Text roles ---------------------------------------------------------
+   The heading of a page. */
+.pagehead {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* The title of a section or pane. */
+.sectitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* Text in the monospace stack: repository names, file names, identifiers. */
+.mono {
+  font-family: var(--mono);
+}
+/* A small uppercase heading above a group of rows or fields. */
+.grouplabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+/* Text in the faint ink; the place sets its size. */
+.muted {
+  color: var(--ink-faint);
+}
+/* A line of running text outside a form: a state, an empty list, a remark. */
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.note.small {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+.note.warn {
+  color: var(--warn);
+}
+
+/* ---- Card surfaces ------------------------------------------------------
+   A raised surface on the page: the card at 14px, the panel at 12px, the
+   tile at 10px. */
+.face-card,
+.face-panel,
+.face-tile {
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.face-card {
+  border-radius: var(--radius-card);
+}
+.face-panel {
+  border-radius: var(--radius-panel);
+}
+.face-tile {
+  border-radius: var(--radius-tile);
+}
+
+/* ---- Floating surfaces --------------------------------------------------
+   A menu or panel that opens over the page; the place sets its position,
+   layer and padding. */
+.popover {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow);
+}
+
+/* ---- Page sheets --------------------------------------------------------
+   A page of the source or of the rendered score, at any size: paper with
+   square corners and a hairline edge. */
+.sheet {
+  background: var(--facsimile-paper);
+  border: 1px solid var(--line-input);
+  border-radius: 0;
+}
+
+/* ---- Chevrons -----------------------------------------------------------
+   The chevron at the end of a row that opens or unfolds. */
+.chev {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-faint);
+}
+
+/* ---- Row buttons --------------------------------------------------------
+   A button that shows as text or as a whole row: the browser's button face
+   is removed and the place sets the rest. */
+.rowbtn {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }
 
 /* ---- Messages ----------------------------------------------------------
@@ -648,24 +1025,12 @@ textarea.input {
 .hint-err {
   color: var(--danger);
 }
-.msg-error {
-  margin: 1.25rem 0 0;
-  padding: 0.7rem 0.9rem;
-  font-size: 0.9rem;
-  color: var(--danger);
-  border: 1px solid var(--danger);
-  border-radius: 6px;
-}
-/* A failure reported next to the control it concerns, rather than in a box. */
+/* A failure reported next to the control it concerns, rather than in a
+   notice line. */
 .msg-error-inline {
   margin: 0 0 0.5rem;
-  font-size: 0.85rem;
+  font-size: 13.5px;
   color: var(--danger);
-}
-.msg-progress {
-  margin: 1.25rem 0 0;
-  font-size: 0.9rem;
-  color: var(--ink-soft);
 }
 /* What a final action will do, stated above its button. */
 .finish-note {
@@ -676,7 +1041,7 @@ textarea.input {
 }
 .msg-warn {
   margin: 1rem 0 0;
-  font-size: 0.85rem;
+  font-size: 13.5px;
   color: var(--warn);
 }
 
@@ -692,47 +1057,27 @@ textarea.input {
   flex-direction: column;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.material-toolbar {
-  flex: none;
+/* In the material card the viewer toolbar (ViewerToolbar) is the card's top
+   band. A .toolbar-name, the file or view it shows, leads it. */
+.material-card > .vtoolbar {
   min-height: 48px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
   padding: 4px 16px;
-  flex-wrap: nowrap;
-  /* The last resort when a narrow pane cannot fit the compacted controls. */
-  overflow-x: auto;
+  border: 0;
   border-bottom: 1px solid var(--line);
-  background: var(--card);
+  border-radius: 0;
+  box-shadow: none;
 }
-.material-toolbar .toolbar-name {
-  font:
-    11.5px ui-monospace,
-    Menlo,
-    monospace;
+.vtoolbar .toolbar-name {
+  font: 11.5px var(--mono);
   color: var(--ink-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 300px;
-}
-.material-toolbar .toolbar-gap {
-  flex: 1;
-}
-.material-toolbar .tbtn {
-  white-space: nowrap;
-}
-/* Every toolbar control is one square size, so joined groups line up. */
-.material-toolbar .tbtn-icon {
-  box-sizing: border-box;
-  min-width: 32px;
-  min-height: 32px;
-  justify-content: center;
 }
 /* Toolbar buttons joined into one control, e.g. the two fits. A .tval between
    them is a read-out segment, e.g. a stepper's value. */
@@ -759,10 +1104,10 @@ textarea.input {
   border-radius: 0;
 }
 .tbtn-pair > .tbtn:first-child {
-  border-radius: 999px 0 0 999px;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
 }
 .tbtn-pair > .tbtn:last-child {
-  border-radius: 0 999px 999px 0;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
 }
 .tbtn-pair > * + * {
   margin-left: 2px;
@@ -773,47 +1118,21 @@ textarea.input {
 }
 /* Below 640px of pane the file name gives way. */
 @container material (max-width: 639px) {
-  .material-toolbar .toolbar-name {
+  .vtoolbar .toolbar-name {
     display: none;
   }
-  .material-toolbar {
+  .material-card > .vtoolbar {
     padding: 4px 10px;
   }
 }
-/* Phone-width panes: the groups sit closer and the rule between them goes. */
+/* Phone-width panes: the narrow toolbar's padding, and the dividers go. */
 @container material (max-width: 479px) {
-  .material-toolbar {
-    gap: 8px;
+  .material-card > .vtoolbar {
+    padding: 4px 6px;
   }
-  .material-toolbar .toolbar-rule {
+  .material-card > .vtoolbar .vline {
     display: none;
   }
-}
-/* Touch: toolbar buttons stay 32px to the eye but take a 44px press. */
-@media (pointer: coarse) {
-  .material-toolbar .tbtn,
-  .material-toolbar .btn-icon {
-    position: relative;
-    min-width: 32px;
-    min-height: 32px;
-    justify-content: center;
-  }
-  .material-toolbar .tbtn::after,
-  .material-toolbar .btn-icon::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-  }
-  /* Joined buttons share their edge, so their press areas only grow up and
-     down. */
-  .material-toolbar .tbtn-pair > .tbtn::after {
-    inset: -6px 0;
-  }
-}
-.material-toolbar .toolbar-rule {
-  width: 1px;
-  height: 22px;
-  background: var(--line);
 }
 .material-body {
   flex: 1;
@@ -856,72 +1175,120 @@ textarea.input {
   color: var(--ink-soft);
 }
 
-/* ---- Result banners ------------------------------------------------------
-   One family for every command-result / GitHub-interaction message. The
-   default is a rounded card; add .bar for a full-width strip flush against
-   its container (console header, editor toolbars, the review rail). The
-   outcome (ok / warn / err) shows as a wash and a tinted border; the message
-   itself stays ink, like the fail boxes. */
-.banner {
-  display: flex;
-  overflow-wrap: anywhere;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: var(--shadow-sm);
+/* ---- Notices ------------------------------------------------------------
+   One line for every command result, error and page-wide state
+   (Notice.svelte): an icon and a headline in the state's colour, the detail
+   in --ink-soft below, an optional button on paper and a quiet Dismiss. The
+   line is its own width container: narrow, the button sits under the text;
+   from 480px, at the right end. Surfaces: .inline inside a box, on the box's
+   stage wash under a hairline; .card a tinted card on the page; .strip full
+   width with a bottom line, for page-wide notices. */
+.notice {
+  container: notice / inline-size;
   box-sizing: border-box;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  --btn-bg: var(--card);
+  --btn-bg-hover: color-mix(in srgb, var(--ink) 5%, var(--card));
 }
-.banner.bar {
+.notice.err {
+  --nt: var(--danger);
+  --nt-wash: var(--danger-wash);
+  --nt-line: var(--danger-line);
+}
+.notice.warn {
+  --nt: var(--warn);
+  --nt-wash: var(--warn-wash);
+  --nt-line: var(--warn-line);
+}
+.notice.ok {
+  --nt: var(--ok);
+  --nt-wash: var(--ok-wash);
+  --nt-line: var(--ok-line);
+}
+.notice.inline {
+  padding: 10px 16px 12px;
+  background: var(--st-wash);
+  border-top: 1px solid color-mix(in srgb, var(--st) 22%, transparent);
+}
+.notice.card {
+  padding: 10px 14px;
+  background: var(--nt-wash);
+  border-radius: var(--radius-tile);
+}
+.notice.strip {
   flex: none;
-  border-radius: 0;
-  border-width: 0 0 1px;
   padding: 10px 20px;
-  box-shadow: none;
+  background: var(--nt-wash);
+  border-bottom: 1px solid var(--nt-line);
 }
-.banner.ok {
-  background: var(--ok-wash);
-  border-color: var(--ok-line);
+.notice-in {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon text x"
+    ". action .";
+  align-items: start;
 }
-.banner.err {
-  background: var(--danger-wash);
-  border-color: var(--danger-line);
+.notice-icon {
+  grid-area: icon;
+  display: flex;
+  margin: 1px 8px 0 0;
+  color: var(--nt);
 }
-.banner.warn {
-  background: var(--warn-wash);
-  border-color: var(--warn-line);
-}
-.banner a {
-  color: var(--link);
-}
-/* Stacked banner content: the message plus links/inputs below it. */
-.banner-body {
+.notice-text {
+  grid-area: text;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
-.banner .dismiss {
-  min-height: 24px;
-  font-size: 11px;
+.notice-title {
+  font-size: 12.5px;
   font-weight: 600;
-  background: none;
-  border: none;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.6;
-  flex: none;
+  color: var(--nt);
 }
-@media (hover: hover) {
-  .banner .dismiss:hover {
-    opacity: 1;
+.notice a:not(.btn) {
+  color: var(--link);
+}
+.notice-action {
+  grid-area: action;
+  justify-self: start;
+  margin-top: 6px;
+  border-color: var(--line-strong);
+}
+/* The negative margin keeps the line's height. */
+.notice-x {
+  grid-area: x;
+  margin: -7px -8px -7px 4px;
+  color: var(--ink-soft);
+  background: transparent;
+}
+@container notice (min-width: 480px) {
+  .notice-in {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "icon text action x";
   }
+  .notice-action {
+    align-self: center;
+    margin: 0 0 0 12px;
+  }
+}
+
+/* ---- Wizard footer note --------------------------------------------
+   Why Continue is disabled, faint on the footer's row left of the buttons,
+   wrapping onto further lines where the row is narrow. */
+.footnote {
+  min-width: 0;
+  min-height: 1.4em;
+  margin-right: auto;
+  align-self: center;
+  text-wrap: pretty;
+  line-height: 1.35;
+  font-size: 12.5px;
+  color: var(--ink-faint);
 }
 
 /* ---- Wizard option lists --------------------------------------------
@@ -940,7 +1307,7 @@ textarea.input {
   padding: 14px 16px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-tile);
   cursor: pointer;
 }
 @media (hover: hover) {
@@ -972,18 +1339,48 @@ textarea.input {
   color: var(--ink-soft);
 }
 
+/* ---- Dialogs ---------------------------------------------------------
+   A native <dialog> that holds text and actions, opened with showModal()
+   over a darkened page; the place sets its width and padding. */
+.dialog {
+  border: none;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
 /* ---- Command overlays -----------------------------------------------
    The modal card a command's progress or outcome shows on, over a dimmed
-   page. */
+   page. Markup: <dialog class="overlay"> opened with showModal(); the rules
+   below replace the dialog's default box and backdrop. */
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-overlay);
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--ink);
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--scrim);
   backdrop-filter: blur(2px);
+}
+.overlay:not([open]) {
+  display: none;
+}
+.overlay::backdrop {
+  background: transparent;
 }
 .overlay-card {
   display: flex;
@@ -994,9 +1391,28 @@ textarea.input {
   padding: 26px 34px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   box-shadow: 0 12px 44px var(--shade);
   text-align: center;
+}
+/* The overlay card's headline, red for a failure and amber for a warning,
+   and its error line. */
+.overlay-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 14px;
+}
+.overlay-title.failed {
+  color: var(--danger);
+}
+.overlay-title.warned {
+  color: var(--warn);
+}
+.overlay-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
 }
 /* Sits where the spinner was: a ring of the same size around a cross. */
 .fail-mark {
@@ -1021,6 +1437,28 @@ textarea.input {
     flex-direction: column !important;
     gap: 0 !important;
   }
+}
+
+/* ------------------------------------------------------------ task workspace
+   A task page's desk: the work column and, beside it, the side panel, which
+   brings no outer spacing of its own. Markup: <div class="workshell
+   sidehost"><div class="workmain">work</div><SidePanel /></div> */
+.workshell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--desk);
+  box-shadow: var(--shadow-inset);
+}
+.workshell > .spwrap:not(.docked) {
+  margin: 12px 16px 4px 0;
+}
+.workmain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ------------------------------------------------------- selection controls
@@ -1078,7 +1516,7 @@ textarea.input {
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line-input);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .selnum:focus-visible {
   outline: 2px solid var(--accent);
@@ -1219,10 +1657,15 @@ textarea.input {
    numbered list joined by a line, each step with the glyph of what it marks
    (StepGlyph) and its count; the active step's number takes the stage's
    solid colour. Docked as a sheet the list becomes one row of equal cells
-   with the short name and count. Markup: <div class="steps" role="group">
+   with the short name and count; on a phone the cells show the number and
+   count, and the active cell, as wide as it needs, also the long name. Markup: <div class="steps" role="group">
    <button class="step" class:on><span class="stepno">1</span> glyph <span
    class="steplong"/><span class="stepshort"/><span class="stepcount"/><span
-   class="stepn"/></button>…</div>. */
+   class="stepn"/></button>…</div>. A step with parts is followed by <div
+   class="substeps"> of <button class="substep" class:on><span
+   class="subdot"/>label</button>, joined to the step's number by a line
+   that bends into the column of the step glyphs; the step itself then marks
+   its number with an outline. Docked, the substeps are a second row. */
 .steps {
   position: relative;
   display: flex;
@@ -1252,7 +1695,7 @@ textarea.input {
   text-align: left;
   background: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   cursor: pointer;
 }
 @media (hover: hover) {
@@ -1279,10 +1722,17 @@ textarea.input {
   background: var(--card);
   border: 1.5px solid var(--line-strong);
 }
-.step.on .stepno {
+.step.on .stepno,
+.stepno.on {
   color: #fff;
   background: var(--st-solid);
   border-color: var(--st-solid);
+}
+/* A completed step of a sequence that is worked through once. */
+.stepno.done {
+  color: #fff;
+  background: var(--ok-solid);
+  border-color: var(--ok-solid);
 }
 .steplong {
   flex: 1;
@@ -1305,18 +1755,122 @@ textarea.input {
 .stepn {
   display: none;
 }
+.substeps {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: -2px;
+  padding-top: 10px;
+}
+/* The line from the step's number to the column of the glyphs (dots at
+   51px, under the 22px glyph after the 28px number), in two rounded bends. */
+.substeps::before,
+.substeps::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border: 0 solid var(--line);
+}
+.substeps::before {
+  left: 15px;
+  top: -8px;
+  width: 19px;
+  height: 12px;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+  border-bottom-left-radius: 8px;
+}
+.substeps::after {
+  left: 32px;
+  top: 2px;
+  bottom: 14px;
+  width: 20px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-top-right-radius: 8px;
+}
+.substep {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  min-height: 28px;
+  margin-left: 36px;
+  padding: 0 12px 0 11px;
+  font: 400 13px var(--font);
+  color: var(--ink-soft);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .substep:hover:not(.on):not([aria-disabled="true"]) {
+    color: var(--ink);
+    background: var(--btn-bg-hover, var(--soft-hover));
+  }
+}
+.substep.on {
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--st-tint);
+}
+.substep[aria-disabled="true"] {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.subdot {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1.5px solid var(--line-strong);
+}
+.substep.on .subdot {
+  background: var(--st-solid);
+  border-color: var(--st-solid);
+}
+@media not all and (orientation: portrait) and (max-width: 1100px) {
+  .step.on.parent {
+    background: none;
+  }
+  .step.on.parent .stepno {
+    color: var(--st-solid);
+    background: var(--card);
+  }
+}
 @media (orientation: portrait) and (max-width: 1100px) {
-  .steps {
+  .steps,
+  .substeps {
+    min-width: 0;
     flex-direction: row;
     padding: 3px;
     background: var(--bg-tint);
     box-shadow: inset 0 0 0 1px var(--line);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
-  .steps::before {
+  .substeps {
+    flex: 1 1 100%;
+    margin: 0;
+    gap: 0;
+  }
+  .steps::before,
+  .substeps::before,
+  .substeps::after,
+  .subdot {
     display: none;
   }
-  .step {
+  .substep {
+    margin: 0;
+  }
+  .step,
+  .substep {
     flex: 1 1 0;
     min-width: 0;
     justify-content: center;
@@ -1325,17 +1879,20 @@ textarea.input {
     padding: 0 6px;
     font-size: 12px;
   }
-  .step::after {
+  .step::after,
+  .substep::after {
     content: "";
     position: absolute;
     inset: -6px 0;
   }
-  .step.on {
+  .step.on,
+  .substep.on {
     background: var(--card);
-    box-shadow: 0 1px 3px rgba(31, 36, 51, 0.22);
+    box-shadow: var(--shadow-segment);
   }
   /* Dark paper is darker than the track; the active cell lifts lighter. */
-  [data-theme="dark"] .step.on {
+  [data-theme="dark"] .step.on,
+  [data-theme="dark"] .substep.on {
     background: color-mix(in srgb, var(--ink) 16%, var(--card));
   }
   .stepno {
@@ -1364,13 +1921,16 @@ textarea.input {
 }
 /* A phone sheet: a lower row, the press area still 44px. */
 @media (orientation: portrait) and (max-width: 559px) {
-  .steps {
+  .steps,
+  .substeps {
     padding: 2px;
   }
-  .step {
+  .step,
+  .substep {
     min-height: 26px;
   }
-  .step::after {
+  .step::after,
+  .substep::after {
     inset: -9px 0;
   }
   .stepno {
@@ -1378,6 +1938,54 @@ textarea.input {
     height: 18px;
     font-size: 10.5px;
   }
+  .step {
+    gap: 5px;
+  }
+  .step.on {
+    flex: none;
+  }
+  .stepshort {
+    display: none;
+  }
+  .step.on .steplong {
+    display: inline;
+    flex: 0 1 auto;
+  }
+}
+
+/* --------------------------------------------------------------- score setup
+   In the setup form and its summary: a section's heading, and a staff's
+   number before its row. */
+.setup-grouphead {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.setup-staffno {
+  flex: none;
+  width: 22px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- zone boxes
+   A measure's and a staff's box at rest on a page of the zone editor and in
+   its magnifier: SVG rects whose markup sets
+   vector-effect="non-scaling-stroke", the stroke in screen pixels scaled by
+   --stroke-scale. */
+.zonebox-measure {
+  fill: rgba(var(--layer-measure), 0.2);
+  stroke: rgba(var(--layer-measure), 0.85);
+  stroke-width: calc(2px * var(--stroke-scale, 1));
+  cursor: pointer;
+}
+.zonebox-staff {
+  fill: rgba(var(--layer-staff), 0.16);
+  stroke: rgba(var(--layer-staff), 0.9);
+  stroke-width: calc(2px * var(--stroke-scale, 1));
+  cursor: pointer;
 }
 
 /* Verovio's own rules for the SVG it renders, which reach the page without
@@ -1394,4 +2002,7 @@ svg:has(> svg.definition-scale) g.label {
 }
 svg:has(> svg.definition-scale) :is(ellipse, path, polygon, polyline, rect) {
   stroke: currentColor;
+}
+svg:has(> svg.definition-scale) g.placeholder {
+  visibility: hidden;
 }

@@ -3,17 +3,416 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-15
+
+- Campaign repositories get the Actions policy that lets GitHub start the automation for pull requests.
+- A script checks the campaign automation on a test campaign and the pinned Musibot pipelines.
+
+## 2026-11-23
+
+- The metadata forms ask for the instrumentation, the year of composition and the type of score.
+
+## 2026-11-20
+
+- Staff transcription runs the Musibot pipeline mzk-staff 2 in one run per batch again.
+- The score header records the OMR layout model, staff pipeline and staff model with the days they ran.
+- Entries added to a score header keep its indentation.
+- Scores are re-indented when the app commits them and when the automation accepts them.
+- Transcription drafts leave out the dur.ppq values of the MusicXML conversion.
+- Transcription drafts spell notes and mark cautionary accidentals by the confirmed key.
+- Scores write accidentals, articulations, clefs, keys and meters as attributes where MEI allows it.
+
+## 2026-11-19
+
+- The wizard has a Tasks step for how encoding is divided, the reviews per task and self-review.
+- A piece that is not divided gets one encoding task whose draft covers every page.
+- The campaign list and the campaign pages show a reached request limit as a warning with a clock.
+
+## 2026-11-18
+
+- Staff transcription uses the Musibot model musvit-e2e, one run per staff.
+- A held review's button says Continue review.
+- The campaign list colours continue buttons by stage.
+- The task box's Continue review button takes the review colour.
+- Sorted by recent activity, the campaign list shows campaigns where you hold a task first.
+- The switch between first system and other systems moved into the side panel as substeps of Instruments.
+- The instruments step's first system ends with Next: other systems.
+- An open change request disables Approve and turns Request changes into Cancel request.
+- Buttons that act on one item or sit in a nested form are small, and small buttons are 26px.
+- The side panel's buttons are small, except the solid primary and the footer.
+- The actions on a selected box, measure or region are small.
+- The task box keeps its buttons on one line with the primary on the right, shortening its label when narrow.
+- Inline confirmations, selections, the plan editor and the group-marking bar put Cancel or Deselect first.
+- The Comments toggle and the icon buttons on item rows are small.
+- The campaign panel leaves space between its title and the line below it.
+- A task's comment section ends with a line.
+- An empty comment list leaves no extra space above the field.
+- Comment text is 13px.
+- A comment being resolved shows no Reply button.
+- Resolve is disabled on a comment while the field holds a reply to it.
+- The campaign workflow and the coordinator action name bash without its path again.
+- The coordinator action downloads the Node setup action only when the runner has no suitable Node.
+- The campaign workflow and the coordinator action name bash by its full path.
+- The coordinator commits the tables in one request.
+- The coordinator reads the branch head and the tables in one request.
+- The coordinator reads the tables while it reads the pull request.
+- The coordinator no longer reads config and comments a second time for a verdict or a submission.
+
+## 2026-11-17
+
+- The broker keeps its connections to GitHub open between read requests.
+- A pre-task page finds the claim holder's saved work from the history it has already read.
+- Opening a submission reads the branch head once and no longer reads its commit.
+- A submission followed in the background is polled every 3 seconds at most, a claim or give-back every second.
+- The result of a closed submission is read without waiting for the run's status, with its comment read beside its record.
+- A claim of a pre-task deletes the old task branch without first looking up its repository.
+- The campaign workflow reads the pointer with curl and fetches the central code with git, without the checkout action.
+- The coordinator logs the start and duration of each of its GitHub requests.
+- An automation.ref that starts with a hyphen fails the run.
+- The coordinator action uses the runner's own Node when it is new enough and runs the setup action only otherwise.
+- `npm run check:styles` reports component styles that depart from the shared styles.
+- The page captions of the measure correction are regular weight again.
+- The warning line above the pieces step's pages is in the warning colour.
+- The page captions of the instrument naming look like the other page captions.
+- The request-changes form has its note above its two buttons, which share one line and are 28px high with a mouse.
+- The arrow of compact selects stands in from the border.
+- The campaign list's work panel has the sections Your open tasks, Waiting for review and Done, and a dialog lists all done tasks with a search and a campaign filter.
+- An instrument that enters in a later system takes its place in the score order from its neighbours in that system.
+- The "your next task" badge on the board no longer touches the lane's heading.
+- The campaign list's sort control is a soft button like the other buttons.
+- The campaign list takes its titles, notes, group label and card surfaces from shared classes.
+- The campaign name above the board is 21px at every width.
+- The board takes its heading, notes, card surfaces and monospace text from shared classes.
+- Page crops and thumbnails in the volunteer view have square corners and the page edge of the viewers.
+- The campaign name in the volunteer view is 21px at every width.
+- The task and piece lists of the volunteer view have the small shadow of the other tiles.
+- The help panel and the view menu of the measure correction have a 12px radius and the large shadow.
+- Comment cards have the small shadow of the other tiles.
+- The empty and waiting lines of the score setup are 13px in the soft ink.
+- The fields of the request-changes form and the mei-friend link row use the app's compact control and button.
+- The wizard marks its steps with the numbered disc of the task pages.
+- Errors in the wizard, the drafts list, the setup preview and the encoding alignment show as notice lines.
+- The wizard's first step has a 21px heading like the other steps.
+- The buttons in the top bar have the size of the other buttons.
+- The under-construction dialog and the branch dialog have a 14px radius.
+- The buttons in the side panel's head and under a task have the size of the other buttons.
+- The chevron of a piece row in the volunteer view is in the faint ink like the other row chevrons.
+- The file drop overlay and the group bar of the pieces step have a 14px radius.
+- The wizard's pane tabs sit beside the step heading at the width of their labels.
+
+## 2026-11-16
+
+- Styles that were written in several components exist once as shared classes, tokens and components.
+- The score preview draws the selected measure and a flagged measure in the app's blue and red.
+- The progress segments of the volunteer view no longer carry the outline and padding of the segmented control.
+- A new campaign repository gets the text of the licence chosen in the wizard as its LICENSE.
+- A IIIF canvas the source does not deliver no longer fails the upload step: the pages step marks the page and offers Try again.
+- The wizard's rail lists the other setups by their title under the line "Resume another setup".
+- A drag with Shift over the pages of the wizard's pages step keeps or leaves out every page from the first to the last passed.
+- The measure and layout correction takes its pages, its progress display and its network work from the page that hosts it.
+- The score setup takes its score, its progress display and its recognition from the page that hosts it.
+- The dev server shows the score viewer, the encoding alignment, the measure correction and the score setup on fixture data under `/units`, and `units` is a reserved campaign name.
+- The measure correction and the score setup are each assembled by one module that their task page and their development page share.
+
+## 2026-11-13
+
+- The score viewer takes the score's text and its page image addresses from a loading component, and the encoding alignment is split into a state module and components.
+
 ## 2026-11-11
 
+- The wizard's preparation step groups the optical music recognition options in one box that credits Musibot, the Prague Music Computing Group and OmniOMR with both logos.
+- The website has an Acknowledgments section for Musibot above the funding section, and the small headings above the section headings are removed.
 - The broker takes its port from the instance env file of the checked-out branch.
 - The dev server's broker proxy reads the same port, and running `app.py` directly is removed.
+- The score check and the score setup's staff list show the staves of a grand staff in one box with a brace.
+- The measure correction, the campaign page, the score setup, the setup wizard's frame and the campaign list are split into components and modules by concern.
+- The message for a submission the campaign's workflow did not run no longer names a number of files.
+- The commands, the GitHub client and the broker are split into modules by concern, and the coordinator's decisions are in unit-tested modules.
+
+## 2026-11-10
+
+- A submission rejected for a fault in the campaign's own score or files is recorded as a failed join, not as an invalid encoding.
+- A campaign whose config.yaml has no automation block fails its run with a message instead of ending green.
+- A fork with commits of its own gives a message saying to discard them with Sync fork on GitHub.
+- A lasting failure of the campaign automation fails at once with its own message instead of after ten attempts.
+- A failed permission lookup no longer rejects an owner's operation as not permitted.
+- A preview that failed to load shows Preview failed with Try again on the campaign page.
+- Need attention on the campaign page counts tasks instead of their comments.
+- With Claimable on, the piece list's All pieces count counts only claimable tasks.
+- A campaign list link filtered to Yours shows all campaigns when logged out.
+- The progress and rejection overlays take keyboard focus, keep it inside and hand it back when closed.
+- A reply posted in the score view no longer carries the selected measure.
+- The plan editor says a task is locked only when someone holds it.
+- The score setup's Submit button reads Checking the score until the submission starts.
+- A layout detection that fails part way offers Try again and reuses the pages already detected.
+- Page images with a sideways or upside-down orientation are committed upright.
+- French instrument labels such as Clarinettes en Si♭ set the staff's transposition.
+- CSV tables saved with a byte order mark are read.
+- Pushes and pull requests run the checks, the formatting and the tests of the app and the broker on GitHub.
+- The encoding alignment has a Staves step for choosing which file staff fills each score staff, and their order on pieces without staff boxes.
+- The encoding alignment can remove a measure from the uploaded file and add an empty one at any point.
+- Cross-staff notes, marks and staff groups of an uploaded encoding follow the staves they are placed on.
+- The measure correction and the score preview open with one page per row.
+- The instruments step, the pages step, the score setup and the score check label a scan as Page N · Facsimile.
+- A task whose submission is being processed no longer carries the next-task badge.
+- Compressed MusicXML files can be uploaded as an existing encoding.
+- The README, the broker README and the broker's example settings describe the current app.
+- A submission opened after its claim ran out is rejected even while an earlier one by the same person is open.
+- Expired work that cannot be kept no longer stops the campaign's other operations.
+- A pull request decided in the meantime is not closed as not processed.
+- A fault in the campaign's own score is recorded as a failed join, not as an invalid encoding.
+- GitHub's rate limit on the broker's write check is reported as GitHub's.
+- A verdict written under another automation contract shows as a rejection, not as a failed run.
+- A correction that drops a page keeps the tasks that depended on that page's task.
+- A repeated pre-task submission with other content is refused while the first is open.
+- A setup whose image store cannot be opened stops the resume instead of losing its images.
+- A whole-file submission that cannot be joined no longer names a page.
+- A picked-up corner can be put down inside its own box, in the pieces step and the measure correction.
+- The pieces step shows a region's delete button above its handles.
+- The align page no longer has a separate error card for a failed alignment.
+- The side panel's header buttons have the colour of the panel's other buttons.
+- The score setup's source view zooms in the same steps and shows the same fit icon as the other viewers.
+- The instruments step edits groups with the score setup's group fields, including the brace or bracket.
+- The score preview steps the selected measure with A and D, and every selection block is built from one component.
+- The next, just completed and just submitted badges, the count pills and the board's chips share one look.
+- A name that is reserved, blocked or being set up shows as a card like the campaign page's other states.
+- An address that can't be a campaign name says so instead of Page not found.
+- A one-character name counts as an invalid campaign name, as in the registry.
+- The wizard's piece regions get the zones page's eight resize handles and its Draw and Select several toggles.
+- Every inline confirmation is one component, and Discard setup asks and behaves the same in the wizard and the drafts list.
+- The wizard's pane divider moves with the arrow keys, like the score setup's.
+- The owner board's empty text says why no task is open, and the wizard's piece buttons are standard buttons.
+- Every link to a task, its score check or its review comes from one set of route helpers.
+
+## 2026-11-09
+
+- A measure or layout correction leaves each remaining page with its own task id.
+- The plan editor keeps a task whose encoding was accepted, even after a failed review.
+- The review page and the pre-task editors pick up other people's changes to the campaign while open.
+- Accepted whole-file and pre-task submissions keep the campaign's score header.
+- Table reads without the batch query read every file at the same head commit.
+- Opening a claimed task in mei-friend starts from the score as it stands after the claim.
+- The broker follows GitHub's redirect for a renamed campaign repository instead of passing it to the browser.
+- The campaign list shows only repositories the registry holds under their configured name.
+- The task branch is looked up in the repository the claim came from, not by current push access.
+- Score headers record each contributor's GitHub account id with the login.
+- The recorded change message is the newest commit the volunteer wrote, not one of the app's.
+- Your open work on the campaign list drops expired claims and updates its times every minute.
+- A background submission is followed until it is decided, once a minute after the first 70 minutes.
+- Verdict comments carry the automation's contract number, and the app reports a different one as an error.
+- The campaign workflow runs pull requests of up to 50 files and the coordinator action checks the entry point.
+- A repeated pre-task submission follows the one already open from another tab instead of opening a second.
+- A campaign setup open in two tabs stops saving in the tab that did not save last.
+- A batch table read with a GraphQL field error fails instead of reporting files as missing.
+- A rejection of an expired claim says the claim was released and its work kept.
+- Each phase of the scheduled run runs even when an earlier one failed.
+- Campaign pull requests older than seven days are closed with a comment saying they were not processed.
+- A pull request the workflow skipped is closed with a comment naming the requirements.
+- An unconfirmed claim no longer starts the editor's after-claim step.
+- The progress overlay shows a pending or partial result as a warning instead of Finished.
+- A plan save or cleanup whose history row could not be written reports a partial result.
+- Reading instrument names reports the pages whose images could not be read.
+- A return from mei-friend for a removed task or with an unknown status is shown.
+- The IIIF relay passes a source's error status on instead of answering 415.
+- Broker and registry error texts reach the messages the app shows.
+- The OMR relay's own refusals are marked as the broker's.
+- A failed staff recognition run names its reason.
+- A network error while reading the GitHub user at login ends as a login error.
+- The campaign list says when GitHub's search did not finish.
+- OMR page checks that could not be read are shown on the task.
+- A name that could not be given back on discard is reported.
+- Page images the browser's storage cannot read stop the resume instead of being dropped.
+- An unreadable alignment record stops the align page instead of starting without links.
+- Facsimile images that fail to load show an error in the score preview and the crop view.
+- Page images whose size cannot be read are reported in the pieces step.
+- The setup preview's render error is shown as an error.
+- Only a locator of the form surface-N counts as a page task, everywhere.
+- Piece fields in config.yaml are read the same way, quoted or not, by the board, the app and the coordinator.
+- A failed relay request is attributed to the broker unless the service it reached is named as the source.
+- Browser storage is read and written through one module, so blocked site data no longer breaks a command.
+- The browser databases are opened by one helper that gives up after two seconds.
+- MEI and record attributes are read by one reader that takes exact names, either quote and spaced equals signs.
+- The campaign page takes the title and composer from the title statement, as the metadata form does.
+- Pre-task names, routes, stages and instructions come from one table, with the same wording on the card and in the task box.
+- The next-task badge takes the purple of its stage.
+- Relative times come from one helper and say nothing for an unreadable time.
+- The dev scripts encode file paths and quote CSV like the app.
+- Claim and continue buttons take their label, tooltip, target and colour from one function everywhere.
+- A held encoding says Continue in mei-friend, and a held score-check task continues in the score check from Your open work too.
+- The score check's own claim button is encoding blue.
+- The score check and the score setup share their key, time signature and staff transposition fields.
+- The zones page, the score preview and the wizard's page views share one viewer toolbar.
+- On a phone the step bar fits the screen and names only the active step.
+
+## 2026-11-06
+
+- The setup wizard continues only with page images or an uploaded encoding.
+- The reason a wizard step cannot continue wraps instead of being cut off.
+- The publishing acknowledgement sits beside the upload step's buttons again.
+- Failed layout detection and staff recognition offer a Try again button.
+- Results, errors and page notices share one notice line with icon, headline and button.
+- Actions shown as underlined link text are buttons now.
+- A score-setup review can be approved again.
+- Uploaded encodings keep clefs, keys, meter and braces written as child elements.
+- The score setup no longer adds, removes or moves staves in a score that holds notation.
+- An uploaded encoding's own system breaks no longer push its measures out of place.
+- The score viewer and the alignment editor tell apart measures of equal number in different movements.
+- An uploaded encoding's braced staves go to the braced staves of a piece that names its instruments.
+- A short piece's uploaded encoding with one or two extra measures can still be submitted.
+- A partly encoded upload no longer puts its final barline in the middle of the score.
+- The campaign copy script copies a piece's uploaded encoding.
+- A piece's last page keeps the measures of a movement that starts on it.
+- A piece marked as covering no regions on purpose is left out of the new campaign.
+- Show measure in a comment works on the alignment page and is gone from the score check.
+- A score check in review opens the review view.
+- A failed or rejected mei-friend submission no longer shows as just completed.
+- Comment and change-request text comes back when its submission is rejected.
+- A failed logout keeps the session and says so.
+- Work kept from an expired claim is replaced only once its new copy exists, and a failure to keep it is retried.
+- Following a submission survives a failed read of its run or its pull request.
+- An earlier pull request's run for the same commit is no longer taken for a new submission's.
+- A submission whose run failed is followed on until the scheduled run decides it.
+- A submission still shown as being processed disappears once the tables record its decision.
+- A comment or resolution still being processed after the wait says so with its link.
+- A GitHub error during the broker's campaign check no longer shows as a refused write.
+- Creating a campaign stops with an error when the measure detector fails on a page twice.
+- Leaving a pre-task editor waits for its draft to be saved and stays on a failed save.
+- Failed refreshes on the campaign list show in the refresh notice.
+- An accepted submission whose record is read late no longer shows as rejected.
+- The app checks a submitted encoding as the automation assembles it, opening and header included.
+
+## 2026-11-03
+
+- Operations start their pull request at the head their tables were read at.
+- Saving the plan is refused when the plan changed while the editor was open.
+- An operation whose run lost every commit to other runs is closed as not recorded.
+- A claim stays while its holder's submission, opened before it ran out, is open.
+- Work of an expired claim is kept when two runs drop the claim at once.
+- The cleanup run completes reviews whose passes reach a lowered threshold.
+- A late background verdict no longer deletes the branch of a newer claim.
+- Draft saves from two tabs no longer overwrite each other.
+- A second submission of the same task follows the one already open.
+- A push during an encoding's decision leaves it to the run for that push.
+- A comment resolved or a task claimed from another tab shows as done.
+- A cleanup run replaced by a scheduled one shows as pending.
+- Finishing one setup from two tabs commits the campaign once.
+- The setup's staff list and the plan editor share one reorder control, and the task pages share their panel tab and footer rules.
+- Approve waits while a change request is being written, and the plan editor asks before dropping unsaved edits.
+- The campaign page and list keep only their latest reads, and page drafts no longer use the score preview's toolkit.
+- Pre-task pages undo instrument names, approve a setup only after both steps were opened and tint comments in review.
+- The pre-task editors ask before the tab closes while a draft is not yet saved.
+- OMR runs are followed until they settle, stop when their page is left and retry relay refusals like image downloads.
+- Piece previews reload when the score changes, and the recognition record keeps why a staff failed.
+- Requests recover from lost responses, stale forks and server errors, and logging out forgets cached reads.
+- Polling no longer drops the refresh when a tab is shown again.
+- Setup drafts are kept per account, survive leaving the page and no longer return from another tab.
+- Pieces follow their pages when other pages are chosen and are set up again after a new upload.
+- The name step reports reserved names, and a run-out reservation is renewed before the repository is created.
+- Creating a campaign is more robust, and a registered setup can only be continued, not discarded.
+- A failed login check is retried, and a broker 401 marks the login as expired.
+- Login and logout reload the other tabs, keeping unsent text, and two-tab logins return to their own page.
+- The broker and registry fix several session, reservation and relay edge cases and run one worker.
+- Pending submissions are followed until decided, survive a reload and hold their task's controls.
+- Submission outcomes are read from the campaign history, and failed openings show as failed.
+- The app offers a claim only where the campaign automation would grant it.
+- The coordinator processes every submission once and treats reaped or unreadable claims as expired.
+- Kept work, task ids and review cells follow the campaign history.
+- Task views open fresh on another task or campaign, and links open the task on the board.
+- The zones page and the setup's Pieces step share one box editor.
+- The Pieces step keeps the piece name and Continue's reason in place on a phone.
+
+## 2026-11-02
+
+- State from another task, campaign or account no longer carries over into the open view.
+- Esc or leaving the window cancels a box drag on the zones page.
+- The setup shows which pages it keeps and whether they are stored.
+- The scheduled run also deletes leftover comment-resolve branches.
+- Verovio is updated to 6.4.
+
+## 2026-10-29
+
+- The setup rail's footer links are left-aligned in a smaller size, with long campaign names shortened.
+- The Drafts list's Resume link matches the size of its line.
+- The "Parts are instruments" option of the instrument naming is removed.
+- Logged in, the campaign list reads all campaigns' tables in one GraphQL query.
+- The broker proxy relays GraphQL queries but no mutations.
+- Simultaneous reads of the same GitHub URL share one request.
+- Logged in, the campaign, task and review pages read the tables in one GraphQL query.
+- A page that fails the machine check only once joined into the score is rejected as a platform error.
+- The scheduled run deletes operation branches left without a pull request.
+- An accepted layout, measure correction or score setup deletes its task branch.
+- A layout, measure correction or score setup can be submitted without changes.
+- Scripts to copy a campaign with another preparation and to compare the two campaigns page by page.
+- The score setup of an `omr` piece fills in staves, clefs, signatures and labels from the recognition again.
+- An uploaded encoding can be aligned with a piece's corrected measures and merged into its score.
+- A facsimile piece can start from an uploaded encoding, which is committed next to its score.
+- A piece that starts from an uploaded encoding gets an encoding alignment task before its score setup.
+- The encoding alignment task has its own editor for checking and fixing where the file's measures go.
+- Score setup keeps the measures of a score that already holds notation.
+- With uploaded encodings, the preparation step asks what goes where a measure is empty or missing in the file.
+
+## 2026-10-28
+
+- The task panel shows a claim holder's rejected submission after a reload.
+- Page drafts made in parallel no longer share xml:ids, so the second accepted page passes the check.
+- Page drafts keep the transcriptions of staff boxes moved in the layout correction.
+- Accepting the first page task keeps the xml:ids of the opening score definition.
+- The next-task card of an OMR page no longer shows the score's staff count.
+- An instrument's parts can be instruments of their own, such as Violoncello and Kontrabass sharing a staff.
+- Buttons, links, chips, counts, progress bars, spinners, errors and loading states have one look across the app.
+- Task states and button wording are the same on every screen.
+- Remove buttons show a trash icon, and the close icon only closes.
+- Zoom controls and view switches work the same in every view.
+- Measure-zone buttons show an eye, and Escape clears a measure selection.
+- The wizard's region editor gains undo and the zone editor's Draw button.
+- The plan editor reorders tasks by a grip, also by click and arrow keys.
+- The wizard shows why Continue is disabled and confirms removing a piece in place.
+- Generated scores no longer get the subordinate title "electronic transcription".
+
+## 2026-10-27
+
+- The instruments step no longer breaks when one instrument looks like a part of several others.
+- An instrument's parts keep the order typed, numbered parts in numeric order.
+- Editing from a layout review continues at the step in view, the instruments step at the first system.
+- A staff of the other systems can carry all the instrument's parts, and gets them when no part is printed.
+- Score staves are labelled with the instrument's name and a single part; shared parts show only as layers.
+- An instrument gets only as many score staves as it prints at once, each part in its own layer, with staves hidden per system where not printed.
+- Emptying the parts of an instrument's only first-system staff takes its parts away.
+- On the dev server, a campaign created on a branch opens with a dialog giving the command that points its workflow at the branch.
+- A submission's processing state shows as a pill wherever it appears.
+- The next-task card shows the task's change requests as a pill.
+- A review task's instruction names the page and piece to compare with the scan.
+- Approve and Request changes are offered only in the task's review view, no longer in the side panel.
+
+## 2026-10-23
+
+- The instruments are named in the first system and chosen from them in the other systems, switched by tabs.
+- Grand staves can carry parts, such as Harfe 1 and Harfe 2.
+- The instruments step shows braces, brackets and groups beside each system, and the whole pages on request.
+- Instruments named twice or beyond the first system's staves are flagged and can be merged into parts.
+- The instruments step explains itself in the side panel and help, lists the confirmed instruments, and shows a reviewer the names as text.
+- A layout review can be approved once every step has been opened.
+- On the dev server, a campaign whose workflow still runs from main shows the command that points it at its branch.
+- Page drafts of named instruments place each staff by its instrument and write rests or spaces for the staves a system leaves out.
+- A page task whose page brings a new instrument, other staves or a clef, key or meter change is marked Check.
+- The first page task of named instruments opens a score check of every staff's clef, key and transposition before its draft.
+- The coordinator accepts the clefs, keys, meter and transpositions the first page task checked.
 
 ## 2026-10-22
 
+- The score definition of named instruments takes its clefs, key and meter from the transcription.
+- A script points a test campaign's automation at a branch, and the dev server creates campaigns on the checked-out branch.
+- The instruments step transcribes the staves in the background and submits the transcription with the layout.
+- The campaign workflow accepts pull requests of up to four files.
+- The instruments step can switch from the name fields to the full pages.
+- The instruments step shows each system's opening only as large as its name fields need.
 - Node is pinned to the 22.23.4 security release, locally and in the coordinator action.
 
 ## 2026-10-21
 
+- The measure correction of an OMR piece with named instruments has a fourth step that confirms the first page's instruments with their parts and groups, then assigns them on the other pages.
+- Score definitions keep short staff names and the players of a shared staff.
+- The instrument names are prefilled from the names printed in front of the staves and from the systems before them, also after each name entered.
 - The wizard offers OMR with instruments named during measure correction, which plans no score setup task and makes later pages wait for the first.
 - Score definitions keep the xml:ids of their staves and staff groups.
 - The corrected layout can hold the named instruments and the score staff of each staff box.

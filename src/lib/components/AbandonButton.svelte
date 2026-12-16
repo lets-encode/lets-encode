@@ -5,13 +5,18 @@
   confirming button is the danger outline; a review claim (`review`) has none.
 -->
 <script lang="ts">
+  import ConfirmInline from "./ConfirmInline.svelte";
+
   let {
     disabled = false,
     review = false,
+    small = false,
     onabandon,
   }: {
     disabled?: boolean;
     review?: boolean;
+    /** The button and its confirmation as small buttons. */
+    small?: boolean;
     onabandon: () => void;
   } = $props();
 
@@ -19,30 +24,25 @@
 </script>
 
 {#if asking}
-  <span class="ask">
-    <span class="q"
-      >{review
-        ? "Give back this review?"
-        : "Give back this task? All your changes will be deleted."}</span
-    >
-    <button
-      type="button"
-      class="btn {review ? 'btn-soft' : 'btn-danger'}"
-      {disabled}
-      onclick={() => {
-        asking = false;
-        onabandon();
-      }}
-      >{review ? "Give back task" : "Give back task and delete changes"}</button
-    >
-    <button type="button" class="btn" onclick={() => (asking = false)}
-      >{review ? "Keep reviewing" : "Keep working"}</button
-    >
-  </span>
+  <ConfirmInline
+    question={review
+      ? "Give back this review?"
+      : "Give back this task? All your changes will be deleted."}
+    confirm={review ? "Give back task" : "Give back task and delete changes"}
+    soft={review}
+    {small}
+    {disabled}
+    onconfirm={() => {
+      asking = false;
+      onabandon();
+    }}
+    oncancel={() => (asking = false)}
+  />
 {:else}
   <button
     type="button"
-    class="btn btn-soft"
+    class="btn"
+    class:btn-small={small}
     {disabled}
     onclick={() => (asking = true)}
     title={review
@@ -51,16 +51,3 @@
     >Give back task</button
   >
 {/if}
-
-<style>
-  .ask {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .q {
-    font-size: 13px;
-    color: var(--ink-soft);
-  }
-</style>

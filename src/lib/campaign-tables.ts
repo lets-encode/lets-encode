@@ -3,12 +3,14 @@
 // subtask_id addresses the whole task (the unit of encoding), a row with a
 // subtask_id addresses one validation portion. Pure functions: CSV text in,
 // plain objects out (and back) — plus the scalar readers for config.yaml and
-// the id → login resolution both the console and the stats layer use. No
+// the id → login resolution both the campaign page and the stats layer use. No
 // GitHub client of its own, no filesystem.
 //
 // Table layouts are defined in DESIGN.md §5. The five base state columns are
 // fixed; everything after them is a validation cell (validate_status_1…n), so
 // `required_validations` is just their count.
+
+import type { MeasureAnchor } from "./editor-units.ts";
 
 /** A task-definition row from task.csv. */
 export interface TaskRow {
@@ -38,7 +40,7 @@ export interface LockRow {
 
 /**
  * An append-only history row from history.csv. `command`, `version` and
- * `input` record the console command behind the event, when there was one: the
+ * `input` record the app command behind the event, when there was one: the
  * command's id, its version, and its input as JSON. They stay empty for events
  * that arrived without a command envelope (hand-opened PRs, scheduled reaps).
  * `pr` is the number of the pull request the row decides, empty for events
@@ -185,6 +187,7 @@ export const csvRow = (fields: unknown[]): string =>
 
 /** Parse CSV text into an array of rows (each an array of string fields). */
 export function parseCsv(text: string): string[][] {
+  if (text.startsWith("\uFEFF")) text = text.slice(1);
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -361,9 +364,12 @@ export function findRow<T extends { task_id: string; subtask_id: string }>(
   return rows.find((r) => r.task_id === task_id && r.subtask_id === subtask_id);
 }
 
-/** True if a validate_status cell holds a final outcome (pass/fail) rather than being open. */
-export function isFinalValidation(cell: string): boolean {
-  return /^(pass|fail)\|[^|]+\|[^|]+$/.test(cell);
+/**
+ * True if a validate_status cell holds a pass verdict (`pass|<uid>|<ts>`).
+ * A fail verdict is no cell value: it resets the task's cells.
+ */
+export function isPassVerdict(cell: string): boolean {
+  return /^pass\|[^|]+\|[^|]+$/.test(cell);
 }
 
 /**
@@ -386,7 +392,7 @@ export function configString(yaml: string | null, key: string): string {
   return value.replace(/\s+#.*$/, "").trim();
 }
 
-/** A piece of the campaign as the console addresses it: its score and its name. */
+/** A piece of the campaign as the app addresses it: its score and its name. */
 export interface PieceRef {
   id: string;
   /** Repo path of the piece's MEI — the `fragment` its tasks address. */
@@ -397,16 +403,22 @@ export interface PieceRef {
   preparation?: string;
 }
 
+/** The text of each piece entry in config.yaml, in config order: the
+    indented lines under `pieces:`, split on their entries. */
+export function configPieceEntries(yaml: string | null): string[] {
+  const block =
+    /^pieces:[^\S\n]*\n((?:[ \t].*\n?)*)/m.exec(yaml ?? "")?.[1] ?? "";
+  return block.split(/^ {2}- /m).slice(1);
+}
+
 /**
  * The pieces from config.yaml, in config order, read the same way as
  * configString: the indented lines under `pieces:`, split on their entries.
  * Entries without a path are skipped, having no score to address.
  */
 export function configPieces(yaml: string | null): PieceRef[] {
-  const block =
-    /^pieces:[^\S\n]*\n((?:[ \t].*\n?)*)/m.exec(yaml ?? "")?.[1] ?? "";
   const pieces: PieceRef[] = [];
-  for (const entry of block.split(/^ {2}- /m).slice(1)) {
+  for (const entry of configPieceEntries(yaml)) {
     const path = configString(entry, "path");
     // The only `title:` in an entry is its header's.
     if (path) {
@@ -437,6 +449,22 @@ export interface PageRegion {
  * the score page showing `source.images[n - 1]`. A page without regions gets
  * an empty list, as do all pages of a piece without regions.
  */
+/** A zone of a piece entry in config.yaml, as written: its source page
+    (1-based, of `source.images`) and its box. */
+export interface ConfigZone extends PageRegion {
+  surface: number;
+}
+
+/** The zones of one piece entry (configPieceEntries), in written order. */
+export function configEntryZones(entry: string): ConfigZone[] {
+  const zone =
+    /\{\s*surface:\s*(\d+),\s*ulx:\s*(-?\d+),\s*uly:\s*(-?\d+),\s*lrx:\s*(-?\d+),\s*lry:\s*(-?\d+)\s*\}/g;
+  return [...entry.matchAll(zone)].map((m) => {
+    const [surface, ulx, uly, lrx, lry] = m.slice(1).map(Number);
+    return { surface, ulx, uly, lrx, lry };
+  });
+}
+
 export function configPieceRegions(
   yaml: string | null,
   path: string,
@@ -450,19 +478,13 @@ export function configPieceRegions(
     .split("\n")
     .filter(Boolean)
     .map((line) => configString(line.replace(/^\s*- /, "v: "), "v"));
-  const block = /^pieces:[^\S\n]*\n((?:[ \t].*\n?)*)/m.exec(text)?.[1] ?? "";
-  const entry = block
-    .split(/^ {2}- /m)
-    .slice(1)
-    .find((e) => configString(e, "path") === path);
+  const entry = configPieceEntries(text).find(
+    (e) => configString(e, "path") === path,
+  );
   const regions = pageImages.map((): PageRegion[] => []);
-  const zone =
-    /\{\s*surface:\s*(\d+),\s*ulx:\s*(-?\d+),\s*uly:\s*(-?\d+),\s*lrx:\s*(-?\d+),\s*lry:\s*(-?\d+)\s*\}/g;
-  for (const m of (entry ?? "").matchAll(zone)) {
-    const page = pageImages.indexOf(images[Number(m[1]) - 1] ?? null);
-    if (page < 0) continue;
-    const [ulx, uly, lrx, lry] = m.slice(2).map(Number);
-    regions[page].push({ ulx, uly, lrx, lry });
+  for (const { surface, ...box } of configEntryZones(entry ?? "")) {
+    const page = pageImages.indexOf(images[surface - 1] ?? null);
+    if (page >= 0) regions[page].push(box);
   }
   return regions;
 }
@@ -515,13 +537,6 @@ export function clipTitle(title: string, max = TITLE_MAX): string {
 
 /** The colour zone (1–8) of the piece at `index` in config order. */
 export const pieceZone = (index: number): number => (index % 8) + 1;
-
-/** A measure range on a score page, as a comment anchors it. */
-export interface MeasureAnchor {
-  page: number;
-  m1: number;
-  m2: number;
-}
 
 /** A comment's anchor; an unreadable measure number reads as 0. */
 export function commentAnchor(c: CommentRow): MeasureAnchor {
@@ -591,7 +606,7 @@ export async function resolveLogins(
   for (const c of d.comments) if (c.author_id) ids.add(c.author_id);
   for (const r of d.rows) {
     for (const cell of Object.values(r)) {
-      if (/^(pass|fail)\|/.test(cell)) ids.add(cell.split("|")[1]);
+      if (isPassVerdict(cell)) ids.add(cell.split("|")[1]);
     }
   }
   const logins: Record<string, string> = {};

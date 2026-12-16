@@ -6,7 +6,23 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
+  import { modal } from "$lib/components/LoadingOverlay.svelte";
+  import { auth, forge } from "$lib/auth.svelte.ts";
+  import { commandContext, viewerId } from "$lib/command-runner.svelte.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
+
+  // Submissions this tab was following before a reload are followed again
+  // once the session is known.
+  $effect(() => {
+    const f = auth.status === "authenticated" ? forge() : null;
+    if (f)
+      pendingVerdicts.resume(viewerId(), (target) => commandContext(f, target));
+  });
+
+  // A failure: the run failed or the PR never opened, so no verdict was
+  // reached.
+  const failed = (e: { runFailed: boolean; prNumber: number }) =>
+    e.runFailed || !e.prNumber;
 
   // The verdict comments open with their own ✅/❌; the card carries a state
   // mark, so the duplicate symbol is dropped from the text.
@@ -18,15 +34,20 @@
 </script>
 
 {#if rejected.length}
-  <div class="overlay" role="alert">
+  <dialog
+    class="overlay"
+    role="alertdialog"
+    aria-labelledby="pending-verdicts-title"
+    {@attach modal}
+  >
     <div class="overlay-card">
       <div class="fail-mark" aria-hidden="true">
-        <Icon name="close" size={22} />
+        <Icon name="warning" size={22} />
       </div>
-      <p class="overlay-title">
+      <p class="overlay-title failed" id="pending-verdicts-title">
         {rejected.every((e) => e.runFailed)
           ? "Run failed"
-          : rejected.some((e) => e.runFailed)
+          : rejected.some(failed)
             ? "Failed"
             : "Rejected"}
       </p>
@@ -43,24 +64,21 @@
           </p>
         </div>
       {/each}
+      <!-- showModal() focuses the dialog's autofocus element. -->
+      <!-- svelte-ignore a11y_autofocus -->
       <button
         type="button"
         class="btn btn-primary"
+        autofocus
         onclick={() => rejected.forEach((e) => pendingVerdicts.dismiss(e.id))}
       >
         Continue
       </button>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
-  .overlay-title {
-    margin: 0;
-    color: var(--danger);
-    font-weight: 600;
-    font-size: 14px;
-  }
   .failure {
     align-self: stretch;
     padding: 10px 12px;
@@ -72,12 +90,12 @@
   .failure-label {
     margin: 0 0 2px;
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: 13.5px;
   }
   .failure-message {
     margin: 0;
     color: var(--danger);
-    font-size: 0.85rem;
+    font-size: 13.5px;
     overflow-wrap: anywhere;
   }
 </style>

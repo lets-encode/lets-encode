@@ -10,17 +10,27 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import { goto } from "$app/navigation";
+  import { onDestroy } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
+  import DiscardSetupConfirm from "$lib/components/DiscardSetupConfirm.svelte";
+  import Notice, { splitMessage } from "$lib/components/Notice.svelte";
   import {
-    discardDraft,
     readDraft,
     resumableDrafts,
     type WizardDraft,
   } from "$lib/wizard-draft.ts";
-  import { releaseClaim } from "$lib/campaign-resolve.ts";
-  import { WIZARD_STEPS, resumeDraft, stepIndex } from "$lib/wizard.svelte.ts";
+  import {
+    WIZARD_STEPS,
+    discardSetup,
+    discardedRelease,
+    registeredNote,
+    resumeDraft,
+    stepIndex,
+  } from "$lib/wizard.svelte.ts";
 
   let drafts = $state<WizardDraft[]>([]);
+  // The note on a name not given back is shown on this visit only.
+  onDestroy(() => (discardedRelease.note = null));
   let busy = $state<string | null>(null);
   let confirming = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -43,12 +53,12 @@
     confirming = null;
     busy = draft.handle;
     try {
-      await resumeDraft(draft.handle);
+      await resumeDraft(draft.owner, draft.handle);
       await goto("/new");
     } catch (err) {
       // A row whose record is gone — finished or discarded in another tab —
       // has nothing left to continue.
-      if (!readDraft(draft.handle))
+      if (!readDraft(draft.owner, draft.handle))
         drafts = drafts.filter((d) => d.handle !== draft.handle);
       console.error("Continuing a setup failed:", (err as Error).message);
       error = `Could not continue “${draft.handle}”: ${(err as Error).message}`;
@@ -57,18 +67,15 @@
   }
 
   async function discard(draft: WizardDraft) {
-    discardDraft(draft.handle);
     drafts = drafts.filter((d) => d.handle !== draft.handle);
     confirming = null;
-    // Give the name back, so it is free again straight away instead of staying
-    // reserved until the reservation runs out on its own.
-    if (draft.claim) await releaseClaim(draft.claim.name, draft.claim.token);
+    await discardSetup(draft.owner, draft.handle, draft.claim);
   }
 </script>
 
 {#if drafts.length}
   <section class="drafts">
-    <span class="dlabel">Drafts</span>
+    <span class="grouplabel">Drafts</span>
     {#each drafts as draft (draft.handle)}
       <div class="drow">
         <span class="dline">
@@ -77,7 +84,7 @@
         </span>
         <button
           type="button"
-          class="linkish"
+          class="btn btn-small"
           onclick={() => continueSetup(draft)}
           disabled={busy !== null}
         >
@@ -90,46 +97,36 @@
         </button>
         <span class="spacer"></span>
         {#if confirming === draft.handle}
-          {#if draft.repo}
-            <span class="dnote">
-              Discarding frees the name but leaves the repository
-              <a href={draft.repo.html_url} target="_blank" rel="noreferrer"
-                >{draft.repo.full_name}</a
-              > — delete it yourself if you don't want it.
-            </span>
-          {/if}
-          <button
-            type="button"
-            class="linkish"
-            onclick={() => (confirming = null)}
-          >
-            Keep it
-          </button>
-          <button
-            type="button"
-            class="linkish danger"
-            onclick={() => discard(draft)}
-            disabled={busy !== null}
-          >
-            Discard for good
-          </button>
+          <span class="dnote">
+            <DiscardSetupConfirm
+              repo={draft.repo}
+              onconfirm={() => discard(draft)}
+              oncancel={() => (confirming = null)}
+              disabled={busy !== null}
+            />
+          </span>
         {:else}
           <button
             type="button"
-            class="linkish quiet"
+            class="btn btn-icon btn-small btn-danger"
             onclick={() => (confirming = draft.handle)}
-            disabled={busy !== null}
+            disabled={busy !== null || draft.claim?.registered}
+            aria-label="Discard this setup"
+            title={draft.claim?.registered
+              ? registeredNote(draft.claim.name)
+              : "Discard this setup"}><Icon name="trash" /></button
           >
-            Discard
-          </button>
         {/if}
       </div>
     {/each}
 
     {#if error}
-      <p class="msg-error" role="alert">{error}</p>
+      <Notice tone="err" {...splitMessage(error)} />
     {/if}
   </section>
+{/if}
+{#if discardedRelease.note}
+  <p class="msg-warn" role="status">{discardedRelease.note}</p>
 {/if}
 
 <style>
@@ -149,13 +146,6 @@
     border-radius: 10px;
     min-width: 0;
   }
-  .dlabel {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink-faint);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-  }
   .dline {
     font-size: 13px;
     color: var(--ink-soft);
@@ -163,43 +153,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The repository note is a sentence the reader needs whole: it takes its
-     own line under the row. */
+  /* The question, with the repository note, is a sentence the reader needs
+     whole: it takes the row's full width, above its buttons. */
   .dnote {
-    order: 1;
     flex: 1 1 100%;
-    font-size: 12px;
-    color: var(--ink-soft);
-  }
-  .dnote a {
-    color: var(--link);
   }
   .spacer {
     flex: 1;
-  }
-  .linkish {
-    flex: none;
-    font: 600 12.5px var(--font);
-    color: var(--link);
-    background: none;
-    border: 0;
-    padding: 0;
-    cursor: pointer;
-  }
-  .linkish.quiet {
-    color: var(--ink-faint);
-    font-weight: 400;
-  }
-  .linkish.danger {
-    color: var(--danger);
-  }
-  @media (hover: hover) {
-    .linkish:hover:not(:disabled) {
-      text-decoration: underline;
-    }
-  }
-  .linkish:disabled {
-    opacity: 0.6;
-    cursor: default;
   }
 </style>

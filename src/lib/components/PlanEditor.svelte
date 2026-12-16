@@ -1,17 +1,25 @@
 <!--
-  The console's plan editor: task.csv as an editable table over the board's
+  The plan editor: task.csv as an editable table over the board's
   place. Only untouched tasks — unclaimed, unencoded, no verdicts — can be
   changed (dependency, score file, locator), added or removed; started tasks
   show greyed for context and can only be reordered. Saving hands the complete
-  new task table to the console, which runs the savePlan command.
+  new task table to the campaign page, which runs the savePlan command.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { HandleReorder } from "$lib/handle-reorder.svelte.ts";
+  import ConfirmInline from "./ConfirmInline.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { cardTitle } from "$lib/campaign-board.ts";
-  import { taskDescription, handle } from "$lib/campaign-graph.ts";
+  import {
+    taskDescription,
+    handle,
+    pageOfLocator,
+  } from "$lib/campaign-graph.ts";
   import type { Logins } from "$lib/campaign-graph.ts";
   import { nextTaskId, taskStarted } from "$lib/campaign-plan.ts";
   import type {
+    HistoryRow,
     LockRow,
     StateRow,
     TaskRow,
@@ -24,6 +32,7 @@
     rows,
     validationColumns,
     locks,
+    history,
     logins,
     pieceNames,
     busy,
@@ -34,10 +43,13 @@
     rows: StateRow[];
     validationColumns: string[];
     locks: LockRow[];
+    /** history.csv: a new task takes no id it names. */
+    history: HistoryRow[];
     logins: Logins;
     pieceNames: PieceNames;
     busy: boolean;
-    onsave: (tasks: TaskRow[]) => void;
+    /** The edited task table and the one the editor opened with. */
+    onsave: (tasks: TaskRow[], base: TaskRow[]) => void;
     oncancel: () => void;
   } = $props();
 
@@ -56,6 +68,19 @@
 
   // The draft: a deep copy of the task table, grouped, taken once on entry.
   let groups = $state<Group[]>(buildDraft());
+  // The task table the draft was taken from; the save is refused when the
+  // campaign's has changed since.
+  const base = untrack(() => taskDefs);
+  const flatRows = (gs: Group[]) => gs.flatMap((g) => [g.task, ...g.subs]);
+  const entered = JSON.stringify(flatRows(untrack(() => groups)));
+  const edited = $derived(JSON.stringify(flatRows(groups)) !== entered);
+  // Leaving with edits not saved asks first.
+  let askingDiscard = $state(false);
+  /** Leave the editor: at once without edits, else after the question. */
+  export function close() {
+    if (edited) askingDiscard = true;
+    else oncancel();
+  }
   function buildDraft(): Group[] {
     return taskDefs
       .filter((t) => t.subtask_id === "")
@@ -64,7 +89,7 @@
         subs: taskDefs
           .filter((s) => s.task_id === t.task_id && s.subtask_id !== "")
           .map((s) => ({ ...s })),
-        editable: !taskStarted(parsedState, locks, t.task_id),
+        editable: !taskStarted(parsedState, locks, history, t.task_id),
       }));
   }
 
@@ -72,33 +97,33 @@
     ...new Set(taskDefs.map((t) => t.fragment).filter(Boolean)),
   ]);
 
-  const statusOf = (task: string): { key: string; label: string } => {
+  /** A task's state, in the board's words. */
+  const statusOf = (task: string): string => {
     const row = rows.find((r) => r.task_id === task && r.subtask_id === "");
     const lock = locks.find(
       (l) => l.task_id === task && l.subtask_id === "" && l.kind === "encoding",
     );
-    if (row?.status === "completed") return { key: "done", label: "done" };
-    if (row?.status === "validation_required")
-      return { key: "validation", label: "review" };
-    if (lock) return { key: "encoding", label: "● encoding" };
-    return { key: "open", label: "○ open" };
+    if (row?.status === "completed") return "done";
+    if (row?.status === "validation_required") return "review";
+    if (lock) return "encoding";
+    return "open";
   };
+  /** Who holds the task's encoding lock; empty without one. */
   const workerOf = (task: string): string => {
     const lock = locks.find((l) => l.task_id === task && l.kind === "encoding");
-    const row = rows.find((r) => r.task_id === task && r.subtask_id === "");
-    return lock
-      ? handle(logins, lock.user_id)
-      : row?.encoder
-        ? handle(logins, row.encoder)
-        : "";
+    return lock ? handle(logins, lock.user_id) : "";
   };
   const titleOf = (g: Group) =>
     g.task.fragment
       ? cardTitle(g.task.fragment, g.task.locator, pieceNames)
       : g.task.task_id;
   const sizeOf = (g: Group): string => {
-    if (/^surface-\d+$/.test(g.task.locator)) return "1 page";
-    if (g.task.locator === "measure-zones" || g.task.locator === "omr-layout")
+    if (pageOfLocator(g.task.locator) !== null) return "1 page";
+    if (
+      g.task.locator === "measure-zones" ||
+      g.task.locator === "omr-layout" ||
+      g.task.locator === "encoding-align"
+    )
       return "all pages";
     if (g.task.locator === "score-setup") return "score definition";
     return "whole file";
@@ -115,7 +140,10 @@
 
   function addTask() {
     const flat = groups.flatMap((g) => [g.task, ...g.subs]);
-    const id = nextTaskId(flat);
+    const id = nextTaskId(flat, [
+      ...taskDefs.map((t) => t.task_id),
+      ...history.map((h) => h.task_id),
+    ]);
     const fragment = fragments[0] ?? "sources/score.mei";
     groups = [
       ...groups,
@@ -154,62 +182,94 @@
     }
   }
 
-  // Drag to reorder: the dragged group index rides in the drag state; rows
-  // swap as the pointer crosses them.
-  let dragging = $state<number | null>(null);
-  function dragOver(index: number, e: DragEvent) {
-    e.preventDefault();
-    if (dragging === null || dragging === index) return;
+  function moveTask(from: number, to: number) {
+    const n = groups.length;
+    if (from === to || from < 0 || from >= n || to < 0 || to >= n) return;
     const next = [...groups];
-    const [moved] = next.splice(dragging, 1);
-    next.splice(index, 0, moved);
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
     groups = next;
-    dragging = index;
   }
 
-  const save = () => onsave(groups.flatMap((g) => [g.task, ...g.subs]));
+  // Reordering by a task's handle (HandleReorder). A picked task is found
+  // again by its id, so removing or moving a task keeps the pick.
+  let rowList = $state<HTMLDivElement | null>(null);
+  const reorder = new HandleReorder({
+    rows: () => [...(rowList?.querySelectorAll<HTMLElement>(".prow") ?? [])],
+    scroller: () => rowList,
+    handle: (i) => rowList?.querySelectorAll<HTMLElement>(".grip")[i],
+    count: () => groups.length,
+    keyOf: (i) => groups[i].task.task_id,
+    move: moveTask,
+  });
+  const handleTitle = (i: number) =>
+    reorder.picked < 0
+      ? "Drag to move this task. Or click it, then click the task whose place it takes. The arrow keys move it up and down."
+      : reorder.picked === i
+        ? "Click again to leave this task where it is."
+        : `Click to move task ${groups[reorder.picked].task.task_id} here.`;
+
+  const save = () => onsave(flatRows(groups), base);
 </script>
 
 <div class="plan">
   <div class="phead">
-    <span class="plabel">Task plan · {groups.length}</span>
+    <span class="grouplabel"
+      >Task plan <span class="countpill">{groups.length}</span></span
+    >
     <span class="pmode">● Editing the plan</span>
     <span class="pnote">Changes only touch tasks nobody has worked on yet.</span
     >
     <span class="pspacer"></span>
+    {#if askingDiscard}
+      <ConfirmInline
+        question="Discard the changes to the plan?"
+        confirm="Discard changes"
+        onconfirm={oncancel}
+        oncancel={() => (askingDiscard = false)}
+      />
+    {:else}
+      <button type="button" class="btn" onclick={close} disabled={busy}
+        >Cancel</button
+      >
+    {/if}
     <button type="button" class="btn" onclick={addTask} disabled={busy}
-      >+ Add task</button
-    >
-    <button type="button" class="btn" onclick={oncancel} disabled={busy}
-      >Cancel</button
+      ><Icon name="plus" />Add task</button
     >
     <button type="button" class="btn btn-primary" onclick={save} disabled={busy}
       >Save the plan</button
     >
   </div>
-  <div class="prow phrow">
+  <div class="grouplabel prow phrow">
     <span></span><span>Task</span><span>Type</span><span>Size</span><span
       >Depends on</span
     ><span>Status</span><span></span>
   </div>
-  <div class="pbody">
+  <div class="pbody" bind:this={rowList}>
     {#each groups as g, i (g.task.task_id)}
       {@const status = statusOf(g.task.task_id)}
       <div
         class="prow"
         class:locked={!g.editable}
-        class:dragged={dragging === i}
+        class:dragged={reorder.dragging === i && reorder.picked < 0}
+        class:picked={reorder.picked === i}
         role="row"
         tabindex="-1"
-        draggable="true"
-        ondragstart={(e) => {
-          dragging = i;
-          e.dataTransfer?.setData("text/plain", g.task.task_id);
-        }}
-        ondragend={() => (dragging = null)}
-        ondragover={(e) => dragOver(i, e)}
       >
-        <span class="grip" title="Drag to reorder">⋮⋮</span>
+        <button
+          type="button"
+          class="grip"
+          class:target={reorder.picked >= 0 && reorder.picked !== i}
+          aria-label={`Task ${g.task.task_id}: move`}
+          aria-pressed={reorder.picked === i}
+          title={handleTitle(i)}
+          onpointerdown={(e) => reorder.down(i, e)}
+          onpointermove={(e) => reorder.pointerMove(e)}
+          onpointerup={() => reorder.up()}
+          onpointercancel={() => reorder.up()}
+          onclick={() => reorder.click(i)}
+          onkeydown={(e) => reorder.key(i, e)}><Icon name="grip" /></button
+        >
         <div class="pcell-task">
           {#if g.editable}
             <div class="ptitle">{titleOf(g)}</div>
@@ -241,9 +301,6 @@
           {:else}
             <div class="ptitle">
               {titleOf(g)}
-              {#if status.key === "encoding"}
-                <span class="pchip blue">claimed</span>
-              {/if}
             </div>
             <div class="psub muted">
               <span class="mono">{g.task.task_id}</span>
@@ -287,15 +344,16 @@
             >
           {/if}
         </div>
-        <span class="pstatus s-{status.key}">{status.label}</span>
+        <span class="chip pstatus">{status}</span>
         <span class="pact">
           {#if g.editable}
             <button
               type="button"
-              class="btn btn-icon"
+              class="btn btn-icon btn-small btn-danger"
               aria-label="Remove task"
+              title="Remove this task"
               onclick={() => removeTask(i)}
-              disabled={busy}><Icon name="close" /></button
+              disabled={busy}><Icon name="trash" /></button
             >
           {/if}
         </span>
@@ -330,13 +388,6 @@
     padding: 0 16px;
     gap: 10px;
   }
-  .plabel {
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ink-faint);
-  }
   .pmode {
     font-size: 11.5px;
     font-weight: 600;
@@ -366,11 +417,6 @@
     background: var(--bg-alt);
     border-bottom: 1px solid var(--line);
     padding: 8px 16px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ink-faint);
   }
   .pbody {
     flex: 1;
@@ -379,15 +425,12 @@
   .prow.locked {
     opacity: 0.65;
   }
-  .prow.dragged {
+  .prow.picked {
     background: var(--accent-tint-strong);
+    outline: 1.5px solid var(--accent);
   }
-  .grip {
-    color: var(--ink-faint);
-    font-size: 14px;
-    text-align: center;
-    cursor: grab;
-    user-select: none;
+  .prow .grip {
+    justify-self: center;
   }
   .ptitle {
     font-size: 13.5px;
@@ -402,10 +445,6 @@
   .psub.muted,
   .muted {
     font-size: 11.5px;
-    color: var(--ink-faint);
-  }
-  .mono {
-    font-family: ui-monospace, Menlo, monospace;
   }
   .pselect,
   .pinput {
@@ -431,47 +470,8 @@
   .lockmark {
     color: var(--ink-faint);
   }
-  .pchip {
-    font-size: 11px;
-    font-weight: 600;
-    border-radius: 999px;
-    line-height: 1;
-    padding: 3px 7px;
-    margin-left: 4px;
-  }
-  .pchip.blue {
-    color: var(--info);
-    background: var(--info-bg);
-    border: 1px solid var(--info-line);
-  }
   .pstatus {
     justify-self: start;
-    font-size: 11.5px;
-    font-weight: 600;
-    border-radius: 999px;
-    line-height: 1;
-    padding: 4px 10px;
-    white-space: nowrap;
-  }
-  .pstatus.s-done {
-    color: var(--ok);
-    background: var(--ok-bg);
-    border: 1px solid var(--ok-line);
-  }
-  .pstatus.s-encoding {
-    color: var(--info);
-    background: var(--info-bg);
-    border: 1px solid var(--info-line);
-  }
-  .pstatus.s-validation {
-    color: var(--warn);
-    background: var(--warn-bg);
-    border: 1px solid var(--warn-line);
-  }
-  .pstatus.s-open {
-    color: var(--ink-soft);
-    background: var(--bg);
-    border: 1px solid var(--line-input);
   }
   .pact {
     text-align: right;

@@ -1,5 +1,5 @@
 <!--
-  Wizard step 6: the works within the source. Each piece gets its own metadata
+  Wizard step 7: the works within the source. Each piece gets its own metadata
   and, when it is read from the facsimile, the regions of the pages it covers.
 
   Pieces are seeded from what the upload produced — one per uploaded encoding,
@@ -21,9 +21,12 @@
     initialPieces,
     pagesCovered,
     pieceColour,
+    startFromEncoding,
   } from "$lib/pieces.ts";
+  import { encodingSize } from "$lib/encoding-align.ts";
   import {
     wizard,
+    isSkipped,
     nextStep,
     piecesSummary,
     previousStep,
@@ -34,56 +37,73 @@
     finishSummary,
   } from "$lib/campaign-finish.svelte.ts";
   import WizardCard from "./WizardCard.svelte";
+  import ConfirmInline from "./ConfirmInline.svelte";
   import Icon from "./Icon.svelte";
   import MetadataForm from "./MetadataForm.svelte";
+  import Notice, { splitMessage } from "./Notice.svelte";
   import PieceZoneEditor from "./PieceZoneEditor.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
   import { pieceIdLabel } from "$lib/campaign-tables.ts";
 
   let selected = $state(0);
-  // With no page images the preparation step is skipped, so this step
-  // finishes the setup itself.
-  const last = $derived(wizard.images.length === 0);
+  // With the preparation step skipped, this step finishes the setup itself.
+  const last = $derived(isSkipped("preparation"));
   const finisher = new CampaignFinisher();
   onDestroy(() => finisher.cancel());
   const busy = $derived(finisher.busy);
 
-  // Seed the pieces the first time the step is opened; returning from a later
-  // step must not discard edits.
+  // Seed the pieces the first time the step is opened, and again after a new
+  // upload has dropped them; returning from a later step must not discard
+  // edits.
   const seeded = !wizard.pieces.length;
   if (seeded) {
     wizard.pieces = initialPieces(
       wizard.encodings.map((encoding) => encoding.name),
       wizard.images.length > 0,
     );
+    wizard.piecesUpload = wizard.uploadKey;
   }
+  onDestroy(() => (wizard.piecesRedone = false));
 
   // The pages the editor draws on: object URLs over the prepared page images,
   // with the pixel size the regions are expressed in. A superseded set is
   // released once its replacement is on screen; the live set on destroy.
   let liveUrls: string[] = [];
   let pages = $state<{ url: string; width: number; height: number }[]>([]);
+  // Why the page images could not be measured, naming the page.
+  let pagesError = $state<string | null>(null);
   $effect(() => {
+    const images = wizard.images;
     let cancelled = false;
     (async () => {
-      const urls: string[] = [];
-      const built = await Promise.all(
-        wizard.images.map(async (image) => {
-          const { width, height } = await imageSize(image.blob);
-          const url = URL.createObjectURL(image.blob);
-          urls.push(url);
-          return { url, width, height };
-        }),
-      );
-      if (cancelled) {
-        // Superseded before it was ever shown.
-        urls.forEach((url) => URL.revokeObjectURL(url));
+      // The sizes are read first; the object URLs are made only for a set
+      // that is shown.
+      let sizes: { width: number; height: number }[];
+      try {
+        sizes = await Promise.all(
+          images.map((image, i) =>
+            imageSize(image.blob).catch((e: Error) => {
+              throw new Error(
+                `The size of page ${i + 1} (${image.path}) could not be read: ${e.message}`,
+              );
+            }),
+          ),
+        );
+      } catch (e) {
+        if (!cancelled) pagesError = (e as Error).message;
         return;
       }
+      // Superseded before it was ever shown.
+      if (cancelled) return;
+      pagesError = null;
+      const built = images.map((image, i) => ({
+        url: URL.createObjectURL(image.blob),
+        ...sizes[i],
+      }));
       pages = built;
       liveUrls.forEach((url) => URL.revokeObjectURL(url));
-      liveUrls = urls;
+      liveUrls = built.map((page) => page.url);
     })();
     return () => {
       cancelled = true;
@@ -129,17 +149,33 @@
     selected = wizard.pieces.length - 1;
   }
 
-  // Removing a piece is confirmed in place: the first press arms the button,
-  // the second removes. An encoded piece cannot be re-added without discarding
-  // the setup, so an accidental press must not already be a loss.
+  // The uploaded encoding the selected facsimile piece starts from; choosing
+  // one takes the file from the encoded piece it was.
+  function startFrom(name: string) {
+    const id = wizard.pieces[selected].id;
+    wizard.pieces = startFromEncoding(
+      wizard.pieces,
+      selected,
+      name || undefined,
+    );
+    selected = wizard.pieces.findIndex((p) => p.id === id);
+  }
+
+  const encodingFacts = $derived.by(() => {
+    const encoding = wizard.encodings.find(
+      (e) => e.name === piece?.encodingName,
+    );
+    if (piece?.kind !== "facsimile" || !encoding) return "";
+    const { measures, staves } = encodingSize(encoding.mei);
+    return `${measures} measure${measures === 1 ? "" : "s"}, ${staves} ${staves === 1 ? "staff" : "staves"}.`;
+  });
+
+  // Removing a piece is confirmed in place: the button turns into a question
+  // with Remove and Cancel. An encoded piece cannot be re-added without
+  // discarding the setup, so an accidental press must not already be a loss.
   let confirmingRemove = $state<string | null>(null);
 
   function removePiece(index: number) {
-    const piece = wizard.pieces[index];
-    if (confirmingRemove !== piece.id) {
-      confirmingRemove = piece.id;
-      return;
-    }
     confirmingRemove = null;
     wizard.pieces = wizard.pieces.filter((_, i) => i !== index);
     selected = Math.max(0, Math.min(selected, wizard.pieces.length - 1));
@@ -147,10 +183,8 @@
 
   // Bulk page actions, always scoped to the selected piece.
   let bulkNotice = $state<string | null>(null);
-  let confirmingClear = $state(false);
 
   function assignAllPages() {
-    confirmingClear = false;
     const { blocked, blockers } = coverPages(
       wizard.pieces,
       selected,
@@ -166,11 +200,6 @@
   }
 
   function clearRegions() {
-    if (!confirmingClear) {
-      confirmingClear = true;
-      return;
-    }
-    confirmingClear = false;
     bulkNotice = null;
     const piece = wizard.pieces[selected];
     if (piece) piece.zones = [];
@@ -246,7 +275,6 @@
   function selectPiece(index: number) {
     selected = index;
     bulkNotice = null;
-    confirmingClear = false;
     confirmingRemove = null;
   }
 </script>
@@ -287,7 +315,7 @@
     : busy
       ? "Working…"
       : finisher.error
-        ? "Retry"
+        ? "Try again"
         : "Create campaign"}
   nextIcon={!last
     ? "arrow-right"
@@ -299,13 +327,15 @@
   finish={last && !finisher.error}
 >
   <div class="pieces-head">
-    <span class="pieces-count">Pieces · {wizard.pieces.length}</span>
+    <span class="grouplabel pieces-count"
+      >Pieces <span class="countpill">{wizard.pieces.length}</span></span
+    >
     <button
       type="button"
-      class="pill pill-sm"
+      class="btn"
       onclick={addPiece}
       disabled={xmlBlock !== undefined}
-      title={xmlBlock}>+ Add piece</button
+      title={xmlBlock}><Icon name="plus" />Add piece</button
     >
   </div>
 
@@ -329,34 +359,36 @@
             <span class="range">{rangeOf(p)}</span>
           </button>
           {#if wizard.pieces.length > 1}
-            {#if confirmingRemove === p.id}
+            {#if confirmingRemove !== p.id}
               <button
                 type="button"
-                class="btn btn-danger delete"
-                onclick={() => removePiece(i)}
-                disabled={busy}
-              >
-                Really remove {labelOf(p)}?
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="btn btn-icon btn-danger delete"
-                onclick={() => removePiece(i)}
+                class="btn btn-icon btn-small btn-danger press-touch delete"
+                onclick={() => (confirmingRemove = p.id)}
                 disabled={busy}
                 aria-label="Remove {labelOf(p)}"
                 title="Remove this piece"
               >
-                <Icon name="close" size={14} />
+                <Icon name="trash" />
               </button>
             {/if}
           {/if}
         </div>
+        {#if confirmingRemove === p.id}
+          <div class="ask">
+            <ConfirmInline
+              question={`Remove ${labelOf(p)}?`}
+              confirm="Remove"
+              onconfirm={() => removePiece(i)}
+              oncancel={() => (confirmingRemove = null)}
+              disabled={busy}
+            />
+          </div>
+        {/if}
         {#if selected === i && p.kind === "facsimile" && pages.length}
           <div class="piece-actions">
             <button
               type="button"
-              class="pill pill-sm"
+              class="btn btn-small"
               onclick={assignAllPages}
               disabled={busy}
             >
@@ -364,18 +396,18 @@
             </button>
             <button
               type="button"
-              class="pill pill-sm"
-              class:confirming={confirmingClear}
+              class="btn btn-small"
               onclick={clearRegions}
               disabled={busy || !p.zones.length}
             >
-              {confirmingClear ? "Really clear all regions?" : "Clear regions"}
+              Clear regions
             </button>
             {#if !p.zones.length}
               <button
                 type="button"
-                class="pill pill-sm"
+                class="chip-switch"
                 class:on={p.noRegions}
+                aria-pressed={p.noRegions}
                 onclick={() => (wizard.pieces[i].noRegions = !p.noRegions)}
                 disabled={busy}
                 title="This piece covers no regions of the source on purpose; it gets no tasks."
@@ -401,7 +433,7 @@
           </span>
           <button
             type="button"
-            class="pill pill-sm"
+            class="btn btn-small"
             onclick={() => readdEncoding(encoding.name)}
             disabled={busy}
           >
@@ -428,7 +460,7 @@
         {/snippet}
         {#snippet subhead()}
           <div class="copy-row">
-            <button type="button" class="pill pill-sm" onclick={copyFromSource}>
+            <button type="button" class="btn" onclick={copyFromSource}>
               Copy from the source
             </button>
             {#if wizard.pieces.length > 1}
@@ -466,6 +498,36 @@
             has no regions marked yet. Mark them {wherePages}.
           {/if}
         </p>
+        {#if wizard.encodings.length}
+          <label
+            class="field encoding-field"
+            title="The file's measures are placed into this piece's measures once they are corrected. Measures the file lacks stay empty."
+          >
+            Start from encoding
+            <select
+              class="input encoding-select"
+              value={piece.encodingName ?? ""}
+              onchange={(e) => startFrom(e.currentTarget.value)}
+              disabled={busy}
+            >
+              <option value="">None</option>
+              {#each wizard.encodings as encoding (encoding.name)}
+                <option
+                  value={encoding.name}
+                  disabled={wizard.pieces.some(
+                    (p) =>
+                      p !== piece &&
+                      p.kind === "facsimile" &&
+                      p.encodingName === encoding.name,
+                  )}>{encoding.name}</option
+                >
+              {/each}
+            </select>
+            {#if encodingFacts}
+              <span class="hint">{encodingFacts}</span>
+            {/if}
+          </label>
+        {/if}
       {:else if piece.kind === "physical-only"}
         <p class="covered">
           <strong style="color: {pieceColour(selected)}">{label}</strong>
@@ -499,8 +561,16 @@
   {/if}
 
   {#snippet pinned()}
+    {#if pagesError}
+      <Notice tone="err" {...splitMessage(pagesError)} />
+    {/if}
+    {#if wizard.piecesRedone}
+      <p class="msg-warn" role="status">
+        The upload changed, so the pieces were set up again.
+      </p>
+    {/if}
     {#if finisher.error}
-      <p class="msg-error" role="alert">{finisher.error}</p>
+      <Notice tone="err" {...splitMessage(finisher.error)} />
     {:else if last && !finisher.busy && auth.user}
       <p class="finish-note">{finishSummary(auth.user.login)}</p>
     {/if}
@@ -517,11 +587,6 @@
   }
   .pieces-count {
     flex: 1;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
   }
   .pieces {
     display: grid;
@@ -586,40 +651,11 @@
     color: var(--ink-faint);
     white-space: nowrap;
   }
-  /* The remove control stays quiet until hovered; the confirmation is the
-     same small size in the danger colour. */
   .delete {
-    flex: none;
     margin-right: 10px;
-    min-height: 24px;
-    font-size: 11.5px;
-    padding: 2px 9px;
   }
-  .delete.btn-icon {
-    width: 24px;
-    padding: 0;
-    border-radius: 6px;
-    color: var(--ink-faint);
-    border-color: transparent;
-    background: transparent;
-  }
-  @media (hover: hover) {
-    .delete.btn-icon:hover:not(:disabled) {
-      color: var(--danger);
-      border-color: var(--danger-line);
-      background: var(--danger-bg);
-    }
-  }
-  /* On touch the remove button's press area grows to 44px. */
-  @media (pointer: coarse) {
-    .delete.btn-icon {
-      position: relative;
-    }
-    .delete.btn-icon::after {
-      content: "";
-      position: absolute;
-      inset: -10px;
-    }
+  .ask {
+    padding: 0 12px 10px 35px;
   }
   .piece-actions {
     display: flex;
@@ -627,23 +663,11 @@
     flex-wrap: wrap;
     padding: 0 12px 10px 35px;
   }
-  @media (hover: hover) {
-    .piece-actions .pill:hover:not(:disabled):not(.confirming) {
-      color: var(--piece);
-      border-color: var(--piece);
-    }
-  }
-  /* The on state is an outline in the piece's colour, not the solid blue of
-     a selected view pill, which clashes with the piece tints. */
-  .piece-actions .pill.on {
-    font-weight: 600;
-    color: var(--piece);
-    border-color: var(--piece);
-    background: color-mix(in srgb, var(--piece) 10%, var(--card));
-  }
-  .piece-actions .confirming {
-    color: var(--danger);
-    border-color: var(--danger);
+  /* The switch takes the piece's colour in place of the stage's. */
+  .piece-actions .chip-switch {
+    --st: var(--piece);
+    --st-tint: color-mix(in srgb, var(--piece) 16%, var(--card));
+    --st-tint-hover: color-mix(in srgb, var(--piece) 24%, var(--card));
   }
   .bulk-notice {
     margin: 0;
@@ -684,8 +708,12 @@
     font-size: 12px;
     color: var(--ink-faint);
   }
-  .pages-field {
+  .pages-field,
+  .encoding-field {
     margin-top: 11px;
+  }
+  .encoding-select {
+    max-width: 320px;
   }
   .pages-input {
     max-width: 110px;

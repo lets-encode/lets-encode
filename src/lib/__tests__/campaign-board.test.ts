@@ -6,12 +6,14 @@ import {
   cardSummary,
   cardTitle,
   doneLabel,
+  timeAgo,
   buildThreads,
   expiresIn,
   reviewWaitLabel,
 } from "../campaign-board.ts";
 import {
   parseCommentCsv,
+  parseHistoryCsv,
   parseStateCsv,
   parseTaskCsv,
 } from "../campaign-tables.ts";
@@ -161,7 +163,43 @@ test("attention counts skip replies once their root comment is resolved", () => 
   const board = buildBoard(d, comments, []);
   const card = board.columns.find((c) => c.key === "validation")!.cards[0];
   assert.deepEqual(card.counts, { fails: 0, comments: 2 });
-  assert.equal(board.attention, 2);
+  assert.equal(board.attention, 1);
+});
+
+test("the attention count counts tasks, not their comments and change requests", () => {
+  const d = {
+    taskDefs: parseTaskCsv(
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+        "T0001,,sources/a.mei,,,,\n" +
+        "T0001,S0001,sources/a.mei,,,,\n" +
+        "T0002,,sources/a.mei,,,,\n" +
+        "T0002,S0001,sources/a.mei,,,,\n" +
+        "T0003,,sources/a.mei,,,,\n" +
+        "T0003,S0001,sources/a.mei,,,,\n",
+    ),
+    rows: parseStateCsv(
+      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+        "T0001,,validation_required,7,t,\n" +
+        "T0001,S0001,validation_required,,,\n" +
+        "T0002,,validation_required,7,t,\n" +
+        "T0002,S0001,validation_required,,,\n" +
+        "T0003,,completed,7,t,\n" +
+        "T0003,S0001,completed,,,pass|9|t\n",
+    ).rows,
+    validationColumns: ["validate_status_1"],
+    locks: [],
+    passThreshold: 1,
+  };
+  // Three open comments on T0001, one on T0002, and one on the done T0003.
+  const comments = parseCommentCsv(
+    COMMENT_HEADER +
+      "c1,T0001,,comment,,,,9,t1,,,One\n" +
+      "c2,T0001,,comment,,,,9,t2,,,Two\n" +
+      "c3,T0001,,comment,,,,9,t3,,,Three\n" +
+      "c4,T0002,,comment,,,,9,t4,,,Four\n" +
+      "c5,T0003,,comment,,,,9,t5,,,Five\n",
+  );
+  assert.equal(buildBoard(d, comments, []).attention, 2);
 });
 
 test("a card in review knows whether the viewer submitted it", () => {
@@ -197,6 +235,45 @@ test("a card in review knows whether the viewer submitted it", () => {
   );
 });
 
+test("a card carries the viewer's rejected submission under the claim they hold", () => {
+  const d = {
+    taskDefs: parseTaskCsv(
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+        "T0002,,sources/a.mei,surface-2,,,\n" +
+        "T0002,S0001,sources/a.mei,surface-2,,,\n",
+    ),
+    rows: parseStateCsv(
+      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+        "T0002,,encoding_required,,,\n" +
+        "T0002,S0001,pending,,,\n",
+    ).rows,
+    validationColumns: ["validate_status_1"],
+    locks: [
+      {
+        task_id: "T0002",
+        subtask_id: "",
+        user_id: "7",
+        timestamp: "2026-10-28T13:26:05Z",
+        kind: "encoding",
+        expires: "2099-01-01T00:00:00Z",
+      },
+    ],
+    passThreshold: 1,
+  };
+  const history = parseHistoryCsv(
+    "timestamp,task_id,subtask_id,user_id,action,outcome,detail,command,version,input,pr\n" +
+      "2026-10-28T13:26:05Z,T0002,,7,claim_encoding,accepted,,,,,10\n" +
+      "2026-10-28T13:27:24Z,T0002,,7,submit_encoding,rejected,mei_invalid,,,,12\n",
+  );
+  const card = (viewer: string) =>
+    buildBoard(d, [], history, viewer)
+      .columns.flatMap((c) => c.cards)
+      .find((c) => c.task === "T0002")!;
+  assert.deepEqual(card("7").rejected, { pr: "12", reason: "mei_invalid" });
+  assert.equal(card("9").rejected, null);
+  assert.equal(card("").rejected, null);
+});
+
 test("cardSummary describes the task by kind and stage", () => {
   const card = {
     column: "ready" as const,
@@ -213,6 +290,10 @@ test("cardSummary describes the task by kind and stage", () => {
   assert.equal(
     cardSummary({ ...card, scope: "p. 2", omr: true }),
     "Correct the notes read automatically from this page.",
+  );
+  assert.equal(
+    cardSummary({ ...card, omr: true }),
+    "Correct the notes read automatically from the pages of the piece.",
   );
   assert.equal(
     cardSummary({ ...card, locator: "measure-zones", pre: true }),
@@ -280,4 +361,12 @@ test("expiresIn names the time left on a claim, or that it has run out", () => {
   assert.equal(expiresIn("2026-10-06T12:20:00Z", now), "expires in 20 min");
   assert.equal(expiresIn("2026-10-06T11:00:00Z", now), "expired");
   assert.equal(expiresIn("not a date", now), "");
+});
+
+test("timeAgo says how long ago, and nothing for an unreadable time", () => {
+  const now = Date.parse("2026-10-06T12:00:00Z");
+  assert.equal(timeAgo("2026-10-06T11:59:40Z", now), "just now");
+  assert.equal(timeAgo("2026-10-06T11:55:00Z", now), "5 min ago");
+  assert.equal(timeAgo("2026-10-04T12:00:00Z", now), "2 d ago");
+  assert.equal(timeAgo("", now), "");
 });

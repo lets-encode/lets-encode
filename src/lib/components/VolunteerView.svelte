@@ -14,22 +14,40 @@
     pieceLabel,
     pieceZone,
   } from "$lib/campaign-tables.ts";
-  import type { LockRow, PieceRef, TaskRow } from "$lib/campaign-tables.ts";
-  import { cardName, cardPill, doneLabel } from "$lib/campaign-board.ts";
-  import { pageOfLocator, claimLabel, workPlace } from "$lib/campaign-graph.ts";
+  import type {
+    HistoryRow,
+    LockRow,
+    PieceRef,
+    TaskRow,
+  } from "$lib/campaign-tables.ts";
+  import {
+    cardName,
+    cardPill,
+    doneLabel,
+    stageOf,
+  } from "$lib/campaign-board.ts";
+  import {
+    pageOfLocator,
+    taskAction,
+    type TaskAction,
+  } from "$lib/campaign-graph.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
-  import { piecePreview } from "$lib/piece-previews.ts";
+  import { piecePreview, scoreVersion } from "$lib/piece-previews.ts";
+  import PreviewFailed from "$lib/components/PreviewFailed.svelte";
+  import ProgressBar from "$lib/components/ProgressBar.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import type { PagePreview, PiecePreview } from "$lib/piece-previews.ts";
 
   let {
+    repoId,
     owner,
     repo,
     cards,
     nextCard,
     completedTask,
     taskDefs,
+    history,
     locks,
     viewer,
     pieces,
@@ -37,10 +55,11 @@
     pieceIndex,
     busy,
     shownTask,
-    expandedPiece = $bindable(null),
     onact,
     onopen,
   }: {
+    /** The campaign's repository id; task ids repeat across campaigns. */
+    repoId: number;
     owner: string;
     repo: string;
     /** Every board card, in column order. */
@@ -51,6 +70,7 @@
         place while set; null otherwise. */
     completedTask: string | null;
     taskDefs: TaskRow[];
+    history: HistoryRow[];
     locks: LockRow[];
     viewer: string;
     pieces: PieceRef[];
@@ -61,8 +81,6 @@
     busy: boolean;
     /** The task the side panel shows, or null. */
     shownTask: string | null;
-    /** The piece row expanded to its task list. */
-    expandedPiece?: string | null;
     /** Perform a card's action (claim, or open its detail). */
     onact: (card: BoardCard) => void;
     /** Open a task's panel. */
@@ -103,22 +121,22 @@
       submission still being processed. */
   const running = $derived(
     cards.filter(
-      (c) => c.task !== featured?.task && pendingVerdicts.forTask(c.task),
+      (c) =>
+        c.task !== featured?.task && pendingVerdicts.forTask(c.task, repoId),
     ),
   );
 
-  // The kind filters over the open-task list; a card's kind is the stage its
-  // claim starts.
-  type Kind = "enc" | "review" | "pre";
-  const kindOf = (c: BoardCard): Kind =>
-    c.column === "validation" ? "review" : c.pre ? "pre" : "enc";
+  // The kind filters over the open-task list; a card's kind is its stage
+  // (stageOf), the stage its claim starts. Open tasks are never done.
+  type Kind = "encode" | "review" | "pre";
+  const kindOf = (c: BoardCard): Kind => stageOf(c) as Kind;
   const KINDS: { key: Kind; label: string }[] = [
-    { key: "enc", label: "Encoding" },
+    { key: "encode", label: "Encoding" },
     { key: "review", label: "Review" },
     { key: "pre", label: "Preparation" },
   ];
   let kinds = $state<Record<Kind, boolean>>({
-    enc: true,
+    encode: true,
     review: true,
     pre: true,
   });
@@ -129,22 +147,26 @@
   const tintOf = (i: number) => `--piece-tint: var(--zone-${pieceZone(i)})`;
   // A single-piece campaign keeps its one piece expanded.
   const lone = $derived(pieces.length === 1);
+  /** The piece row expanded to its task list. */
+  let expandedPiece = $state<string | null>(null);
 
-  const actLabel = (c: BoardCard): string => {
-    if (viewer === "") return "Log in to claim";
-    if (c.column === "ready") return claimLabel(c.locator);
-    if (c.column === "validation" && c.slots.some((s) => s.claimable))
-      return "Claim to review";
-    return "Open task";
-  };
+  // The card's claim: of the task when it is open, of a review when one is
+  // free; null when the button only opens the task.
+  const claimOf = (c: BoardCard): TaskAction | null =>
+    c.column === "ready"
+      ? taskAction(c, "claim")
+      : c.column === "validation" && c.slots.some((s) => s.claimable)
+        ? taskAction(c, "claim-review")
+        : null;
+  const actLabel = (c: BoardCard): string =>
+    viewer === ""
+      ? "Log in with GitHub to claim"
+      : (claimOf(c)?.label ?? "Open task");
   // What the card's button does, for its tooltip.
-  const actTitle = (c: BoardCard): string => {
-    if (viewer === "") return "Log in with GitHub to claim this task.";
-    if (c.column === "validation") return "Takes a review slot on this task.";
-    if (c.pre)
-      return `Claims this task for you and opens the ${workPlace(c.locator)}.`;
-    return "Claims this task for you and opens the score in mei-friend.";
-  };
+  const actTitle = (c: BoardCard): string =>
+    viewer === ""
+      ? "Log in with GitHub to claim this task."
+      : (claimOf(c)?.title ?? "Opens the task.");
 
   // The stage a claim starts, as the button's colour class.
   const stageClass = (c: BoardCard) =>
@@ -156,17 +178,30 @@
   const startPage = (c: BoardCard): number | null => pageOfLocator(c.locator);
 
   // First-page thumbnails, page crops and measure counts, loaded per piece.
+  // A piece's preview is loaded again when its score has changed; the one
+  // shown stays until the new one is there.
   let previews = $state<Record<string, PiecePreview>>({});
+  const loadedVersions: Record<string, string> = {};
+  const loadPreview = (path: string, version: string) => {
+    loadedVersions[path] = version;
+    piecePreview(readForge(), owner, repo, path, true, version).then(
+      (preview) => {
+        previews[path] = preview;
+      },
+    );
+  };
   $effect(() => {
-    const f = readForge();
     for (const piece of pieces) {
       const path = piece.path;
-      if (previews[path]) continue;
-      piecePreview(f, owner, repo, path).then((preview) => {
-        previews[path] = preview;
-      });
+      const version = scoreVersion(history, taskDefs, path);
+      if (loadedVersions[path] !== version) loadPreview(path, version);
     }
   });
+  // "Try again" on a failed preview: loads it anew.
+  const retryPreview = (path: string) => {
+    delete previews[path];
+    loadPreview(path, scoreVersion(history, taskDefs, path));
+  };
 
   const nextPiece = $derived(
     featured ? pieces[pieceIndex.get(featured.task) ?? 0] : undefined,
@@ -197,7 +232,9 @@
       ? (nextPreview?.pageMeasures[nextPage - 1] ?? 0)
       : 0;
     if (measures) {
-      const staves = nextPreview?.staves ?? 0;
+      // A system of an OMR-prepared piece may print fewer staves than the
+      // score has, so its page shows no staff count.
+      const staves = featured.omr ? 0 : (nextPreview?.staves ?? 0);
       parts.push(
         `≈ ${measures} measures${staves ? `, ${staves} ${staves === 1 ? "staff" : "staves"}` : ""}`,
       );
@@ -267,14 +304,14 @@
 
 {#snippet thumb(path: string)}
   {@const url = previews[path]?.thumb}
-  <span class="paper">
+  <span class="sheet paper">
     {#if url}
       <img src={url} alt="" loading="lazy" />
     {/if}
   </span>
 {/snippet}
 
-{#snippet chips(card: BoardCard)}
+{#snippet failChip(card: BoardCard)}
   {#if card.counts.fails > 0 && card.column !== "done"}
     <span class="chip chip-fail"
       >{card.counts.fails} change request{card.counts.fails === 1
@@ -282,6 +319,10 @@
         : "s"}</span
     >
   {/if}
+{/snippet}
+
+{#snippet chips(card: BoardCard)}
+  {@render failChip(card)}
   {#if card.counts.comments > 0}
     <span class="chip chip-note"
       >{card.counts.comments} comment{card.counts.comments === 1
@@ -300,10 +341,13 @@
         </h2>
         <!-- The title button's hit area covers the card; the action buttons
              sit above it. The badge on its top edge names the card, as the
-             board's "next task" badge does. -->
-        <div class="nextcard stage-{kindOf(featured)}">
+             board's "your next task" badge does. -->
+        <div
+          class="nextcard stage-{stageOf(featured)}"
+          data-stage={stageOf(featured)}
+        >
           <span
-            class="nextbadge"
+            class="taskbadge edge"
             class:done={!!completedCard}
             aria-hidden="true"
             >{completedCard ? "just completed" : "your next task"}</span
@@ -311,7 +355,7 @@
           <!-- The task's own page, cropped to its measures; a page without
                zones shows from its top; a piece without pages shows its
                opening system. -->
-          <div class="crop" bind:clientWidth={cropW}>
+          <div class="sheet crop" bind:clientWidth={cropW}>
             {#if nextPagePreview?.url}
               <img
                 src={nextPagePreview.url}
@@ -321,6 +365,11 @@
               />
             {:else if nextPreview?.incipit}
               <div class="incipit">{@html nextPreview.incipit}</div>
+            {:else if nextPreview?.failed && nextPiece}
+              {@const path = nextPiece.path}
+              <div class="cropnote">
+                <PreviewFailed onretry={() => retryPreview(path)} />
+              </div>
             {/if}
             {#if nextPage}
               <span class="croplabel">p. {nextPage}</span>
@@ -329,7 +378,7 @@
           <div class="nextbody">
             <button
               type="button"
-              class="nexttitle"
+              class="rowbtn nexttitle"
               onclick={() => onopen(featured.task)}
               title="Open this task"
               >{featured.description}{#if featured.scope}<span class="scope"
@@ -340,21 +389,22 @@
               >{clipTitle(featured.piece)}</span
             >
             <span class="nextcontext">{nextContext}</span>
-            <TaskRunState task={featured.task} large />
+            {@render failChip(featured)}
+            <TaskRunState task={featured.task} {repoId} pill large />
             <!-- A card whose action only opens the task leaves it to the task's
                  panel while that shows it. -->
             {#if !completedCard && !(featured.task === shownTask && actLabel(featured) === "Open task")}
               <div class="nextacts">
                 <button
                   type="button"
-                  class="btn btn-primary {stageClass(featured)}"
+                  class="btn btn-primary press-touch {stageClass(featured)}"
                   onclick={() => (viewer === "" ? login() : onact(featured))}
                   disabled={busy ||
-                    pendingVerdicts.taskProcessing(featured.task)}
+                    pendingVerdicts.taskProcessing(featured.task, repoId)}
                   title={actTitle(featured)}
                   >{actLabel(
                     featured,
-                  )}{#if viewer !== "" && featured.column === "ready" && !featured.pre}<Icon
+                  )}{#if viewer !== "" && claimOf(featured)?.target === "mei-friend"}<Icon
                       name="external"
                     />{/if}</button
                 >
@@ -369,7 +419,7 @@
       <div class="vsec">
         <div class="sechead">
           <h2 class="seclabel">
-            Open tasks <span class="seccount">{openCards.length}</span>
+            Open tasks <span class="countpill">{openCards.length}</span>
           </h2>
           {#if presentKinds.size > 1}
             <span class="vspacer"></span>
@@ -381,20 +431,20 @@
                 aria-pressed={kinds[kind.key]}
                 onclick={() => (kinds[kind.key] = !kinds[kind.key])}
                 title="Show or hide {kind.label.toLowerCase()} tasks in the list"
-                ><span class="sw"></span>{kind.label}</button
+                >{kind.label}</button
               >
             {/each}
           {/if}
         </div>
-        <div class="tlist">
+        <div class="tlist face-tile">
           {#each listed as card (card.task)}
             {@const index = pieceIndex.get(card.task) ?? 0}
             <div class="trow" style={tintOf(index)}>
-              <span class="sdot"></span>
+              <span class="piecedot sdot"></span>
               <span class="stext">
                 <button
                   type="button"
-                  class="stitle"
+                  class="rowbtn stitle"
                   onclick={() => onopen(card.task)}
                   title="Open this task"
                   >{card.description}{#if card.scope}<span class="scope"
@@ -412,7 +462,7 @@
               {@render chips(card)}
             </div>
           {:else}
-            <span class="none">No open tasks of these kinds.</span>
+            <span class="note small none">No open tasks of these kinds.</span>
           {/each}
         </div>
       </div>
@@ -421,16 +471,16 @@
     {#if waitingCards.length > 0}
       <div class="vsec">
         <h2 class="seclabel">
-          Waiting for review <span class="seccount">{waitingCards.length}</span>
+          In review <span class="countpill">{waitingCards.length}</span>
         </h2>
-        <div class="tlist">
+        <div class="tlist face-tile">
           {#each waitingCards as card (card.task)}
             <div class="trow" style={tintOf(pieceIndex.get(card.task) ?? 0)}>
-              <span class="sdot"></span>
+              <span class="piecedot sdot"></span>
               <span class="stext">
                 <button
                   type="button"
-                  class="stitle"
+                  class="rowbtn stitle"
                   onclick={() => onopen(card.task)}
                   title="Open this task"
                   >{card.description}{#if card.scope}<span class="scope"
@@ -445,9 +495,9 @@
               </span>
               <span class="vspacer"></span>
               <span
-                class="taskpill"
+                class="chip"
                 title="You submitted it; another volunteer needs to review it."
-                >waiting for review</span
+                >review</span
               >
             </div>
           {/each}
@@ -459,16 +509,16 @@
       <div class="vsec">
         <h2 class="seclabel">Being processed</h2>
         {#each running as card (card.task)}
-          <div class="runcard">
-            <span class="runtitle">{card.title}</span>
-            <TaskRunState task={card.task} large />
+          <div class="runcard" data-stage={stageOf(card)}>
+            <span class="sectitle runtitle">{card.title}</span>
+            <TaskRunState task={card.task} {repoId} pill large />
           </div>
         {/each}
       </div>
     {/if}
 
     {#if !featured && openCards.length === 0}
-      <span class="none"
+      <span class="note small none"
         >{waitingCards.length > 0
           ? "No tasks are open for you right now."
           : "No tasks are open right now: every task is claimed, in review, waiting for an earlier task, or done."}
@@ -479,7 +529,7 @@
     {#if pieces.length > 0}
       <div class="vsec">
         <h2 class="seclabel">Pieces</h2>
-        <div class="ptable">
+        <div class="ptable face-tile">
           {#each pieces as piece, index (piece.path)}
             {@const p = progress.get(piece.path)}
             {@const open = lone || expandedPiece === piece.path}
@@ -493,7 +543,7 @@
                 {:else}
                   <button
                     type="button"
-                    class="piecename"
+                    class="rowbtn piecename"
                     aria-expanded={open}
                     onclick={() => toggle(piece.path)}
                     title={open
@@ -504,25 +554,15 @@
                 <!-- Done, in review and the rest, in the stage colours; a lone
                      piece leaves its progress to the page header. -->
                 {#if !lone}
-                  <div
-                    class="segbar"
-                    role="img"
-                    aria-label={`${p?.done ?? 0} done, ${review} in review, ${(p?.total ?? 0) - (p?.done ?? 0) - review} to do`}
-                    title={`${p?.done ?? 0} done, ${review} in review, ${(p?.total ?? 0) - (p?.done ?? 0) - review} to do`}
-                  >
-                    {#if p?.done}
-                      <div class="seg done" style="flex: {p.done}"></div>
-                    {/if}
-                    {#if review}
-                      <div class="seg review" style="flex: {review}"></div>
-                    {/if}
-                    {#if p && p.total - p.done - review > 0}
-                      <div
-                        class="seg"
-                        style="flex: {p.total - p.done - review}"
-                      ></div>
-                    {/if}
-                  </div>
+                  <span class="segbar">
+                    <ProgressBar
+                      done={p?.done ?? 0}
+                      total={p?.total ?? 0}
+                      {review}
+                      label={null}
+                      title={`${p?.done ?? 0} done, ${review} in review, ${(p?.total ?? 0) - (p?.done ?? 0) - review} to do`}
+                    />
+                  </span>
                   {#if p && p.total > 0 && p.done === p.total}
                     <span class="piecedone complete"
                       ><Icon name="check" size={12} /> done</span
@@ -534,21 +574,23 @@
                   {/if}
                 {/if}
                 {#if counts.enc > 0}
-                  <span class="scount enc">{counts.enc} open</span>
+                  <span class="countpill scount enc">{counts.enc} open</span>
                 {/if}
                 {#if counts.review > 0}
-                  <span class="scount review"
+                  <span class="countpill scount review"
                     >{counts.review} review{counts.review === 1
                       ? ""
                       : "s"}</span
                   >
                 {/if}
                 {#if counts.pre > 0}
-                  <span class="scount pre">{counts.pre} preparation</span>
+                  <span class="countpill scount pre"
+                    >{counts.pre} preparation</span
+                  >
                 {/if}
                 <span class="vspacer"></span>
                 {#if !lone}
-                  <span class="pchev"
+                  <span class="chev pchev"
                     ><Icon
                       name={open ? "chevron-down" : "chevron-right"}
                     /></span
@@ -559,59 +601,59 @@
                 <div class="piecetasks">
                   {#each pieceTasks(index) as card (card.task)}
                     {#if card.column === "blocked"}
-                      <div class="taskrow still">
+                      <div class="taskrow still" data-stage={stageOf(card)}>
                         <span class="tasktitle">{cardName(card)}</span>
                         <span class="ttype">{typeOf(card)}</span>
-                        <TaskRunState task={card.task} />
+                        <TaskRunState task={card.task} {repoId} pill short />
                         <span class="vspacer"></span>
                         <span class="waits">waits for {card.waitsFor}</span>
                       </div>
                     {:else if card.column === "done"}
-                      <div class="taskrow">
+                      <div class="taskrow" data-stage={stageOf(card)}>
                         <button
                           type="button"
-                          class="tasktitle"
+                          class="rowbtn tasktitle"
                           onclick={() => onopen(card.task)}
                           title="Open this task">{cardName(card)}</button
                         >
                         <span class="ttype">{typeOf(card)}</span>
-                        <TaskRunState task={card.task} />
+                        <TaskRunState task={card.task} {repoId} pill short />
                         <span class="vspacer"></span>
                         {@render chips(card)}
                         <span class="merged"
                           ><Icon name="check" size={12} />
                           {doneLabel(card)}</span
                         >
-                        <span class="tchev"><Icon name="chevron-right" /></span>
+                        <span class="chev"><Icon name="chevron-right" /></span>
                       </div>
                     {:else}
-                      <div class="taskrow">
+                      <div class="taskrow" data-stage={stageOf(card)}>
                         <button
                           type="button"
-                          class="tasktitle"
+                          class="rowbtn tasktitle"
                           onclick={() => onopen(card.task)}
                           title="Open this task">{cardName(card)}</button
                         >
                         <span class="ttype">{typeOf(card)}</span>
-                        <TaskRunState task={card.task} />
+                        <TaskRunState task={card.task} {repoId} pill short />
                         <span class="vspacer"></span>
                         {@render chips(card)}
                         {#if card.task === completedCard?.task}
-                          <span class="taskpill next">just completed</span>
-                        {:else if card.nextUp && !completedCard && !lone}
-                          <span class="taskpill next">your next task</span>
+                          <span class="taskbadge done">just completed</span>
+                        {:else if card.nextUp && !completedCard && !lone && !pendingVerdicts.taskProcessing(card.task, repoId)}
+                          <span class="taskbadge">your next task</span>
                         {:else if card.column === "validation" && card.submittedByViewer}
                           <span
-                            class="taskpill"
+                            class="chip"
                             title="You submitted it; another volunteer needs to review it."
-                            >waiting for review</span
+                            >review</span
                           >
                         {:else if card.column === "validation"}
-                          <span class="taskpill review">review</span>
+                          <span class="chip">review</span>
                         {:else}
-                          <span class="taskpill">{cardPill(card, viewer)}</span>
+                          <span class="chip">{cardPill(card, viewer)}</span>
                         {/if}
-                        <span class="tchev"><Icon name="chevron-right" /></span>
+                        <span class="chev"><Icon name="chevron-right" /></span>
                       </div>
                     {/if}
                   {/each}
@@ -671,27 +713,9 @@
     align-items: center;
     gap: 8px;
   }
-  .seccount {
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--bg-tint);
-    border-radius: 999px;
-    line-height: 1;
-    padding: 3px 7px;
-    letter-spacing: 0;
-  }
 
   /* A row's title button reaches over the whole row; the row's other buttons
      and pills sit above it. The focus ring is drawn on the row. */
-  :where(.nexttitle, .stitle, button.piecename, .tasktitle) {
-    font: inherit;
-    color: inherit;
-    background: none;
-    border: 0;
-    padding: 0;
-    text-align: left;
-    cursor: pointer;
-  }
   .nexttitle::after,
   .stitle::after,
   button.piecename::after,
@@ -720,23 +744,15 @@
   }
 
   /* ------------------------------------------------------- next-task card */
-  .nextbadge {
+  /* The badge (.taskbadge, ui.css) sits on the card's top edge. */
+  .edge {
     position: absolute;
     top: -9px;
     left: 18px;
     z-index: 1;
-    background: var(--accent);
-    color: var(--invert-ink);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    line-height: 1;
-    padding: 4px 10px;
-    border-radius: 999px;
-    white-space: nowrap;
   }
-  /* The badge and the border take the stage of the task: encoding blue,
-     preparation purple, review orange. */
+  /* The border takes the stage of the task: encoding blue, preparation
+     purple, review orange. */
   .nextcard.stage-pre {
     border-color: color-mix(in srgb, var(--pre) 45%, var(--line));
   }
@@ -753,22 +769,6 @@
       border-color: var(--warn);
     }
   }
-  .stage-pre .nextbadge,
-  .stage-review .nextbadge {
-    color: #fff;
-  }
-  .stage-pre .nextbadge {
-    background: var(--pre-solid);
-  }
-  .stage-review .nextbadge {
-    background: var(--warn-solid);
-  }
-  .nextbadge.done {
-    background: var(--ok);
-  }
-  :global([data-theme="dark"]) .nextbadge.done {
-    color: #fff;
-  }
   .nextcard {
     position: relative;
     margin-top: 9px;
@@ -780,7 +780,7 @@
     border-radius: 14px;
     padding: 18px 22px;
     box-shadow: var(--shadow-md);
-    transition: border-color 0.15s ease;
+    transition: border-color var(--dur-short) var(--ease);
   }
   @media (hover: hover) {
     .nextcard:hover {
@@ -801,8 +801,6 @@
     margin-top: 8px;
   }
   .runtitle {
-    font-size: 15px;
-    font-weight: 600;
     overflow-wrap: anywhere;
   }
   /* The crop grows with the card, keeping its proportions. */
@@ -811,10 +809,7 @@
     flex: none;
     width: clamp(260px, 36%, 480px);
     aspect-ratio: 260 / 144;
-    border: 1px solid var(--line);
-    border-radius: 6px;
     overflow: hidden;
-    background: var(--facsimile-paper);
     box-shadow:
       4px 4px 0 var(--mat),
       var(--shadow-md);
@@ -842,6 +837,12 @@
     padding: 8px;
     box-sizing: border-box;
   }
+  .cropnote {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   .incipit :global(svg) {
     width: 100%;
     height: auto;
@@ -854,7 +855,7 @@
     font-size: 11px;
     font-weight: 600;
     color: var(--ink);
-    background: rgba(255, 255, 255, 0.9);
+    background: rgba(var(--paper-label), 0.9);
     border: 1px solid var(--line);
     border-radius: 999px;
     line-height: 1;
@@ -892,6 +893,9 @@
     font-size: 13px;
     color: var(--ink-soft);
   }
+  .nextbody .chip {
+    align-self: flex-start;
+  }
   /* The action sits under the text it acts on. */
   .nextacts {
     position: relative;
@@ -902,24 +906,9 @@
     align-items: flex-start;
     margin-top: 6px;
   }
-  /* On a touch screen the 32px button takes a 44px press through an
-     invisible ::after. */
-  @media (pointer: coarse) {
-    .nextacts .btn {
-      position: relative;
-    }
-    .nextacts .btn::after {
-      content: "";
-      position: absolute;
-      inset: -6px;
-    }
-  }
 
   /* ------------------------------------------------------- open-task list */
   .tlist {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 10px;
     overflow: hidden;
   }
   .trow {
@@ -928,7 +917,7 @@
     align-items: center;
     gap: 12px;
     padding: 9px 12px;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--dur-short) var(--ease);
   }
   .trow + .trow {
     border-top: 1px solid var(--line);
@@ -939,10 +928,6 @@
     }
   }
   .sdot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
     background: var(--piece-tint);
   }
   .stext {
@@ -978,10 +963,6 @@
     padding: 10px 12px;
   }
 
-  .none {
-    font-size: 12px;
-    color: var(--ink-faint);
-  }
   .none a {
     display: block;
     width: fit-content;
@@ -992,9 +973,6 @@
 
   /* --------------------------------------------------------- pieces table */
   .ptable {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 10px;
     overflow: hidden;
   }
   .piece + .piece {
@@ -1012,9 +990,6 @@
     flex: none;
     width: 32px;
     height: 42px;
-    background: var(--facsimile-paper);
-    border: 1px solid var(--line);
-    border-radius: 2px;
     overflow: hidden;
     box-sizing: border-box;
     box-shadow: var(--shadow-sm);
@@ -1041,19 +1016,7 @@
   }
   .segbar {
     flex: none;
-    display: flex;
-    gap: 2px;
     width: 120px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--bg-tint);
-    overflow: hidden;
-  }
-  .seg.done {
-    background: var(--green);
-  }
-  .seg.review {
-    background: var(--warn-line);
   }
   .piecedone {
     font-size: 12px;
@@ -1066,36 +1029,19 @@
     font-weight: 600;
   }
   /* Open work per stage, in the stage colours. */
-  .scount {
-    font-size: 11px;
-    font-weight: 600;
-    border-radius: 999px;
-    line-height: 1;
-    padding: 3px 8px;
-    border: 1px solid transparent;
-    white-space: nowrap;
-  }
+  /* The counts (.countpill, ui.css) in their stage's colour. */
   .scount.pre {
     color: var(--pre);
-    background: var(--pre-wash);
-    border-color: var(--pre);
   }
   .scount.review {
     color: var(--warn);
-    background: var(--warn-bg);
-    border-color: var(--warn-line);
   }
   .scount.enc {
     color: var(--info);
-    background: var(--info-bg);
-    border-color: var(--info-line);
   }
   .pchev {
-    font-size: 20px;
-    line-height: 1;
     width: 20px;
-    text-align: center;
-    color: var(--ink-soft);
+    justify-content: center;
   }
   .piecetasks {
     padding: 8px 12px 10px;
@@ -1112,7 +1058,7 @@
     padding: 7px 10px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    transition: border-color 0.15s ease;
+    transition: border-color var(--dur-short) var(--ease);
   }
   @media (hover: hover) {
     .taskrow:not(.still):hover {
@@ -1132,27 +1078,6 @@
   .taskrow.still .tasktitle {
     color: var(--ink-soft);
   }
-  .taskpill {
-    font-weight: 600;
-    font-size: 11px;
-    line-height: 1;
-    padding: 3px 9px;
-    border-radius: 999px;
-    white-space: nowrap;
-    background: var(--bg-alt);
-    border: 1px solid var(--line);
-    color: var(--ink-faint);
-  }
-  .taskpill.next {
-    background: var(--info-bg);
-    border-color: var(--info-line);
-    color: var(--info);
-  }
-  .taskpill.review {
-    background: var(--warn-bg);
-    border-color: var(--warn-line);
-    color: var(--warn);
-  }
   .merged {
     font-size: 12px;
     color: var(--ok);
@@ -1163,10 +1088,6 @@
     font-size: 12px;
     color: var(--ink-faint);
     white-space: nowrap;
-  }
-  .tchev {
-    font-size: 14px;
-    color: var(--ink-faint);
   }
 
   /* Narrow column: the next-task card puts its actions on a full-width line

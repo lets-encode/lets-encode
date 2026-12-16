@@ -1,7 +1,8 @@
-// Recognition of every staff box of an OMR-prepared piece, run by the score
-// setup's claim holder: each staff is transcribed by the staff pipeline and
-// its instrument label read (OCR) in front of it, and the results form the
-// piece's recognition record (`omr.xml`). A staff the record at the head
+// Recognition of every staff box of an OMR-prepared piece, run by the claim
+// holder of the score setup or of the layout task that names the
+// instruments: each staff is transcribed by the staff pipeline and, unless
+// turned off, its instrument label read (OCR) in front of it, and the results
+// form the piece's recognition record (`omr.xml`). A staff the record at the head
 // already holds for the same box and pipeline, or this browser kept from an
 // earlier run, is not transcribed again; a failed staff always is. Pages are
 // transcribed two at a time, on one Musibot page. Browser only: canvas crops,
@@ -9,7 +10,7 @@
 
 import type { ForgeClient } from "./forge/types.ts";
 import type { PageModel } from "./mei-facsimile.ts";
-import type { OmrClient, OmrPipeline } from "./omr-client.ts";
+import type { OmrClient, OmrStaffPipeline } from "./omr-client.ts";
 import { pageSystems, STAFF_CROP_MARGIN, staffCrops } from "./omr-layout.ts";
 import {
   entryFor,
@@ -37,8 +38,10 @@ export interface PieceRecognitionOptions {
   pages: PageModel[];
   /** The record at the head, when the piece has one. */
   existing: OmrRecord | null;
-  pipeline: OmrPipeline;
+  pipeline: OmrStaffPipeline;
   progress: (step: string) => void;
+  /** Whether the labels in front of the staves are read; default true. */
+  readLabels?: boolean;
 }
 
 export interface PieceRecognition {
@@ -49,6 +52,8 @@ export interface PieceRecognition {
   fromCache: number;
   /** Pages whose labels could not be read, with the reason. */
   labelErrors: { page: number; error: string }[];
+  /** Why staff pipeline runs failed, each reason once. */
+  runErrors: string[];
 }
 
 const PAGES_PER_RUN = 2;
@@ -112,6 +117,7 @@ export async function recognisePiece(
     await o.client.requirePipelines([o.pipeline]);
   }
   const labelErrors: PieceRecognition["labelErrors"] = [];
+  const runErrors: string[] = [];
   let failedSoFar = 0;
   for (let i = 0; i < todo.length; i += PAGES_PER_RUN) {
     const batch = todo.slice(i, i + PAGES_PER_RUN);
@@ -146,29 +152,31 @@ export async function recognisePiece(
         return { p, pg, image, missing, crops };
       }),
     );
-    const xmls = await transcribeStaves(
+    const { xmls, error: runError } = await transcribeStaves(
       o.client,
       o.pipeline,
       work.flatMap((w) => w.crops),
     );
+    if (runError && !runErrors.includes(runError)) runErrors.push(runError);
     let at = 0;
     const kept: [string, { musicxml: string; label: string }][] = [];
     for (const w of work) {
       const results = xmls.slice(at, (at += w.crops.length));
       // Labels for the whole page; a failed reading leaves them blank.
       let labels = new Map<number, string>();
-      try {
-        const { systems } = pageSystems(w.pg);
-        const read = await readStaffLabels(w.image, systems);
-        systems.forEach((system, s) =>
-          system.forEach((box, i) =>
-            labels.set(w.pg.staves!.indexOf(box), read[s][i]),
-          ),
-        );
-      } catch (e) {
-        labels = new Map();
-        labelErrors.push({ page: w.p + 1, error: (e as Error).message });
-      }
+      if (o.readLabels !== false)
+        try {
+          const { systems } = pageSystems(w.pg);
+          const read = await readStaffLabels(w.image, systems);
+          systems.forEach((system, s) =>
+            system.forEach((box, i) =>
+              labels.set(w.pg.staves!.indexOf(box), read[s][i]),
+            ),
+          );
+        } catch (e) {
+          labels = new Map();
+          labelErrors.push({ page: w.p + 1, error: (e as Error).message });
+        }
       w.missing.forEach((k, j) => {
         const musicxml = results[j];
         const label = labels.get(k) ?? "";
@@ -179,7 +187,9 @@ export async function recognisePiece(
           musicxml,
           error: musicxml
             ? ""
-            : "The staff pipeline returned no transcription.",
+            : runError
+              ? `The staff pipeline failed: ${runError}`
+              : "The staff pipeline returned no transcription.",
         };
         if (musicxml) kept.push([keyOf(w.p + 1, k, w.pg), { musicxml, label }]);
         else failedSoFar++;
@@ -193,10 +203,17 @@ export async function recognisePiece(
       ? [{ n: p + 1, image: pg.image, staves: entries[p].map((e) => e!) }]
       : [],
   );
+  // Staves all taken from the head's record keep its date; any staff
+  // transcribed now or taken from this browser's cache dates the record today.
+  const fromRecord = !todo.length && !fromCache && o.existing;
   return {
     record: {
       cropMargin: STAFF_CROP_MARGIN,
-      staffPipeline: o.pipeline,
+      staffPipeline: { name: o.pipeline.name, version: o.pipeline.version },
+      staffModel: o.pipeline.model,
+      transcribed: fromRecord
+        ? fromRecord.transcribed
+        : new Date().toISOString().slice(0, 10),
       ocr: OCR_ENGINE,
       pages,
       clefs: o.existing?.clefs ?? [],
@@ -208,5 +225,6 @@ export async function recognisePiece(
     ),
     fromCache,
     labelErrors,
+    runErrors,
   };
 }

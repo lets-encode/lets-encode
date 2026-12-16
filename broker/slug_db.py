@@ -8,11 +8,13 @@ threading question. WAL mode keeps readers from blocking the odd write.
 from __future__ import annotations
 
 import sqlite3
-import time
-from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Iterator
+
+try:
+    from .sqlite_store import SqliteStore
+except ImportError:
+    # Run as a top-level module (flask --app app run, gunicorn app:app).
+    from sqlite_store import SqliteStore
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS slugs (
@@ -50,22 +52,11 @@ class RepoTaken(Exception):
     """The repository is already the campaign of another active name."""
 
 
-class Store:
+class Store(SqliteStore):
+    row_factory = sqlite3.Row
+
     def __init__(self, db_path: str):
-        self.db_path = db_path
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        # WAL mode stays with the file. Setting it on a new file needs a lock
-        # that a worker opening the file at the same moment can hold, and the
-        # busy timeout does not wait for it, so the change is tried again.
-        for attempt in range(50):
-            try:
-                with closing(sqlite3.connect(db_path)) as conn:
-                    conn.execute("PRAGMA journal_mode=WAL")
-                break
-            except sqlite3.OperationalError:
-                if attempt == 49:
-                    raise
-                time.sleep(0.1)
+        super().__init__(db_path)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
             # Workers start at the same time: the check and the change are
@@ -76,17 +67,6 @@ class Store:
             }
             if "owner_login" not in columns:
                 conn.execute("ALTER TABLE slugs ADD COLUMN owner_login TEXT")
-
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout=5000")
-        try:
-            with conn:  # one transaction per operation
-                yield conn
-        finally:
-            conn.close()
 
     @staticmethod
     def _now() -> str:
@@ -110,29 +90,37 @@ class Store:
             return cur.rowcount > 0
 
     def create_pending(
-        self, name: str, claim_token: str, expires_at: str, owner_login: str
-    ) -> None:
+        self,
+        name: str,
+        claim_token: str,
+        expires_at: str,
+        owner_login: str,
+        limit: int,
+    ) -> bool:
         """Hold a name for `owner_login` presenting `claim_token`, until
-        `expires_at`. Raises SlugExists if the name is occupied — the PRIMARY
-        KEY is the arbiter, so two simultaneous claims cannot both succeed."""
+        `expires_at`, unless the login holds `limit` claims that have not run
+        out; returns False then. Raises SlugExists if the name is occupied —
+        the PRIMARY KEY is the arbiter, so two simultaneous claims cannot both
+        succeed. The count and the insert are one write transaction, so
+        simultaneous claims of one login cannot pass the limit together."""
         try:
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                held = conn.execute(
+                    "SELECT COUNT(*) FROM slugs WHERE status = 'pending'"
+                    " AND owner_login = ? AND expires_at >= ?",
+                    (owner_login, self._now()),
+                ).fetchone()[0]
+                if held >= limit:
+                    return False
                 conn.execute(
                     "INSERT INTO slugs (name, status, claim_token, expires_at,"
                     " created_at, owner_login) VALUES (?, 'pending', ?, ?, ?, ?)",
                     (name, claim_token, expires_at, self._now(), owner_login),
                 )
+                return True
         except sqlite3.IntegrityError:
             raise SlugExists(name) from None
-
-    def pending_count(self, owner_login: str) -> int:
-        """The claims `owner_login` holds that have not run out."""
-        with self._connect() as conn:
-            return conn.execute(
-                "SELECT COUNT(*) FROM slugs WHERE status = 'pending'"
-                " AND owner_login = ? AND expires_at >= ?",
-                (owner_login, self._now()),
-            ).fetchone()[0]
 
     def active_name_of(self, forge: str, repo_id: int) -> str | None:
         """The active name a repository is the campaign of, or None."""
@@ -161,8 +149,7 @@ class Store:
         """Turn this name's claim into the live campaign it was held for. Returns
         False if the name has no claim of `owner_login` matching `claim_token`,
         which includes a claim that ran out and was taken over by someone else,
-        or if the repository is already another name's campaign. A claim made
-        before claims recorded their login matches any login."""
+        or if the repository is already another name's campaign."""
         if not claim_token:
             return False
         with self._connect() as conn:
@@ -170,8 +157,7 @@ class Store:
                 "UPDATE slugs SET status = 'active', forge = ?, repo_id = ?,"
                 " claim_token = NULL, expires_at = NULL, owner_login = NULL"
                 " WHERE name = ? AND status = 'pending' AND claim_token = ?"
-                " AND (owner_login = ? OR owner_login IS NULL)"
-                " AND " + self._REPO_FREE,
+                " AND owner_login = ? AND " + self._REPO_FREE,
                 (
                     forge,
                     repo_id,
@@ -190,7 +176,7 @@ class Store:
         with self._connect() as conn:
             cur = conn.execute(
                 "DELETE FROM slugs WHERE name = ? AND status = 'pending'"
-                " AND claim_token = ? AND (owner_login = ? OR owner_login IS NULL)",
+                " AND claim_token = ? AND owner_login = ?",
                 (name, claim_token, owner_login),
             )
             return cur.rowcount > 0

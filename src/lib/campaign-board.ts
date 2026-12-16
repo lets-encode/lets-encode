@@ -6,7 +6,9 @@
 import {
   buildGraph,
   blockedBy,
+  canClaim,
   handle,
+  preTaskInstruction,
   taskDescription,
   taskName,
   taskScope,
@@ -17,8 +19,12 @@ import type {
   NodeSlot,
   StatusKey,
 } from "./campaign-graph.ts";
-import { findRow, isFinalValidation, pieceIdLabel } from "./campaign-tables.ts";
-import { keptWorkSince } from "./coordinator-policy.ts";
+import { findRow, isPassVerdict, pieceIdLabel } from "./campaign-tables.ts";
+import {
+  checksOpening,
+  keptWorkSince,
+  rejectedSubmission,
+} from "./coordinator-policy.ts";
 import { usesOmr } from "./campaign-init.ts";
 import type {
   CommentRow,
@@ -40,6 +46,13 @@ export function elapsed(iso: string, now = Date.now()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h`;
   return `${Math.floor(hours / 24)} d`;
+}
+
+/** How long ago `iso` was: "just now", "5 min ago", "2 d ago"; '' when it
+    cannot be read. */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const e = elapsed(iso, now);
+  return e === "" ? "" : e === "now" ? "just now" : `${e} ago`;
 }
 
 /** When a claim's lock runs out, from its `expires` time: "expires in
@@ -83,7 +96,7 @@ export const fragmentPieceName = (
 export function cardTitle(
   fragment: string,
   locator: string,
-  names: PieceNames = {},
+  names: PieceNames,
 ): string {
   return `${taskName(locator)} · ${fragmentPieceName(fragment, names)}`;
 }
@@ -131,14 +144,14 @@ function taskCounts(comments: CommentRow[], task: string): TaskCounts {
 
 const countsTotal = (c: TaskCounts): number => c.fails + c.comments;
 
-/** When a task was finished: its last final verdict, else its encoding time. */
+/** When a task was finished: its last pass verdict, else its encoding time. */
 function finishedAt(d: GraphData, task: string): string {
   let last = "";
   for (const row of d.rows) {
     if (row.task_id !== task || row.subtask_id === "") continue;
     for (const column of d.validationColumns) {
       const cell = row[column] ?? "";
-      if (isFinalValidation(cell)) {
+      if (isPassVerdict(cell)) {
         const ts = cell.split("|")[2];
         if (ts > last) last = ts;
       }
@@ -186,6 +199,9 @@ export interface BoardCard {
   pre: boolean;
   /** A page task of an OMR-prepared piece: it starts from the OMR draft. */
   omr: boolean;
+  /** The task checks the piece's opening score definition in the app's
+      check view before its draft (checksOpening). */
+  checksOpening: boolean;
   /** The task's locator, for routing a pre-task to its own editor. */
   locator: string;
   statusKey: StatusKey;
@@ -201,6 +217,10 @@ export interface BoardCard {
   keptFrom: string;
   /** Encoding column: who holds the claim, and when it expires ("expires in 2 d"). */
   worker: { login: string; expires: string; mine: boolean } | null;
+  /** The viewer's latest submission under a claim they hold on the task,
+      when it was rejected (rejectedSubmission): its pull request number and
+      reason code; null otherwise. */
+  rejected: { pr: string; reason: string } | null;
   /** Validation column: pass progress. */
   passes: number;
   threshold: number;
@@ -227,6 +247,7 @@ export interface Board {
   /** Tasks done, of all tasks. */
   done: number;
   total: number;
+  /** Tasks not done with unresolved comments or open change requests. */
   attention: number;
   /** Tasks someone is actively working on (claims and running reviews). */
   inFlight: number;
@@ -250,9 +271,8 @@ export function doneLabel(
   card: Pick<BoardCard, "doneLine" | "finishedAt">,
   now = Date.now(),
 ): string {
-  const e = card.finishedAt ? elapsed(card.finishedAt, now) : "";
-  const when = e === "" ? "" : e === "now" ? " · just now" : ` · ${e} ago`;
-  return `${card.doneLine || "done"}${when}`;
+  const ago = card.finishedAt ? timeAgo(card.finishedAt, now) : "";
+  return `${card.doneLine || "done"}${ago ? ` · ${ago}` : ""}`;
 }
 
 /** A card's one-sentence description of what the task asks for; '' for a
@@ -265,13 +285,11 @@ export function cardSummary(
     return card.pre
       ? "Check the submitted work and approve it or request changes."
       : "Compare the encoding with the scan and approve it or request changes.";
-  if (card.locator === "score-setup")
-    return "Copy the staves, clefs, key and time signature from the source's first measure.";
-  if (card.locator === "omr-layout")
-    return "Check the staff, grand staff and measure boxes on each page and correct the wrong ones.";
-  if (card.locator === "measure-zones")
-    return "Check the measure boxes on each page and correct the wrong ones.";
-  if (card.omr) return "Correct the notes read automatically from this page.";
+  if (card.pre) return preTaskInstruction(card.locator);
+  if (card.omr)
+    return card.scope
+      ? "Correct the notes read automatically from this page."
+      : "Correct the notes read automatically from the pages of the piece.";
   return card.scope
     ? "Encode the music of this page."
     : "Encode the music of the piece.";
@@ -305,12 +323,24 @@ export function reviewWaitLabel(
     .join(" · ");
 }
 
+/** The stage whose colour a card's surfaces take (data-stage, ui.css). */
+export const stageOf = (
+  card: BoardCard,
+): "review" | "done" | "pre" | "encode" =>
+  card.column === "validation"
+    ? "review"
+    : card.column === "done"
+      ? "done"
+      : card.pre
+        ? "pre"
+        : "encode";
+
 /**
  * The one-line status pill of a card: the current stage (the task's heading
  * names its kind), the worker on a claimed task, and numeric pass progress
  * ("n of m") in validation and done.
  */
-export function cardPill(card: BoardCard, viewer = ""): string {
+export function cardPill(card: BoardCard, viewer: string): string {
   switch (card.column) {
     case "blocked":
       return "blocked";
@@ -321,12 +351,12 @@ export function cardPill(card: BoardCard, viewer = ""): string {
     case "encoding": {
       const w = card.worker;
       const who = w ? (w.mine ? "you" : w.login) : "";
-      return `in progress${who ? ` · ${who}` : ""}${w?.expires ? ` · ${w.expires}` : ""}`;
+      return `encoding${who ? ` · ${who}` : ""}${w?.expires ? ` · ${w.expires}` : ""}`;
     }
     case "validation": {
       const held = card.slots.filter((s) => s.key === "review");
       const reviewing = viewer !== "" && held.some((s) => s.user === viewer);
-      return `in review · ${card.passes} of ${card.threshold}${reviewing ? " · reviewing" : held.length ? " · being reviewed" : ""}`;
+      return `review · ${card.passes} of ${card.threshold}${reviewing ? " · reviewing" : held.length ? " · being reviewed" : ""}`;
     }
     case "done":
       return card.threshold > 0
@@ -366,6 +396,12 @@ export function buildBoard(
     const dep = blockedBy(d, n.task);
     const depDef = dep ? findRow(d.taskDefs, dep, "") : undefined;
     const counts = taskCounts(comments, n.task);
+    const rejected = d.locks
+      .filter(
+        (l) => viewer !== "" && l.task_id === n.task && l.user_id === viewer,
+      )
+      .map((l) => rejectedSubmission(history, l))
+      .find((h) => h !== null);
     const omr = usesOmr(preparations[def.fragment]);
     columnByKey.get(column)!.cards.push({
       task: n.task,
@@ -376,10 +412,11 @@ export function buildBoard(
       piece: fragmentPieceName(def.fragment, names),
       pre: n.kind === "pre",
       omr: omr && n.kind !== "pre",
+      checksOpening: checksOpening(def, d.taskDefs, preparations[def.fragment]),
       locator: def.locator,
       statusKey: n.statusKey,
       waitsFor: depDef ? taskName(depDef.locator) : dep,
-      claimable: viewer !== "" && column === "ready" && !lock,
+      claimable: canClaim(d, viewer, n.task),
       submittedByViewer:
         viewer !== "" && findRow(d.rows, n.task, "")?.encoder === viewer,
       keptFrom:
@@ -394,6 +431,9 @@ export function buildBoard(
               mine: viewer !== "" && lock.user_id === viewer,
             }
           : null,
+      rejected: rejected
+        ? { pr: rejected.pr ?? "", reason: rejected.detail }
+        : null,
       passes: n.passes,
       threshold: n.threshold,
       counts,
@@ -415,14 +455,13 @@ export function buildBoard(
       a.finishedAt < b.finishedAt ? 1 : a.finishedAt > b.finishedAt ? -1 : 0,
     );
 
-  // The campaign's attention count (the hero counter): unresolved comments
-  // plus open change requests, on non-completed tasks — summed from the card counts
-  // computed above.
+  // The campaign's attention count (the hero counter): non-completed tasks
+  // with unresolved comments or open change requests.
   const attention = columns
     .filter((column) => column.key !== "done")
     .reduce(
       (n, column) =>
-        n + column.cards.reduce((m, card) => m + countsTotal(card.counts), 0),
+        n + column.cards.filter((card) => countsTotal(card.counts) > 0).length,
       0,
     );
 

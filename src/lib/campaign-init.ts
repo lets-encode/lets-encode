@@ -33,7 +33,6 @@ import {
   DEFAULT_MAX_CLAIMS,
   DEFAULT_STALE_MINUTES,
 } from "./campaign-tables.ts";
-import { DEFAULT_LICENSE } from "./licenses.ts";
 
 /** The central automation pointer the campaign workflow reads (DESIGN.md §4). */
 export interface AutomationPointer {
@@ -77,6 +76,12 @@ export interface ConfigPiece {
   preparation?: string;
   /** For a physical piece, how many pages of the source it spans; unset = unknown. */
   pages?: number;
+  /**
+   * For a facsimile piece, the repo path of the uploaded encoding it starts
+   * from (uploadPath): its measures are aligned with the corrected ones in
+   * the encoding-alignment pre-task. Unset means none.
+   */
+  encoding?: string;
   header: { title: string; composer: string };
 }
 
@@ -91,6 +96,10 @@ export type Preparation = (typeof PREPARATIONS)[number];
 /** Whether a preparation takes its staff and measure boxes from the Musibot layout model. */
 export const usesOmr = (preparation?: string | null): boolean =>
   preparation === "omr" || preparation === "omr-instruments";
+
+/** How a piece's encoding is divided into tasks. */
+export const DIVISIONS = ["page", "none"] as const;
+export type Division = (typeof DIVISIONS)[number];
 
 /** A schema-v3 campaign config object. */
 export interface CampaignConfig {
@@ -124,31 +133,42 @@ export interface CampaignConfig {
     rights_acknowledged: string;
   };
   pieces: ConfigPiece[];
-  fragmentation: { strategy: string };
-  validation: { required_validations: number; pass_threshold: number };
+  fragmentation: {
+    strategy: string;
+    /** 'page': one encoding task per page of a piece; 'none': one per piece. */
+    division: Division;
+  };
+  validation: {
+    required_validations: number;
+    pass_threshold: number;
+    /** The encoder may review their own work, and one person every review. */
+    allow_self_validation?: boolean;
+  };
   locking: { stale_after_minutes: number; max_claims_per_person: number };
 }
 
 /** Create-form fields feeding buildCampaignConfig; unset fields fall to defaults. */
 export interface CampaignFields {
-  name?: string;
-  title?: string;
-  description?: string;
+  name: string;
+  title: string;
+  description: string;
   language?: string;
-  license?: string;
+  license: string;
   /** 'facsimile' | 'mei-template' | 'physical-only' — what the source itself is. */
-  sourceKind?: string;
-  sourceHeader?: {
-    title?: string;
-    composer?: string;
-    publisher?: string;
-    date?: string;
+  sourceKind: string;
+  sourceHeader: {
+    title: string;
+    composer: string;
+    publisher: string;
+    date: string;
   };
-  images?: string[];
-  rightsAcknowledged?: string;
-  pieces?: ConfigPiece[];
+  images: string[];
+  rightsAcknowledged: string;
+  pieces: ConfigPiece[];
+  division?: Division;
   required_validations?: number;
   pass_threshold?: number;
+  allow_self_validation?: boolean;
   stale_after_minutes?: number;
   max_claims_per_person?: number;
 }
@@ -156,7 +176,7 @@ export interface CampaignFields {
 // Defaults for fields the create form does not surface.
 const DEFAULTS = {
   language: "en",
-  license: DEFAULT_LICENSE,
+  division: "page" as Division,
   required_validations: 1,
   pass_threshold: 1,
   stale_after_minutes: DEFAULT_STALE_MINUTES,
@@ -165,6 +185,9 @@ const DEFAULTS = {
 
 /** The repo path a piece's MEI is committed to, and its tasks address. */
 export const piecePath = (id: string): string => `sources/${id}/score.mei`;
+
+/** The repo path of the uploaded encoding a facsimile piece starts from. */
+export const uploadPath = (id: string): string => `sources/${id}/upload.mei`;
 
 // JSON string syntax is valid for YAML double-quoted scalars and escapes
 // quotes, backslashes, newlines and control characters.
@@ -188,6 +211,10 @@ export function assertSupported(config: CampaignConfig): void {
       );
     }
     if (!piece.path) throw new Error(`Piece ${piece.id} has no path.`);
+    if (piece.encoding && piece.kind !== "facsimile")
+      throw new Error(
+        `Piece ${piece.id} has an encoding to align but is not a facsimile piece.`,
+      );
     if (
       piece.preparation !== undefined &&
       !PREPARATIONS.includes(piece.preparation as Preparation)
@@ -197,6 +224,10 @@ export function assertSupported(config: CampaignConfig): void {
       );
     }
   }
+  if (!DIVISIONS.includes(config.fragmentation.division))
+    throw new Error(
+      `Unsupported division: ${config.fragmentation.division} (only ${DIVISIONS.map((d) => `'${d}'`).join(", ")} are implemented).`,
+    );
   // Two pieces sharing a path would make a submission ambiguous: the
   // coordinator resolves a task by its fragment path alone.
   const paths = config.pieces.map((piece) => piece.path);
@@ -216,36 +247,39 @@ export function buildCampaignConfig(
   automation: AutomationPointer,
   repoId: number,
 ): CampaignConfig {
-  const header = fields.sourceHeader ?? {};
   return {
     schema_version: 3,
     campaign: {
-      name: fields.name ?? "",
-      title: fields.title ?? "",
-      description: fields.description ?? "",
+      name: fields.name,
+      title: fields.title,
+      description: fields.description,
       instigator,
       repo_id: repoId,
       language: fields.language ?? DEFAULTS.language,
-      license: fields.license ?? DEFAULTS.license,
+      license: fields.license,
     },
     automation: { ...automation },
     source: {
-      kind: fields.sourceKind ?? "facsimile",
-      images: fields.images ?? [],
+      kind: fields.sourceKind,
+      images: fields.images,
       header: {
-        title: header.title ?? "",
-        composer: header.composer ?? "",
-        publisher: header.publisher ?? "",
-        date: header.date ?? "",
+        title: fields.sourceHeader.title,
+        composer: fields.sourceHeader.composer,
+        publisher: fields.sourceHeader.publisher,
+        date: fields.sourceHeader.date,
       },
-      rights_acknowledged: fields.rightsAcknowledged ?? "",
+      rights_acknowledged: fields.rightsAcknowledged,
     },
-    pieces: fields.pieces ?? [],
-    fragmentation: { strategy: "by-piece" },
+    pieces: fields.pieces,
+    fragmentation: {
+      strategy: "by-piece",
+      division: fields.division ?? DEFAULTS.division,
+    },
     validation: {
       required_validations:
         fields.required_validations ?? DEFAULTS.required_validations,
       pass_threshold: fields.pass_threshold ?? DEFAULTS.pass_threshold,
+      ...(fields.allow_self_validation ? { allow_self_validation: true } : {}),
     },
     locking: {
       stale_after_minutes:
@@ -307,6 +341,7 @@ export function configToYaml(config: CampaignConfig): string {
           ? `    preparation: ${yamlStr(piece.preparation)}\n`
           : "") +
         `    path: ${yamlStr(piece.path)}\n` +
+        (piece.encoding ? `    encoding: ${yamlStr(piece.encoding)}\n` : "") +
         (piece.pages ? `    pages: ${piece.pages}\n` : "") +
         `    zones:${zones ? `\n${zones}` : " []\n"}` +
         `    header:\n` +
@@ -341,9 +376,11 @@ export function configToYaml(config: CampaignConfig): string {
     `pieces:\n${pieces}` +
     `fragmentation:\n` +
     `  strategy: ${yamlStr(config.fragmentation.strategy)}\n` +
+    `  division: ${yamlStr(config.fragmentation.division)}\n` +
     `validation:\n` +
     `  required_validations: ${v.required_validations}\n` +
     `  pass_threshold: ${v.pass_threshold}\n` +
+    (v.allow_self_validation ? `  allow_self_validation: true\n` : "") +
     `locking:\n` +
     `  stale_after_minutes: ${l.stale_after_minutes}\n` +
     `  max_claims_per_person: ${l.max_claims_per_person}\n`
@@ -371,6 +408,11 @@ function surfacesFor(piece: ConfigPiece, surfaces?: PieceSurfaces): number[] {
   return [...covered].map((_, i) => i + 1);
 }
 
+/** What the task plan reads of a config; without a division, pieces are divided by page. */
+export type PlanConfig = Pick<CampaignConfig, "pieces"> & {
+  fragmentation?: { division?: Division };
+};
+
 /** One planned task: the row pair the task and state tables each emit for it. */
 export interface PlannedTask {
   id: string;
@@ -397,10 +439,16 @@ export interface PlannedTask {
  * on that piece's setup task. A facsimile piece with no measured pages falls
  * back to a single whole-file encoding task.
  *
+ * A facsimile piece that starts from an uploaded encoding (`encoding`) gets
+ * an encoding-alignment pre-task (locator `encoding-align`) right after its
+ * measure task, on which the score setup depends in turn: the setup starts
+ * from the encoding's score definition.
+ *
  * A facsimile piece prepared as 'omr-instruments' has no score-setup pre-task:
  * its layout pre-task names the instruments, and the first page task checks
  * the score definition before encoding. That first page task depends on the
- * layout pre-task and every later page task on the first page task.
+ * layout pre-task (or the alignment that follows it) and every later page
+ * task on the first page task.
  *
  * An encoded piece is already notated, so it gets one whole-file task and no
  * pre-tasks.
@@ -412,15 +460,21 @@ export interface PlannedTask {
  * matching the blank score's `<pb>` markers); without one it gets a single
  * whole-file task. Either way its encoding depends on the setup task.
  *
+ * With the division 'none' (fragmentation.division) no piece's encoding is
+ * split by page: every piece gets a single whole-file encoding task after
+ * its pre-tasks. On an 'omr-instruments' piece that task checks the score
+ * definition before encoding, as the first page task does.
+ *
  * Task numbers run continuously across pieces while pre-task numbers run
  * across facsimile and physical pieces only, so every id is unique
  * campaign-wide. Both tables are rendered from this one plan so they cannot
  * fall out of step.
  */
 export function planTasks(
-  config: CampaignConfig,
+  config: PlanConfig,
   surfaces?: PieceSurfaces,
 ): PlannedTask[] {
+  const undivided = config.fragmentation?.division === "none";
   const planned: PlannedTask[] = [];
   let tasks = 0;
   let preTasks = 0;
@@ -433,7 +487,7 @@ export function planTasks(
         locator: "score-setup",
         dependsOn: "",
       });
-      const count = piece.pages ?? 0;
+      const count = undivided ? 0 : (piece.pages ?? 0);
       if (count < 1) {
         planned.push({
           id: taskId(++tasks),
@@ -466,16 +520,26 @@ export function planTasks(
     const locator = usesOmr(piece.preparation) ? "omr-layout" : "measure-zones";
     planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
     let opening = pre;
-    if (piece.preparation !== "omr-instruments") {
+    if (piece.encoding) {
       opening = preTaskId(++preTasks);
       planned.push({
         id: opening,
         fragment: piece.path,
-        locator: "score-setup",
+        locator: "encoding-align",
         dependsOn: pre,
       });
     }
-    const pages = surfacesFor(piece, surfaces);
+    if (piece.preparation !== "omr-instruments") {
+      const setup = preTaskId(++preTasks);
+      planned.push({
+        id: setup,
+        fragment: piece.path,
+        locator: "score-setup",
+        dependsOn: opening,
+      });
+      opening = setup;
+    }
+    const pages = undivided ? [] : surfacesFor(piece, surfaces);
     if (pages.length === 0) {
       planned.push({
         id: taskId(++tasks),
@@ -506,7 +570,7 @@ export function planTasks(
  * score by page (mei-page-splice.ts).
  */
 export function buildTaskCsv(
-  config: CampaignConfig,
+  config: PlanConfig,
   surfaces?: PieceSurfaces,
 ): string {
   const lines = [csvRow(TASK_COLUMNS)];
@@ -526,7 +590,7 @@ export function buildTaskCsv(
  * rows mirror buildTaskCsv one-for-one.
  */
 export function buildStateCsv(
-  config: CampaignConfig,
+  config: PlanConfig & Pick<CampaignConfig, "validation">,
   surfaces?: PieceSurfaces,
 ): string {
   const count = config.validation?.required_validations ?? 0;

@@ -1,18 +1,17 @@
-// Cross-campaign statistics for the dashboard views: per campaign, the
+// Cross-campaign statistics for the campaign list: per campaign, the
 // tracking tables condensed into the numbers a tile or card shows (progress,
-// claimable tasks, activity), plus the raw tables so the personal dashboard
+// claimable tasks, activity), plus the raw tables so the campaign list
 // can pull one user's work out of them. Derivations are pure functions of the
 // tables; loadCampaignStats does the fetching and caches per repo id.
 
 import {
-  blockedBy,
   buildGraph,
   isPreTask,
   pageOfLocator,
   workStage,
   taskThreshold,
 } from "./campaign-graph.ts";
-import type { GraphData, WorkStage } from "./campaign-graph.ts";
+import type { GraphData, TaskActionMode, WorkStage } from "./campaign-graph.ts";
 import { cardTitle } from "./campaign-board.ts";
 import {
   configFlag,
@@ -20,13 +19,14 @@ import {
   passThresholdOf,
   configString,
   findRow,
-  isFinalValidation,
+  isPassVerdict,
   parseCommentCsv,
   parseHistoryCsv,
   parseLockCsv,
   parseStateCsv,
   parseTaskCsv,
   pieceNamesOf,
+  piecePreparationsOf,
   resolveLogins,
   COMMENT_PATH,
   CONFIG_PATH,
@@ -40,12 +40,15 @@ import type {
   HistoryRow,
   LockRow,
   PieceNames,
+  PiecePreparations,
   StateRow,
   TaskRow,
 } from "./campaign-tables.ts";
 import type { ForgeClient } from "./forge/types.ts";
 import { RateLimitError } from "./forge/github-rest.ts";
 import { liveLocks } from "./campaign-reaper.ts";
+import { claimRefusal } from "./campaign-claim.ts";
+import { checksOpening } from "./coordinator-policy.ts";
 import type { RepoSummary } from "./forge/github-rest.ts";
 
 /** A task's one-line title in a campaign (cardTitle). */
@@ -54,7 +57,7 @@ const titleOf = (
   def: TaskRow,
 ): string => cardTitle(def.fragment, def.locator, stats.pieceNames);
 
-/** One campaign's tracking tables condensed for the dashboard views. */
+/** One campaign's tracking tables condensed for the campaign list. */
 export interface CampaignStats {
   repoId: number;
   owner: string;
@@ -86,6 +89,8 @@ export interface CampaignStats {
   allowSelfValidation: boolean;
   /** Fragment path → piece display name, from the config's pieces list. */
   pieceNames: PieceNames;
+  /** Fragment path → the piece's preparation, from the config's pieces list. */
+  piecePreparations: PiecePreparations;
   // The raw tables, for the my-work projections.
   taskDefs: TaskRow[];
   rows: StateRow[];
@@ -98,48 +103,44 @@ export interface CampaignStats {
   headSha: string;
 }
 
-/** Tasks claimable right now (unclaimed, unblocked encoding_required). */
+// Whether anyone (no particular account) may claim the row's task (subtask
+// '') or a review of its subtask now, by the campaign automation's rule.
+const openToClaim = (
+  d: Pick<GraphData, "taskDefs" | "rows" | "validationColumns" | "locks"> &
+    Partial<Pick<GraphData, "passThreshold" | "allowSelfValidation">>,
+  r: StateRow,
+): boolean =>
+  claimRefusal({
+    tasks: d.taskDefs,
+    state: d,
+    locks: d.locks,
+    intent: {
+      task_id: r.task_id,
+      subtask_id: r.subtask_id,
+      kind: r.subtask_id ? "validation" : "encoding",
+    },
+    author: "",
+    allowSelfValidation: d.allowSelfValidation,
+    passThreshold: d.passThreshold,
+  }) === null;
+
+/** Tasks claimable right now. */
 export function readyCount(
   d: Pick<GraphData, "taskDefs" | "rows" | "locks">,
 ): number {
-  return d.rows.filter(
-    (r) =>
-      r.subtask_id === "" &&
-      r.status === "encoding_required" &&
-      !blockedBy(d as GraphData, r.task_id) &&
-      !d.locks.some(
-        (l) =>
-          l.task_id === r.task_id &&
-          l.subtask_id === "" &&
-          l.kind === "encoding",
-      ),
-  ).length;
+  const all = { ...d, validationColumns: [] };
+  return d.rows.filter((r) => r.subtask_id === "" && openToClaim(all, r))
+    .length;
 }
 
-/** Tasks with a validation slot open to claim (a slot neither decided nor locked). */
+/** Tasks with a review open to claim. */
 export function validationReadyCount(
-  d: Pick<GraphData, "rows" | "validationColumns" | "locks">,
+  d: Pick<GraphData, "taskDefs" | "rows" | "validationColumns" | "locks"> &
+    Partial<Pick<GraphData, "passThreshold" | "allowSelfValidation">>,
 ): number {
-  const hasOpenSlot = (r: StateRow): boolean => {
-    const finals = d.validationColumns.filter((c) =>
-      isFinalValidation(r[c] ?? ""),
-    ).length;
-    const held = d.locks.filter(
-      (l) =>
-        l.task_id === r.task_id &&
-        l.subtask_id === r.subtask_id &&
-        l.kind === "validation",
-    ).length;
-    return finals + held < d.validationColumns.length;
-  };
   const tasks = new Set(
     d.rows
-      .filter(
-        (r) =>
-          r.subtask_id !== "" &&
-          r.status === "validation_required" &&
-          hasOpenSlot(r),
-      )
+      .filter((r) => r.subtask_id !== "" && openToClaim(d, r))
       .map((r) => r.task_id),
   );
   return tasks.size;
@@ -155,6 +156,8 @@ export interface NextTask {
   title: string;
   locator: string;
   pre: boolean;
+  /** The task is claimed and continued in the app's score check (checksOpening). */
+  checksOpening: boolean;
   /**
    * What acting on the task means for the viewer: claim the encoding, claim
    * the open review slot, or continue work they already hold. '' when the
@@ -166,6 +169,16 @@ export interface NextTask {
   /** The work's stage, for labelling the suggestion. */
   kind: WorkStage | "review";
 }
+
+/** The button mode (taskAction) of a next task the viewer can act on. */
+export const nextTaskMode = (n: NextTask): TaskActionMode =>
+  n.action === "encode"
+    ? "claim"
+    : n.action === "review"
+      ? "claim-review"
+      : n.kind === "review"
+        ? "continue-review"
+        : "continue";
 
 /**
  * The campaign's suggested next task: the first task the viewer can act on
@@ -196,6 +209,13 @@ export function nextTask(
       title: def ? titleOf(stats, def) : task,
       locator,
       pre: isPreTask(locator),
+      checksOpening:
+        !!def &&
+        checksOpening(
+          def,
+          stats.taskDefs,
+          stats.piecePreparations[def.fragment],
+        ),
     };
   };
   const mine = nodes.find((n) => n.nextUp);
@@ -246,10 +266,9 @@ export function nextTask(
 
 const cache = new Map<number, Promise<CampaignStats>>();
 
-/** Drop the cached stats so the next load re-reads the tables. */
-export function invalidateStats(repoId?: number): void {
-  if (repoId === undefined) cache.clear();
-  else cache.delete(repoId);
+/** Drop a campaign's cached stats so its next load re-reads the tables. */
+export function invalidateStats(repoId: number): void {
+  cache.delete(repoId);
 }
 
 /** Load one campaign's stats, cached per repo id for the session. */
@@ -272,6 +291,8 @@ export interface CampaignListing {
   failed: number;
   /** Why (the first failure — a rate-limit one preferred); null when none. */
   failure: Error | null;
+  /** The forge's search stopped before it was done: campaigns may be missing. */
+  incomplete: boolean;
 }
 
 /**
@@ -281,19 +302,25 @@ export interface CampaignListing {
  * search found repositories and not one of them could be read, that is a
  * failure of the listing itself (typically the anonymous rate limit), and it
  * throws rather than posing as an empty database. `onEach` streams results as
- * they land, for grids that fill in progressively.
+ * they land, for grids that fill in progressively. A repository `registered`
+ * answers false for is left out, as not the campaign its config names.
  */
 export async function loadAllCampaignStats(
   f: ForgeClient,
   topic: string,
-  opts: { onEach?: (stats: CampaignStats) => void } = {},
+  opts: {
+    onEach?: (stats: CampaignStats) => void;
+    registered?: (stats: CampaignStats) => Promise<boolean>;
+  } = {},
 ): Promise<CampaignListing> {
-  const repos = await f.searchReposByTopic(topic);
+  const { repos, incomplete } = await f.searchReposByTopic(topic);
+  await batchStats(f, repos);
   const errors: unknown[] = [];
   const all = await Promise.all(
     repos.map(async (repo) => {
       try {
         const stats = await loadCampaignStats(f, repo);
+        if (opts.registered && !(await opts.registered(stats))) return null;
         opts.onEach?.(stats);
         return stats;
       } catch (err) {
@@ -305,7 +332,7 @@ export async function loadAllCampaignStats(
   const loaded = all.filter((stats): stats is CampaignStats => stats !== null);
   // A rate-limit error carries the retry time — surface that one first.
   const cause = errors.find((e) => e instanceof RateLimitError) ?? errors[0];
-  if (repos.length > 0 && loaded.length === 0) throw cause;
+  if (errors.length > 0 && loaded.length === 0) throw cause;
   return {
     stats: loaded,
     failed: errors.length,
@@ -314,30 +341,91 @@ export async function loadAllCampaignStats(
         ? cause
         : new Error(String(cause))
       : null,
+    incomplete,
   };
+}
+
+/** The files a campaign's stats are built from, in buildStats' order. */
+const STATS_PATHS = [
+  TASK_PATH,
+  STATE_PATH,
+  LOCK_PATH,
+  HISTORY_PATH,
+  COMMENT_PATH,
+  CONFIG_PATH,
+];
+
+const ownerOf = (summary: RepoSummary) =>
+  summary.owner ?? summary.full_name.split("/")[0];
+
+/**
+ * Read the stats files of every repo not yet cached in batch reads and cache
+ * the results. Does nothing when the client cannot read in batches; a failed
+ * batch other than the broker's rate limit leaves the repos to the per-repo
+ * reads.
+ */
+async function batchStats(f: ForgeClient, repos: RepoSummary[]): Promise<void> {
+  const missing = repos.filter((r) => !cache.has(r.id));
+  if (missing.length === 0) return;
+  let batch: Awaited<ReturnType<ForgeClient["getRepoFilesBatch"]>>;
+  try {
+    batch = await f.getRepoFilesBatch(
+      missing.map((r) => ({ owner: ownerOf(r), repo: r.name })),
+      STATS_PATHS,
+    );
+  } catch (err) {
+    // GraphQL has its own GitHub budget, so the per-repo reads may still
+    // succeed; the broker's limit covers them too.
+    if (err instanceof RateLimitError && err.source === "broker") throw err;
+    return;
+  }
+  if (!batch) return;
+  missing.forEach((summary, i) => {
+    const read = batch[i];
+    // A repo the batch could not read is left to the per-repo reads.
+    if (!read) return;
+    const loading = buildStats(
+      f,
+      summary,
+      read.headSha,
+      STATS_PATHS.map((path) => read.files[path] ?? null),
+    );
+    cache.set(summary.id, loading);
+    loading.catch(() => cache.delete(summary.id));
+  });
 }
 
 async function fetchStats(
   f: ForgeClient,
   summary: RepoSummary,
 ): Promise<CampaignStats> {
-  const owner = summary.owner ?? summary.full_name.split("/")[0];
+  const owner = ownerOf(summary);
   const repo = summary.name;
-  // The head is read before the tables: a commit that lands during the read
-  // moves the branch past `headSha`, and the next poll reads again.
+  // The tables are read at the head commit, so they match `headSha` even where
+  // the Contents API lags a branch update; without a head they are read at the
+  // default branch.
   const headSha = await f.getRepoHead(owner, repo).then(
     (h) => h.sha,
     () => "",
   );
-  const [taskCsv, stateCsv, lockCsv, historyCsv, commentCsv, configYaml] =
-    await Promise.all([
-      f.getRepoFile(owner, repo, TASK_PATH),
-      f.getRepoFile(owner, repo, STATE_PATH),
-      f.getRepoFile(owner, repo, LOCK_PATH),
-      f.getRepoFile(owner, repo, HISTORY_PATH),
-      f.getRepoFile(owner, repo, COMMENT_PATH),
-      f.getRepoFile(owner, repo, CONFIG_PATH),
-    ]);
+  const files = await Promise.all(
+    STATS_PATHS.map((path) =>
+      f.getRepoFile(owner, repo, path, headSha || undefined),
+    ),
+  );
+  return buildStats(f, summary, headSha, files);
+}
+
+async function buildStats(
+  f: ForgeClient,
+  summary: RepoSummary,
+  headSha: string,
+  [taskCsv, stateCsv, lockCsv, historyCsv, commentCsv, configYaml]: Array<
+    string | null
+  >,
+): Promise<CampaignStats> {
+  const owner = ownerOf(summary);
+  const repo = summary.name;
   const taskDefs = taskCsv ? parseTaskCsv(taskCsv) : [];
   const state = stateCsv
     ? parseStateCsv(stateCsv)
@@ -357,7 +445,7 @@ async function fetchStats(
     const id = history[i].user_id;
     if (id && !contributorIds.includes(id)) contributorIds.push(id);
   }
-  // Everyone the dashboard may need to name; lookups are memoised in the
+  // Everyone the campaign list may need to name; lookups are memoised in the
   // forge client.
   const logins = await resolveLogins((n) => f.getUserLogin(n), {
     rows: state.rows,
@@ -391,9 +479,12 @@ async function fetchStats(
     total: tasks.length,
     ready: readyCount({ taskDefs, rows: state.rows, locks }),
     toValidate: validationReadyCount({
+      taskDefs,
       rows: state.rows,
       validationColumns: state.validationColumns,
       locks,
+      passThreshold,
+      allowSelfValidation: configFlag(yaml, "allow_self_validation"),
     }),
     nearlyDone: isNearlyDone(done, tasks.length),
     contributorIds,
@@ -402,6 +493,7 @@ async function fetchStats(
     createdAt: summary.created_at || history[0]?.timestamp || "",
     allowSelfValidation: configFlag(yaml, "allow_self_validation"),
     pieceNames: pieceNamesOf(configPieces(yaml)),
+    piecePreparations: piecePreparationsOf(configPieces(yaml)),
     taskDefs,
     rows: state.rows,
     validationColumns: state.validationColumns,
@@ -417,7 +509,7 @@ async function fetchStats(
 // ---------------------------------------------------------------------------
 // One user's work across campaigns
 
-/** One task of the viewer's, grouped for the personal dashboard. */
+/** One task of the viewer's, grouped for the campaign list. */
 export interface MyTask {
   group: "encoding" | "validating" | "awaiting" | "done";
   campaign: string;
@@ -428,10 +520,14 @@ export interface MyTask {
   subtask: string;
   /** The task's locator, which says whether it is a pre-task. */
   locator: string;
+  pre: boolean;
+  /** The task is claimed and continued in the app's score check (checksOpening). */
+  checksOpening: boolean;
   title: string;
   /** The claim's ISO timestamp (encoding group). */
   claimedAt: string;
-  /** When the claim goes stale (ISO); '' when the reaper is not configured. */
+  /** When the claim goes stale (ISO), from its lock; '' for a task the
+      viewer does not hold. */
   expiresAt: string;
   /** Awaiting group: validation progress on the task's subtasks. */
   passes: number;
@@ -505,7 +601,7 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
       (l) => l.kind === "validation" && l.task_id === task,
     );
     const dots = cells.map((cell) =>
-      isFinalValidation(cell) ? ("pass" as const) : ("open" as const),
+      isPassVerdict(cell) ? ("pass" as const) : ("open" as const),
     );
     return {
       campaign: stats.title,
@@ -514,6 +610,14 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
       task,
       subtask: "",
       locator: def?.locator ?? "",
+      pre: isPreTask(def?.locator ?? ""),
+      checksOpening:
+        !!def &&
+        checksOpening(
+          def,
+          stats.taskDefs,
+          stats.piecePreparations[def.fragment],
+        ),
       title: def ? titleOf(stats, def) : task,
       claimedAt: "",
       expiresAt: "",

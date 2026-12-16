@@ -8,8 +8,27 @@
 -->
 <script module lang="ts">
   /** The zoom's range, in percent. */
-  export const ZOOM_MIN = 50;
+  export const ZOOM_MIN = 20;
   export const ZOOM_MAX = 400;
+
+  // The slider runs on a log scale: equal drags multiply the zoom equally,
+  // so the low end moves in fine steps and the high end in coarse ones.
+  const STOPS = 100;
+  // One press of zoom out or in: a tenth of the slider, about a third larger
+  // or smaller.
+  const STEP = 10;
+  const posOf = (value: number) =>
+    Math.round(
+      (Math.log(value / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * STOPS,
+    );
+  const valueAt = (pos: number) =>
+    Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (pos / STOPS));
+
+  /** The zoom, in percent, one press of zoom out (-1) or in (1) leads to
+      from `value`: on the slider's stops, a tenth of the range further. */
+  export function stepZoom(value: number, dir: 1 | -1): number {
+    return valueAt(Math.min(STOPS, Math.max(0, posOf(value) + dir * STEP)));
+  }
 
   /**
    * The fit a zoom is close to — within 8% of the width fit (100%) or of the
@@ -56,6 +75,8 @@
     value = $bindable(),
     fitPage,
     fit = $bindable(null),
+    layout = "slider",
+    onfitpage,
   }: {
     /** Percent, between LEAST and MOST. */
     value: number;
@@ -63,6 +84,13 @@
     fitPage?: number;
     /** The fit in force, if any. */
     fit?: "width" | "page" | null;
+    /** How much of the control a narrower toolbar keeps: the slider (zoom
+        out and in on a touch screen), zoom out and in either side of the
+        readout, or only the fits where a pinch zooms. */
+    layout?: "slider" | "steps" | "pinch";
+    /** Called for the page fit in place of setting `fit`, for a viewer that
+        also keeps its current page in view. */
+    onfitpage?: () => void;
   } = $props();
 
   $effect(() => {
@@ -71,40 +99,29 @@
       value = Math.max(LEAST, fitPage);
   });
 
-  // The slider runs on a log scale: equal drags multiply the zoom equally,
-  // so the low end moves in fine steps and the high end in coarse ones.
   const LEAST = ZOOM_MIN;
   const MOST = ZOOM_MAX;
-  const STOPS = 100;
-  const pos = $derived(
-    Math.round((Math.log(value / LEAST) / Math.log(MOST / LEAST)) * STOPS),
-  );
-  const setPos = (p: number) =>
-    (value = Math.round(LEAST * (MOST / LEAST) ** (p / STOPS)));
+  const pos = $derived(posOf(value));
   // The buttons that stand in for the slider on touch and in narrow panes.
-  function step(factor: number) {
-    value = Math.round(Math.min(MOST, Math.max(LEAST, value * factor)));
+  function step(dir: 1 | -1) {
+    value = stepZoom(value, dir);
     fit = null;
   }
 </script>
 
-<span class="zoomctl">
-  <span class="tbtn-pair zstep">
-    <button
-      type="button"
-      class="tbtn tbtn-icon"
-      aria-label="Zoom out"
-      disabled={value <= LEAST}
-      onclick={() => step(1 / 1.25)}><Icon name="zoom-out" size={16} /></button
-    >
-    <button
-      type="button"
-      class="tbtn tbtn-icon"
-      aria-label="Zoom in"
-      disabled={value >= MOST}
-      onclick={() => step(1.25)}><Icon name="zoom-in" size={16} /></button
-    >
-  </span>
+<span
+  class="zoomctl"
+  class:zsteps={layout === "steps"}
+  class:zpinch={layout === "pinch"}
+>
+  <button
+    type="button"
+    class="tbtn tbtn-icon zstep"
+    aria-label="Zoom out"
+    title="Zoom out"
+    disabled={value <= LEAST}
+    onclick={() => step(-1)}><Icon name="zoom-out" /></button
+  >
   <input
     class="zoomslider"
     type="range"
@@ -115,39 +132,45 @@
     step={1}
     value={pos}
     oninput={(e) => {
-      setPos(Number((e.target as HTMLInputElement).value));
+      value = valueAt(Number((e.target as HTMLInputElement).value));
       fit = null;
     }}
   />
   <span class="zval">{value}%</span>
-  <span class="tbtn-pair">
+  <button
+    type="button"
+    class="tbtn tbtn-icon zstep"
+    aria-label="Zoom in"
+    title="Zoom in"
+    disabled={value >= MOST}
+    onclick={() => step(1)}><Icon name="zoom-in" /></button
+  >
+  <button
+    type="button"
+    class="tbtn tbtn-icon fit-width"
+    class:on={fit === "width"}
+    aria-pressed={fit === "width"}
+    onclick={() => (fit = "width")}
+    aria-label="Fit the page width"
+    title="Fit the page width"><FitIcon kind="width" /></button
+  >
+  {#if fitPage !== undefined}
     <button
       type="button"
-      class="tbtn tbtn-icon fit-width"
-      class:on={fit === "width"}
-      aria-pressed={fit === "width"}
-      onclick={() => (fit = "width")}
-      aria-label="Fit the page width"
-      title="Fit the page width to the pane"><FitIcon kind="width" /></button
+      class="tbtn tbtn-icon fit-page"
+      class:on={fit === "page"}
+      aria-pressed={fit === "page"}
+      onclick={() => (onfitpage ? onfitpage() : (fit = "page"))}
+      aria-label="Fit the whole page"
+      title="Fit the whole page, top to bottom"><FitIcon kind="page" /></button
     >
-    {#if fitPage !== undefined}
-      <button
-        type="button"
-        class="tbtn tbtn-icon fit-page"
-        class:on={fit === "page"}
-        aria-pressed={fit === "page"}
-        onclick={() => (fit = "page")}
-        aria-label="Fit the whole page"
-        title="Fit the whole page in the pane, top to bottom"
-        ><FitIcon kind="page" /></button
-      >
-    {/if}
-  </span>
+  {/if}
 </span>
 
 <style>
-  /* A mouse gets the slider, touch the − / + buttons. Narrower panes drop the
-     readout, and below 440px the slider gives way to the buttons. */
+  /* A mouse gets the slider, touch zoom out and in either side of the
+     readout. Narrower panes drop the readout, and below 440px the slider
+     gives way to the buttons. */
   .zoomctl {
     flex: none;
     display: flex;
@@ -164,6 +187,15 @@
     .zstep {
       display: inline-flex;
     }
+  }
+  .zoomctl.zsteps .zoomslider,
+  .zoomctl.zpinch .zoomslider,
+  .zoomctl.zpinch .zval,
+  .zoomctl.zpinch .zstep {
+    display: none;
+  }
+  .zoomctl.zsteps .zstep {
+    display: inline-flex;
   }
   @container material (max-width: 639px) {
     .zoomctl .zoomslider {

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { taskHref } from "$lib/campaign-graph.ts";
   import Icon from "$lib/components/Icon.svelte";
+  import Notice from "$lib/components/Notice.svelte";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { auth, initAuth, login, logout } from "$lib/auth.svelte.ts";
@@ -8,10 +10,14 @@
   import TouchTooltip from "$lib/components/TouchTooltip.svelte";
   import { bugReportHref } from "$lib/bug-report.ts";
   import { campaignTitle } from "$lib/campaign-title.svelte.ts";
+  import { writeLocal } from "$lib/local-store.ts";
   import "./theme.css";
   import "./ui.css";
 
   let { children } = $props();
+
+  // A message as a detail line, starting with a capital.
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
   // The pre-paint script in app.html has already set data-theme before mount;
   // mirror it here so the bulb reflects the active theme, and flip + persist on
@@ -25,21 +31,21 @@
     theme = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    try {
-      localStorage.setItem("theme", theme);
-    } catch (e) {
-      /* storage unavailable — theme still applies for this visit */
-    }
+    // Where storage is unavailable, the theme applies for this visit only.
+    writeLocal("theme", theme);
   }
 
-  // The main screen, the campaign view, the wizard, the pre-task editors and
-  // the review view are full-bleed, full-height surfaces (the wizard splits
+  // The main screen, the campaign view, the wizard, the pre-task editors, the
+  // score check, the review view and the development unit pages are full-bleed, full-height surfaces (the wizard splits
   // into a form pane and a page-preview pane); every other route keeps the
   // narrow reading column.
   const corrector = $derived(
     page.route.id === "/[campaign]/zones/[task]" ||
       page.route.id === "/[campaign]/setup/[task]" ||
-      page.route.id === "/[campaign]/review/[task]",
+      page.route.id === "/[campaign]/align/[task]" ||
+      page.route.id === "/[campaign]/check/[task]" ||
+      page.route.id === "/[campaign]/review/[task]" ||
+      page.route.id === "/units/[[unit]]",
   );
   const full = $derived(
     page.route.id === "/campaigns" ||
@@ -53,7 +59,7 @@
   const inScore = $derived(inCampaign && page.url.searchParams.has("score"));
   const campaignHref = $derived.by(() => {
     const task = page.url.searchParams.get("task");
-    return `/${encodeURIComponent(page.params.campaign ?? "")}${task ? `?task=${encodeURIComponent(task)}` : ""}`;
+    return taskHref(page.params.campaign ?? "", task);
   });
 
   // The back link to a campaign names it by its title once a page has read
@@ -129,30 +135,27 @@
   {/if}
   <div class="topbar-right">
     {#if onHome}
-      <a
-        class="btn btn-icon"
-        href="/new"
-        aria-label="New campaign"
-        title="New campaign"><Icon name="plus" size={16} /></a
+      <a class="btn newcampaign" href="/new" title="New campaign"
+        ><Icon name="plus" /><span class="newlabel">New campaign</span></a
       >
     {/if}
     {#if auth.user}
       <div class="user">
         {#if auth.user.avatar_url}
-          <img class="avatar" src={auth.user.avatar_url} alt="" />
+          <img class="userimg" src={auth.user.avatar_url} alt="" />
         {/if}
         <span>{auth.user.login}</span>
-        <button type="button" class="btn btn-soft" onclick={() => logout()}
+        <button type="button" class="btn" onclick={() => logout()}
           >Log out</button
         >
       </div>
     {:else if auth.status === "anonymous"}
-      <button type="button" class="btn btn-soft" onclick={() => login()}
+      <button type="button" class="btn" onclick={() => login()}
         >Log in with GitHub</button
       >
     {/if}
     <button
-      class="theme-toggle"
+      class="btn btn-icon theme-toggle"
       type="button"
       onclick={toggleTheme}
       aria-pressed={theme === "dark"}
@@ -202,15 +205,31 @@
 </header>
 
 {#snippet body()}
+  {#if auth.checkFailed}
+    <Notice
+      tone="err"
+      surface="strip"
+      title="Could not check the login"
+      detail={`${cap(auth.checkFailed)}. Retrying…`}
+    />
+  {/if}
+  {#if auth.logoutFailed}
+    <Notice
+      tone="err"
+      surface="strip"
+      title="Could not log out"
+      detail={`${cap(auth.logoutFailed)}. You are still logged in.`}
+      ondismiss={() => (auth.logoutFailed = null)}
+    />
+  {/if}
   {#if auth.error}
-    <p class="auth-error" role="alert">
-      Sign-in failed: {auth.error}
-      <button
-        type="button"
-        class="btn btn-soft"
-        onclick={() => (auth.error = null)}>Dismiss</button
-      >
-    </p>
+    <Notice
+      tone="err"
+      surface="strip"
+      title="Login failed"
+      detail={cap(auth.error)}
+      ondismiss={() => (auth.error = null)}
+    />
   {/if}
   {@render children()}
 {/snippet}
@@ -328,8 +347,17 @@
     white-space: nowrap;
     line-height: var(--back-h);
   }
-  /* Phones: one line — a smaller logo, a 32px back link, no login name. */
+  /* Phones: one line — a smaller logo, a 32px back link, no login name,
+     New campaign as its icon (the label stays for screen readers). */
   @media (max-width: 560px) {
+    .newlabel {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     header {
       height: 48px;
       gap: 10px;
@@ -344,9 +372,6 @@
     .user > span {
       display: none;
     }
-    header .user :global(.btn) {
-      padding: 5px 11px;
-    }
     .nav-link.back {
       --back-h: 32px;
       min-width: 32px;
@@ -360,10 +385,6 @@
     .brand img {
       height: 24px;
     }
-    header .user :global(.btn) {
-      min-height: 32px;
-      padding: 4px 12px;
-    }
   }
   .user {
     display: flex;
@@ -372,25 +393,12 @@
     font-size: 13.5px;
   }
   .user :global(.btn) {
-    font-size: 14px;
-    padding: 6px 13px;
     background: var(--bg-alt);
   }
-  .avatar {
+  .userimg {
     width: 26px;
     height: 26px;
     border-radius: 50%;
-  }
-  .auth-error {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.6rem 0.8rem;
-    border: 1px solid var(--danger-line);
-    border-radius: 6px;
-    background: var(--danger-bg);
-    color: var(--danger);
   }
   main {
     flex: 1;
@@ -472,36 +480,6 @@
     }
   }
   /* ---- Theme (light/dark) bulb toggle --------------------------------- */
-  .theme-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    cursor: pointer;
-    color: var(--ink-soft);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    transition:
-      color 0.15s ease,
-      border-color 0.15s ease,
-      background 0.15s ease,
-      transform 0.15s ease;
-  }
-  @media (hover: hover) {
-    .theme-toggle:hover {
-      color: var(--accent);
-      border-color: var(--accent);
-      background: transparent;
-      transform: translateY(-1px);
-    }
-  }
-  .theme-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
   .bulb {
     display: block;
   }
@@ -510,7 +488,7 @@
     stroke: currentColor;
     stroke-width: 1.6;
     stroke-linejoin: round;
-    transition: fill 0.2s ease;
+    transition: fill var(--dur-long) var(--ease);
   }
   .bulb-filament {
     fill: none;
@@ -519,26 +497,18 @@
     stroke-linecap: round;
     stroke-linejoin: round;
     opacity: 0.55;
-    transition: opacity 0.2s ease;
+    transition: opacity var(--dur-long) var(--ease);
   }
   .bulb-rays {
     opacity: 0;
     transform-origin: 12px 11px;
     transition:
-      opacity 0.2s ease,
-      transform 0.2s ease;
+      opacity var(--dur-long) var(--ease),
+      transform var(--dur-long) var(--ease);
   }
   /* Lit bulb in dark mode: a warm glowing shine so it reads as "on". */
   :global([data-theme="dark"]) .theme-toggle {
     color: #ffdf85;
-    border-color: rgba(255, 223, 133, 0.55);
-  }
-  @media (hover: hover) {
-    :global([data-theme="dark"]) .theme-toggle:hover {
-      color: #ffe9a6;
-      border-color: #ffdf85;
-      background: rgba(255, 223, 133, 0.14);
-    }
   }
   :global([data-theme="dark"]) .bulb {
     filter: drop-shadow(0 0 3px rgba(255, 210, 110, 0.8));
@@ -553,7 +523,6 @@
     opacity: 1;
   }
   @media (prefers-reduced-motion: reduce) {
-    .theme-toggle,
     .bulb-glass,
     .bulb-filament,
     .bulb-rays {

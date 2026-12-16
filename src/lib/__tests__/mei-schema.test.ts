@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import {
   buildBlankScoreMei,
   buildFacsimileMei,
+  DEFAULT_SCORE_DEF,
   initialFacsimileModel,
 } from "../mei-facsimile.ts";
 import type { FacsimilePage, ScoreDefModel } from "../mei-facsimile.ts";
@@ -21,6 +22,18 @@ import {
 } from "../source-metadata.ts";
 import { filledSource as source } from "./source-fixture.ts";
 import { recordContribution } from "../mei-provenance.ts";
+import {
+  instrumentScoreDef,
+  nameUnit,
+  NO_INSTRUMENTS,
+  staffPlan,
+  staffStates,
+  systemScoreDef,
+  type NamingPage,
+} from "../instrument-naming.ts";
+import { alignMeasures, mapStaves, readMeasures } from "../encoding-align.ts";
+import { mergeEncoding } from "../encoding-merge.ts";
+import { skeleton, upload } from "./encoding-fixture.ts";
 import {
   loadMeiValidator,
   validateMei,
@@ -145,7 +158,7 @@ test("preserved markup keeps the header valid, wherever it belongs", async () =>
   const head = buildSourceHead({
     ...source(),
     extraHeadXml:
-      "<workList>\n      <work><title>The work behind the source</title></work>\n   </workList>\n" +
+      "<encodingDesc>\n      <projectDesc><p>Encoded for a study.</p></projectDesc>\n   </encodingDesc>\n" +
       '   <revisionDesc><change n="1"><changeDesc><p>Created.</p></changeDesc></change></revisionDesc>',
   });
   await checkBothStages(head, "source head with preserved markup");
@@ -385,4 +398,95 @@ test("a document carrying a DOCTYPE declaration is rejected outright", async () 
   );
   assert.equal(check.ok, false);
   assert.match(check.error, /DOCTYPE/);
+});
+
+test("named instruments validate: parts, layers, a brace, harps without a bracket, hidden staves and a system's staff changes", async () => {
+  let r = nameUnit(NO_INSTRUMENTS, 1, "Flöte", "I");
+  let named = r.named;
+  const ids: (string | undefined)[] = [...r.staves];
+  for (const [size, name, parts] of [
+    [1, "Flöte", "II"],
+    [2, "Harfe", "1"],
+    [2, "Harfe", "2"],
+    [2, "Klavier", ""],
+    [1, "Flöte", "I.II"],
+    [2, "Klavier", ""],
+  ] as const) {
+    r = nameUnit(named, size, name, parts);
+    named = r.named;
+    ids.push(...r.staves);
+  }
+  // System 1: Flöte I, Flöte II, Harfe 1, Harfe 2, Klavier; system 2:
+  // Flöte I.II, Klavier.
+  const box = (uly: number) => ({ ulx: 100, uly, lrx: 900, lry: uly + 60 });
+  const ys = [100, 200, 300, 400, 500, 600, 700, 800, 1000, 1100, 1200];
+  const grand = (a: number, b: number) => ({
+    ulx: 90,
+    uly: ys[a] - 10,
+    lrx: 900,
+    lry: ys[b] + 70,
+  });
+  const page: NamingPage = {
+    zones: [
+      {
+        box: { ulx: 100, uly: 80, lrx: 900, lry: 880 },
+        label: "1",
+        pb: true,
+        sb: false,
+        mdiv: false,
+      },
+      {
+        box: { ulx: 100, uly: 980, lrx: 900, lry: 1280 },
+        label: "2",
+        pb: false,
+        sb: true,
+        mdiv: false,
+      },
+    ],
+    staves: ys.map((y, i) => ({ ...box(y), staff: ids[i] })),
+    grandstaves: [grand(2, 3), grand(4, 5), grand(6, 7), grand(9, 10)],
+  };
+  const plan = staffPlan(named, [page]);
+  const change = systemScoreDef(plan, staffStates(plan), 1);
+  assert.match(change, /visible="false"/);
+  const model = {
+    ...initialFacsimileModel(PAGES),
+    headXml: buildSourceHead(source()),
+  };
+  const mei = buildFacsimileMei(
+    {
+      ...model,
+      scoreDef: instrumentScoreDef(named, DEFAULT_SCORE_DEF, [page]),
+    },
+    { withBreaks: true },
+  );
+  // The second system's changes, before the score's second measure.
+  const second = mei.indexOf("<measure", mei.indexOf("</measure>"));
+  const check = await validateMei(
+    mei.slice(0, second) + change + mei.slice(second),
+  );
+  assert.ok(check.ok, `named instruments: ${check.error}`);
+});
+
+test("an uploaded encoding merged into a layout skeleton is valid MEI", async () => {
+  const layout = skeleton([2, 2], 2, { 1: { rptEnd: true } });
+  const fileMei = upload(
+    `<measure n="1"><staff n="1"><layer n="1"><note xml:id="a" pname="c" oct="4" dur="2"/></layer></staff>` +
+      `<staff n="2"><layer n="1"/></staff><slur startid="#a" endid="#b"/><dynam staff="1" tstamp="1">p</dynam></measure>` +
+      `<measure n="2" right="rptend"><staff n="1"><layer n="1"><note xml:id="b" pname="d" oct="4" dur="2"/></layer></staff>` +
+      `<staff n="2"><layer n="1"><rest dur="2"/></layer></staff></measure>` +
+      `<sb/><scoreDef meter.count="2" meter.unit="4"/>` +
+      `<measure n="3"><staff n="1"><layer n="1"><multiRest num="2"/></layer></staff><staff n="2"><layer n="1"><multiRest num="2"/></layer></staff></measure>`,
+    `<scoreDef keysig="1s" meter.count="3" meter.unit="4"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>`,
+  );
+  const result = mergeEncoding(
+    layout,
+    fileMei,
+    alignMeasures(readMeasures(layout), readMeasures(fileMei)),
+    mapStaves(["G2", "F4"], 2),
+    2,
+  );
+  assert.deepEqual(result.filled, [0, 1, 2, 3]);
+  const check = await validateMei(result.mei);
+  assert.ok(check.ok, `merged encoding: ${check.error}`);
 });

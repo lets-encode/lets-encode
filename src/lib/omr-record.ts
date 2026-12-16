@@ -10,8 +10,9 @@
 
 import type { MeasureBox } from "./mei-facsimile.ts";
 import type { OmrPipeline } from "./omr-client.ts";
+import { tagAttribute, xmlEscape, xmlUnescape } from "./mei-xml.ts";
 
-export const OMR_RECORD_SCHEMA = 1;
+const OMR_RECORD_SCHEMA = 1;
 
 export interface OmrStaffEntry {
   /** The staff box's key: `staff-zone-P-K` for page P's K-th staff box in `layout-corrected.json`. */
@@ -44,6 +45,10 @@ export interface OmrRecord {
   /** Multiple of the staff height the crops were cut with. */
   cropMargin: number;
   staffPipeline: OmrPipeline;
+  /** The model the staff pipeline ran; null when the record does not name it. */
+  staffModel: OmrPipeline | null;
+  /** The day the record's transcriptions were collected (YYYY-MM-DD); '' when the record does not say. */
+  transcribed: string;
   ocr: OcrEngine;
   pages: OmrPageEntry[];
   /** Opening-clef corrections: the score staff, the clef the model read and the clef it should be. */
@@ -53,20 +58,6 @@ export interface OmrRecord {
 /** The record's path for a score: `omr.xml` in the score's directory. */
 export const omrRecordPath = (fragment: string): string =>
   `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}omr.xml`;
-
-const escape = (s: string): string =>
-  s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-
-const unescape = (s: string): string =>
-  s
-    .replace(/&quot;/g, '"')
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
 
 const boxAttributes = (box: MeasureBox): string =>
   `ulx="${box.ulx}" uly="${box.uly}" lrx="${box.lrx}" lry="${box.lry}"`;
@@ -85,19 +76,24 @@ export function serializeOmrRecord(record: OmrRecord): string {
     XML_DECLARATION.trim(),
     `<omr schema="${OMR_RECORD_SCHEMA}" cropMargin="${record.cropMargin}">`,
     "  <models>",
-    `    <staffPipeline name="${escape(record.staffPipeline.name)}" version="${escape(record.staffPipeline.version)}"/>`,
-    `    <ocr engine="${escape(record.ocr.engine)}" version="${escape(record.ocr.version)}" language="${escape(record.ocr.language)}"/>`,
+    `    <staffPipeline name="${xmlEscape(record.staffPipeline.name)}" version="${xmlEscape(record.staffPipeline.version)}"${record.transcribed ? ` isodate="${xmlEscape(record.transcribed)}"` : ""}/>`,
+    ...(record.staffModel
+      ? [
+          `    <staffModel name="${xmlEscape(record.staffModel.name)}" version="${xmlEscape(record.staffModel.version)}"/>`,
+        ]
+      : []),
+    `    <ocr engine="${xmlEscape(record.ocr.engine)}" version="${xmlEscape(record.ocr.version)}" language="${xmlEscape(record.ocr.language)}"/>`,
     "  </models>",
   ];
   for (const page of record.pages) {
-    lines.push(`  <page n="${page.n}" image="${escape(page.image)}">`);
+    lines.push(`  <page n="${page.n}" image="${xmlEscape(page.image)}">`);
     for (const staff of page.staves) {
-      const open = `    <staff zone="${escape(staff.zone)}" ${boxAttributes(staff.box)}`;
+      const open = `    <staff zone="${xmlEscape(staff.zone)}" ${boxAttributes(staff.box)}`;
       const label = staff.label
-        ? `      <label>${escape(staff.label)}</label>`
+        ? `      <label>${xmlEscape(staff.label)}</label>`
         : "";
-      if (staff.musicxml === null) {
-        const error = ` error="${escape(staff.error || "not transcribed")}"`;
+      if (!staff.musicxml) {
+        const error = ` error="${xmlEscape(staff.error || "not transcribed")}"`;
         lines.push(
           label
             ? `${open}${error}>\n${label}\n    </staff>`
@@ -116,26 +112,22 @@ export function serializeOmrRecord(record: OmrRecord): string {
   }
   for (const c of record.clefs) {
     lines.push(
-      `  <clef staff="${c.staff}" read="${escape(c.read)}" corrected="${escape(c.corrected)}"/>`,
+      `  <clef staff="${c.staff}" read="${xmlEscape(c.read)}" corrected="${xmlEscape(c.corrected)}"/>`,
     );
   }
   lines.push("</omr>");
   return lines.join("\n") + "\n";
 }
 
-const attr = (tag: string, name: string): string | null => {
-  const value = new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
-  return value === undefined ? null : unescape(value);
-};
-
 const num = (tag: string, name: string): number =>
-  Number(attr(tag, name) ?? NaN);
+  Number(tagAttribute(tag, name) ?? NaN);
 
 /** A record read from `omr.xml`, or null for a file of another schema or none. */
 export function parseOmrRecord(xml: string | null): OmrRecord | null {
   const root = xml ? /<omr\b[^>]*>/.exec(xml)?.[0] : null;
   if (!xml || !root || num(root, "schema") !== OMR_RECORD_SCHEMA) return null;
   const pipeline = /<staffPipeline\b[^>]*>/.exec(xml)?.[0] ?? "";
+  const model = /<staffModel\b[^>]*>/.exec(xml)?.[0];
   const ocr = /<ocr\b[^>]*>/.exec(xml)?.[0] ?? "";
   // Pages and staff entries are found by their attributes: the embedded
   // MusicXML has <staff>, <staff-details> and <page-layout> elements of its own.
@@ -153,47 +145,63 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
         staff,
       )?.[1];
       staves.push({
-        zone: attr(open, "zone") ?? "",
+        zone: tagAttribute(open, "zone") ?? "",
         box: {
           ulx: num(open, "ulx"),
           uly: num(open, "uly"),
           lrx: num(open, "lrx"),
           lry: num(open, "lry"),
         },
-        label: label === undefined ? "" : unescape(label),
+        label: label === undefined ? "" : xmlUnescape(label),
         musicxml: score ? XML_DECLARATION + score : null,
-        error: score ? "" : (attr(open, "error") ?? "not transcribed"),
+        error: score ? "" : (tagAttribute(open, "error") ?? "not transcribed"),
       });
     }
-    pages.push({ n: num(tag, "n"), image: attr(tag, "image") ?? "", staves });
+    pages.push({
+      n: num(tag, "n"),
+      image: tagAttribute(tag, "image") ?? "",
+      staves,
+    });
   }
   // Assignments and clef corrections sit after the pages, outside every staff's MusicXML.
   const tail = xml.slice(xml.lastIndexOf("</page>") + 1);
   return {
     cropMargin: num(root, "cropMargin"),
     staffPipeline: {
-      name: attr(pipeline, "name") ?? "",
-      version: attr(pipeline, "version") ?? "",
+      name: tagAttribute(pipeline, "name") ?? "",
+      version: tagAttribute(pipeline, "version") ?? "",
     },
+    staffModel: model
+      ? {
+          name: tagAttribute(model, "name") ?? "",
+          version: tagAttribute(model, "version") ?? "",
+        }
+      : null,
+    transcribed: tagAttribute(pipeline, "isodate") ?? "",
     ocr: {
-      engine: attr(ocr, "engine") ?? "",
-      version: attr(ocr, "version") ?? "",
-      language: attr(ocr, "language") ?? "",
+      engine: tagAttribute(ocr, "engine") ?? "",
+      version: tagAttribute(ocr, "version") ?? "",
+      language: tagAttribute(ocr, "language") ?? "",
     },
     pages,
     clefs: (tail.match(/<clef\b[^>]*\bcorrected="[^"]*"[^>]*>/g) ?? []).map(
       (tag) => ({
         staff: num(tag, "staff"),
-        read: attr(tag, "read") ?? "",
-        corrected: attr(tag, "corrected") ?? "",
+        read: tagAttribute(tag, "read") ?? "",
+        corrected: tagAttribute(tag, "corrected") ?? "",
       }),
     ),
   };
 }
 
-/** Whether two boxes have the same corners. */
+/**
+ * Whether two boxes have the same corners, rounded to whole pixels as
+ * `layout-corrected.json` stores them.
+ */
 export const sameBox = (a: MeasureBox, b: MeasureBox): boolean =>
-  a.ulx === b.ulx && a.uly === b.uly && a.lrx === b.lrx && a.lry === b.lry;
+  (["ulx", "uly", "lrx", "lry"] as const).every(
+    (k) => Math.round(a[k]) === Math.round(b[k]),
+  );
 
 /**
  * The record's entry for a staff box key, while it still describes that box and

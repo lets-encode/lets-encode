@@ -8,7 +8,7 @@
   new comment. Pre-tasks are reviewed in their own editors, not here.
 -->
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { goto } from "$app/navigation";
@@ -21,6 +21,7 @@
     openMeiFriend,
   } from "$lib/command-runner.svelte.ts";
   import { commands, invoke, commentInput } from "$lib/commands.ts";
+  import { startAutoRefresh } from "$lib/auto-refresh.ts";
   import { anchorCell } from "$lib/campaign-submit.ts";
   import type {
     CommandContext,
@@ -35,8 +36,8 @@
     pieceNamesOf,
     piecePreparationsOf,
     commentAnchor,
-    type MeasureAnchor,
   } from "$lib/campaign-tables.ts";
+  import type { MeasureAnchor } from "$lib/editor-units.ts";
   import type {
     TaskRow,
     StateRow,
@@ -45,19 +46,21 @@
     CommentRow,
     PieceRef,
   } from "$lib/campaign-tables.ts";
-  import { pageOfLocator, preTaskRoute } from "$lib/campaign-graph.ts";
+  import { pageOfLocator, preTaskHref } from "$lib/campaign-graph.ts";
   import { buildBoard, buildRecord } from "$lib/campaign-board.ts";
   import { liveLocks } from "$lib/campaign-reaper.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
+  import PageState from "$lib/components/PageState.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
+  import Notice from "$lib/components/Notice.svelte";
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
-  import ScorePreview from "$lib/components/ScorePreview.svelte";
+  import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
   import TaskBox from "$lib/components/TaskBox.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import StepGlyph from "$lib/components/StepGlyph.svelte";
+  import MeasureSelection from "$lib/components/MeasureSelection.svelte";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -127,7 +130,7 @@
   // A pre-task is reviewed in its own editor; its review address leads there.
   $effect(() => {
     if (card?.pre)
-      goto(`/${campaign}/${preTaskRoute(card.locator)}/${card.task}`, {
+      goto(preTaskHref(campaign, card.locator, card.task), {
         replaceState: true,
       });
   });
@@ -141,7 +144,7 @@
   const startPage = $derived(taskPage ?? 0);
 
   // The score viewer, bound for the anchor jump and the fail-form prefill.
-  let preview = $state<ReturnType<typeof ScorePreview>>();
+  let preview = $state<ReturnType<typeof RepoScorePreview>>();
   // The score column's width, padding included: where the preview inside it
   // is narrower than 560px (the preview's narrow width, a phone) the review
   // opens on the facsimile alone instead of side by side.
@@ -157,9 +160,6 @@
   }
   // The side panel's tab: the comments, until a measure is selected.
   let panelTab = $state<"selection" | "comments">("comments");
-  $effect(() => {
-    if (selectedMeasure) untrack(() => (panelTab = "selection"));
-  });
   // A new comment carries the selected measure as its anchor.
   const selectedAnchor = (): CommentAnchorInput | undefined =>
     selectedMeasure
@@ -188,18 +188,24 @@
   });
 
   const ctx = (f: ForgeClient): CommandContext =>
-    runner.context(f, { repoId, owner, repo });
+    runner.context(f, { repoId, owner, repo, campaign });
+
+  // The default branch's head commit the shown tables were read at; null when
+  // it could not be read.
+  let headSha: string | null = null;
 
   // Read the tracking tables for the task's record, discussion and controls.
   // Only the first read shows the loading state; refreshes update in place.
-  async function load() {
+  // A background poll's failed read keeps the shown tables and throws.
+  async function load(background = false) {
     const f = readForge();
+    // The title is recorded under the name it was read for.
     const name = campaign;
     if (!loaded) loading = true;
-    loadError = null;
+    if (!background) loadError = null;
     try {
       const tables = await invoke(commands.readTables, {}, ctx(f));
-      if (name !== campaign) return;
+      headSha = tables.headSha;
       notInitialised = tables.notInitialised;
       recordCampaignTitle(name, tables.title);
       canPush = tables.canPush;
@@ -215,31 +221,37 @@
       allowSelfValidation = tables.allowSelfValidation;
       loaded = true;
     } catch (e) {
-      if (name === campaign) loadError = campaignLoadFailure(e);
+      if (background) throw e;
+      loadError = campaignLoadFailure(e);
     } finally {
-      if (name === campaign) loading = false;
+      loading = false;
     }
   }
-
-  // A same-route navigation to another campaign or task starts over.
-  $effect(() => {
-    void campaign;
-    void taskId;
-    loaded = false;
-    loadError = null;
-    anchor = null;
-    selectedMeasure = null;
-  });
 
   $effect(() => {
     if (auth.status !== "loading" && owner && repo && !loaded) load();
   });
 
-  // Background verdicts refresh the tables when they land — unless a command
-  // overlay is up, whose own after-refresh will catch the change.
+  // Other reviewers' verdicts, review edits and comments: the tables are read
+  // again whenever the default branch has moved since the last read.
+  $effect(() => {
+    if (!owner || !repo) return;
+    return startAutoRefresh({
+      interval: () => (auth.user ? 10_000 : 300_000),
+      held: () => !loaded || loading || runner.busy,
+      poll: async () => {
+        const { sha } = await readForge().getRepoHead(owner, repo);
+        if (sha !== headSha) await load(true);
+      },
+    });
+  });
+
+  // Background verdicts on this campaign refresh the tables when they land —
+  // unless a command overlay is up, whose own after-refresh will catch the
+  // change.
   $effect(() =>
-    pendingVerdicts.onSettled(() => {
-      if (!runner.busy && owner && repo) load();
+    pendingVerdicts.onSettled((entry) => {
+      if (entry.repoId === repoId && !runner.busy && owner && repo) load();
     }),
   );
 
@@ -257,7 +269,8 @@
       async (result) => {
         if (result.error) return;
         if (opts.overviewOnSuccess) {
-          if (result.ok && !result.warn) await goto(`/${campaign}`);
+          if (result.ok && result.outcome !== "pending")
+            await goto(`/${campaign}`);
           return;
         }
         // A background command changed nothing yet — the settle listener
@@ -300,7 +313,7 @@
         { task_id, subtask_id, comment },
         c,
       );
-      if (!edit.ok || edit.warn) return edit;
+      if (!edit.ok || edit.outcome === "pending") return edit;
       return invoke(
         commands.openEditor,
         { task_id, campaign, base: location.origin },
@@ -349,64 +362,38 @@
     log={runner.log}
     finished={runner.held}
     error={runner.result?.error}
+    outcome={runner.result?.outcome}
+    message={runner.result?.message}
     onContinue={() => runner.dismiss()}
   />
 {/if}
 
 <!-- The last command's result, in the task box. -->
 {#snippet resultBanner()}
-  <RunnerBanner {runner} bar collapsible />
+  <RunnerBanner {runner} surface="inline" />
 {/snippet}
 
 <div class="review sidehost" data-stage="review">
   {#if auth.status === "loading"}
-    <p class="msg muted">Loading…</p>
+    <PageState loading="the task" />
   {:else if place.error}
-    <div class="msg banner err">
-      <span>
-        {place.error}
-        <button type="button" class="linkish" onclick={() => place.retry()}
-          >Try again</button
-        >
-      </span>
-    </div>
+    <PageState error={place.error} onretry={() => place.retry()} />
   {:else if place.notFound}
-    <div class="msg banner err">
-      <span>
-        No campaign called <code>{campaign}</code> was found.
-        <a href="/campaigns">Back to all campaigns</a>.
-      </span>
-    </div>
+    <PageState missingCampaign={campaign} />
   {:else if !place.resolved || loading}
-    <p class="msg muted">Loading the task…</p>
+    <PageState loading="the task" />
   {:else if loadError}
-    <div class="msg banner err">
-      <span>
-        {loadError}
-        <button type="button" class="linkish" onclick={() => load()}
-          >Try again</button
-        >
-      </span>
-    </div>
+    <PageState error={loadError} onretry={() => load()} />
   {:else if notInitialised}
-    <div class="msg banner err">
-      <span>
-        This repository has no tracking tables yet.
-        <a href={`/${campaign}`}>Back to the campaign</a>.
-      </span>
-    </div>
+    <PageState noTables {campaign} />
   {:else if !card || !taskDef}
-    <div class="msg banner err">
-      <span>
-        No task called <code>{taskId}</code> was found in this campaign.
-        <a href={`/${campaign}`}>Back to the campaign</a>.
-      </span>
-    </div>
+    <PageState missingTask={taskId} {campaign} />
   {:else if card.pre}
     <!-- Replaced by the pre-task's own editor (the redirect above). -->
   {:else}
     {#snippet taskBox(headAction: Snippet | undefined)}
       <TaskBox
+        {repoId}
         {card}
         pieceName={card.piece}
         {campaign}
@@ -417,32 +404,28 @@
         {canPush}
         {runner}
         inView
-        {prefill}
         tools={resultBanner}
+        changeRequestUrl={(n) =>
+          readForge().changeRequestWebUrl(owner, repo, n)}
         {headAction}
         onclaim={claim}
         onabandon={abandon}
-        onvalidate={validate}
-        onreviewedit={reviewEdit}
       />
     {/snippet}
     <div class="scorecol" bind:clientWidth={scoreW}>
       <h1 class="vh">{card.title}</h1>
       {#if !auth.user}
-        <div class="banner warn">
-          <span>
-            {#if auth.expired}Your GitHub login has expired.{/if}
-            Viewing read-only.
-            <button type="button" class="linkish" onclick={() => login()}
-              >Log in with GitHub</button
-            >
-            to review.
-          </span>
-        </div>
+        <Notice
+          tone="warn"
+          icon="eye"
+          title={auth.expired ? "Your GitHub login has expired" : "Read-only"}
+          detail="Log in to review this task."
+          action={{ label: "Log in with GitHub", run: () => login() }}
+        />
       {/if}
       {#if fragment}
         {#if scoreW > 0}
-          <ScorePreview
+          <RepoScorePreview
             bind:this={preview}
             {owner}
             {repo}
@@ -450,7 +433,6 @@
             {startPage}
             {anchor}
             initialPane={scoreW - 32 < 560 ? "facs" : "both"}
-            initialView={taskPage === null ? null : "single"}
             onmeasureselect={(label) => (selectedMeasure = label)}
           />
         {/if}
@@ -462,66 +444,21 @@
     </div>
     <!-- The selected measure, in the side panel's Selection tab. -->
     {#snippet measureSelection()}
-      {#if selectedMeasure}
-        {@const p = preview?.pageOfMeasure(selectedMeasure) ?? -1}
-        <div class="selpanel">
-          <div class="selhead">
-            <span class="selname"
-              ><StepGlyph
-                kind="measure"
-                tone="var(--ink-measure)"
-                size={20}
-              />Measure {selectedMeasure}</span
-            >
-            {#if p >= 0}<span class="selwhere">page {p + 1}</span>{/if}
-            <span class="selnav">
-              <button
-                type="button"
-                class="btn btn-icon"
-                onclick={() => preview?.stepMeasure(-1)}
-                disabled={!preview?.canStepMeasure(-1)}
-                aria-label="Previous measure"
-                title="Previous measure"><Icon name="chevron-left" /></button
-              >
-              <button
-                type="button"
-                class="btn btn-icon"
-                onclick={() => preview?.stepMeasure(1)}
-                disabled={!preview?.canStepMeasure(1)}
-                aria-label="Next measure"
-                title="Next measure"><Icon name="chevron-right" /></button
-              >
-            </span>
-          </div>
-          <div class="selactions">
-            {#if auth.user}
-              <button
-                type="button"
-                class="btn"
-                onclick={() => (panelTab = "comments")}
-                ><Icon name="comment" />Comment on measure {selectedMeasure}</button
-              >
-            {/if}
-            <button
-              type="button"
-              class="btn"
-              onclick={() => preview?.clearSelection()}
-              title="Clear the measure selection"
-              ><Icon name="close" />Deselect</button
-            >
-          </div>
-        </div>
-      {:else}
-        <p class="selnone">
-          Select a measure on the score to comment on it or to anchor a change
-          request.
-        </p>
-      {/if}
+      <MeasureSelection
+        label={selectedMeasure}
+        page={selectedMeasure
+          ? (preview?.pageOfMeasure(selectedMeasure) ?? -1)
+          : -1}
+        {preview}
+        oncomment={auth.user ? () => (panelTab = "comments") : undefined}
+        empty="Select a measure on the score to comment on it or to anchor a change request."
+      />
     {/snippet}
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
     {#snippet reviewFooter()}
       {#if reviewSub !== undefined}
         <ReviewActions
+          {repoId}
           task={card.task}
           sub={reviewSub}
           {runner}
@@ -534,6 +471,7 @@
       {/if}
     {/snippet}
     <TaskPageSidePanel
+      {repoId}
       tables={panelTables}
       {taskId}
       {viewer}
@@ -546,6 +484,7 @@
       selection={measureSelection}
       selectionLabel="Selection"
       selectionActive={!!selectedMeasure}
+      selected={selectedMeasure}
       footer={reviewSub !== undefined ? reviewFooter : undefined}
       bind:tab={panelTab}
       composerHint={selectedMeasure
@@ -559,9 +498,6 @@
 </div>
 
 <style>
-  .muted {
-    color: var(--ink-faint);
-  }
   .msg {
     margin: 24px auto;
     max-width: 640px;

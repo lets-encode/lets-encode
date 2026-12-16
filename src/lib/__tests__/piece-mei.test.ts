@@ -95,6 +95,45 @@ test("a piece's composer falls back to the source's", () => {
   }
 });
 
+test("a piece's instrumentation and year of composition fall back to the source's", () => {
+  const withSource = {
+    ...source(),
+    instrumentation: "voice, piano",
+    compositionDate: "1815",
+    scoreType: "Vocal score",
+  };
+  const inherited = buildPieceHead(
+    { title: "Lied I", composer: "" },
+    withSource,
+  );
+  const own = buildPieceHead(
+    {
+      title: "Lied II",
+      composer: "",
+      instrumentation: "voice, guitar",
+      compositionDate: "1816",
+    },
+    withSource,
+  );
+  assert.equal(SyntaxValidator.validate(`<mei>${own}</mei>`), true);
+  for (const [head, title, instruments, year] of [
+    [inherited, "Lied I", ["voice", "piano"], "1815"],
+    [own, "Lied II", ["voice", "guitar"], "1816"],
+  ] as const) {
+    const work = /<work\b[\s\S]*<\/work>/.exec(head)?.[0] ?? "";
+    assert.match(work, new RegExp(`<title[^>]*>${title}</title>`));
+    assert.match(work, new RegExp(`<date[^>]*>${year}</date>`));
+    assert.deepEqual(
+      [...work.matchAll(/<perfRes\b[^>]*>([^<]*)<\/perfRes>/g)].map(
+        (m) => m[1],
+      ),
+      instruments,
+    );
+    // The type of score describes the source, in the manifestation.
+    assert.match(head, /<term[^>]*>Vocal score<\/term>/);
+  }
+});
+
 test("a piece header stays well-formed when nothing is known", () => {
   const head = buildPieceHead(
     { title: "", composer: "" },

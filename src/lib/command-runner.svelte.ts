@@ -4,8 +4,9 @@
 // pass it to `run` as the follow-up.
 
 import { auth, forge } from "./auth.svelte.ts";
-import { meiFriendUrl, omr } from "./forge/config.ts";
+import { meiFriendUrl } from "./forge/config.ts";
 import { createForge } from "./forge/index.ts";
+import { readLocal, removeLocal, writeLocal } from "./local-store.ts";
 import type { ForgeClient } from "./forge/index.ts";
 import { ProgressLog } from "./progress-log.svelte.ts";
 import type { ProgressStep } from "./progress-log.svelte.ts";
@@ -27,16 +28,21 @@ const handOffKey = (campaign: string, task: string) =>
 const HAND_OFF_MAX_AGE_MS = 24 * 60 * 60_000;
 
 function recordHandOff(url: string): void {
+  let params: URLSearchParams;
   try {
-    const params = new URL(url).searchParams;
-    const campaign = params.get("le_campaignname");
-    const task = params.get("le_taskid");
-    if (campaign && task)
-      localStorage.setItem(handOffKey(campaign, task), String(Date.now()));
+    params = new URL(url).searchParams;
   } catch {
-    /* without the record the return asks before acting */
+    return; // without the record the return asks before acting
   }
+  const campaign = params.get("le_campaignname");
+  const task = params.get("le_taskid");
+  if (campaign && task)
+    writeLocal(handOffKey(campaign, task), String(Date.now()));
 }
+
+// Commands after which no hand-off may act unasked: the task was submitted or
+// given back in the app. They remove the record of their campaign and task.
+const ENDS_HAND_OFF = new Set(["campaign.submitEncoding", "campaign.abandon"]);
 
 /**
  * True when this browser handed `task` to mei-friend within the last
@@ -44,24 +50,20 @@ function recordHandOff(url: string): void {
  * return.
  */
 export function takeHandOff(campaign: string, task: string): boolean {
-  try {
-    const key = handOffKey(campaign, task);
-    const recorded = Number(localStorage.getItem(key));
-    localStorage.removeItem(key);
-    return recorded > 0 && Date.now() - recorded < HAND_OFF_MAX_AGE_MS;
-  } catch {
-    return false;
-  }
+  const key = handOffKey(campaign, task);
+  const recorded = Number(readLocal(key));
+  removeLocal(key);
+  return recorded > 0 && Date.now() - recorded < HAND_OFF_MAX_AGE_MS;
 }
 
 /** A command that finished cleanly with a mei-friend hand-off URL. */
 const handsOff = (result: Result | null): boolean =>
-  Boolean(result?.ok && !result.warn && result.meiFriendUrl);
+  Boolean(result?.ok && result.outcome !== "pending" && result.meiFriendUrl);
 
 /**
  * Navigate this tab to mei-friend for a command that finished cleanly with a
  * hand-off URL. mei-friend returns the volunteer to the campaign in the same
- * tab. A result with a warning keeps the link in the result banner instead.
+ * tab. A pending result keeps the link in the result banner instead.
  */
 export function openMeiFriend(result: Result | null): void {
   if (handsOff(result)) window.location.assign(result!.meiFriendUrl!);
@@ -72,7 +74,23 @@ export interface CommandTarget {
   repoId: number;
   owner: string;
   repo: string;
+  /** The campaign's name in the app's URLs, which keys its hand-off records. */
+  campaign?: string;
 }
+
+/** A CommandContext against `target` for the signed-in viewer. */
+export const commandContext = (
+  f: ForgeClient,
+  target: CommandTarget,
+  progress: CommandContext["progress"] = () => {},
+): CommandContext => ({
+  forge: f,
+  ...target,
+  viewer: viewerId(),
+  viewerLogin: auth.user?.login ?? "",
+  meiFriendUrl,
+  progress,
+});
 
 /**
  * The busy flag, progress log and result banner behind a page's commands,
@@ -88,27 +106,30 @@ export class CommandRunner {
   readonly log = new ProgressLog();
   result = $state<Result | null>(null);
   private release: (() => void) | null = null;
+  /** Settles when the last queued command has finished. */
+  private queue: Promise<void> = Promise.resolve();
   /** The running command's id, from the `command` progress update. */
   private command = "";
+  /** The running command's task, from the `command` progress update. */
+  private task = "";
+  /** The campaign of the latest context. */
+  private campaign = "";
 
   /** A CommandContext against `target`, its progress wired to the busy log. */
-  context(f: ForgeClient, target: CommandTarget): CommandContext {
-    return {
-      forge: f,
-      ...target,
-      viewer: viewerId(),
-      viewerLogin: auth.user?.login ?? "",
-      meiFriendUrl,
-      omr,
-      progress: (u) => {
-        if (u.command) {
-          this.command = u.command;
-          this.overlay = !u.background;
-        }
-        if (u.step) this.log.step(u.step);
-        if (u.detail) this.log.detail(u.detail);
-      },
-    };
+  context(
+    f: ForgeClient,
+    { campaign, ...target }: CommandTarget,
+  ): CommandContext {
+    this.campaign = campaign ?? "";
+    return commandContext(f, target, (u) => {
+      if (u.command) {
+        this.command = u.command;
+        this.task = u.task ?? "";
+        this.overlay = !u.background;
+      }
+      if (u.step) this.log.step(u.step);
+      if (u.detail) this.log.detail(u.detail);
+    });
   }
 
   /**
@@ -118,22 +139,41 @@ export class CommandRunner {
    * after that press, while still busy — the page's refresh (or navigation)
    * after a command lands. A clean mei-friend hand-off neither holds nor
    * runs `after`: the page is left for mei-friend right away, or, with
-   * `holdHandOff`, once the overlay's Continue is pressed. Resolves to
-   * the command's result, or null when another command was still running
-   * and this one did not start.
+   * `holdHandOff`, once the overlay's Continue is pressed. A command run
+   * while another one is still running starts once that one has finished.
+   * Resolves to the command's result.
    */
-  async run(
+  run(
     command: () => Promise<Result>,
     after?: (result: Result) => Promise<void> | void,
-  ): Promise<Result | null> {
-    if (this.busy) return null;
+  ): Promise<Result> {
+    const turn = this.queue.then(() => this.#run(command, after));
+    this.queue = turn.then(
+      () => {},
+      () => {},
+    );
+    return turn;
+  }
+
+  async #run(
+    command: () => Promise<Result>,
+    after?: (result: Result) => Promise<void> | void,
+  ): Promise<Result> {
     this.busy = true;
     this.overlay = true;
     this.command = "";
+    this.task = "";
     this.log.clear();
     try {
       const result = (this.result = await command());
       if (result?.meiFriendUrl) recordHandOff(result.meiFriendUrl);
+      if (
+        result?.ok &&
+        ENDS_HAND_OFF.has(this.command) &&
+        this.campaign &&
+        this.task
+      )
+        removeLocal(handOffKey(this.campaign, this.task));
       // A command that resolved to an error stopped in its open step; mark
       // it so the log shows where, rather than closing it as got-through.
       if (result?.error) this.log.fail();

@@ -71,11 +71,15 @@
     e.dataTransfer?.types.includes("Files") ?? false;
   function onWindowDragEnter(e: DragEvent) {
     if (wizardLayout.dropZone || !carriesFiles(e)) return;
+    // The count runs only while the overlay is up, the only time a leave is
+    // counted too.
+    if (overlay === null) {
+      const card = root?.closest("section")?.getBoundingClientRect();
+      if (!card) return;
+      overlay = `top: ${card.top + 10}px; left: ${card.left + 10}px; width: ${card.width - 20}px; height: ${card.height - 20}px`;
+      depth = 0;
+    }
     depth++;
-    if (overlay !== null) return;
-    const card = root?.closest("section")?.getBoundingClientRect();
-    if (!card) return;
-    overlay = `top: ${card.top + 10}px; left: ${card.left + 10}px; width: ${card.width - 20}px; height: ${card.height - 20}px`;
   }
   function onWindowDragLeave() {
     if (overlay === null) return;
@@ -139,7 +143,7 @@
       </div>
       <div class="drop-text">
         <div class="prompt">Drop page images, PDFs or MEI encodings here</div>
-        <div class="types">You can combine them — or continue without any.</div>
+        <div class="types">You can combine them.</div>
       </div>
       <label class="picker">
         <input type="file" accept={ACCEPT} multiple onchange={onPick} />
@@ -158,7 +162,7 @@
   {/if}
 
   {#if note}
-    <p class="note">{note}</p>
+    <p class="note warn">{note}</p>
   {/if}
 
   {#if files.length}
@@ -174,11 +178,12 @@
             </div>
             <button
               type="button"
-              class="remove"
+              class="btn btn-icon btn-small btn-danger press-touch remove"
               onclick={() => remove(i)}
               aria-label="Remove {file.name}"
+              title="Remove this file"
             >
-              <Icon name="close" />
+              <Icon name="trash" />
             </button>
           </div>
         {/each}
@@ -190,7 +195,7 @@
 {#if overlay !== null}
   <div class="drop-overlay" style={overlay} aria-hidden="true">
     <span class="overlay-icon"><Icon name="upload" size={30} /></span>
-    <span class="overlay-title">Drop to add files</span>
+    <span class="drop-title">Drop to add files</span>
     <span class="types">Page images, PDFs or MEI encodings</span>
   </div>
 {/if}
@@ -379,7 +384,7 @@
   }
   .drop-overlay {
     position: fixed;
-    z-index: 40;
+    z-index: var(--z-drop);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -389,7 +394,7 @@
     text-align: center;
     pointer-events: none;
     border: 2px dashed var(--accent-line-strong);
-    border-radius: 18px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--accent-tint) 95%, transparent);
   }
   .overlay-icon {
@@ -403,16 +408,13 @@
     color: var(--accent);
     background: var(--card);
   }
-  .overlay-title {
+  .drop-title {
     font-size: 18px;
     font-weight: 600;
     color: var(--ink);
   }
   .note {
     flex: none;
-    margin: 0;
-    font-size: 12px;
-    color: var(--warn);
   }
   .file-row {
     flex: none;
@@ -444,10 +446,7 @@
     min-width: 0;
   }
   .name {
-    font:
-      12.5px ui-monospace,
-      Menlo,
-      monospace;
+    font: 12.5px var(--mono);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -459,32 +458,6 @@
   }
   .remove {
     position: relative;
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     margin-left: auto;
-    cursor: pointer;
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
-    color: var(--ink-faint);
-    background: none;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-  }
-  /* Touch: a 44px press area around the 32px button. */
-  @media (pointer: coarse) {
-    .remove::after {
-      content: "";
-      position: absolute;
-      inset: -6px;
-    }
-  }
-  @media (hover: hover) {
-    .remove:hover {
-      color: var(--danger);
-      border-color: var(--danger);
-    }
   }
 </style>

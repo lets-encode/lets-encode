@@ -87,6 +87,7 @@ const stats: CampaignStats = {
   createdAt: "",
   allowSelfValidation: false,
   pieceNames: {},
+  piecePreparations: {},
   taskDefs,
   rows: state.rows,
   validationColumns: state.validationColumns,
@@ -107,6 +108,7 @@ test("readyCount: locked and blocked tasks are not claimable", () => {
 test("validationReadyCount: tasks with an undecided, unlocked validation slot", () => {
   // T0003 and T0004 each have one verdict and one open slot.
   const d = {
+    taskDefs,
     rows: state.rows,
     validationColumns: state.validationColumns,
     locks,
@@ -254,8 +256,9 @@ test("nextTask: nothing open → null", () => {
 });
 
 // A minimal forge for the listing loader: a topic search result plus a
-// per-repo file reader. Repo ids must be unique per test — loadCampaignStats
-// caches by id for the session.
+// per-repo file reader, without batch reads unless `getRepoFilesBatch` is
+// given. Repo ids must be unique per test — loadCampaignStats caches by id
+// for the session.
 const summary = (id: number, name: string): RepoSummary => ({
   id,
   full_name: `o/${name}`,
@@ -274,10 +277,12 @@ const fakeForge = (
     repo: string,
     path: string,
   ) => Promise<string | null>,
+  getRepoFilesBatch: ForgeClient["getRepoFilesBatch"] = async () => null,
 ): ForgeClient =>
   ({
-    searchReposByTopic: async () => repos,
+    searchReposByTopic: async () => ({ repos, incomplete: false }),
     getRepoFile,
+    getRepoFilesBatch,
     getUserLogin: async () => null,
     getRepoHead: async () => ({ sha: "h" }),
   }) as unknown as ForgeClient;
@@ -311,6 +316,24 @@ test("loadAllCampaignStats: one unreadable repository is skipped but reported", 
   assert.equal(listing.failure?.message, "boom");
 });
 
+test("loadAllCampaignStats: a repository the registry does not hold under its name is left out", async () => {
+  const f = fakeForge(
+    [summary(9601, "real"), summary(9602, "copy")],
+    async () => null,
+  );
+  const shown: string[] = [];
+  const listing = await loadAllCampaignStats(f, "topic", {
+    onEach: (s) => shown.push(s.name),
+    registered: async (s) => s.repoId === 9601,
+  });
+  assert.deepEqual(
+    listing.stats.map((s) => s.name),
+    ["real"],
+  );
+  assert.deepEqual(shown, ["real"]);
+  assert.equal(listing.failed, 0);
+});
+
 test("loadAllCampaignStats: every repository failing throws instead of listing nothing", async () => {
   const f = fakeForge([summary(9201, "a"), summary(9202, "b")], async () => {
     throw rateLimit();
@@ -341,12 +364,71 @@ test("the campaign slug comes from config campaign.name, not the repo name", asy
   );
 });
 
+test("loadAllCampaignStats reads all repositories in one batch when it can", async () => {
+  const perFile: string[] = [];
+  const f = fakeForge(
+    [summary(9401, "one"), summary(9402, "two"), summary(9403, "gone")],
+    async (_o, repo, path) => {
+      perFile.push(`${repo}/${path}`);
+      return null;
+    },
+    async (repos, paths) =>
+      repos.map(({ repo }) =>
+        repo === "gone"
+          ? null
+          : {
+              headSha: `${repo}-head`,
+              treeSha: `${repo}-tree`,
+              branch: "main",
+              isPrivate: false,
+              canPush: false,
+              files: Object.fromEntries(
+                paths.map((p) => [
+                  p,
+                  p === "config.yaml"
+                    ? `campaign:\n  name: "${repo}-slug"\n`
+                    : null,
+                ]),
+              ),
+            },
+      ),
+  );
+  const listing = await loadAllCampaignStats(f, "topic");
+  assert.deepEqual(
+    listing.stats.map((s) => [s.name, s.headSha]),
+    [
+      ["one-slug", "one-head"],
+      ["two-slug", "two-head"],
+      ["gone", "h"],
+    ],
+  );
+  // Only the repo the batch could not read is read file by file.
+  assert.ok(perFile.length > 0);
+  assert.ok(perFile.every((p) => p.startsWith("gone/")));
+});
+
+test("loadAllCampaignStats falls back to per-file reads when the batch fails", async () => {
+  const f = fakeForge(
+    [summary(9501, "a")],
+    async () => null,
+    async () => {
+      throw new Error("That GitHub endpoint is not relayed");
+    },
+  );
+  const listing = await loadAllCampaignStats(f, "topic");
+  assert.deepEqual(
+    listing.stats.map((s) => s.name),
+    ["a"],
+  );
+});
+
 test("loadAllCampaignStats: an empty search result is not an error", async () => {
   const f = fakeForge([], async () => null);
   assert.deepEqual(await loadAllCampaignStats(f, "topic"), {
     stats: [],
     failed: 0,
     failure: null,
+    incomplete: false,
   });
 });
 

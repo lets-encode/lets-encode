@@ -52,12 +52,14 @@
     type SidePanelState,
   } from "$lib/side-panels.ts";
   import { markHidden } from "$lib/scroll-edges.ts";
+  import { keepUnsent, takeUnsent } from "$lib/unsent-text.ts";
   import Icon from "./Icon.svelte";
   import CommentCard from "./CommentCard.svelte";
   import CommentComposer from "./CommentComposer.svelte";
   import PanelResizeHandle from "./PanelResizeHandle.svelte";
 
   let {
+    repoId,
     task,
     zone = 0,
     comments,
@@ -90,6 +92,8 @@
     oncomment,
     onresolve,
   }: {
+    /** The campaign's repository id; task ids repeat across campaigns. */
+    repoId: number;
     /** The task the panel shows, or '' for the campaign. */
     task: string;
     /** The piece's colour slot, 1-based (--zone-N); 0 for none. */
@@ -148,8 +152,8 @@
     open?: boolean;
     /** Return to the campaign; absent where the view is the task's own. */
     ondeselect?: () => void;
-    /** Show a comment's measure range. */
-    onanchor: (comment: CommentRow) => void;
+    /** Show a comment's measure range; absent where there is no score to show it in. */
+    onanchor?: (comment: CommentRow) => void;
     oncomment: (
       kind: string,
       body: string,
@@ -210,7 +214,9 @@
   $effect(() => {
     if (footHeight) footShownHeight = footHeight;
   });
-  const posting = $derived(pendingVerdicts.isProcessing(`comment:${task}`));
+  const posting = $derived(
+    pendingVerdicts.isProcessing({ kind: "comment", task }, repoId),
+  );
   // Until the viewer sets a width, the panel beside the content keeps its
   // default share of the window as the window changes.
   $effect(() => {
@@ -248,13 +254,43 @@
   });
 
   // The comment a reply targets, shared by the thread list and the composer;
-  // cleared when the panel changes task.
+  // cleared with the unsent comment when the panel changes task.
   let replyTo = $state<CommentRow | null>(null);
   $effect.pre(() => {
     void task;
     replyTo = null;
+    draft = "";
     open = false;
     fieldOpen = false;
+  });
+
+  // An unsent comment is kept across a reload the app makes (unsent-text.ts);
+  // the field opens with it again, on the comment it replied to.
+  $effect(() =>
+    keepUnsent(`comment:${repoId}/${task}`, () =>
+      draft.trim() ? { text: draft, parent: replyTo?.comment_id ?? "" } : null,
+    ),
+  );
+  let keptParent = $state("");
+  $effect(() => {
+    if (!repoId) return;
+    const kept = takeUnsent<{ text: string; parent: string }>(
+      `comment:${repoId}/${task}`,
+      auth.user?.login ?? null,
+    );
+    if (!kept) return;
+    untrack(() => {
+      draft = kept.text;
+      keptParent = kept.parent;
+      openField();
+    });
+  });
+  $effect(() => {
+    if (!keptParent) return;
+    const parent = comments.find((c) => c.comment_id === keptParent);
+    if (!parent) return;
+    replyTo = parent;
+    keptParent = "";
   });
 
   // What opening the docked panel adds below the header and the task box; a
@@ -405,7 +441,7 @@
 {#snippet commentsToggle()}
   <button
     type="button"
-    class="tbtn tbtn-icon commentsbtn"
+    class="tbtn tbtn-icon press commentsbtn"
     class:on={tab === "comments"}
     aria-pressed={tab === "comments"}
     aria-label={`Comments, ${count}`}
@@ -429,7 +465,7 @@
   {#if open}
     <button
       type="button"
-      class="btn btn-icon showinline"
+      class="btn btn-icon btn-small press-docked showinline"
       aria-expanded="true"
       aria-label="Close"
       title="Close the panel"
@@ -445,7 +481,7 @@
   {:else}
     <button
       type="button"
-      class="btn showinline"
+      class="btn btn-small press-docked showinline"
       aria-expanded="false"
       onpointerdown={() => (openAtPress = open)}
       onclick={toggle}
@@ -469,15 +505,22 @@
 
 {#snippet composer()}
   {#if writeShown}
-    <div class="composerwrap">
-      <button type="button" class="btn writebtn" onclick={openField}
-        ><Icon name="plus" /> {writeLabel}</button
+    <div class="composerwrap on-tint">
+      <button
+        type="button"
+        class="btn press-docked writebtn"
+        onclick={openField}><Icon name="plus" /> {writeLabel}</button
       >
     </div>
   {/if}
-  <div class="composerwrap" class:hidden={!fieldShown} onfocusout={fieldBlur}>
+  <div
+    class="composerwrap on-tint"
+    class:hidden={!fieldShown}
+    onfocusout={fieldBlur}
+  >
     <CommentComposer
       {task}
+      {repoId}
       {logins}
       {runner}
       bind:replyTo
@@ -527,7 +570,7 @@
   />
   <aside
     bind:this={aside}
-    class="sp"
+    class="sp face-card"
     class:peek
     class:hastask={!!taskBox}
     style={zone ? `--zone: var(--zone-${zone})` : ""}
@@ -540,11 +583,11 @@
         {@render bar()}
       </div>{/if}
     {@render banner?.()}
-    <div class="sphead" class:hidden={peek} class:bare={toggleInHead}>
+    <div class="sphead on-tint" class:hidden={peek} class:bare={toggleInHead}>
       {#if ondeselect}
         <button
           type="button"
-          class="btn deselect"
+          class="btn btn-small press-docked deselect"
           title="Deselect the task and show the campaign comments"
           onclick={ondeselect}><Icon name="arrow-left" /> Campaign</button
         >
@@ -566,17 +609,17 @@
         {@render taskBox(selection || toggleInHead ? headActions : undefined)}
       </div>
     {:else if emptyLine && listShown}
-      <p class="empty">{emptyLine}</p>
+      <p class="empty on-tint">{emptyLine}</p>
     {/if}
     {#if tools}
       <div class="sptools" bind:this={toolsEl}>{@render tools()}</div>
     {/if}
     {#if peek && !lowest && selection && selectionActive}
-      <div class="spsel">{@render selection()}</div>
+      <div class="spsel on-tint">{@render selection()}</div>
     {/if}
     {#if selection && listShown && tab === "selection"}
       <div
-        class="spsel"
+        class="spsel on-tint"
         role="region"
         aria-label={selectionLabel}
         bind:this={selEl}
@@ -587,7 +630,7 @@
     <!-- A task's empty list in a docked or short panel is left out, so it
          adds no gap above the composer. -->
     {#if listShown && commentsShown && !(task && cramped && count === 0)}
-      <div class="clist">
+      <div class="clist on-tint">
         {#if !task}{@render info?.()}{/if}
         <!-- In a docked or short panel, no comments means no list: the
              composer sits right under the task box. -->
@@ -601,7 +644,7 @@
             {#if !selection}
               <span class="secdot"></span>
               {task ? "Comments" : "Campaign comments"}
-              <span class="seccount">{count}</span>
+              <span class="countpill">{count}</span>
             {/if}
             {#if resolvedCount > 0}
               <button
@@ -611,13 +654,14 @@
                 aria-pressed={hideResolved}
                 onclick={() => (hideResolved = !hideResolved)}
                 title="Hide the resolved threads"
-                ><span class="sw"></span>Hide resolved · {resolvedCount}</button
+                >Hide resolved · {resolvedCount}</button
               >
             {/if}
           </div>
           {#each threads as t (t.root.comment_id)}
             <CommentCard
               comment={t.root}
+              {repoId}
               {logins}
               {viewer}
               {canPush}
@@ -627,11 +671,13 @@
               {inScore}
               {onanchor}
               onreply={t.root.kind === "comment" ? startReply : undefined}
+              replying={replyTo?.comment_id === t.root.comment_id}
               {onresolve}
             />
             {#each t.replies as reply (reply.comment_id)}
               <CommentCard
                 comment={reply}
+                {repoId}
                 {logins}
                 {viewer}
                 {canPush}
@@ -659,7 +705,11 @@
       <div class="spedge bottom" aria-hidden="true"></div>
     {/if}
     {#if footer}
-      <div class="spfoot" class:hidden={lowest} bind:offsetHeight={footHeight}>
+      <div
+        class="spfoot on-tint"
+        class:hidden={lowest}
+        bind:offsetHeight={footHeight}
+      >
         {@render footer()}
       </div>
     {/if}
@@ -690,8 +740,8 @@
     width: 100%;
     interpolate-size: allow-keywords;
     transition:
-      height 200ms cubic-bezier(0.22, 1, 0.36, 1),
-      max-height 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      height var(--dur-long) cubic-bezier(0.22, 1, 0.36, 1),
+      max-height var(--dur-long) cubic-bezier(0.22, 1, 0.36, 1);
     border-top: 1px solid var(--line-strong);
     box-shadow: 0 -2px 8px var(--shade);
     background: var(--card);
@@ -717,10 +767,6 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    box-shadow: var(--shadow-sm);
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -732,19 +778,6 @@
   }
   .sp > :global(*) {
     flex: none;
-  }
-  .sp :global(.banner) {
-    margin: 0;
-  }
-  .sphead,
-  .spsel,
-  .clist,
-  .composerwrap,
-  .empty,
-  .spfoot {
-    --btn-bg: var(--card);
-    --btn-shadow: 0 1px 2px rgba(31, 36, 51, 0.1);
-    --btn-bg-hover: color-mix(in srgb, var(--ink) 5%, var(--card));
   }
   .sphead {
     display: flex;
@@ -794,6 +827,11 @@
     background: var(--band);
     padding: 6px 16px 12px;
   }
+  /* Below a task's comments a hairline closes their section; as a shadow it
+     falls on the footer's border rather than doubling it. */
+  .hastask > .composerwrap {
+    box-shadow: 0 1px 0 var(--line);
+  }
   /* Right below the task box or the selection the composer starts its own
      section; below the comments it continues theirs. */
   .sp > :not(.clist):not(.composerwrap) + .composerwrap {
@@ -814,22 +852,23 @@
     background: var(--card);
     border-top: 1px solid var(--line);
   }
-  /* The Comments button, 32px with a 44px press through an invisible
-     ::after; its word gives way to the icon below 320px of task heading
-     (TaskBox's taskhead container). */
+  /* The Comments button, small: 26px with a mouse, 32px on a coarse
+     pointer, with a 44px press (.press); its word gives way to the icon
+     below 320px of task heading (TaskBox's taskhead container). */
   .commentsbtn {
     flex: none;
-    position: relative;
     box-sizing: border-box;
-    min-width: 32px;
-    min-height: 32px;
+    min-width: 26px;
+    min-height: 26px;
+    padding-block: 4px;
     justify-content: center;
     gap: 5px;
   }
-  .commentsbtn::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
+  @media (pointer: coarse) {
+    .commentsbtn {
+      min-width: 32px;
+      min-height: 32px;
+    }
   }
   .cbtnlabel,
   .cbtncount {
@@ -913,7 +952,7 @@
     height: 26px;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.15s;
+    transition: opacity var(--dur-short) var(--ease);
   }
   /* The top fade covers the panel's top padding too. */
   .spedge.top::after {
@@ -950,9 +989,8 @@
     min-height: 0;
     overflow-y: visible;
   }
-  .sphead :global(.btn),
-  .showinline {
-    padding: 4px 12px;
+  .sphead:not(.bare):not(.hidden) + .empty {
+    margin-top: 10px;
   }
   .empty {
     margin: 0;
@@ -970,44 +1008,11 @@
   .showinline.btn-icon {
     padding: 0;
   }
-  /* Docked, the header's buttons and the comment button take a 44px press
-     through an invisible ::after. */
-  .docked .sphead :global(.btn),
-  .docked .showinline,
-  .docked .writebtn {
-    position: relative;
-  }
-  .docked .sphead :global(.btn)::after,
-  .docked .showinline::after,
-  .docked .writebtn::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-  }
   .writebtn {
     width: 100%;
     min-height: 32px;
     justify-content: center;
     border-style: dashed;
-  }
-  .spinner {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--line);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .spinner {
-      animation-duration: 2s;
-    }
   }
   .sp > .clist {
     flex: 0 1 auto;
@@ -1021,6 +1026,10 @@
     padding: 12px 16px 6px;
     background: var(--band);
     border-top: 1px solid var(--line);
+  }
+  /* Without its heading, room for one line. */
+  .sp > .clist:has(> .sechead.hidden) {
+    min-height: 22px;
   }
   .sechead {
     font-size: 12px;
@@ -1041,17 +1050,6 @@
     border-radius: 2px;
     background: currentColor;
     flex: none;
-  }
-  .seccount {
-    font-size: 9.5px;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
-    border-radius: 999px;
-    line-height: 1;
-    padding: 3px 7px;
-    color: var(--ink-soft);
-    background: var(--card);
   }
   .sechead .chip-switch {
     margin-left: auto;

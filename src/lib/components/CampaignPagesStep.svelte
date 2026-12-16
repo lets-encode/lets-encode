@@ -1,5 +1,5 @@
 <!--
-  Wizard step 4: which pages of the upload the campaign encodes, and in what
+  Wizard step 5: which pages of the upload the campaign encodes, and in what
   order. A source is routinely larger than the part of it being encoded — a few
   pages of a long PDF, one piece out of a digitised volume — so the pages the
   previous step read are shown here as previews to choose between, and can be
@@ -15,19 +15,24 @@
   import { onDestroy } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
   import { provider } from "$lib/forge/config.ts";
-  import { resolvePages } from "$lib/prepare-images.ts";
+  import { fetchCanvasPreview, resolvePages } from "$lib/prepare-images.ts";
+  import { followPages } from "$lib/pieces.ts";
   import {
     wizard,
+    currentSetup,
     draftSnapshot,
     keepDraftImages,
     saveDraft,
     nextStep,
     previousStep,
+    type PageChoice,
   } from "$lib/wizard.svelte.ts";
   import { ProgressLog } from "$lib/progress-log.svelte.ts";
   import WizardCard from "./WizardCard.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
+  import ProgressBar from "./ProgressBar.svelte";
   import PagesPerRow from "./PagesPerRow.svelte";
+  import ViewerToolbar from "./ViewerToolbar.svelte";
   import ZoomLevel, {
     fitPageZoom,
     nearFit,
@@ -36,6 +41,7 @@
   } from "./ZoomLevel.svelte";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
   import Icon from "./Icon.svelte";
+  import Notice, { splitMessage } from "./Notice.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
 
   let busy = $state(false);
@@ -101,6 +107,15 @@
   let lifted = $state(false);
   let picked = $state<number | null>(null);
   let swallowClick = false;
+  // A Shift+drag with the mouse: the page it started on and the one it is
+  // over, the state the pages between them take, and every page's state
+  // before it. Null until the drag reaches a second page.
+  let sweep: {
+    from: number;
+    to: number | null;
+    include: boolean;
+    before: boolean[];
+  } | null = null;
   // The page being moved by drag or pick-up, for the drop markers.
   const moving = $derived(dragIndex ?? picked);
   // Read out by screen readers when a page is picked up or moved.
@@ -184,14 +199,29 @@
       dragIndex = null;
       overIndex = null;
     };
-    // A mouse held still on a page picks it up; one that moves drags it.
+    const endSweep = () => {
+      if (sweep?.to != null) anchor = sweep.to;
+      sweep = null;
+    };
+    // A mouse held still on a page picks it up; one that moves drags it. With
+    // Shift, one that moves keeps or leaves out the pages it passes.
     const mouseDown = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
       swallowClick = false;
       cancelHold();
+      endSweep();
       if (e.button !== 0 || busy) return;
       const index = indexAt(e.clientX, e.clientY);
       if (index === null) return;
+      if (e.shiftKey && picked === null && wizard.candidates[index].preview) {
+        sweep = {
+          from: index,
+          to: null,
+          include: !wizard.candidates[index].include,
+          before: wizard.candidates.map((page) => page.include),
+        };
+        return;
+      }
       hold = {
         x: e.clientX,
         y: e.clientY,
@@ -203,6 +233,22 @@
       };
     };
     const mouseMove = (e: PointerEvent) => {
+      if (sweep && e.pointerType === "mouse") {
+        const { from, include, before } = sweep;
+        const to = indexAt(e.clientX, e.clientY);
+        if (to === null || to === sweep.to) return;
+        if (sweep.to === null && to === from) return;
+        sweep.to = to;
+        // The click that ends the drag on its first page changes nothing.
+        swallowClick = true;
+        wizard.candidates.forEach((page, i) => {
+          page.include =
+            page.preview && i >= Math.min(from, to) && i <= Math.max(from, to)
+              ? include
+              : before[i];
+        });
+        return;
+      }
       if (
         hold &&
         e.pointerType === "mouse" &&
@@ -222,8 +268,12 @@
     list.addEventListener("pointerup", mouseUp);
     list.addEventListener("pointercancel", mouseUp);
     list.addEventListener("dragstart", cancelHold);
+    window.addEventListener("pointerup", endSweep);
+    window.addEventListener("pointercancel", endSweep);
     return () => {
       cancelHold();
+      window.removeEventListener("pointerup", endSweep);
+      window.removeEventListener("pointercancel", endSweep);
       list.removeEventListener("touchstart", start);
       list.removeEventListener("touchmove", drag);
       list.removeEventListener("touchend", drop);
@@ -242,6 +292,7 @@
   const objectUrls = new Map<Blob, string>();
   const urls = $derived(
     wizard.candidates.map((page) => {
+      if (!page.preview) return "";
       let url = objectUrls.get(page.preview);
       if (!url) {
         url = URL.createObjectURL(page.preview);
@@ -263,15 +314,22 @@
     return wizard.candidates.map((page) => (page.include ? ++n : 0));
   });
 
+  // A campaign needs page images or an encoding to work from.
+  const noMaterial = $derived(
+    wizard.candidates.length > 0 && !chosen.length && !wizard.encodings.length,
+  );
+
   // Only an attempt that stopped part way is a retry.
   const continueLabel = $derived(
     busy
       ? "Working…"
       : failed
-        ? "Retry"
+        ? "Try again"
         : chosen.length
           ? `Use ${chosen.length} page${chosen.length === 1 ? "" : "s"}`
-          : "Continue without pages",
+          : noMaterial
+            ? "Continue"
+            : "Continue without pages",
   );
 
   // The material toolbar names what the pages came from.
@@ -291,13 +349,36 @@
     const include = !wizard.candidates[index].include;
     const from = extend && anchor !== null ? Math.min(anchor, index) : index;
     const to = extend && anchor !== null ? Math.max(anchor, index) : index;
-    for (let i = from; i <= to; i++) wizard.candidates[i].include = include;
+    for (let i = from; i <= to; i++)
+      if (wizard.candidates[i].preview) wizard.candidates[i].include = include;
     anchor = index;
   }
 
   function setAll(include: boolean) {
-    for (const page of wizard.candidates) page.include = include;
+    for (const page of wizard.candidates)
+      page.include = include && page.preview !== null;
     anchor = null;
+  }
+
+  // The pages whose source did not deliver a preview. They cannot be kept
+  // until a new attempt loads them.
+  const unloaded = $derived(wizard.candidates.filter((page) => !page.preview));
+  let retrying = $state<string[]>([]);
+
+  async function retry(page: PageChoice) {
+    if (page.source.kind !== "iiif" || retrying.includes(page.id)) return;
+    retrying = [...retrying, page.id];
+    try {
+      page.preview = await fetchCanvasPreview(page.source.canvas, {
+        brokerUrl: provider.brokerUrl,
+      });
+      page.failure = undefined;
+      page.include = true;
+    } catch (err) {
+      page.failure = (err as Error).message;
+    } finally {
+      retrying = retrying.filter((id) => id !== page.id);
+    }
   }
 
   /** Move a page to another position, taking the rest along. */
@@ -316,13 +397,15 @@
     error = null;
     const user = auth.user;
     if (!user) {
-      error = "You are signed out. Log in with GitHub to continue.";
+      error = "You are logged out. Log in with GitHub to continue.";
       return;
     }
 
     busy = true;
     failed = false;
     log.clear();
+    // The pages belong to this setup; another one opened meanwhile is left alone.
+    const setup = currentSetup();
     try {
       // The chosen pages are fetched and rendered at committing size here; the
       // final step commits them to the repository it creates.
@@ -337,13 +420,25 @@
             { brokerUrl: provider.brokerUrl },
           )
         : [];
+      if (setup !== currentSetup()) {
+        busy = false;
+        return;
+      }
       // Only a run that had pages to choose from replaces what the step already
       // produced. A continued setup, whose files cannot be picked again, keeps
       // the images it already holds.
       if (wizard.candidates.length) {
+        // Regions marked on the pieces stay on their pages.
+        const ids = chosen.map((page) => page.id);
+        wizard.pieces = followPages(wizard.pieces, wizard.imageCandidates, ids);
         wizard.images = images;
+        wizard.imageCandidates = ids;
         log.step("Keeping the pages in this browser", { timed: false });
-        await keepDraftImages(wizard.handle);
+        await keepDraftImages(user.login, wizard.handle);
+        if (setup !== currentSetup()) {
+          busy = false;
+          return;
+        }
       }
       saveDraft(user.login, draftSnapshot());
 
@@ -368,41 +463,41 @@
 
 {#snippet material()}
   <div class="material-card">
-    <div class="material-toolbar">
+    <ViewerToolbar>
       {#if sourceName}
         <span class="toolbar-name">{sourceName}</span>
       {/if}
-      <div class="toolbar-gap"></div>
       <PagesPerRow bind:value={perRow} />
       <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
-      <div class="toolbar-rule"></div>
-      <span class="tbtn-pair keep">
-        <button
-          type="button"
-          class="tbtn tbtn-icon"
-          class:on={chosen.length === wizard.candidates.length}
-          aria-pressed={chosen.length === wizard.candidates.length}
-          aria-label="Keep all"
-          title="Keep all"
-          onclick={() => setAll(true)}
-          disabled={busy}
-        >
-          <Icon name="pages" size={16} />
-        </button>
-        <button
-          type="button"
-          class="tbtn tbtn-icon"
-          class:on={chosen.length === 0}
-          aria-pressed={chosen.length === 0}
-          aria-label="Keep none"
-          title="Keep none"
-          onclick={() => setAll(false)}
-          disabled={busy}
-        >
-          <Icon name="page-none" size={16} />
-        </button>
-      </span>
-    </div>
+      {#snippet end()}
+        <span class="tbtn-pair">
+          <button
+            type="button"
+            class="tbtn tbtn-icon"
+            class:on={chosen.length === wizard.candidates.length}
+            aria-pressed={chosen.length === wizard.candidates.length}
+            aria-label="Keep all"
+            title="Keep all"
+            onclick={() => setAll(true)}
+            disabled={busy}
+          >
+            <Icon name="pages" size={16} />
+          </button>
+          <button
+            type="button"
+            class="tbtn tbtn-icon"
+            class:on={chosen.length === 0}
+            aria-pressed={chosen.length === 0}
+            aria-label="Keep none"
+            title="Keep none"
+            onclick={() => setAll(false)}
+            disabled={busy}
+          >
+            <Icon name="page-none" size={16} />
+          </button>
+        </span>
+      {/snippet}
+    </ViewerToolbar>
     <div
       class="material-body"
       bind:clientWidth={bodyW}
@@ -453,61 +548,81 @@
               overIndex = null;
             }}
           >
-            <button
-              type="button"
-              class="thumb"
-              aria-pressed={page.include}
-              disabled={busy}
-              title={wizardLayout.coarse ? undefined : page.label}
-              draggable={!busy && !wizardLayout.coarse}
-              onclick={(e) => {
-                if (swallowClick) swallowClick = false;
-                else if (picked !== null) place(i);
-                else toggle(i, e.shiftKey);
-              }}
-              oncontextmenu={(e) => wizardLayout.coarse && e.preventDefault()}
-              onkeydown={(e) => {
-                if (!e.altKey) return;
-                const by =
-                  e.key === "ArrowLeft" || e.key === "ArrowUp"
-                    ? -1
-                    : e.key === "ArrowRight" || e.key === "ArrowDown"
-                      ? 1
-                      : 0;
-                if (!by) return;
-                e.preventDefault();
-                move(i, i + by);
-              }}
-              ondragstart={(e) => {
-                dragIndex = i;
-                // Firefox starts a drag only once the transfer carries data.
-                e.dataTransfer?.setData("text/plain", String(i));
-                if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-              }}
-              ondragend={() => {
-                dragIndex = null;
-                overIndex = null;
-              }}
-            >
-              <!-- An image is draggable in its own right, which would drag the
-                 picture instead of the page. -->
-              <img
-                src={urls[i]}
-                alt={page.label}
-                draggable="false"
-                bind:naturalWidth={natW[i]}
-                bind:naturalHeight={natH[i]}
-              />
-              <span class="mark" aria-hidden="true">
-                {page.include ? numbers[i] : "—"}
-              </span>
-              {#if !page.include}
-                <span class="left-out" aria-hidden="true"
-                  ><span>left out</span></span
+            {#if !page.preview}
+              <div class="thumb unloaded">
+                <span>Not loaded</span>
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  title={page.failure}
+                  onclick={() => retry(page)}
+                  disabled={busy || retrying.includes(page.id)}
                 >
-              {/if}
-            </button>
-            <span class="page-caption">p. {i + 1}</span>
+                  {retrying.includes(page.id) ? "Working…" : "Try again"}
+                </button>
+              </div>
+            {:else}
+              <button
+                type="button"
+                class="thumb"
+                aria-pressed={page.include}
+                disabled={busy}
+                title={wizardLayout.coarse ? undefined : page.label}
+                draggable={!busy && !wizardLayout.coarse}
+                onclick={(e) => {
+                  if (swallowClick) swallowClick = false;
+                  else if (picked !== null) place(i);
+                  else toggle(i, e.shiftKey);
+                }}
+                oncontextmenu={(e) => wizardLayout.coarse && e.preventDefault()}
+                onkeydown={(e) => {
+                  if (!e.altKey) return;
+                  const by =
+                    e.key === "ArrowLeft" || e.key === "ArrowUp"
+                      ? -1
+                      : e.key === "ArrowRight" || e.key === "ArrowDown"
+                        ? 1
+                        : 0;
+                  if (!by) return;
+                  e.preventDefault();
+                  move(i, i + by);
+                }}
+                ondragstart={(e) => {
+                  // A drag with Shift selects pages.
+                  if (e.shiftKey) {
+                    e.preventDefault();
+                    return;
+                  }
+                  dragIndex = i;
+                  // Firefox starts a drag only once the transfer carries data.
+                  e.dataTransfer?.setData("text/plain", String(i));
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                }}
+                ondragend={() => {
+                  dragIndex = null;
+                  overIndex = null;
+                }}
+              >
+                <!-- An image is draggable in its own right, which would drag the
+                 picture instead of the page. -->
+                <img
+                  src={urls[i]}
+                  alt={page.label}
+                  draggable="false"
+                  bind:naturalWidth={natW[i]}
+                  bind:naturalHeight={natH[i]}
+                />
+                <span class="mark" aria-hidden="true">
+                  {page.include ? numbers[i] : "—"}
+                </span>
+                {#if !page.include}
+                  <span class="left-out" aria-hidden="true"
+                    ><span>left out</span></span
+                  >
+                {/if}
+              </button>
+            {/if}
+            <span class="page-caption">Page {i + 1} · Facsimile</span>
           </li>
         {/each}
       </ol>
@@ -523,7 +638,7 @@
       <li>Hold a page, then drag it or tap where it goes</li>
     {:else}
       <li>Click a page to keep or leave it out</li>
-      <li>Shift-click marks a whole run</li>
+      <li>Shift-click or Shift-drag marks a whole run</li>
       <li>
         Drag a page to move it, hold it and click where it goes, or press Alt
         and an arrow key
@@ -536,16 +651,17 @@
      the card's body. -->
 {#snippet minibar()}
   <div class="minibar">
-    <div class="progress">
-      <div
-        class="progress-fill"
-        style="width: {(chosen.length / wizard.candidates.length) * 100}%"
-      ></div>
-    </div>
-    <span class="minibar-count"
-      ><b>{chosen.length}</b> of {wizard.candidates.length} kept</span
-    >
+    <ProgressBar
+      done={chosen.length}
+      total={wizard.candidates.length}
+      label={keptLabel}
+    />
   </div>
+{/snippet}
+{#snippet keptLabel()}
+  <span class="minibar-count"
+    ><b>{chosen.length}</b> of {wizard.candidates.length} kept</span
+  >
 {/snippet}
 
 <WizardCard
@@ -556,7 +672,10 @@
   onBack={previousStep}
   backDisabled={busy}
   onNext={prepareAndContinue}
-  nextDisabled={busy}
+  nextDisabled={busy || noMaterial}
+  nextReason={!busy && noMaterial
+    ? "Keep at least one page, or upload an encoding."
+    : undefined}
   nextLabel={continueLabel}
   material={wizard.candidates.length ? material : undefined}
   info={hints}
@@ -576,20 +695,34 @@
       <span class="count">{chosen.length}</span>
       <span class="count-of">of {wizard.candidates.length} pages kept</span>
     </div>
-    <div class="progress">
-      <div
-        class="progress-fill"
-        style="width: {wizard.candidates.length
-          ? (chosen.length / wizard.candidates.length) * 100
-          : 0}%"
-      ></div>
+    <div class="keptbar">
+      <ProgressBar
+        done={chosen.length}
+        total={wizard.candidates.length}
+        label={null}
+      />
     </div>
     {@render hints()}
+    {#if unloaded.length}
+      <Notice
+        tone="err"
+        surface="inline"
+        title={unloaded.length === 1
+          ? "The source did not deliver 1 page"
+          : `The source did not deliver ${unloaded.length} pages`}
+        detail="A page without an image cannot be kept."
+        action={{
+          label: "Try again",
+          run: () => unloaded.forEach(retry),
+          disabled: busy || retrying.length > 0,
+        }}
+      />
+    {/if}
   {/if}
 
   {#snippet pinned()}
     {#if error}
-      <p class="msg-error" role="alert">{error}</p>
+      <Notice tone="err" {...splitMessage(error)} />
     {/if}
     <ProgressSteps {log} />
   {/snippet}
@@ -598,8 +731,6 @@
 <style>
   .note {
     margin: 22px 0 0;
-    font-size: 13.5px;
-    color: var(--ink-soft);
   }
   .count-row {
     display: flex;
@@ -616,26 +747,9 @@
     font-size: 14px;
     color: var(--ink-faint);
   }
-  .progress {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--bg-tint);
-    margin-top: 10px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--blue), var(--green));
-  }
+  .keptbar,
   .minibar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     margin-top: 10px;
-  }
-  .minibar .progress {
-    flex: 1;
-    margin: 0;
   }
   /* A window 500px tall or less shows the count in the step rail beside the
      card, so the pages get this row too. */
@@ -661,17 +775,6 @@
     gap: 9px;
     font-size: 12.5px;
     color: var(--ink-soft);
-  }
-
-  /* Phone-width panes: the view controls start the row and Keep all / Keep
-     none end it. */
-  @container material (max-width: 479px) {
-    .material-toolbar .toolbar-gap {
-      display: none;
-    }
-    .keep {
-      margin-left: auto;
-    }
   }
 
   /* ---- Page tiles in the material pane ---- */
@@ -732,6 +835,19 @@
        selecting text. */
     -webkit-touch-callout: none;
     user-select: none;
+  }
+  /* A page without a preview: the tile at a page's proportions. */
+  .thumb.unloaded {
+    aspect-ratio: 0.73;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: default;
+    font-size: 12px;
+    color: var(--ink-faint);
+    border-color: var(--line);
   }
   li.out .thumb {
     border-color: var(--line);

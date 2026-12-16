@@ -53,7 +53,14 @@
 
 <script lang="ts">
   import { zoomGestures } from "$lib/zoom-gestures.ts";
+  import FitIcon from "./FitIcon.svelte";
   import Icon from "./Icon.svelte";
+  import Notice from "./Notice.svelte";
+  import {
+    ZOOM_MAX as ZOOM_MAX_PERCENT,
+    ZOOM_MIN as ZOOM_MIN_PERCENT,
+    stepZoom,
+  } from "./ZoomLevel.svelte";
 
   let {
     url,
@@ -87,9 +94,9 @@
     align?: { uly: number; lry: number; top: number; bottom: number } | null;
   } = $props();
 
-  const ZOOM_MIN = 0.25;
-  const ZOOM_MAX = 8;
-  const ZOOM_STEP = 1.25;
+  // The zoom range and step are ZoomLevel's, relative to the fitted frame.
+  const ZOOM_MIN = ZOOM_MIN_PERCENT / 100;
+  const ZOOM_MAX = ZOOM_MAX_PERCENT / 100;
 
   let view = $state<HTMLDivElement>();
   let vw = $state(0);
@@ -167,9 +174,9 @@
     framed = true;
     centre();
   }
-  function zoomBy(factor: number) {
+  function zoomStep(dir: 1 | -1) {
     leave();
-    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * factor));
+    zoom = stepZoom(zoom * 100, dir) / 100;
   }
 
   // A mouse drag pans; touch pans by the browser's own scrolling.
@@ -194,6 +201,8 @@
     view.scrollTop = pan.top - (e.clientY - pan.y);
   }
   const up = () => (pan = null);
+  // The image address that failed to load, if the current one did.
+  let failedUrl = $state<string | null>(null);
 </script>
 
 <div class="ffwrap">
@@ -223,14 +232,20 @@
       follow: true,
     })}
   >
-    {#if k}
+    {#if failedUrl === url}
+      <Notice
+        tone="err"
+        surface="inline"
+        title="The facsimile could not be loaded"
+      />
+    {:else if k}
       <svg
         width={width * k}
         height={3 * height * k}
         viewBox={`0 ${-height} ${width} ${3 * height}`}
         aria-hidden="true"
       >
-        <image href={url} {width} {height} />
+        <image href={url} {width} {height} onerror={() => (failedUrl = url)} />
         {#if mark}<rect
             class="ffmark"
             x={mark.ulx}
@@ -243,34 +258,30 @@
     {/if}
   </div>
   <div class="fftools">
-    <span class="tbtn-pair">
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        aria-label="Zoom out"
-        title="Zoom out"
-        disabled={zoom <= ZOOM_MIN}
-        onclick={() => zoomBy(1 / ZOOM_STEP)}
-        ><Icon name="zoom-out" size={16} /></button
-      >
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        aria-label="Zoom in"
-        title="Zoom in"
-        disabled={zoom >= ZOOM_MAX}
-        onclick={() => zoomBy(ZOOM_STEP)}
-        ><Icon name="zoom-in" size={16} /></button
-      >
-    </span>
     <button
       type="button"
-      class="tbtn tbtn-icon"
+      class="tbtn tbtn-icon press"
+      aria-label="Zoom out"
+      title="Zoom out"
+      disabled={zoom <= ZOOM_MIN}
+      onclick={() => zoomStep(-1)}><Icon name="zoom-out" size={16} /></button
+    >
+    <button
+      type="button"
+      class="tbtn tbtn-icon press"
+      aria-label="Zoom in"
+      title="Zoom in"
+      disabled={zoom >= ZOOM_MAX}
+      onclick={() => zoomStep(1)}><Icon name="zoom-in" size={16} /></button
+    >
+    <button
+      type="button"
+      class="tbtn tbtn-icon press"
       class:on={framed && !away}
       aria-pressed={framed && !away}
       aria-label={fitLabel}
       title={fitLabel}
-      onclick={fit}><Icon name="focus" size={16} /></button
+      onclick={fit}><FitIcon kind="page" /></button
     >
   </div>
 </div>
@@ -309,7 +320,7 @@
     stroke-width: 2;
   }
   /* The zoom controls in the view's top band. 32px buttons with a 44px
-     press through an invisible ::after. */
+     press (.press). */
   .fftools {
     position: absolute;
     top: 6px;
@@ -318,16 +329,10 @@
     gap: 6px;
   }
   .fftools .tbtn-icon {
-    position: relative;
     box-sizing: border-box;
     min-width: 32px;
     min-height: 32px;
     justify-content: center;
     box-shadow: var(--shadow-sm);
-  }
-  .fftools .tbtn-icon::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
   }
 </style>

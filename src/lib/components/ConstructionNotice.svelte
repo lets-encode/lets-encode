@@ -11,6 +11,7 @@
   import { page } from "$app/state";
   import Icon from "./Icon.svelte";
   import { bugReportHref } from "$lib/bug-report.ts";
+  import { readLocal, writeLocal } from "$lib/local-store.ts";
 
   const SEEN_KEY = "construction-notice-seen";
   const CLOSED_KEY = "construction-banner-closed";
@@ -22,14 +23,7 @@
 
   const reportHref = $derived(bugReportHref(page.url.pathname));
 
-  function seen(): boolean {
-    try {
-      return localStorage.getItem(SEEN_KEY) === "1";
-    } catch (e) {
-      return false;
-    }
-  }
-  let confirmed = $state(seen());
+  let confirmed = $state(readLocal(SEEN_KEY) === "1");
 
   function readClosed(): boolean {
     try {
@@ -54,11 +48,8 @@
   }
 
   function confirm() {
-    try {
-      localStorage.setItem(SEEN_KEY, "1");
-    } catch (e) {
-      /* storage unavailable — the dialog opens again on the next visit */
-    }
+    // Where storage is unavailable, the dialog opens again on the next visit.
+    writeLocal(SEEN_KEY, "1");
     confirmed = true;
     dialog?.close();
   }
@@ -122,24 +113,31 @@
         Data on this platform can be reset at any time.
       {/if}
       <span class="banner-links">
-        <button type="button" class="link" onclick={open}>Details</button>
+        <button type="button" class="btn onpaper" onclick={open}>Details</button
+        >
         {#if level < 2}
-          <a href={reportHref} target="_blank" rel="noopener">Report a bug</a>
+          <a
+            class="btn onpaper"
+            href={reportHref}
+            target="_blank"
+            rel="noopener">Report a bug <Icon name="external" size={12} /></a
+          >
         {/if}
       </span></span
     >
     <button
       type="button"
-      class="close"
-      aria-label="Hide this notice until the browser is closed"
-      title="Hide this notice until the browser is closed"
-      onclick={closeBanner}><Icon name="close" size={14} /></button
+      class="btn btn-icon close"
+      aria-label="Dismiss"
+      title="Dismiss this notice until the browser is closed"
+      onclick={closeBanner}><Icon name="close" /></button
     >
   </div>
 {/if}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
+  class="dialog"
   bind:this={dialog}
   aria-labelledby="construction-title"
   onclick={(e) => {
@@ -217,13 +215,8 @@
     gap: 8px;
     padding: 9px 20px;
     background: var(--warn-bg);
-    /* A strip across the window: none of the shared .banner card's rounding,
-       side borders or shadow. */
-    border-radius: 0;
-    border-width: 0 0 1px;
-    border-style: solid;
-    border-color: var(--warn-line);
-    box-shadow: none;
+    /* A strip across the window. */
+    border-bottom: 1px solid var(--warn-line);
     font-size: 13.5px;
     line-height: 1.4;
     color: var(--ink);
@@ -235,41 +228,23 @@
   .banner strong {
     font-weight: 600;
   }
-  /* One line (oneLine); the padding keeps the links' 24px press inside the
-     clipped box. */
+  /* One line (oneLine); the padding keeps the buttons inside the clipped
+     box. */
   .banner-text {
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    padding-block: 3px;
-    margin-block: -3px;
+    padding-block: 4px;
+    margin-block: -4px;
   }
   /* 32px to tap, without growing the banner. */
   .close {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
     margin: -6px -8px -6px 0;
-    padding: 0;
-    background: none;
-    border: none;
-    border-radius: 6px;
-    color: var(--ink-soft);
-    cursor: pointer;
-  }
-  @media (hover: hover) {
-    .close:hover {
-      color: var(--ink);
-      background: color-mix(in srgb, var(--warn) 12%, transparent);
-    }
   }
   .banner-links {
     display: inline-flex;
-    gap: 16px;
+    gap: 6px;
     margin-left: 12px;
     white-space: nowrap;
   }
@@ -296,18 +271,14 @@
       border-top: 1px solid var(--warn-line);
     }
   }
-  .banner-links a,
-  .link {
-    font: inherit;
-    font-weight: 600;
-    color: var(--warn);
-    text-decoration: underline;
-    background: none;
-    border: none;
-    /* 24px tall to tap, without growing the banner. */
-    padding: 3px 0;
-    margin: -3px 0;
-    cursor: pointer;
+  /* On paper, 26px tall without growing the banner. */
+  .onpaper {
+    --btn-bg: var(--card);
+    --btn-bg-hover: color-mix(in srgb, var(--ink) 5%, var(--card));
+    border-color: var(--line-strong);
+    min-height: 26px;
+    padding: 0 10px;
+    margin-block: -4px;
   }
 
   dialog {
@@ -315,14 +286,6 @@
     max-width: calc(100vw - 32px);
     max-height: calc(100dvh - 32px);
     padding: 0;
-    border: none;
-    border-radius: 16px;
-    background: var(--card);
-    color: var(--ink);
-    box-shadow: var(--shadow);
-  }
-  dialog::backdrop {
-    background: rgba(35, 40, 56, 0.48);
   }
   .stripe {
     display: flex;
@@ -336,7 +299,7 @@
     background: var(--green);
   }
   .stripe span:nth-child(3) {
-    background: #ffa76d;
+    background: var(--orange);
   }
   .content {
     display: flex;
@@ -432,7 +395,7 @@
       width: 100%;
       max-width: 100%;
       margin: auto 0 0;
-      border-radius: 16px 16px 0 0;
+      border-radius: var(--radius-card) var(--radius-card) 0 0;
     }
     .content {
       padding: 24px 20px 28px;

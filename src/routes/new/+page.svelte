@@ -10,6 +10,7 @@
   import { draftSnapshot, saveDraft, wizard } from "$lib/wizard.svelte.ts";
   import CampaignNameStep from "$lib/components/CampaignNameStep.svelte";
   import CampaignLicenseStep from "$lib/components/CampaignLicenseStep.svelte";
+  import CampaignTasksStep from "$lib/components/CampaignTasksStep.svelte";
   import CampaignUploadStep from "$lib/components/CampaignUploadStep.svelte";
   import CampaignPagesStep from "$lib/components/CampaignPagesStep.svelte";
   import CampaignSourceStep from "$lib/components/CampaignSourceStep.svelte";
@@ -20,20 +21,27 @@
   // Mirror the wizard's entries into the browser as they change, so a setup
   // interrupted here can be continued from the landing's draft list. The draft
   // is collected on every change but written on a debounce, since one write
-  // serialises all of it; a page about to go away — a Back press, a closed tab —
-  // writes what is pending first, so the last edits before it are kept.
+  // serialises all of it; a page about to go away — a Back press, a closed tab,
+  // a link to another page of the app — writes what is pending first, so the
+  // last edits before it are kept.
+  let pending: (() => void) | null = null;
   $effect(() => {
     const owner = auth.user?.login;
     const snapshot = draftSnapshot();
     if (!owner) return;
-    const timer = setTimeout(() => saveDraft(owner, snapshot), 500);
-    const flush = () => saveDraft(owner, snapshot);
+    const flush = () => {
+      pending = null;
+      saveDraft(owner, snapshot);
+    };
+    pending = flush;
+    const timer = setTimeout(flush, 500);
     addEventListener("pagehide", flush);
     return () => {
       clearTimeout(timer);
       removeEventListener("pagehide", flush);
     };
   });
+  $effect(() => () => pending?.());
 </script>
 
 <svelte:head>
@@ -54,7 +62,11 @@
       live in a repository on your account.
     </p>
     {#snippet footer()}
-      <button type="button" class="btn btn-primary" onclick={() => login()}>
+      <button
+        type="button"
+        class="btn btn-primary press-touch"
+        onclick={() => login()}
+      >
         Log in with GitHub
       </button>
     {/snippet}
@@ -63,6 +75,8 @@
   <CampaignNameStep />
 {:else if wizard.step === "license"}
   <CampaignLicenseStep />
+{:else if wizard.step === "tasks"}
+  <CampaignTasksStep />
 {:else if wizard.step === "upload"}
   <CampaignUploadStep />
 {:else if wizard.step === "pages"}
@@ -76,10 +90,6 @@
 {/if}
 
 <style>
-  .note {
-    margin: 0;
-    color: var(--ink-soft);
-  }
   .checking {
     padding: 2rem 1.5rem;
   }

@@ -1,11 +1,15 @@
+import importlib
 import io
 import json
 import logging
 import os
 import struct
+import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -55,6 +59,25 @@ class BrokerTest(unittest.TestCase):
         patcher = patch.object(broker, "relay_store", self.relay_store)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # An HTTP request no test has patched fails the test instead of
+        # reaching the network; 127.0.0.1 (a test's own server) is reached.
+        send = broker.requests.adapters.HTTPAdapter.send
+
+        def local_only(adapter, prepared, **options):
+            if urlsplit(prepared.url).hostname != "127.0.0.1":
+                raise AssertionError("unpatched request to " + prepared.url)
+            return send(adapter, prepared, **options)
+
+        patcher = patch.object(
+            broker.requests.adapters.HTTPAdapter, "send", local_only
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def without_rate_limits(self):
+        patcher = patch.object(broker.limiter, "enabled", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def authenticate(self, login="alice"):
         with self.client.session_transaction() as current:
@@ -63,7 +86,7 @@ class BrokerTest(unittest.TestCase):
 
     def known_campaigns(self, *names):
         with self.client.session_transaction() as current:
-            current["campaignRepos"] = list(names)
+            current["campaignRepos"] = {name: time.time() for name in names}
 
     def test_return_path_is_same_origin_and_auth_error_preserves_query(self):
         self.assertEqual(
@@ -87,11 +110,11 @@ class BrokerTest(unittest.TestCase):
             (RuntimeError("x"), "failed"),
         ):
             with self.client.session_transaction() as current:
-                current["return_to"] = "/campaign/my-campaign?view=table"
+                current["return_to:s1"] = "/campaign/my-campaign?view=table"
             with patch.object(
                 broker.github, "authorize_access_token", side_effect=error
             ):
-                response = self.client.get("/authorize")
+                response = self.client.get("/authorize?state=s1")
             location = urlsplit(response.headers["Location"])
             self.assertEqual(location.path, "/campaign/my-campaign")
             self.assertEqual(
@@ -191,7 +214,7 @@ class BrokerTest(unittest.TestCase):
             )
             # Another key reads the session without its token.
             other = broker.SessionFiles(directory, "other-secret")
-            self.assertEqual(other.get("in"), {"userLogin": "a"})
+            self.assertEqual(other.get("in"), {})
 
     def test_expired_sessions_have_their_tokens_revoked(self):
         def run_now(target, args, daemon):
@@ -231,7 +254,9 @@ class BrokerTest(unittest.TestCase):
             raw=SimpleNamespace(headers={"Content-Type": "application/json"}),
         )
         start = 1_800_000_000
-        with patch.object(broker.requests, "request", return_value=upstream):
+        with patch.object(
+            broker.github_session(), "request", return_value=upstream
+        ):
             with patch("cachelib.file.time", return_value=start):
                 self.authenticate()
             with patch("cachelib.file.time", return_value=start + 3600):
@@ -271,7 +296,7 @@ class BrokerTest(unittest.TestCase):
         )
 
         with patch.object(
-            broker.requests, "request", return_value=upstream
+            broker.github_session(), "request", return_value=upstream
         ) as request_upstream:
             with self.assertLogs(broker.app.logger.name, level="INFO") as logs:
                 response = self.client.get(
@@ -346,6 +371,27 @@ class BrokerTest(unittest.TestCase):
             ("GET", "repos/o/r/actions/runs/9"),
             ("GET", "repos/o/r/actions/runs/9/jobs"),
             ("GET", "repos/o/r/subscription"),
+            ("GET", "repos/o/r/actions/policies"),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {
+                    "name": "Allow campaign automation events",
+                    "enforcement": "active",
+                    "rules": [
+                        {
+                            "type": "restrict_action_events",
+                            "parameters": {
+                                "allowed_events": [
+                                    "pull_request_target",
+                                    "schedule",
+                                    "workflow_dispatch",
+                                ]
+                            },
+                        }
+                    ],
+                },
+            ),
             ("POST", f"repos/{broker.CAMPAIGN_TEMPLATE}/generate"),
             ("POST", "repos/o/r/forks"),
             ("POST", "repos/alice/r/merge-upstream"),
@@ -369,6 +415,14 @@ class BrokerTest(unittest.TestCase):
             ("PUT", "repos/o/r/topics"),
             ("PUT", "repos/o/r/subscription"),
             ("DELETE", "repos/o/r/git/refs/heads/wip/T1"),
+            (
+                "POST",
+                "graphql",
+                {
+                    "query": "query($o: String!) { repository(owner: $o, name: $o) { id } }",
+                    "variables": {"o": "o"},
+                },
+            ),
         ]
         refused = [
             ("DELETE", "repos/o/r"),
@@ -394,10 +448,57 @@ class BrokerTest(unittest.TestCase):
                 "repos/o/r/actions/workflows/caller.yml/dispatches",
                 {"ref": "main", "inputs": {"x": "1"}},
             ),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {
+                    "name": "Allow all events",
+                    "enforcement": "active",
+                    "rules": [
+                        {
+                            "type": "restrict_action_events",
+                            "parameters": {
+                                "allowed_events": [
+                                    "pull_request_target",
+                                    "schedule",
+                                    "workflow_dispatch",
+                                    "push",
+                                ]
+                            },
+                        }
+                    ],
+                },
+            ),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {"name": "No rules", "enforcement": "disabled", "rules": []},
+            ),
+            ("DELETE", "repos/o/r/actions/policies/1"),
+            # GraphQL documents that write, or bodies that are not one query.
+            (
+                "POST",
+                "graphql",
+                {"query": "mutation { addStar(input: {}) { x } }"},
+            ),
+            (
+                "POST",
+                "graphql",
+                {"query": "{ viewer { id } } mutation M { x }"},
+            ),
+            ("POST", "graphql", {"query": "{ viewer { id } }", "extra": 1}),
+            ("POST", "graphql", ["{ viewer { id } }"]),
+            (
+                "POST",
+                "graphql?query=mutation%20M%20%7B%20x%20%7D",
+                {"query": "{ a }"},
+            ),
         ]
         with patch.object(
-            broker.requests, "request", return_value=upstream
-        ) as request_upstream:
+            broker.github_session(), "request", return_value=upstream
+        ) as request_upstream, patch.object(
+            broker.requests, "request", request_upstream
+        ):
             for method, path, *body in relayed:
                 response = self.client.open(
                     f"/proxy/api.github.com/{path}",
@@ -418,6 +519,58 @@ class BrokerTest(unittest.TestCase):
                     self.assertEqual(response.get_json()["source"], "broker")
             request_upstream.assert_not_called()
 
+    def test_proxy_forwards_the_graphql_query_it_checked(self):
+        self.authenticate()
+        upstream = SimpleNamespace(
+            content=b"{}", status_code=200, raw=SimpleNamespace(headers={})
+        )
+        with patch.object(
+            broker.requests, "request", return_value=upstream
+        ) as request_upstream:
+            response = self.client.post(
+                "/proxy/api.github.com/graphql",
+                data='{"query": "mutation { x }", "query": "{ viewer { id } }"}',
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            json.loads(request_upstream.call_args.kwargs["data"]),
+            {"query": "{ viewer { id } }"},
+        )
+
+    def test_proxy_forwards_the_actions_policy_it_checked(self):
+        self.authenticate()
+        self.known_campaigns("o/r")
+        upstream = SimpleNamespace(
+            content=b"{}", status_code=201, raw=SimpleNamespace(headers={})
+        )
+        rules = json.dumps(
+            [
+                {
+                    "type": "restrict_action_events",
+                    "parameters": {
+                        "allowed_events": [
+                            "pull_request_target",
+                            "schedule",
+                            "workflow_dispatch",
+                        ]
+                    },
+                }
+            ]
+        )
+        with patch.object(
+            broker.requests, "request", return_value=upstream
+        ) as request_upstream:
+            response = self.client.post(
+                "/proxy/api.github.com/repos/o/r/actions/policies",
+                data='{"name": "p", "enforcement": "active", "rules": [], "rules": %s}'
+                % rules,
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            json.loads(request_upstream.call_args.kwargs["data"]),
+            {"name": "p", "enforcement": "active", "rules": json.loads(rules)},
+        )
+
     def test_proxy_writes_only_to_campaign_repositories(self):
         self.authenticate()
         template = {"full_name": broker.CAMPAIGN_TEMPLATE}
@@ -434,10 +587,16 @@ class BrokerTest(unittest.TestCase):
             },
         }
 
-        def lookup(url, **_options):
+        def lookup(_method, url, **_options):
             name = url.split("/repos/", 1)[1]
             body = repositories.get(name)
-            return SimpleNamespace(ok=body is not None, json=lambda: body)
+            return SimpleNamespace(
+                ok=body is not None,
+                status_code=200 if body is not None else 404,
+                json=lambda: body,
+                content=b"{}",
+                raw=SimpleNamespace(headers={}),
+            )
 
         upstream = SimpleNamespace(
             content=b'{"full_name":"alice/new-campaign"}',
@@ -446,7 +605,7 @@ class BrokerTest(unittest.TestCase):
             json=lambda: {"full_name": "alice/new-campaign"},
         )
         with patch.object(
-            broker.requests, "get", side_effect=lookup
+            broker.github_session(), "request", side_effect=lookup
         ) as lookups, patch.object(
             broker.requests, "request", return_value=upstream
         ) as request_upstream:
@@ -461,9 +620,9 @@ class BrokerTest(unittest.TestCase):
                 "/proxy/api.github.com/repos/o/campaign/git/blobs", json={}
             )
             self.assertEqual(lookups.call_count, looked_up)
-            # Reads need no lookup.
+            # A read is relayed with no lookup.
             self.client.get("/proxy/api.github.com/repos/alice/project")
-            self.assertEqual(lookups.call_count, looked_up)
+            self.assertEqual(lookups.call_count, looked_up + 1)
             request_upstream.reset_mock()
 
             with self.assertLogs(broker.app.logger.name, level="WARNING"):
@@ -503,13 +662,53 @@ class BrokerTest(unittest.TestCase):
     def test_proxy_maps_a_failed_campaign_lookup(self):
         self.authenticate()
         with patch.object(
-            broker.requests, "get", side_effect=broker.requests.Timeout
+            broker.github_session(),
+            "request",
+            side_effect=broker.requests.Timeout,
         ), patch.object(broker.requests, "request") as request_upstream:
             response = self.client.post(
                 "/proxy/api.github.com/repos/o/r/git/blobs", json={}
             )
         self.assertEqual(response.status_code, 504)
         request_upstream.assert_not_called()
+
+    def test_proxy_passes_on_github_failures_of_the_campaign_lookup(self):
+        self.authenticate()
+        for status, headers, expected in (
+            (401, {}, 401),
+            (
+                403,
+                {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99"},
+                403,
+            ),
+            (500, {}, 502),
+        ):
+            failed = SimpleNamespace(
+                ok=False,
+                status_code=status,
+                headers=headers,
+                json=lambda: {"message": "GitHub says no"},
+            )
+            with patch.object(
+                broker.github_session(), "request", return_value=failed
+            ), patch.object(broker.requests, "request") as request_upstream:
+                response = self.client.post(
+                    "/proxy/api.github.com/repos/o/r/git/blobs", json={}
+                )
+            self.assertEqual(response.status_code, expected, status)
+            self.assertNotEqual(
+                (response.get_json() or {}).get("error"),
+                "Writes go to campaign repositories only",
+            )
+            if status == 403:
+                self.assertEqual(response.headers["X-RateLimit-Reset"], "99")
+            if expected != 502:
+                self.assertEqual(
+                    response.headers.get("X-Lets-Encode-Upstream"),
+                    "github",
+                    status,
+                )
+            request_upstream.assert_not_called()
 
     def test_proxy_refuses_dot_segments(self):
         self.authenticate()
@@ -528,7 +727,7 @@ class BrokerTest(unittest.TestCase):
             content=b"{}", status_code=200, raw=SimpleNamespace(headers={})
         )
         with patch.object(
-            broker.requests, "request", return_value=upstream
+            broker.github_session(), "request", return_value=upstream
         ) as request_upstream:
             self.client.get(
                 "/proxy/api.github.com/repos/o/r/contents/a%25b%3Fc%23d%20e.mei?ref=main"
@@ -563,16 +762,236 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(response.headers["X-Lets-Encode-Upstream"], "broker")
         self.assertEqual(response.get_json()["source"], "broker")
 
+    def test_proxy_follows_a_renamed_repository_after_the_same_checks(self):
+        self.authenticate()
+
+        def redirect(location):
+            return SimpleNamespace(
+                content=b"",
+                status_code=301,
+                raw=SimpleNamespace(headers={"Location": location}),
+            )
+
+        ok = SimpleNamespace(
+            content=b"{}", status_code=200, raw=SimpleNamespace(headers={})
+        )
+        lookup = SimpleNamespace(
+            ok=True, status_code=200, json=lambda: {"full_name": "o/new-name"}
+        )
+        moved = "https://api.github.com/repositories/42"
+
+        def github(*answers):
+            """The repository lookup's answer for `moved`, else `answers`."""
+            pending = list(answers)
+            return lambda _method, url, **_options: (
+                lookup if url == moved else pending.pop(0)
+            )
+
+        with patch.object(
+            broker.github_session(),
+            "request",
+            side_effect=github(redirect(moved + "/contents/a.csv?ref=abc"), ok),
+        ) as request_upstream:
+            response = self.client.get(
+                "/proxy/api.github.com/repos/o/old-name/contents/a.csv?ref=abc"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            request_upstream.call_args_list[1].args, ("GET", moved)
+        )
+        self.assertEqual(
+            request_upstream.call_args.args,
+            (
+                "GET",
+                "https://api.github.com/repos/o/new-name/contents/a.csv?ref=abc",
+            ),
+        )
+
+        # The current name's endpoint is checked like any other.
+        with patch.object(
+            broker.github_session(),
+            "request",
+            side_effect=github(redirect(moved + "/hooks")),
+        ) as request_upstream:
+            with self.assertLogs(broker.app.logger.name, level="WARNING"):
+                response = self.client.get(
+                    "/proxy/api.github.com/repos/o/old-name"
+                )
+        self.assertEqual(response.status_code, 403)
+        # The redirected request and the lookup; /hooks is not requested.
+        self.assertEqual(request_upstream.call_count, 2)
+
+        # A redirect anywhere else is not followed.
+        with patch.object(
+            broker.github_session(),
+            "request",
+            side_effect=[redirect("https://evil.test/repos/o/r")],
+        ) as request_upstream:
+            response = self.client.get("/proxy/api.github.com/repos/o/old-name")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(request_upstream.call_count, 1)
+
     def test_proxy_maps_upstream_timeouts(self):
         self.authenticate()
         with patch.object(
-            broker.requests, "request", side_effect=broker.requests.Timeout
+            broker.github_session(),
+            "request",
+            side_effect=broker.requests.Timeout,
         ):
             response = self.client.get("/proxy/api.github.com/user")
         self.assertEqual(response.status_code, 504)
         self.assertEqual(
             response.get_json(), {"error": "Upstream request timed out"}
         )
+
+    def test_proxy_sends_each_users_token_and_the_session_keeps_none(self):
+        self.without_rate_limits()
+        github = broker.github_session()
+        sent = []
+
+        def answer(prepared, **_options):
+            sent.append(prepared)
+            upstream = broker.requests.Response()
+            upstream.status_code = 200
+            upstream._content = b"{}"
+            upstream.raw = SimpleNamespace(headers={})
+            return upstream
+
+        with patch.object(
+            github.get_adapter("https://api.github.com/"),
+            "send",
+            side_effect=answer,
+        ):
+            for token in ("token-a", "token-b"):
+                with self.client.session_transaction() as current:
+                    current["githubToken"] = token
+                    current["userLogin"] = "alice"
+                self.assertEqual(
+                    self.client.get("/proxy/api.github.com/user").status_code,
+                    200,
+                )
+        self.assertEqual(
+            [prepared.headers["Authorization"] for prepared in sent],
+            ["token token-a", "token token-b"],
+        )
+        self.assertNotIn("Authorization", github.headers)
+        self.assertIsNone(github.auth)
+
+    def test_github_session_sends_no_cookie_an_upstream_set(self):
+        received = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(self.headers.get("Cookie"))
+                self.send_response(200)
+                self.send_header("Set-Cookie", "upstream=1; Path=/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = "http://127.0.0.1:{}/".format(server.server_address[1])
+
+        # A plain session sends the cookie back, the GitHub session does not.
+        with broker.requests.Session() as plain:
+            plain.get(url, timeout=5)
+            plain.get(url, timeout=5)
+        github = broker.github_session()
+        github.get(url, timeout=5)
+        github.get(url, timeout=5)
+        self.assertEqual(received, [None, "upstream=1", None, None])
+        self.assertEqual(len(github.cookies), 0)
+
+    def test_a_get_whose_pooled_connection_fails_is_sent_once_more(self):
+        self.without_rate_limits()
+        self.authenticate()
+        ok = SimpleNamespace(
+            content=b"{}", status_code=200, raw=SimpleNamespace(headers={})
+        )
+        adapter = broker.github_session().get_adapter("https://api.github.com/")
+        with patch.object(
+            adapter, "send", side_effect=broker.requests.ConnectionError
+        ) as pooled, patch.object(
+            broker.requests, "request", return_value=ok
+        ) as fresh:
+            response = self.client.get("/proxy/api.github.com/user")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(pooled.call_count, 1)
+        self.assertEqual(fresh.call_count, 1)
+        self.assertEqual(
+            fresh.call_args.args, ("GET", "https://api.github.com/user")
+        )
+        self.assertEqual(fresh.call_args.kwargs["timeout"], (10, 60))
+        self.assertFalse(fresh.call_args.kwargs["allow_redirects"])
+        self.assertEqual(
+            fresh.call_args.kwargs["headers"]["Authorization"],
+            "token server-side-token",
+        )
+
+    def test_a_get_that_times_out_is_not_sent_again(self):
+        self.without_rate_limits()
+        self.authenticate()
+        adapter = broker.github_session().get_adapter("https://api.github.com/")
+        for timeout in (
+            broker.requests.ConnectTimeout,
+            broker.requests.ReadTimeout,
+        ):
+            with patch.object(
+                adapter, "send", side_effect=timeout
+            ) as pooled, patch.object(broker.requests, "request") as fresh:
+                response = self.client.get("/proxy/api.github.com/user")
+            self.assertEqual(response.status_code, 504, timeout)
+            self.assertEqual(pooled.call_count, 1, timeout)
+            fresh.assert_not_called()
+
+    def test_writes_are_sent_once_on_a_new_connection(self):
+        self.without_rate_limits()
+        self.authenticate()
+        self.known_campaigns("o/r")
+        ok = SimpleNamespace(
+            content=b"{}", status_code=200, raw=SimpleNamespace(headers={})
+        )
+        with patch.object(
+            broker.github_session(), "request"
+        ) as pooled, patch.object(
+            broker.requests, "request", return_value=ok
+        ) as fresh:
+            self.client.post(
+                "/proxy/api.github.com/graphql",
+                json={"query": "{ viewer { id } }"},
+            )
+            self.client.delete(
+                "/proxy/api.github.com/repos/o/r/git/refs/heads/x"
+            )
+            fresh.reset_mock(return_value=True)
+            fresh.side_effect = broker.requests.ConnectionError
+            failed = self.client.delete(
+                "/proxy/api.github.com/repos/o/r/git/refs/heads/x"
+            )
+        pooled.assert_not_called()
+        self.assertEqual(failed.status_code, 502)
+        self.assertEqual(fresh.call_count, 1)
+
+    def test_github_session_pool_covers_every_thread_of_a_worker(self):
+        with patch.dict(os.environ, {"PORT": "1"}):
+            config = importlib.import_module("broker.gunicorn_config")
+        adapter = broker.github_session().get_adapter("https://api.github.com/")
+        self.assertGreaterEqual(
+            adapter.poolmanager.connection_pool_kw["maxsize"], config.threads
+        )
+
+    def test_github_session_is_created_once_per_process(self):
+        github_proxy = sys.modules["broker.github_proxy"]
+        github = broker.github_session()
+        self.assertIs(broker.github_session(), github)
+        with patch.object(github_proxy, "getpid", return_value=-1):
+            self.assertIsNot(broker.github_session(), github)
+        self.assertIsNot(broker.github_session(), github)
 
     @staticmethod
     def iiif_response(
@@ -852,6 +1271,22 @@ class BrokerTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 415)
 
+        # A source's error page is passed on as its status, marked as the
+        # source's, without its body.
+        response, _ = self.iiif_get(
+            "https://ex.test/page",
+            self.iiif_response(
+                b"<html>busy</html>",
+                "text/html",
+                status=429,
+                headers={"retry-after": "30"},
+            ),
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["X-Lets-Encode-Upstream"], "iiif")
+        self.assertEqual(response.headers["Retry-After"], "30")
+        self.assertNotIn(b"busy", response.data)
+
         # A redirect to a private address must be caught on the second hop.
         redirect = SimpleNamespace(
             status_code=302,
@@ -972,6 +1407,8 @@ class BrokerTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200, path)
             upstream.assert_called_once()
         self.assertEqual(self.relay_store.used("alice", "omr_runs"), 1)
+        # The deleted page's record went with it.
+        self.assertIsNone(self.relay_store.page_creator("p1"))
 
         # An execution not started on the page through the relay, and every
         # call on another login's page, are refused before anything reaches
@@ -1138,6 +1575,72 @@ class BrokerTest(unittest.TestCase):
         with self.client.session_transaction() as current:
             self.assertEqual(current["githubToken"], "fresh-token")
 
+    def test_two_logins_started_at_once_each_return_where_they_started(self):
+        def state_of(response):
+            query = parse_qs(urlsplit(response.headers["Location"]).query)
+            return query["state"][0]
+
+        first = state_of(self.client.get("/login?return_to=/a"))
+        second = state_of(self.client.get("/login?return_to=/b"))
+        token = {"access_token": "fresh-token"}
+        user = SimpleNamespace(ok=True, json=lambda: {"login": "alice"})
+        with patch.object(
+            broker.github, "authorize_access_token", return_value=token
+        ):
+            with patch.object(broker.github, "get", return_value=user):
+                response = self.client.get(f"/authorize?state={first}")
+        self.assertEqual(urlsplit(response.headers["Location"]).path, "/a")
+        with patch.object(
+            broker.github, "authorize_access_token", return_value=token
+        ):
+            with patch.object(broker.github, "get", return_value=user):
+                response = self.client.get(f"/authorize?state={second}")
+        self.assertEqual(urlsplit(response.headers["Location"]).path, "/b")
+
+    def test_a_login_github_does_not_name_is_refused(self):
+        self.client.get("/login?return_to=/a")
+        token = {"access_token": "fresh-token"}
+        user = SimpleNamespace(ok=True, json=lambda: {"login": ""})
+        with patch.object(
+            broker.github, "authorize_access_token", return_value=token
+        ):
+            with patch.object(broker.github, "get", return_value=user):
+                response = self.client.get("/authorize")
+        location = urlsplit(response.headers["Location"])
+        self.assertEqual(parse_qs(location.query), {"auth_error": ["user"]})
+        with self.client.session_transaction() as current:
+            self.assertNotIn("githubToken", current)
+
+    def test_a_login_whose_user_lookup_fails_ends_as_a_login_error(self):
+        self.client.get("/login?return_to=/a")
+        token = {"access_token": "fresh-token"}
+        with patch.object(
+            broker.github, "authorize_access_token", return_value=token
+        ):
+            with patch.object(
+                broker.github,
+                "get",
+                side_effect=broker.requests.ConnectionError("down"),
+            ):
+                response = self.client.get("/authorize")
+        location = urlsplit(response.headers["Location"])
+        self.assertEqual(parse_qs(location.query), {"auth_error": ["user"]})
+
+    def test_a_campaign_repo_is_looked_up_again_after_a_while(self):
+        with broker.app.test_request_context():
+            broker.session["githubToken"] = "server-side-token"
+            broker.session["campaignRepos"] = {
+                "o/fresh": time.time(),
+                "o/stale": time.time() - broker.CAMPAIGN_REPO_CHECK_S - 1,
+            }
+            with patch.object(
+                broker, "fetch_repository", return_value=None
+            ) as lookup:
+                self.assertTrue(broker.campaign_repository("o/fresh"))
+                lookup.assert_not_called()
+                self.assertFalse(broker.campaign_repository("o/stale"))
+                lookup.assert_called_once_with("o/stale")
+
     def test_logout_revokes_then_clears_the_session(self):
         self.authenticate()
         with patch.object(broker, "revoke_github_token") as revoke:
@@ -1147,6 +1650,18 @@ class BrokerTest(unittest.TestCase):
         with self.client.session_transaction() as current:
             self.assertNotIn("githubToken", current)
             self.assertNotIn("userLogin", current)
+
+    def test_a_revoke_github_refuses_is_logged(self):
+        for status, logged in ((204, False), (404, False), (401, True)):
+            with patch.object(
+                broker.requests,
+                "delete",
+                return_value=SimpleNamespace(status_code=status),
+            ), self.assertLogs(broker.app.logger, "WARNING") as logs:
+                broker.app.logger.warning("marker")
+                broker.revoke_github_token("token")
+            revoke_lines = [r for r in logs.output if "revoke_failed" in r]
+            self.assertEqual(bool(revoke_lines), logged, status)
 
 
 if __name__ == "__main__":

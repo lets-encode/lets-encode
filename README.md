@@ -1,7 +1,7 @@
-# instigation
+# lets-encode
 
-The **Let's Encode!** instigation GUI: log in with GitHub, create a campaign
-repository from a template, and drive its encoding/validation from a console.
+The **Let's Encode!** app: log in with GitHub, create a campaign
+repository from a template, and drive its encoding/validation from the app.
 
 It is a **static SPA** (SvelteKit); the only server-side piece is the **OAuth
 session broker** (`broker/`, Flask), which keeps the user's GitHub token out of
@@ -34,7 +34,8 @@ behind every campaign address.
 
 ## 1. Create the template repo (one-time)
 
-1. On GitHub, create a repo with at least a README.
+1. On GitHub, create a repo from the contents of the `campaign-template` repository
+   (`lets-encode/campaign-template`).
 2. **Settings → Template repository** (tick it).
 3. Note its `owner/name` for the config below.
 
@@ -73,13 +74,12 @@ is secret; the OAuth credentials live only in the broker's env (next step).
   gitignored, loaded on top of the committed files.
 
 Every value is baked in at build time (`$env/dynamic/public`), so a change
-needs a rebuild. The SPA reaches the broker at `PUBLIC_BROKER_URL` (default
-`/auth`) and the name registry at `PUBLIC_REGISTRY_URL` (default `/registry`) —
-both proxied to the broker by the Vite dev server, and by Apache in production.
-`PUBLIC_AUTOMATION_*` is the central automation pointer written into each new
-campaign's `config.yaml`; each `.env.<mode>` sets `PUBLIC_AUTOMATION_REF` to
-its instance's branch, so a campaign runs the coordinator of the instance that
-created it. Pin it to a commit SHA for production releases. See the comments in `instances-config/.env` for the full commentary.
+needs a rebuild. The SPA reaches the broker at `/auth` and the name registry at
+`/registry` — both proxied to the broker by the Vite dev server, and by Apache
+in production. The central automation pointer written into each new campaign's
+`config.yaml` names `lets-encode/lets-encode` and `scripts/coordinator.ts`; each
+`.env.<mode>` sets `PUBLIC_AUTOMATION_REF` to its instance's branch, so a
+campaign runs the coordinator of the instance that created it. Pin it to a commit SHA for production releases. See the comments in `instances-config/.env` for the full commentary.
 
 ## 4. Run locally (two processes)
 
@@ -107,24 +107,46 @@ npm run dev
 Open <http://localhost:5173>. The routes:
 
 - `/` — the project website (`static/index.html` and its files).
-- `/campaigns` — the SPA's landing: the full campaign list (search, sort,
-  pagination and an open-tasks filter) alongside the start card, unfinished
-  setups and the viewer's claimed work.
-- `/new` — the six-step campaign creation wizard (name, licence, upload,
-  pages, source, pieces). On a clean creation you land on the new campaign's
-  console.
-- `/<campaign>` — the campaign console (the campaign name; the repo it
+- `/campaigns` — the SPA's main screen: unresolved comments on the viewer's
+  work, their open work, the campaign list (search, filter and sort) and
+  unfinished setups.
+- `/new` — the seven-step campaign creation wizard (name, licence, upload,
+  pages, source, pieces, preparation). On a clean creation you land on the new
+  campaign's page.
+- `/<campaign>` — the campaign page (the campaign name; the repo it
   addresses is resolved via the registry).
-- `/<campaign>/zones/<task>`, `/<campaign>/review/<task>`,
-  `/<campaign>/setup/<task>` — the zone editor, the review view and the score
-  setup view for one task.
+- `/<campaign>/zones/<task>`, `/<campaign>/align/<task>`,
+  `/<campaign>/setup/<task>`, `/<campaign>/check/<task>`,
+  `/<campaign>/review/<task>` — the zone editor, the encoding alignment, the
+  score setup view, the score check and the review view for one task.
+
+**Testing a branch's automation.** The dev server writes the branch checked
+out when it starts as `automation.ref` into the campaigns it creates, so they
+run the coordinator from that branch as pushed. The workflow around the
+coordinator (`campaign.yml`) comes from the ref in each campaign's
+`caller.yml`, `main` for every campaign the app creates; the app cannot
+change workflow files. To run a test campaign entirely on the checked-out
+branch, push the branch and point the campaign at it, with a token that has
+the `workflow` scope:
+
+```bash
+GH_TOKEN=$(gh auth token -u <account>) node scripts/use-branch.ts <owner>/<repo>
+```
+
+`... <owner>/<repo> develop main` returns a campaign to the development
+instance. While a campaign on a feature branch still calls `campaign.yml` at
+another ref, its page on the dev server shows this command.
+
+`scripts/profile-actions.ts` writes the step timings of a campaign repo's
+workflow runs as CSV; its header comment gives the usage.
 
 ## 5. Build / preview / test
 
 ```bash
 npm run build     # static site → ./website (the document root: website index.html at /, SPA fallback spa.html)
 npm run preview   # serve the built site locally
-npm test          # pure campaign-logic unit tests (no network)
+npm test          # unit tests; caller-workflow.test.ts fetches the template's caller.yml from GitHub
+npm run check     # svelte-check for the app, tsc for scripts/ (check:app, check:scripts)
 ```
 
 Formatting is Prettier (`.prettierrc`) for the app and Black (`broker/pyproject.toml`)
@@ -217,9 +239,12 @@ broker (section 4), with its own OAuth App whose callback is
     the broker's environment set to the number of proxies in front (`1` when
     Apache is the only one). Without `X-Forwarded-Host` the broker sees its
     loopback address as the host and rejects every write with 403
-    "cross-origin request rejected" (see `broker/README.md`).
+    "cross-origin request rejected" (see `broker/README.md`). The Apache
+    instance files also set `ProxyPreserveHost On`, which passes the public
+    host on as `Host`.
 - **Broker env, per instance:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
-  `FLASK_SECRET`, `PORT`, and
+  `FLASK_SECRET`, `PORT`, `MUSIBOT_TOKEN` (the OMR preparation answers 503
+  without it), and
   `REDIRECT_URL=https://<instance-origin>/auth/authorize` (see
   `broker/README.md`). Never share a `FLASK_SECRET` between instances.
 - **One OAuth App per instance:** a GitHub OAuth App has a single callback

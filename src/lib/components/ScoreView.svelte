@@ -17,23 +17,24 @@
   import { untrack, type Snippet } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
   import Icon from "./Icon.svelte";
-  import StepGlyph from "./StepGlyph.svelte";
+  import MeasureSelection from "./MeasureSelection.svelte";
   import type { CommentAnchorInput, Result } from "$lib/commands.ts";
   import {
     commentAnchor,
-    type MeasureAnchor,
     pieceLabel,
     clipTitle,
   } from "$lib/campaign-tables.ts";
+  import type { MeasureAnchor } from "$lib/editor-units.ts";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import type { CommentRow, PieceRef } from "$lib/campaign-tables.ts";
   import { anchorCell } from "$lib/campaign-submit.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
   import type { SidePanelState } from "$lib/side-panels.ts";
-  import ScorePreview from "./ScorePreview.svelte";
+  import RepoScorePreview from "./RepoScorePreview.svelte";
   import SidePanel from "./SidePanel.svelte";
 
   let {
+    repoId,
     piece,
     campaignTitle,
     owner,
@@ -56,6 +57,8 @@
     oncomment,
     onresolve,
   }: {
+    /** The campaign's repository id; task ids repeat across campaigns. */
+    repoId: number;
     piece: PieceRef;
     campaignTitle: string;
     owner: string;
@@ -92,7 +95,7 @@
     onresolve: (comment_id: string) => Promise<unknown>;
   } = $props();
 
-  let preview = $state<ReturnType<typeof ScorePreview>>();
+  let preview = $state<ReturnType<typeof RepoScorePreview>>();
   // svelte-ignore state_referenced_locally -- an initial value by contract
   let shownAnchor = $state(anchor);
 
@@ -112,7 +115,8 @@
   });
   const task = $derived(card?.task ?? "");
   // A campaign comment names this piece with its anchor; a task comment
-  // carries the anchor only when the task is on this piece.
+  // carries the anchor only when the task is on this piece. A reply carries
+  // none.
   const selectionAnchor = (): CommentAnchorInput | undefined =>
     selected && (task === "" || cardOnPiece)
       ? {
@@ -154,63 +158,21 @@
 
 <!-- The selected measure, in the side panel's Selection tab. -->
 {#snippet measureSelection()}
-  {#if selected}
-    <div class="selpanel">
-      <div class="selhead">
-        <span class="selname"
-          ><StepGlyph
-            kind="measure"
-            tone="var(--ink-measure)"
-            size={20}
-          />Measure {selected.label}</span
-        >
-        <span class="selwhere">page {selected.page + 1}</span>
-        <span class="selnav">
-          <button
-            type="button"
-            class="btn btn-icon"
-            onclick={() => preview?.stepMeasure(-1)}
-            disabled={!preview?.canStepMeasure(-1)}
-            aria-label="Previous measure"
-            title="Previous measure"><Icon name="chevron-left" /></button
-          >
-          <button
-            type="button"
-            class="btn btn-icon"
-            onclick={() => preview?.stepMeasure(1)}
-            disabled={!preview?.canStepMeasure(1)}
-            aria-label="Next measure"
-            title="Next measure"><Icon name="chevron-right" /></button
-          >
-        </span>
-      </div>
-      <div class="selactions">
-        {#if auth.user && selectionAnchor()}
-          <button
-            type="button"
-            class="btn"
-            onclick={() => (panelTab = "comments")}
-            ><Icon name="comment" />Comment on measure {selected.label}</button
-          >
-        {/if}
-        <button
-          type="button"
-          class="btn"
-          onclick={() => preview?.clearSelection()}
-          title="Clear the measure selection"
-          ><Icon name="close" />Deselect</button
-        >
-      </div>
-    </div>
-  {:else}
-    <p class="selnone">Select a measure on the score to comment on it.</p>
-  {/if}
+  <MeasureSelection
+    label={selected?.label ?? null}
+    page={selected?.page ?? -1}
+    {preview}
+    oncomment={auth.user && selectionAnchor()
+      ? () => (panelTab = "comments")
+      : undefined}
+    empty="Select a measure on the score to comment on it."
+  />
 {/snippet}
 
 <div class="scoreview">
   <div class="shead">
     <h1
-      class="sname"
+      class="sectitle sname"
       bind:this={heading}
       tabindex="-1"
       title={pieceLabel(piece)}
@@ -220,7 +182,7 @@
     <span class="scamp">{campaignTitle}</span>
     <button
       type="button"
-      class="btn panelbtn"
+      class="btn panelbtn on-tint"
       aria-expanded={!panelHidden}
       onclick={() => (panelHidden = !panelHidden)}
       title={panelHidden
@@ -233,7 +195,7 @@
   </div>
   <div class="srow sidehost">
     <div class="smain">
-      <ScorePreview
+      <RepoScorePreview
         bind:this={preview}
         {owner}
         {repo}
@@ -248,6 +210,7 @@
     <div class="panelslot" class:hidden={panelHidden}>
       <SidePanel
         {task}
+        {repoId}
         zone={card ? cardZone : 0}
         review={card?.column === "validation"}
         {comments}
@@ -268,7 +231,13 @@
         ondeselect={card ? ondeselect : undefined}
         onanchor={showAnchor}
         oncomment={(kind, body, parent_id) =>
-          oncomment(task, kind, body, parent_id, selectionAnchor())}
+          oncomment(
+            task,
+            kind,
+            body,
+            parent_id,
+            kind === "comment" ? selectionAnchor() : undefined,
+          )}
         {onresolve}
       />
     </div>
@@ -291,10 +260,6 @@
     gap: 10px;
   }
   .sname {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -306,13 +271,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* On the page's tinted background the button sits on paper. */
   .panelbtn {
     flex: none;
     margin-left: auto;
-    --btn-bg: var(--card);
-    --btn-shadow: 0 1px 2px rgba(31, 36, 51, 0.1);
-    --btn-bg-hover: color-mix(in srgb, var(--ink) 5%, var(--card));
   }
   /* The slot leaves the panel to lay itself out in the row. */
   .panelslot {

@@ -9,17 +9,19 @@ import type { ForgeClient, RepoData } from "./forge/types.ts";
 import { provider } from "./forge/config.ts";
 import {
   wizard,
+  currentSetup,
   draftSnapshot,
   saveDraft,
   type WizardRepo,
 } from "./wizard.svelte.ts";
+import { readDraft, writeDraft } from "./wizard-draft.ts";
+import { claimName } from "./campaign-resolve.ts";
 import type { ProgressUpdate } from "./run-watch.ts";
 import { CONFIG_PATH } from "./campaign-tables.ts";
+import { sleep } from "./util.ts";
 
-/** The template file whose presence marks a repository generated for a campaign. */
+/** A file of the campaign template: a generated repository has contents once it is there. */
 const TEMPLATE_MARKER = ".github/workflows/caller.yml";
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // A fetch that never reached the server (connection drop, DNS, CORS block)
 // surfaces as a TypeError with a browser-worded message, not an API error.
@@ -54,18 +56,18 @@ async function createOrAdoptRepo(
     // no repository behind it gets one more try below.
   }
 
-  const existing = await f.getRepoInfo(owner, name).catch(() => null);
+  // A lookup that fails says nothing about the repository, so its error is
+  // reported rather than taken for "no repository".
+  const existing = await f.getRepoInfo(owner, name);
   if (existing) {
-    // Adopt it only if it came from the campaign template (its marker file may
-    // still be materialising — generation is asynchronous — so wait briefly);
-    // an unrelated repository of the same name must not be committed into.
-    const marker = await f
-      .waitForRepoContents(owner, name, TEMPLATE_MARKER, {
-        attempts: 5,
-        delayMs: 1000,
-      })
-      .catch(() => null);
-    if (marker !== null) {
+    // Adopt it only if GitHub reports it generated from the campaign
+    // template; an unrelated repository of the same name must not be
+    // committed into.
+    const template = `${provider.template.owner}/${provider.template.repo}`;
+    if (
+      existing.template_repository?.full_name.toLowerCase() ===
+      template.toLowerCase()
+    ) {
       // Only the final step writes config.yaml, so a repository that has one
       // holds a finished campaign, which a new setup must not take over.
       if ((await f.getRepoFile(owner, name, CONFIG_PATH)) !== null) {
@@ -113,6 +115,30 @@ export async function ensureCampaignRepo(
   // after creating it; reuse it rather than creating a second one.
   let repo = wizard.repo;
   if (!repo) {
+    // Once the repository exists the name is fixed, so a hold that has run
+    // out is renewed first: a name taken meanwhile can still be changed.
+    if (claim.expiresAt && Date.parse(claim.expiresAt) <= Date.now()) {
+      log({ step: `Renewing the reservation of “${claim.name}”` });
+      const setup = currentSetup();
+      const renewed = await claimName(claim.name);
+      if (setup !== currentSetup())
+        throw new Error(
+          "another setup was opened while this one was being finished",
+        );
+      if (!("token" in renewed)) {
+        throw new Error(
+          renewed.error === "taken"
+            ? `The reservation of “${claim.name}” ran out and the name was taken by another campaign. Go back to the first step and choose another name.`
+            : `The reservation of “${claim.name}” ran out and could not be renewed${"detail" in renewed && renewed.detail ? `: ${renewed.detail}` : ""}. Try again.`,
+        );
+      }
+      wizard.claim = {
+        name: claim.name,
+        token: renewed.token,
+        expiresAt: renewed.expiresAt,
+      };
+      saveDraft(userLogin, draftSnapshot());
+    }
     // The repository's "About" carries the campaign's title and description
     // together. GitHub rejects a description longer than 350 characters.
     const about = [wizard.title.trim(), wizard.description.trim()]
@@ -120,6 +146,7 @@ export async function ensureCampaignRepo(
       .join(" — ")
       .slice(0, 350);
     log({ step: "Creating the repository" });
+    const setup = currentSetup();
     const created = await createOrAdoptRepo(f, userLogin, claim.name, about);
     repo = {
       owner: created.owner.login,
@@ -128,6 +155,15 @@ export async function ensureCampaignRepo(
       html_url: created.html_url,
       id: created.id,
     };
+    // Another setup opened meanwhile: the repository is recorded on this
+    // setup's draft only, and the finish stops.
+    if (setup !== currentSetup()) {
+      const draft = readDraft(userLogin, claim.name);
+      if (draft) writeDraft({ ...draft, repo });
+      throw new Error(
+        "another setup was opened while this one was being finished",
+      );
+    }
     wizard.repo = repo;
     // The repository exists from here on, whatever happens next. The draft is
     // stored on a debounce as entries change, which is too late for this: a
@@ -143,5 +179,15 @@ export async function ensureCampaignRepo(
   // contents before anything commits onto it.
   log({ step: "Waiting for the repository" });
   await f.waitForRepoContents(repo.owner, repo.name, TEMPLATE_MARKER);
+  // Without this setting GitHub does not start the campaign workflow for a
+  // pull request, so no claim or submission would be processed.
+  log({ step: "Allowing the campaign automation to run" });
+  try {
+    await f.ensureAutomationPolicy(repo.owner, repo.name);
+  } catch (err) {
+    throw new Error(
+      `${repo.full_name} could not be set to let the campaign automation run: ${(err as Error).message}`,
+    );
+  }
   return repo;
 }

@@ -1,6 +1,6 @@
 <!--
-  Wizard step 3: what the campaign is built from — page images, PDFs, existing
-  encodings, a IIIF manifest, or nothing at all.
+  Wizard step 4: what the campaign is built from — page images, PDFs, existing
+  encodings or a IIIF manifest. A campaign needs page images or an encoding.
 
   Continuing reads the upload: a PDF is rasterised to one page per document page,
   a manifest's canvases are listed, and each page gets a small preview. Nothing
@@ -19,6 +19,7 @@
   } from "$lib/prepare-images.ts";
   import {
     wizard,
+    currentSetup,
     nextStep,
     previousStep,
     COPYRIGHT_ACKNOWLEDGEMENT,
@@ -26,6 +27,7 @@
   import { ProgressLog } from "$lib/progress-log.svelte.ts";
   import WizardCard from "./WizardCard.svelte";
   import FileDropzone from "./FileDropzone.svelte";
+  import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
 
@@ -35,13 +37,21 @@
 
   const manifestUrl = $derived(wizard.iiifManifestUrl.trim());
   const hasUpload = $derived(wizard.files.length > 0 || manifestUrl !== "");
+  // Without new material the pages chosen and encodings read earlier (or kept
+  // with a continued setup) go on to the next steps.
+  const kept = $derived(wizard.images.length);
+  const noMaterial = $derived(!hasUpload && !kept && !wizard.encodings.length);
   // The acknowledgement is about material being published, so it only gates
   // Continue when there is material.
   const canContinue = $derived(
-    !busy && (!hasUpload || wizard.copyrightAccepted),
+    !busy && !noMaterial && (!hasUpload || wizard.copyrightAccepted),
   );
   const continueLabel = $derived(
-    busy ? "Working…" : hasUpload ? "Continue" : "Continue without images",
+    busy
+      ? "Working…"
+      : !hasUpload && kept
+        ? `Continue with ${kept} kept page${kept === 1 ? "" : "s"}`
+        : "Continue",
   );
 
   // What the rail reports while this step is open.
@@ -55,10 +65,14 @@
     return parts.join(" · ") || "adding material";
   });
 
-  // What the pages already read were read from. A file is identified by name and
-  // size, which is what the dropzone treats as one file too.
+  // What the pages already read were read from. A file is identified by name,
+  // size and modification time, so a changed file of the same name and size
+  // is read again.
   const uploadKey = $derived(
-    [...wizard.files.map((f) => `${f.name}:${f.size}`), manifestUrl].join("|"),
+    [
+      ...wizard.files.map((f) => `${f.name}:${f.size}:${f.lastModified}`),
+      manifestUrl,
+    ].join("|"),
   );
 
   async function continueToNextStep() {
@@ -78,6 +92,9 @@
 
     busy = true;
     log.clear();
+    // The read belongs to this setup and to the material added when it began.
+    const setup = currentSetup();
+    const key = uploadKey;
     try {
       let canvases: IiifCanvas[] = [];
       if (manifestUrl) {
@@ -95,17 +112,28 @@
         },
         { brokerUrl: provider.brokerUrl },
       );
-      // Everything is kept to begin with, so an upload that is all of the source
-      // needs no choosing.
+      busy = false;
+      if (setup !== currentSetup()) return;
+      if (!prepared.candidates.length && !prepared.encodings.length) {
+        error = "The upload contains no pages or encodings.";
+        log.fail();
+        return;
+      }
+      // Every page with a preview is kept to begin with, so an upload that is
+      // all of the source needs no choosing.
       wizard.candidates = prepared.candidates.map((page) => ({
         ...page,
-        include: true,
+        include: page.preview !== null,
       }));
       wizard.encodings = prepared.encodings;
-      wizard.uploadKey = uploadKey;
+      wizard.uploadKey = key;
+      // Pieces set up for another upload are set up again from this one.
+      if (wizard.pieces.length && key !== wizard.piecesUpload) {
+        wizard.pieces = [];
+        wizard.piecesRedone = true;
+      }
 
       log.done();
-      busy = false;
       nextStep();
     } catch (err) {
       console.error("Upload step failed:", (err as Error).message);
@@ -116,6 +144,14 @@
   }
 </script>
 
+<!-- The acknowledgement gating Continue sits on the buttons' row. -->
+{#snippet acknowledgement()}
+  <label class="ack">
+    <input type="checkbox" bind:checked={wizard.copyrightAccepted} />
+    <span>{COPYRIGHT_ACKNOWLEDGEMENT.text}</span>
+  </label>
+{/snippet}
+
 <WizardCard
   step="upload"
   heading="Add your source"
@@ -123,11 +159,21 @@
     ? 'Drop material here'
     : 'Add files'}, or point at a IIIF manifest. You pick which pages to keep next."
   status={railStatus}
+  onBack={previousStep}
+  backDisabled={busy}
+  onNext={continueToNextStep}
+  nextLabel={continueLabel}
+  nextIcon={busy ? null : "arrow-right"}
+  nextDisabled={!canContinue}
+  nextReason={!busy && noMaterial
+    ? "Add page images, a PDF, a IIIF manifest or an encoding."
+    : undefined}
+  footnote={hasUpload ? acknowledgement : undefined}
 >
   <FileDropzone bind:files={wizard.files} />
 
   <div class="divider" aria-hidden="true">
-    <span>or from a IIIF server</span>
+    <span class="grouplabel">or from a IIIF server</span>
   </div>
 
   <label class="field manifest">
@@ -146,34 +192,9 @@
 
   {#snippet pinned()}
     {#if error}
-      <p class="msg-error" role="alert">{error}</p>
+      <Notice tone="err" {...splitMessage(error)} />
     {/if}
     <ProgressSteps {log} />
-  {/snippet}
-
-  <!-- The footer is this step's own: the acknowledgement gating Continue sits
-       on the buttons' row, left of them. -->
-  {#snippet footer()}
-    <label class="ack">
-      <input type="checkbox" bind:checked={wizard.copyrightAccepted} />
-      <span>{COPYRIGHT_ACKNOWLEDGEMENT.text}</span>
-    </label>
-    <button
-      type="button"
-      class="btn btn-secondary"
-      onclick={previousStep}
-      disabled={busy}
-    >
-      Back
-    </button>
-    <button
-      type="button"
-      class="btn btn-primary"
-      onclick={continueToNextStep}
-      disabled={!canContinue}
-    >
-      {continueLabel}
-    </button>
   {/snippet}
 </WizardCard>
 
@@ -191,13 +212,6 @@
     height: 1px;
     background: var(--line);
   }
-  .divider span {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--ink-faint);
-  }
   .manifest {
     margin-top: 14px;
   }
@@ -206,6 +220,7 @@
     align-items: flex-start;
     align-self: center;
     gap: 9px;
+    min-width: 0;
     margin-right: auto;
     font-size: 12.5px;
     font-weight: 400;

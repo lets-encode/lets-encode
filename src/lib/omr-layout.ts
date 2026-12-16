@@ -29,6 +29,8 @@ export interface CocoLayout {
  */
 export interface LayoutRecord {
   model: OmrPipeline;
+  /** The day the record was written (YYYY-MM-DD); absent in records written without it. */
+  detected?: string;
   /** Always false: the boxes in this file are not corrected. */
   corrected: false;
   note: string;
@@ -36,7 +38,7 @@ export interface LayoutRecord {
   pages: { image: string; layout: CocoLayout }[];
 }
 
-export const LAYOUT_RECORD_NOTE =
+const LAYOUT_RECORD_NOTE =
   "Raw output of the layout model, not corrected. The corrected boxes are in layout-corrected.json.";
 
 /** The layout record's path for a score: `layout.json` in the score's directory. */
@@ -48,33 +50,76 @@ export function layoutRecord(
   model: OmrPipeline,
   pages: { image: string; layout: CocoLayout }[],
 ): LayoutRecord {
-  return { model, corrected: false, note: LAYOUT_RECORD_NOTE, pages };
+  return {
+    model,
+    detected: new Date().toISOString().slice(0, 10),
+    corrected: false,
+    note: LAYOUT_RECORD_NOTE,
+    pages,
+  };
+}
+
+/** The layout model that found a piece's boxes, and the day its record was written ('' when not known). */
+export interface LayoutSource {
+  model: OmrPipeline;
+  detected: string;
+}
+
+/** The source of a layout record (`layout.json`) or of a corrected layout that names one; null when the text names none. */
+export function layoutSource(json: string | null): LayoutSource | null {
+  if (!json) return null;
+  const layout = JSON.parse(json) as Partial<LayoutRecord & CorrectedLayout>;
+  const model = layout.model ?? layout.layoutModel;
+  return model?.name && model.version
+    ? {
+        model: { name: model.name, version: model.version },
+        detected: layout.detected ?? "",
+      }
+    : null;
+}
+
+/** One player of an instrument with several (Flauto I, Posaune 2). */
+export interface LayoutPart {
+  /** As printed: "I", "2", "Vc.". */
+  name: string;
 }
 
 /**
  * An instrument named in the layout task of an 'omr-instruments' piece, with
- * its score staves top to bottom: one, two for a grand staff, more with
- * divisi staves.
+ * its score staves in score order. An instrument of several players has
+ * parts, and each of its staves carries some of them (a bracket: Flauto I and
+ * II on two staves, or on one). A grand-staff instrument (a brace: piano,
+ * harp) has staves that always appear together and no parts.
  */
 export interface LayoutInstrument {
-  /**
-   * Opaque id, written as the xml:id of the instrument's staffGrp, or of its
-   * staffDef when it has one staff.
-   */
+  /** Opaque id, written as the xml:id of the instrument's staffGrp. */
   id: string;
+  /** Full name, printed at the first system (<label>). */
   name: string;
-  /** Each staff's staffDef xml:id and its own label ('' for none, "div. 1" for a divisi staff). */
-  staves: { id: string; label: string }[];
+  /** Short name, printed at every later system (<labelAbbr>); '' for none. */
+  abbr: string;
+  grand: boolean;
+  parts: LayoutPart[];
+  /**
+   * Each score staff's staffDef xml:id and the indices of the parts it
+   * carries, in `parts` order; [] for an instrument without parts.
+   */
+  staves: { id: string; parts: number[] }[];
+  /**
+   * The page (1-based) on which the instrument was added after the first
+   * system's instruments were confirmed; absent for those.
+   */
+  added?: number;
 }
 
-/** A bracket or brace over consecutive instruments, in score order. */
+/** A group of instruments shown together (woodwinds, strings), in score order. */
 export interface LayoutGroup {
   /** Written as the group's staffGrp xml:id. */
   id: string;
   /** Ids of the first and last instrument the group spans. */
   first: string;
   last: string;
-  /** MEI staffGrp @symbol: 'brace' or 'bracket'. */
+  /** The printed symbol, MEI staffGrp @symbol: 'bracket' or 'brace'. */
   symbol: string;
   label: string;
   barThru: boolean;
@@ -84,6 +129,8 @@ export interface LayoutGroup {
 export interface LayoutInstruments {
   instruments: LayoutInstrument[];
   groups: LayoutGroup[];
+  /** The first system's instruments are confirmed: the other systems choose from them. */
+  fixed: boolean;
 }
 
 /**
@@ -96,8 +143,14 @@ export interface LayoutInstruments {
  */
 export interface CorrectedLayout {
   note: string;
+  /** The layout model the boxes were detected by, as `layout.json` names it. */
+  layoutModel?: OmrPipeline;
+  /** The day `layout.json` was written (YYYY-MM-DD). */
+  detected?: string;
   instruments?: LayoutInstrument[];
   groups?: LayoutGroup[];
+  /** LayoutInstruments.fixed. */
+  instrumentsFixed?: boolean;
   /** One entry per page in surface order, `image` as the score's graphic target. */
   pages: {
     image: string;
@@ -128,15 +181,29 @@ const roundedStaff = (box: StaffBox): StaffBox => ({
 
 /**
  * The pages' corrected boxes, as `layout-corrected.json` is written, with the
- * named instruments where the layout task names them.
+ * named instruments where the layout task names them and the layout model
+ * that detected them where it is known.
  */
 export function correctedLayoutJson(
   pages: PageModel[],
   named?: LayoutInstruments,
+  source?: LayoutSource | null,
 ): string {
   const layout: CorrectedLayout = {
     note: CORRECTED_LAYOUT_NOTE,
-    ...(named ? { instruments: named.instruments, groups: named.groups } : {}),
+    ...(source
+      ? {
+          layoutModel: source.model,
+          ...(source.detected ? { detected: source.detected } : {}),
+        }
+      : {}),
+    ...(named
+      ? {
+          instruments: named.instruments,
+          groups: named.groups,
+          instrumentsFixed: named.fixed,
+        }
+      : {}),
     pages: pages.map((pg) => ({
       image: pg.image,
       measures: pg.zones.map((zone) => roundedBox(zone.box)),
@@ -147,11 +214,24 @@ export function correctedLayoutJson(
   return JSON.stringify(layout, null, "\t") + "\n";
 }
 
-/** The named instruments of a corrected layout; null when it names none. */
+/**
+ * The named instruments of a corrected layout; null when it names none. A
+ * field the file lacks takes its empty value.
+ */
 export function layoutInstruments(json: string): LayoutInstruments | null {
   const layout = JSON.parse(json) as CorrectedLayout;
   if (!layout.instruments) return null;
-  return { instruments: layout.instruments, groups: layout.groups ?? [] };
+  return {
+    instruments: layout.instruments.map((i) => ({
+      ...i,
+      abbr: i.abbr ?? "",
+      grand: i.grand ?? false,
+      parts: i.parts ?? [],
+      staves: i.staves.map((s) => ({ id: s.id, parts: s.parts ?? [] })),
+    })),
+    groups: layout.groups ?? [],
+    fixed: layout.instrumentsFixed ?? false,
+  };
 }
 
 /**

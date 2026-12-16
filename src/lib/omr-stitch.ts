@@ -29,10 +29,22 @@
 // system; later systems hold them only where they change. A change in the
 // opening system is reported in `opening` for the same reason as its clefs.
 //
+// Pitches: the staff model spells a note without a printed accidental by
+// the key it read on that staff. Each such note is spelled again by the key
+// in force on its part (a key the staff reads after its opening included),
+// an accidental printed earlier in the measure on the same step and octave,
+// or the note its tie continues. A note with a printed accidental keeps the
+// model's spelling; the accidental is cautionary exactly when the note would
+// sound the same without it, by the same key and earlier accidentals. The
+// staff model has no cautionary accidentals of its own: its MusicXML marks
+// them by the key the model read on the staff.
+//
 // Staves of one system may disagree on their measure count; the shorter ones
 // are padded with empty measures so the parts stay aligned, and the count
 // each system ends up with is reported for the draft insertion to check
 // against the measure boxes.
+
+import { clefXml, staffClefToken } from "./omr-musicxml.ts";
 
 /** One system's transcriptions, top staff first; null for a staff that was not transcribed. */
 export type SystemTranscriptions = (string | null)[];
@@ -65,6 +77,15 @@ export interface PageOpening {
   time: Meter | null;
 }
 
+/** A change the stitching keeps: a key or meter change, or a clef differing from the one in force at a system start. */
+export interface StitchChange {
+  /** System index on the page. */
+  system: number;
+  kind: "clef" | "key" | "meter";
+  /** For a clef, the part (0-based). */
+  part?: number;
+}
+
 export interface StitchedPage {
   musicxml: string;
   /** Measures per system after padding, in system order. */
@@ -72,40 +93,10 @@ export interface StitchedPage {
   /** How many parts (staves per system) the page has. */
   parts: number;
   opening: PageOpening;
+  /** The changes against what is in force, in system order; the page opening's included. */
+  changes: StitchChange[];
   /** The clef per part, key and meter in force at the end of the page: the next page's start. */
   end: { clefs: string[]; keys: number[] } & PageSignatures;
-}
-
-const DEFAULT_LINE: Record<string, number> = { G: 2, F: 4, C: 3 };
-
-/**
- * A MusicXML <clef> for a clef token: `G2`, `F4`, `C3`, with an octave change
- * as a signed suffix (`G2-1` for a treble clef an octave down), `perc`, `TAB`.
- */
-export function clefXml(token: string): string {
-  if (token === "perc") return "<clef><sign>percussion</sign></clef>";
-  if (token === "TAB") return "<clef><sign>TAB</sign></clef>";
-  const m = /^([A-Z])(\d)([+-]\d)?$/.exec(token);
-  if (!m) return "<clef><sign>G</sign><line>2</line></clef>";
-  const octave = m[3]
-    ? `<clef-octave-change>${Number(m[3])}</clef-octave-change>`
-    : "";
-  return `<clef><sign>${m[1]}</sign><line>${m[2]}</line>${octave}</clef>`;
-}
-
-/** The token of a MusicXML <clef> element; see `clefXml`. */
-export function clefTokenOf(clef: string): string | null {
-  const sign = /<sign>\s*([^<]*?)\s*<\/sign>/.exec(clef)?.[1];
-  if (!sign) return null;
-  if (sign === "percussion") return "perc";
-  if (sign === "TAB") return "TAB";
-  const line =
-    /<line>\s*(\d+)\s*<\/line>/.exec(clef)?.[1] ?? DEFAULT_LINE[sign] ?? 2;
-  const octave = Number(
-    /<clef-octave-change>\s*(-?\d+)\s*<\/clef-octave-change>/.exec(clef)?.[1] ??
-      0,
-  );
-  return `${sign}${line}${octave ? (octave > 0 ? `+${octave}` : `${octave}`) : ""}`;
 }
 
 const keyXml = (fifths: number): string =>
@@ -219,6 +210,92 @@ function editAttributes(
   return newBody ? `${open}${newBody}</measure>` : `${open.slice(0, -1)}/>`;
 }
 
+// The order sharps and flats enter a key signature.
+const SHARP_STEPS = "FCGDAEB";
+const FLAT_STEPS = "BEADGCF";
+
+/** The alteration a key of `fifths` gives `step`. */
+const keyAlter = (fifths: number, step: string): number =>
+  fifths > 0 && SHARP_STEPS.indexOf(step) < fifths
+    ? 1
+    : fifths < 0 && FLAT_STEPS.indexOf(step) < -fifths
+      ? -1
+      : 0;
+
+/** A `<pitch>` with its `<alter>` set to `alter`, or removed for 0. */
+function withAlter(pitch: string, alter: number): string {
+  const without = pitch.replace(/\s*<alter>[^<]*<\/alter>/, "");
+  return alter
+    ? without.replace(/(<step>[^<]*<\/step>)/, `$1<alter>${alter}</alter>`)
+    : without;
+}
+
+/** A note with its `<accidental>` marked cautionary, or unmarked. */
+const withCautionary = (note: string, cautionary: boolean): string =>
+  note.replace(/<accidental\b[^>]*>/, (tag) =>
+    tag
+      .replace(/\s+(cautionary|parentheses)="[^"]*"/g, "")
+      .replace(
+        /^<accidental/,
+        cautionary ? '<accidental cautionary="yes" parentheses="no"' : "$&",
+      ),
+  );
+
+/**
+ * A staff's measures with every note that has no printed accidental spelled
+ * by the key in force (`fifths`, then any `<key>` the measures hold after the
+ * first measure's opening attributes), an accidental printed earlier in its
+ * measure on the same step and octave, or the note its tie continues; a
+ * printed accidental marked cautionary where it changes nothing by those.
+ */
+function respelled(measures: string[], fifths: number): string[] {
+  let key = fifths;
+  // Step and octave to alteration of the notes whose ties run into the next measure.
+  let tied = new Map<string, number>();
+  return measures.map((measure, m) => {
+    const opening = m === 0 ? openingAttributes(measure) : null;
+    const printed = new Map<string, number>();
+    const nextTied = new Map<string, number>();
+    const out = measure.replace(
+      /<attributes\b[\s\S]*?<\/attributes>|<note\b[\s\S]*?<\/note>/g,
+      (token) => {
+        if (token.startsWith("<attributes")) {
+          const read = fifthsOf(element(token, "key") ?? "");
+          if (read !== null && token !== opening) key = read;
+          return token;
+        }
+        const pitch = element(token, "pitch");
+        if (!pitch) return token;
+        const step = /<step>\s*([A-G])\s*<\/step>/.exec(pitch)?.[1];
+        const octave = /<octave>\s*(-?\d+)\s*<\/octave>/.exec(pitch)?.[1];
+        if (!step || octave === undefined) return token;
+        const at = step + octave;
+        const own = Number(
+          /<alter>\s*(-?[\d.]+)\s*<\/alter>/.exec(pitch)?.[1] ?? 0,
+        );
+        let alter: number;
+        let note = token;
+        if (/<accidental\b/.test(token)) {
+          alter = own;
+          note = withCautionary(
+            token,
+            own === (printed.get(at) ?? keyAlter(key, step)),
+          );
+          printed.set(at, alter);
+        } else if (/<tie\b[^>]*type="stop"/.test(token) && tied.has(at))
+          alter = tied.get(at)!;
+        else alter = printed.get(at) ?? keyAlter(key, step);
+        if (/<tie\b[^>]*type="start"/.test(token)) nextTied.set(at, alter);
+        return alter === own
+          ? note
+          : note.replace(pitch, withAlter(pitch, alter));
+      },
+    );
+    tied = nextTied;
+    return out;
+  });
+}
+
 /**
  * Stitch the systems of one page into a page-level score with one part per
  * entry of `partClefs` (the clef in force on each staff of the score
@@ -248,6 +325,7 @@ export function stitchPage(
     fifths: null,
     time: null,
   };
+  const changes: StitchChange[] = [];
   // The page opens at the first system with measures: its measures hold each
   // part's opening attributes, and its changes are the page's opening.
   let opened = false;
@@ -297,8 +375,14 @@ export function stitchPage(
       !sameMeter(times[0], time)
         ? times[0]
         : null;
-    if (newFifths !== null) fifths = newFifths;
-    if (newTime) time = newTime;
+    if (newFifths !== null) {
+      fifths = newFifths;
+      changes.push({ system: s, kind: "key" });
+    }
+    if (newTime) {
+      time = newTime;
+      changes.push({ system: s, kind: "meter" });
+    }
     if (opens) {
       opening.fifths = newFifths;
       if (newFifths !== null) opening.keys = [...keys];
@@ -309,13 +393,15 @@ export function stitchPage(
       : { time: newTime ? timeXml(newTime) : null };
 
     for (let k = 0; k < parts; k++) {
-      const measures = [...(staffMeasures[k] ?? [])];
+      const measures = respelled(staffMeasures[k] ?? [], keys[k]);
       const inForce = clefs[k];
       const read = measures[0]
         ? element(openingAttributes(measures[0]) ?? "", "clef")
         : null;
-      const token = read ? clefTokenOf(read) : null;
+      const token = read ? staffClefToken(read) : null;
       let clef: string | null | undefined;
+      if (token && token !== inForce)
+        changes.push({ system: s, kind: "clef", part: k });
       if (opens) {
         if (token && token !== inForce) opening.clefs[k] = token;
         clef = token ? read : clefXml(inForce);
@@ -326,7 +412,7 @@ export function stitchPage(
       for (const c of measures
         .join("")
         .match(/<clef\b[^>]*>[\s\S]*?<\/clef>/g) ?? []) {
-        clefs[k] = clefTokenOf(c) ?? clefs[k];
+        clefs[k] = staffClefToken(c) ?? clefs[k];
       }
       while (measures.length < count) measures.push("<measure/>");
       const key = opens || newFifths !== null ? keyXml(keys[k]) : null;
@@ -379,6 +465,7 @@ export function stitchPage(
     measuresPerSystem,
     parts,
     opening,
+    changes,
     end: { clefs, fifths, keys, time },
   };
 }
