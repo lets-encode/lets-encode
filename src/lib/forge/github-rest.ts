@@ -84,6 +84,7 @@ export {
   getPullRequestState,
   getLastIssueComment,
   closePullRequest,
+  reopenPullRequest,
   commentAndClosePr,
   createPullRequest,
   openChangePr,

@@ -253,6 +253,8 @@ export interface ForgeClient {
     number: number,
     comment?: string,
   ): Promise<void>;
+  /** Reopen a closed pull/merge request. */
+  reopenPullRequest(owner: string, repo: string, number: number): Promise<void>;
   /** The most recent comment on a pull/merge request, or null. */
   getLastIssueComment(
     owner: string,
