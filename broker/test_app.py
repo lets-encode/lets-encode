@@ -371,6 +371,27 @@ class BrokerTest(unittest.TestCase):
             ("GET", "repos/o/r/actions/runs/9"),
             ("GET", "repos/o/r/actions/runs/9/jobs"),
             ("GET", "repos/o/r/subscription"),
+            ("GET", "repos/o/r/actions/policies"),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {
+                    "name": "Allow campaign automation events",
+                    "enforcement": "active",
+                    "rules": [
+                        {
+                            "type": "restrict_action_events",
+                            "parameters": {
+                                "allowed_events": [
+                                    "pull_request_target",
+                                    "schedule",
+                                    "workflow_dispatch",
+                                ]
+                            },
+                        }
+                    ],
+                },
+            ),
             ("POST", f"repos/{broker.CAMPAIGN_TEMPLATE}/generate"),
             ("POST", "repos/o/r/forks"),
             ("POST", "repos/alice/r/merge-upstream"),
@@ -427,6 +448,33 @@ class BrokerTest(unittest.TestCase):
                 "repos/o/r/actions/workflows/caller.yml/dispatches",
                 {"ref": "main", "inputs": {"x": "1"}},
             ),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {
+                    "name": "Allow all events",
+                    "enforcement": "active",
+                    "rules": [
+                        {
+                            "type": "restrict_action_events",
+                            "parameters": {
+                                "allowed_events": [
+                                    "pull_request_target",
+                                    "schedule",
+                                    "workflow_dispatch",
+                                    "push",
+                                ]
+                            },
+                        }
+                    ],
+                },
+            ),
+            (
+                "POST",
+                "repos/o/r/actions/policies",
+                {"name": "No rules", "enforcement": "disabled", "rules": []},
+            ),
+            ("DELETE", "repos/o/r/actions/policies/1"),
             # GraphQL documents that write, or bodies that are not one query.
             (
                 "POST",
@@ -487,6 +535,40 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(
             json.loads(request_upstream.call_args.kwargs["data"]),
             {"query": "{ viewer { id } }"},
+        )
+
+    def test_proxy_forwards_the_actions_policy_it_checked(self):
+        self.authenticate()
+        self.known_campaigns("o/r")
+        upstream = SimpleNamespace(
+            content=b"{}", status_code=201, raw=SimpleNamespace(headers={})
+        )
+        rules = json.dumps(
+            [
+                {
+                    "type": "restrict_action_events",
+                    "parameters": {
+                        "allowed_events": [
+                            "pull_request_target",
+                            "schedule",
+                            "workflow_dispatch",
+                        ]
+                    },
+                }
+            ]
+        )
+        with patch.object(
+            broker.requests, "request", return_value=upstream
+        ) as request_upstream:
+            response = self.client.post(
+                "/proxy/api.github.com/repos/o/r/actions/policies",
+                data='{"name": "p", "enforcement": "active", "rules": [], "rules": %s}'
+                % rules,
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            json.loads(request_upstream.call_args.kwargs["data"]),
+            {"name": "p", "enforcement": "active", "rules": json.loads(rules)},
         )
 
     def test_proxy_writes_only_to_campaign_repositories(self):

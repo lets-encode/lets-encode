@@ -106,6 +106,7 @@ PROXY_ROUTES = {
             _REPO + r"/actions/workflows/[^/]+/runs",
             _REPO + r"/actions/runs/\d+",
             _REPO + r"/actions/runs/\d+/jobs",
+            _REPO + r"/actions/policies",
             _REPO + r"/subscription",
         ),
         "POST": (
@@ -116,6 +117,7 @@ PROXY_ROUTES = {
             _REPO + r"/issues/\d+/comments",
             _REPO + r"/git/(blobs|trees|commits|refs)",
             _REPO + r"/actions/workflows/[^/]+/dispatches",
+            _REPO + r"/actions/policies",
             r"/graphql",
         ),
         "PATCH": (
@@ -140,10 +142,18 @@ PROXY_HEADERS = (
 )
 
 # Writes the allowlist admits whose body can do more than the app's own: the
-# app creates a ref only as a branch, moves one only without force, and
-# dispatches a workflow without inputs. Of GraphQL it sends queries only.
+# app creates a ref only as a branch, moves one only without force,
+# dispatches a workflow without inputs, and creates one Actions policy: the
+# events the campaign workflow is triggered by. Of GraphQL it sends queries
+# only.
 _REF_WRITE = re.compile(_REPO + r"/git/refs(/heads/.+)?")
 _DISPATCH = re.compile(_REPO + r"/actions/workflows/[^/]+/dispatches")
+_POLICIES = re.compile(_REPO + r"/actions/policies")
+AUTOMATION_POLICY_EVENTS = [
+    "pull_request_target",
+    "schedule",
+    "workflow_dispatch",
+]
 # A GraphQL document that names a mutation or subscription anywhere. The app
 # passes all values as variables, so its queries contain neither word.
 _GRAPHQL_WRITE = re.compile(r"\b(mutation|subscription)\b")
@@ -170,13 +180,26 @@ def write_beyond_the_app(path):
         return not graphql_query(path)
     ref_write = _REF_WRITE.fullmatch(path)
     dispatch = _DISPATCH.fullmatch(path)
-    if not (ref_write or dispatch):
+    policy = _POLICIES.fullmatch(path)
+    if not (ref_write or dispatch or policy):
         return False
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         return True
     if dispatch:
         return set(body) != {"ref"}
+    if policy:
+        return (
+            set(body) != {"name", "enforcement", "rules"}
+            or body["enforcement"] != "active"
+            or body["rules"]
+            != [
+                {
+                    "type": "restrict_action_events",
+                    "parameters": {"allowed_events": AUTOMATION_POLICY_EVENTS},
+                }
+            ]
+        )
     return bool(body.get("force")) or (
         request.method == "POST"
         and not str(body.get("ref", "")).startswith("refs/heads/")
@@ -469,11 +492,13 @@ def proxy(url):
         if name in request.headers
     }
     headers["Authorization"] = "token " + session["githubToken"]
-    # A GraphQL query goes upstream as parsed, so GitHub reads the same query
-    # graphql_query checked, whatever duplicate keys the raw body held.
+    # A GraphQL query and an Actions policy go upstream as parsed, so GitHub
+    # reads the same body the checks read, whatever duplicate keys the raw
+    # body held.
     body = (
         json.dumps(request.get_json(force=True, silent=True))
         if parsed.path == "/graphql"
+        or (request.method == "POST" and _POLICIES.fullmatch(parsed.path))
         else request.get_data()
     )
 

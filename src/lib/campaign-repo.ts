@@ -179,5 +179,15 @@ export async function ensureCampaignRepo(
   // contents before anything commits onto it.
   log({ step: "Waiting for the repository" });
   await f.waitForRepoContents(repo.owner, repo.name, TEMPLATE_MARKER);
+  // Without this setting GitHub does not start the campaign workflow for a
+  // pull request, so no claim or submission would be processed.
+  log({ step: "Allowing the campaign automation to run" });
+  try {
+    await f.ensureAutomationPolicy(repo.owner, repo.name);
+  } catch (err) {
+    throw new Error(
+      `${repo.full_name} could not be set to let the campaign automation run: ${(err as Error).message}`,
+    );
+  }
   return repo;
 }

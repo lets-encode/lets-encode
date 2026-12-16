@@ -19,6 +19,10 @@ export function createGitHubForge(token: string): ForgeClient {
     setRepoTopics: async (owner, repo, names) => {
       await gh.setRepoTopics(token, owner, repo, names);
     },
+    hasAutomationPolicy: (owner, repo) =>
+      gh.hasAutomationPolicy(token, owner, repo),
+    ensureAutomationPolicy: (owner, repo) =>
+      gh.ensureAutomationPolicy(token, owner, repo),
     waitForRepoContents: (owner, repo, path, opts) =>
       gh.waitForRepoContents(token, owner, repo, path, opts),
     commitFiles: (owner, repo, files, message, opts) =>

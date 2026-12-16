@@ -61,7 +61,8 @@ type PrProcessingResult =
       /** The coordinator's comment on the closed PR, null before it closed. */
       verdict: string | null;
     }
-  | { state: "run_failed"; runUrl: string }
+  /** `notStarted`: GitHub ended the run before any job (startup_failure). */
+  | { state: "run_failed"; runUrl: string; notStarted: boolean }
   | { state: "run_skipped" }
   /** The coordinator that decided the PR runs on another contract
       (AUTOMATION_CONTRACT); `automation` is its number, null for one older
@@ -331,7 +332,11 @@ async function waitForPrProcessed(
         const row = await decision();
         return row
           ? decided(row, null)
-          : { state: "run_failed", runUrl: html_url };
+          : {
+              state: "run_failed",
+              runUrl: html_url,
+              notStarted: conclusion === "startup_failure",
+            };
       }
     }
   }
@@ -402,7 +407,9 @@ function verdictResult(
   }
   if (result.state === "run_failed") {
     return {
-      error: `The campaign automation run for submission #${prNumber} failed — see ${result.runUrl}. The submission stays open; the next scheduled run processes it.`,
+      error: result.notStarted
+        ? `This campaign does not process submission #${prNumber} right away. It stays open and is processed later, which can take hours. Every claim and submission is delayed like this until the campaign's owner opens the campaign page.`
+        : `The campaign automation run for submission #${prNumber} failed — see ${result.runUrl}. The submission stays open; the next scheduled run processes it.`,
       prUrl,
     };
   }
