@@ -45,6 +45,8 @@ export class WorkflowRunWatch {
       headSha?: string;
       /** Only accept runs created at/after this time (ms epoch); 15s clock-skew slack. */
       since?: number;
+      /** A run that is not the watched one: its id. */
+      except?: number;
     },
     private progress: (update: ProgressUpdate) => void,
   ) {}
@@ -100,11 +102,12 @@ export class WorkflowRunWatch {
         headSha: this.opts.headSha,
       },
     );
-    const { since } = this.opts;
+    const { since, except } = this.opts;
     return (
       runs.find(
         (r) =>
-          since === undefined || Date.parse(r.created_at) >= since - 15_000,
+          r.id !== except &&
+          (since === undefined || Date.parse(r.created_at) >= since - 15_000),
       ) ?? null
     );
   }

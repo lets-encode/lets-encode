@@ -385,6 +385,18 @@ export async function closePullRequest(
   });
 }
 
+/** Reopen a closed pull request. */
+export async function reopenPullRequest(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<void> {
+  await ghSend("PATCH", `/repos/${owner}/${repo}/pulls/${number}`, token, {
+    state: "open",
+  });
+}
+
 /** Post a comment on a pull request and then close it (used to resolve claims). */
 export async function commentAndClosePr(
   token: string,
