@@ -45,6 +45,8 @@ export {
   getRepoAccess,
   waitForRepoContents,
   setRepoTopics,
+  hasAutomationPolicy,
+  ensureAutomationPolicy,
   getRepoSubscription,
   ignoreRepoNotifications,
   searchReposByTopic,

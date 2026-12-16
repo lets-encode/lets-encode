@@ -82,6 +82,13 @@ export interface ForgeClient {
   }): Promise<RepoData>;
   /** Replace a repo's topics. */
   setRepoTopics(owner: string, repo: string, names: string[]): Promise<void>;
+  /**
+   * Whether the repo has the setting that lets the campaign automation run
+   * for change requests; null when the user may not read it.
+   */
+  hasAutomationPolicy(owner: string, repo: string): Promise<boolean | null>;
+  /** Create that setting unless the repo has it. */
+  ensureAutomationPolicy(owner: string, repo: string): Promise<void>;
   /** Poll until `path` appears in the repo, returning its content. */
   waitForRepoContents(
     owner: string,

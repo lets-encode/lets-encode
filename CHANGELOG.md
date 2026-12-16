@@ -3,6 +3,11 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-15
+
+- Campaign repositories get the Actions policy that lets GitHub start the automation for pull requests.
+- A script checks the campaign automation on a test campaign and the pinned Musibot pipelines.
+
 ## 2026-11-23
 
 - The metadata forms ask for the instrumentation, the year of composition and the type of score.

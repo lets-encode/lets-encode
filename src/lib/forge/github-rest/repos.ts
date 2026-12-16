@@ -181,6 +181,66 @@ export async function setRepoTopics(
   });
 }
 
+// GitHub blocks workflows triggered by pull_request_target on a public
+// repository that has no Actions event policy. The campaign workflow
+// (caller.yml) is triggered by these events.
+const AUTOMATION_POLICY = {
+  name: "Allow campaign automation events",
+  enforcement: "active",
+  rules: [
+    {
+      type: "restrict_action_events",
+      parameters: {
+        allowed_events: [
+          "pull_request_target",
+          "schedule",
+          "workflow_dispatch",
+        ],
+      },
+    },
+  ],
+};
+
+/**
+ * Whether the repo has the active Actions policy that allows the campaign
+ * workflow's events, or null when the user may not read the repo's policies
+ * (they are for repository administrators).
+ */
+export async function hasAutomationPolicy(
+  token: string,
+  owner: string,
+  repo: string,
+): Promise<boolean | null> {
+  const { status, ok, data } = await ghGet<{
+    policies?: Array<{ name?: string; enforcement?: string }>;
+    message?: string;
+  }>(`${apiRoot(token)}/repos/${owner}/${repo}/actions/policies`, token, {
+    cache: false,
+  });
+  if (status === 403 || status === 404) return null;
+  if (!ok) throw new Error(data?.message || "Failed to read Actions policies");
+  return (data?.policies ?? []).some(
+    (p) =>
+      p.name === AUTOMATION_POLICY.name &&
+      p.enforcement === AUTOMATION_POLICY.enforcement,
+  );
+}
+
+/** Create the Actions policy that allows the campaign workflow's events, unless the repo has it. */
+export async function ensureAutomationPolicy(
+  token: string,
+  owner: string,
+  repo: string,
+): Promise<void> {
+  if (await hasAutomationPolicy(token, owner, repo)) return;
+  await ghSend<unknown>(
+    "POST",
+    `/repos/${owner}/${repo}/actions/policies`,
+    token,
+    AUTOMATION_POLICY,
+  );
+}
+
 /**
  * The authenticated user's notification subscription for a repo, or null when
  * they have none set (the default "participating and @mentions" level).

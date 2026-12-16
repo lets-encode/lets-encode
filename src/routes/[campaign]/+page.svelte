@@ -35,6 +35,7 @@
   import ScopeToggle from "$lib/components/board/ScopeToggle.svelte";
   import VolunteerHeader from "$lib/components/board/VolunteerHeader.svelte";
   import { CampaignAddress } from "$lib/campaign-page/campaign-address.svelte.ts";
+  import { AutomationPolicy } from "$lib/campaign-page/automation-policy.svelte.ts";
   import { BranchHint } from "$lib/campaign-page/branch-hint.svelte.ts";
   import {
     CampaignData,
@@ -73,6 +74,12 @@
     runner.context(f, { repoId, owner, repo, campaign });
 
   const data = new CampaignData(() => campaign, ctx);
+
+  const automation = new AutomationPolicy(
+    () => owner,
+    () => repo,
+    () => data.canPush && !data.isPrivate,
+  );
 
   // UI-only state — the board, with the owner's manage takeover and the score
   // view (?score=) over it, and the side panel showing the ?task= task or the
@@ -322,6 +329,19 @@
     {/if}
     {#if branch.hint}
       <BranchNotice {branch} hint={branch.hint} />
+    {/if}
+    {#if automation.error}
+      <Notice
+        tone="err"
+        surface="strip"
+        title="Claims and submissions in this campaign are delayed"
+        detail={`A setting could not be added to the campaign's GitHub repository: ${automation.error}`}
+        action={{
+          label: "Try again",
+          run: () => automation.add(),
+          disabled: automation.busy,
+        }}
+      />
     {/if}
 
     {#if address.resolveError}
