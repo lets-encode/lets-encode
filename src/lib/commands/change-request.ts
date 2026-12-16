@@ -121,7 +121,7 @@ async function waitForPrProcessed(
   const since = pr.createdAt ? Date.parse(pr.createdAt) : Date.now();
   // Set once the PR is closed: a tick still in flight then reports nothing.
   let closed = false;
-  const runWatch = (headSha: string, from: number) =>
+  const runWatch = (headSha: string, from: number, except?: number) =>
     new WorkflowRunWatch(
       f,
       owner,
@@ -131,6 +131,7 @@ async function waitForPrProcessed(
         event: "pull_request_target",
         headSha,
         since: from,
+        except,
       },
       (update) => {
         if (!closed) ctx.progress(update);
@@ -185,7 +186,38 @@ async function waitForPrProcessed(
     at: row?.timestamp ?? "",
     verdict,
   });
-  const deadline = Date.now() + waitMs;
+  // GitHub starts no run for a pull request in a repository without the
+  // Actions policy that allows the event. A user who may add the policy gets
+  // it added, and the pull request closed and reopened, which triggers a new
+  // run. False when the policy is there, the user may not read the
+  // repository's policies, or adding the policy failed.
+  let restarted = false;
+  const restartRun = async (): Promise<boolean> => {
+    try {
+      if ((await f.hasAutomationPolicy(owner, repo)) !== false) return false;
+      ctx.progress({
+        step: "Allowing GitHub to start the campaign automation for submissions…",
+      });
+      await f.ensureAutomationPolicy(owner, repo);
+    } catch (e) {
+      console.warn(
+        "[pr] could not add the Actions policy:",
+        (e as Error).message,
+      );
+      return false;
+    }
+    await f.closePullRequest(owner, repo, pr.number);
+    try {
+      await f.reopenPullRequest(owner, repo, pr.number);
+    } catch (e) {
+      throw new Error(
+        `Submission #${pr.number} was closed to start its run again and could not be reopened: ${(e as Error).message}`,
+      );
+    }
+    restarted = true;
+    return true;
+  };
+  let deadline = Date.now() + waitMs;
   // The pause between polls starts at one second and grows to `maxDelayMs`.
   // The PR-state and run reads are ETag-cached, so an unchanged poll answers
   // 304 and does not count against the API rate limit.
@@ -327,6 +359,13 @@ async function waitForPrProcessed(
           `Not processed: the campaign automation did not run for this pull request, since ${RUN_REQUIREMENTS}. Closed by the app.`,
         );
         return { state: "run_skipped" };
+      } else if (
+        conclusion === "startup_failure" &&
+        !restarted &&
+        (await restartRun())
+      ) {
+        watch = runWatch(watchedSha, Date.parse(created_at), id);
+        deadline = Date.now() + waitMs;
       } else {
         // A decision recorded before the run failed stands.
         const row = await decision();

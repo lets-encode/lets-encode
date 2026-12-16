@@ -92,6 +92,8 @@ export function createGitHubForge(token: string): ForgeClient {
       comment
         ? gh.commentAndClosePr(token, owner, repo, number, comment)
         : gh.closePullRequest(token, owner, repo, number),
+    reopenPullRequest: (owner, repo, number) =>
+      gh.reopenPullRequest(token, owner, repo, number),
     getLastIssueComment: (owner, repo, number) =>
       gh.getLastIssueComment(token, owner, repo, number),
     listWorkflowRuns: (owner, repo, workflow, filter) =>
