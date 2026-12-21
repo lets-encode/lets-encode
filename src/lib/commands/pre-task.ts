@@ -25,7 +25,6 @@ import type { CommandEnvelope } from "../command-envelope.ts";
 import {
   parseFacsimileMei,
   buildFacsimileMei,
-  buildBlankScoreMei,
   replaceScoreDef,
 } from "../mei-facsimile.ts";
 import type {
@@ -33,7 +32,7 @@ import type {
   ParsedFacsimile,
   ScoreDefModel,
 } from "../mei-facsimile.ts";
-import { pieceFieldForPath, pieceKindForPath } from "../coordinator-policy.ts";
+import { pieceFieldForPath } from "../coordinator-policy.ts";
 import {
   resolveFacsimileImageUrls,
   resolveRepoRelativeTarget,
@@ -555,25 +554,17 @@ async function setupScore(
             padZones: true,
           },
         )
-      : pieceKindForPath(configYaml, fragment) === "physical-only"
-        ? buildBlankScoreMei(
-            parsed.headXml,
-            (current.match(/<pb\b/g) ?? []).length,
-            scoreDef,
-          )
-        : buildFacsimileMei(
-            { headXml: parsed.headXml, scoreDef, pages: parsed.pages },
-            { withBreaks: parsed.hasBreaks },
-          );
+      : buildFacsimileMei(
+          { headXml: parsed.headXml, scoreDef, pages: parsed.pages },
+          { withBreaks: parsed.hasBreaks },
+        );
   return { content: tidyMei(content) };
 }
 
 // Score setup: submit the piece's initial score definition — staves with their
 // clefs and instrument labels, key signature and meter — by rebuilding the
-// score around it. A facsimile piece is rebuilt at the stage it is already at,
-// with its header, pages and breaks carried over; a physical piece's blank
-// score is rebuilt with its page count read from the file's <pb> markers. An
-// OMR-prepared piece is rebuilt with empty measures while it holds no
+// score around it. A piece is rebuilt at the stage it is already at, with its
+// header, pages and breaks carried over. An OMR-prepared piece is rebuilt with empty measures while it holds no
 // notation, so its staff count can still change; once transcriptions are in
 // its measures only its <scoreDef> is replaced, since a rebuild would discard
 // them. `omr` is an OMR-prepared piece's recognition record, committed as

@@ -8,8 +8,9 @@
   On Continue the chosen pages are fetched or rendered at committing size — and
   only those, so an unchosen page costs nothing — and kept in the browser
   (draft-images.ts). The final step creates the campaign repository and commits
-  them there with the configuration, tracking tables and piece MEIs. An upload
-  with no page images never reaches this step: navigation skips it.
+  them there with the configuration, tracking tables and piece MEIs. A setup
+  continued with the pages it kept earlier never reaches this step: navigation
+  skips it.
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
@@ -314,10 +315,8 @@
     return wizard.candidates.map((page) => (page.include ? ++n : 0));
   });
 
-  // A campaign needs page images or an encoding to work from.
-  const noMaterial = $derived(
-    wizard.candidates.length > 0 && !chosen.length && !wizard.encodings.length,
-  );
+  // A campaign needs page images to work from.
+  const noMaterial = $derived(!chosen.length);
 
   // Only an attempt that stopped part way is a retry.
   const continueLabel = $derived(
@@ -327,9 +326,7 @@
         ? "Try again"
         : chosen.length
           ? `Use ${chosen.length} page${chosen.length === 1 ? "" : "s"}`
-          : noMaterial
-            ? "Continue"
-            : "Continue without pages",
+          : "Continue",
   );
 
   // The material toolbar names what the pages came from.
@@ -673,51 +670,38 @@
   backDisabled={busy}
   onNext={prepareAndContinue}
   nextDisabled={busy || noMaterial}
-  nextReason={!busy && noMaterial
-    ? "Keep at least one page, or upload an encoding."
-    : undefined}
+  nextReason={!busy && noMaterial ? "Keep at least one page." : undefined}
   nextLabel={continueLabel}
   material={wizard.candidates.length ? material : undefined}
   info={hints}
   compactHead={minibar}
 >
-  {#if !wizard.candidates.length}
-    <p class="note">
-      There are no page images in this upload.
-      {#if wizard.encodings.length}
-        Its {wizard.encodings.length} encoding{wizard.encodings.length === 1
-          ? " becomes a piece in its own right and needs"
-          : "s become pieces in their own right and need"} no pages chosen.
-      {/if}
-    </p>
-  {:else}
-    <div class="count-row">
-      <span class="count">{chosen.length}</span>
-      <span class="count-of">of {wizard.candidates.length} pages kept</span>
-    </div>
-    <div class="keptbar">
-      <ProgressBar
-        done={chosen.length}
-        total={wizard.candidates.length}
-        label={null}
-      />
-    </div>
-    {@render hints()}
-    {#if unloaded.length}
-      <Notice
-        tone="err"
-        surface="inline"
-        title={unloaded.length === 1
-          ? "The source did not deliver 1 page"
-          : `The source did not deliver ${unloaded.length} pages`}
-        detail="A page without an image cannot be kept."
-        action={{
-          label: "Try again",
-          run: () => unloaded.forEach(retry),
-          disabled: busy || retrying.length > 0,
-        }}
-      />
-    {/if}
+  <div class="count-row">
+    <span class="count">{chosen.length}</span>
+    <span class="count-of">of {wizard.candidates.length} pages kept</span>
+  </div>
+  <div class="keptbar">
+    <ProgressBar
+      done={chosen.length}
+      total={wizard.candidates.length}
+      label={null}
+    />
+  </div>
+  {@render hints()}
+  {#if unloaded.length}
+    <Notice
+      tone="err"
+      surface="inline"
+      title={unloaded.length === 1
+        ? "The source did not deliver 1 page"
+        : `The source did not deliver ${unloaded.length} pages`}
+      detail="A page without an image cannot be kept."
+      action={{
+        label: "Try again",
+        run: () => unloaded.forEach(retry),
+        disabled: busy || retrying.length > 0,
+      }}
+    />
   {/if}
 
   {#snippet pinned()}
@@ -729,9 +713,6 @@
 </WizardCard>
 
 <style>
-  .note {
-    margin: 22px 0 0;
-  }
   .count-row {
     display: flex;
     align-items: baseline;

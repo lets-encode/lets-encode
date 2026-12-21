@@ -6,7 +6,7 @@
 // added, removed, reordered or rewired; every started task must be carried
 // over verbatim. No GitHub.
 
-import { findRow, isPassVerdict } from "./campaign-tables.ts";
+import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
 import { pageOfLocator } from "./campaign-graph.ts";
 import type {
   HistoryRow,
@@ -109,20 +109,27 @@ export function checkPlan(
   const dependsOn = new Map(
     plan
       .filter((r) => r.subtask_id === "")
-      .map((r) => [r.task_id, r.depends_on]),
+      .map((r) => [r.task_id, dependenciesOf(r.depends_on)]),
   );
-  for (const [task, dep] of dependsOn) {
-    if (dep === "") continue;
-    if (!dependsOn.has(dep)) return reject("unknown_dependency");
-    if (dep === task) return reject("dependency_cycle");
-    const trail = new Set([task]);
-    let cursor = dep;
-    while (cursor !== "") {
-      if (trail.has(cursor)) return reject("dependency_cycle");
-      trail.add(cursor);
-      cursor = dependsOn.get(cursor) ?? "";
-    }
-  }
+  for (const deps of dependsOn.values())
+    if (deps.some((dep) => !dependsOn.has(dep)))
+      return reject("unknown_dependency");
+  // A task reachable from itself is on a cycle. `clear` holds the tasks
+  // already found to lead to none.
+  const clear = new Set<string>();
+  const onCycle = (task: string, trail: Set<string>): boolean => {
+    if (trail.has(task)) return true;
+    if (clear.has(task)) return false;
+    trail.add(task);
+    const found = (dependsOn.get(task) ?? []).some((dep) =>
+      onCycle(dep, trail),
+    );
+    trail.delete(task);
+    if (!found) clear.add(task);
+    return found;
+  };
+  for (const task of dependsOn.keys())
+    if (onCycle(task, new Set())) return reject("dependency_cycle");
 
   // Started tasks are untouchable: they must be carried over verbatim, in
   // particular they cannot be removed.

@@ -30,7 +30,6 @@ import {
   locksAtOpening,
   touchesCampaignPaths,
   pieceFieldForPath,
-  pieceKindForPath,
   MAX_REJECTION_DETAIL,
   priorDecision,
   rejectedSubmission,
@@ -319,30 +318,25 @@ test("an encoding submission resolves by its envelope, else its task branch", ()
   );
 });
 
-test("pieceFieldForPath and pieceKindForPath read one field of the piece at a path", () => {
+test("pieceFieldForPath reads one field of the piece at a path", () => {
   const config =
     "pieces:\n" +
     '  - id: "piece-01"\n' +
     '    kind: "facsimile"\n' +
-    '    preparation: "omr"\n' +
+    '    preparation: "omr-instruments"\n' +
     '    path: "sources/piece-01/score.mei"\n' +
     "    zones: []\n" +
     '  - id: "piece-02"\n' +
-    '    kind: "physical-only"\n' +
+    '    kind: "facsimile"\n' +
     '    path: "sources/piece-02/score.mei"\n' +
-    "    pages: 3\n" +
     "    zones: []\n";
   assert.equal(
-    pieceKindForPath(config, "sources/piece-01/score.mei"),
+    pieceFieldForPath(config, "sources/piece-01/score.mei", "kind"),
     "facsimile",
   );
   assert.equal(
-    pieceKindForPath(config, "sources/piece-02/score.mei"),
-    "physical-only",
-  );
-  assert.equal(
     pieceFieldForPath(config, "sources/piece-01/score.mei", "preparation"),
-    "omr",
+    "omr-instruments",
   );
   // A piece without the field, and a path no piece carries.
   assert.equal(
@@ -353,23 +347,25 @@ test("pieceFieldForPath and pieceKindForPath read one field of the piece at a pa
     pieceFieldForPath(config, "sources/piece-03/score.mei", "kind"),
     null,
   );
-  assert.equal(pieceKindForPath(config, "sources/piece-09/score.mei"), null);
-  assert.equal(pieceKindForPath(null, "sources/piece-01/score.mei"), null);
+  assert.equal(
+    pieceFieldForPath(null, "sources/piece-01/score.mei", "kind"),
+    null,
+  );
 });
 
 test("pieceFieldForPath reads an unquoted field as the board does", () => {
   const config =
     "pieces:\n" +
     "  - id: piece-01\n" +
-    "    kind: physical-only\n" +
+    "    kind: facsimile\n" +
     "    preparation: omr-instruments  # set by hand\n" +
     "    path: sources/piece-01/score.mei\n" +
     "    zones: []\n" +
     "fragmentation:\n" +
     "  strategy: page\n";
   assert.equal(
-    pieceKindForPath(config, "sources/piece-01/score.mei"),
-    "physical-only",
+    pieceFieldForPath(config, "sources/piece-01/score.mei", "kind"),
+    "facsimile",
   );
   assert.equal(
     pieceFieldForPath(config, "sources/piece-01/score.mei", "preparation"),

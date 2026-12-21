@@ -9,7 +9,7 @@
 // What is collected is also mirrored into the browser's storage as a draft, so a
 // setup that is interrupted can be continued; see wizard-draft.ts.
 
-import type { Division, Preparation } from "./campaign-init.ts";
+import type { Preparation } from "./campaign-init.ts";
 import type {
   EncodingSource,
   PageCandidate,
@@ -100,8 +100,6 @@ export const wizard = $state<{
   description: string;
   /** SPDX id of the licence the encoding is published under. */
   license: string;
-  /** How a piece's encoding is divided into tasks. */
-  division: Division;
   /** Reviews per task; sets the review columns of the state table. */
   reviews: number;
   /** The encoder may review their own work; for test campaigns. */
@@ -146,16 +144,12 @@ export const wizard = $state<{
   /** The pieces were set up again because the upload changed. */
   piecesRedone: boolean;
   /**
-   * How the facsimile pieces are prepared: measure boxes detected when the
-   * campaign is finished, or staff and measure boxes recognised in each
-   * piece's layout task with encoding starting from a transcription.
+   * How the pieces without an uploaded encoding are prepared: measure boxes
+   * detected when the campaign is finished, or staff and measure boxes
+   * recognised in each piece's layout task with encoding starting from a
+   * transcription.
    */
   preparation: Preparation;
-  /**
-   * The preparation was chosen by hand in its step; until then the step
-   * chooses it from the uploaded encodings.
-   */
-  preparationPicked: boolean;
 }>({
   step: "name",
   handle: "",
@@ -163,7 +157,6 @@ export const wizard = $state<{
   title: "",
   description: "",
   license: DEFAULT_LICENSE,
-  division: "page",
   reviews: 1,
   selfReview: false,
   files: [],
@@ -180,7 +173,6 @@ export const wizard = $state<{
   piecesUpload: "",
   piecesRedone: false,
   preparation: "measure-detection",
-  preparationPicked: false,
 });
 
 /** The most reviews per task the tasks step offers. */
@@ -191,26 +183,19 @@ export const stepIndex = (id: WizardStepId) =>
 
 /**
  * Whether a step has nothing to do for this campaign, so navigation and the
- * step rail pass over it. The pages step exists to choose between page images;
- * an upload that offers none has nothing to choose. The preparation step
- * decides how facsimile pieces get their measures; without page images —
- * prepared, or still to be chosen on the pages step ahead — there are none,
- * and the pieces step finishes the setup.
+ * step rail pass over it. The pages step exists to choose between the pages
+ * an upload offers; a setup continued with the pages it kept earlier offers
+ * none.
  */
 export const isSkipped = (id: WizardStepId): boolean =>
-  (id === "pages" && wizard.candidates.length === 0) ||
-  (id === "preparation" &&
-    wizard.images.length === 0 &&
-    (wizard.candidates.length === 0 ||
-      stepIndex(wizard.step) > stepIndex("pages")));
+  id === "pages" && wizard.candidates.length === 0;
 
 /**
- * "N pieces · M pages uncovered": the pieces and, with page images, how many
- * pages no piece has a region on yet.
+ * "N pieces · M pages uncovered": the pieces and how many pages no piece has
+ * a region on yet.
  */
 export function piecesSummary(): string {
   const count = `${wizard.pieces.length} piece${wizard.pieces.length === 1 ? "" : "s"}`;
-  if (!wizard.images.length) return count;
   const marked = new Set(
     wizard.pieces.flatMap((p) => p.zones.map((z) => z.surface)),
   );
@@ -261,7 +246,6 @@ export function resetWizard(): void {
   wizard.title = "";
   wizard.description = "";
   wizard.license = DEFAULT_LICENSE;
-  wizard.division = "page";
   wizard.reviews = 1;
   wizard.selfReview = false;
   wizard.files = [];
@@ -278,7 +262,6 @@ export function resetWizard(): void {
   wizard.piecesUpload = "";
   wizard.piecesRedone = false;
   wizard.preparation = "measure-detection";
-  wizard.preparationPicked = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +347,6 @@ export function draftSnapshot(): DraftSnapshot {
       title: wizard.title,
       description: wizard.description,
       license: wizard.license,
-      division: wizard.division,
       reviews: wizard.reviews,
       selfReview: wizard.selfReview,
       iiifManifestUrl: wizard.iiifManifestUrl,
@@ -377,7 +359,6 @@ export function draftSnapshot(): DraftSnapshot {
       source: $state.snapshot(wizard.source),
       pieces: $state.snapshot(wizard.pieces),
       preparation: wizard.preparation,
-      preparationPicked: wizard.preparationPicked,
     },
   };
 }
@@ -461,7 +442,6 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   wizard.title = entries.title;
   wizard.description = entries.description;
   wizard.license = entries.license;
-  wizard.division = entries.division === "none" ? "none" : "page";
   wizard.reviews = Math.min(
     Math.max(Math.trunc(Number(entries.reviews)) || 1, 1),
     MAX_REVIEWS,
@@ -478,7 +458,6 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   }));
   wizard.encodings = entries.encodings;
   wizard.preparation = entries.preparation;
-  wizard.preparationPicked = entries.preparationPicked ?? false;
   wizard.imageCandidates = entries.imageCandidates ?? [];
   wizard.piecesUpload = entries.piecesUpload ?? "";
   wizard.piecesRedone = false;

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   campaignPieces,
   copyMetadata,
-  createEncodedPiece,
   createPiece,
   followPages,
   formatRanges,
@@ -15,6 +14,7 @@ import {
   pieceForBox,
   partitionPages,
   startFromEncoding,
+  suggestEncoding,
   zonesOverlap,
   PIECE_COLOURS,
   type Piece,
@@ -28,12 +28,12 @@ const box = (ulx: number, uly: number, lrx: number, lry: number) => ({
 });
 
 function facsimilePiece(id: string, zones: Piece["zones"]): Piece {
-  return { ...createPiece([], "facsimile"), id, zones };
+  return { ...createPiece([]), id, zones };
 }
 
 test("numbers piece ids in sequence, skipping ones already taken", () => {
   assert.equal(nextPieceId([]), "piece-01");
-  const one = createPiece([], "facsimile");
+  const one = createPiece([]);
   assert.equal(one.id, "piece-01");
   assert.equal(nextPieceId([one]), "piece-02");
   // A gap left by a removed piece must not produce a duplicate id.
@@ -48,7 +48,7 @@ test("cycles colours once there are more pieces than hues", () => {
 });
 
 test("copies only the fields a piece can own, without sharing the contributor objects", () => {
-  const original = createPiece([], "facsimile").meta;
+  const original = createPiece([]).meta;
   original.title = "First piece";
   original.composer = "L. van Beethoven";
   original.lyricist = "J. W. von Goethe";
@@ -225,92 +225,26 @@ test("measured surfaces are numbered within the piece, not the source", () => {
   assert.deepEqual(split.measuredSurfaces, [2]);
 });
 
-test("an encoded piece takes no pages", () => {
-  const pieces = [{ ...createPiece([], "encoded"), encodingName: "a.mei" }];
-  const detected = [
-    { image: "img/01.jpg", width: 10, height: 10, boxes: [box(1, 1, 5, 5)] },
-  ];
-  assert.deepEqual(partitionPages(pieces, detected), [
-    { pages: [], measuredSurfaces: [] },
-  ]);
-});
-
-test("starts one encoded piece per upload, a facsimile piece for images, else one physical piece", () => {
-  const cases: Array<[string, string[], boolean, string[]]> = [
-    ["images only", [], true, ["facsimile"]],
-    [
-      "encodings only",
-      ["prelude.musicxml", "fugue.mei"],
-      false,
-      ["encoded", "encoded"],
-    ],
-    ["encoding and images", ["prelude.musicxml"], true, ["facsimile"]],
-    [
-      "encodings and images",
-      ["prelude.musicxml", "fugue.mei"],
-      true,
-      ["encoded", "encoded", "facsimile"],
-    ],
-    ["one encoding, no images", ["sonata.mei"], false, ["encoded"]],
-  ];
-  for (const [label, encodingNames, hasImages, kinds] of cases) {
-    const pieces = initialPieces(encodingNames, hasImages);
-    assert.deepEqual(
-      pieces.map((p) => p.kind),
-      kinds,
-      label,
-    );
-    for (const piece of pieces) {
-      assert.deepEqual(piece.zones, [], `${label}: zones start empty`);
-    }
+test("starts with one piece, linked to the upload when there is exactly one", () => {
+  for (const names of [[], ["prelude.musicxml", "fugue.mei"]]) {
+    const pieces = initialPieces(names);
+    assert.equal(pieces.length, 1);
+    assert.equal(pieces[0].id, "piece-01");
+    assert.deepEqual(pieces[0].zones, []);
+    assert.equal(pieces[0].encodingName, undefined);
   }
-  assert.deepEqual(
-    initialPieces(["prelude.musicxml", "fugue.mei"], false).map((p) => [
-      p.id,
-      p.meta.title,
-      p.encodingName,
-    ]),
-    [
-      ["piece-01", "prelude", "prelude.musicxml"],
-      ["piece-02", "fugue", "fugue.mei"],
-    ],
-    "encoded pieces are titled from the file name",
-  );
+  assert.equal(initialPieces(["sonata.mei"])[0].encodingName, "sonata.mei");
 });
 
-test("createEncodedPiece links the upload and takes its title from the file name", () => {
-  const existing = [createPiece([], "physical-only")];
-  const piece = createEncodedPiece(existing, "sonata.musicxml");
-  assert.equal(piece.kind, "encoded");
-  assert.equal(piece.encodingName, "sonata.musicxml");
-  assert.equal(piece.meta.title, "sonata");
-  assert.equal(piece.id, "piece-02");
-});
-
-test("one encoding with page images is the facsimile piece's starting point", () => {
-  const [piece] = initialPieces(["sonata.mei"], true);
-  assert.equal(piece.kind, "facsimile");
-  assert.equal(piece.encodingName, "sonata.mei");
-});
-
-test("startFromEncoding moves a file from its encoded piece to a facsimile piece", () => {
-  let pieces = initialPieces(["prelude.mei", "fugue.mei"], true);
-  pieces = startFromEncoding(pieces, 2, "fugue.mei");
-  assert.deepEqual(
-    pieces.map((p) => [p.kind, p.encodingName]),
-    [
-      ["encoded", "prelude.mei"],
-      ["facsimile", "fugue.mei"],
-    ],
-  );
-  pieces = startFromEncoding(pieces, 1, undefined);
-  assert.equal(pieces[1].encodingName, undefined);
-  assert.equal(pieces.length, 2, "clearing removes no piece");
-  assert.equal(
-    startFromEncoding(pieces, 0, "fugue.mei"),
-    pieces,
-    "an encoded piece is left alone",
-  );
+test("startFromEncoding sets and clears the encoding a piece starts from", () => {
+  const pieces = initialPieces(["prelude.mei", "fugue.mei"]);
+  startFromEncoding(pieces, 0, "fugue.mei");
+  assert.equal(pieces[0].encodingName, "fugue.mei");
+  startFromEncoding(pieces, 0, undefined);
+  assert.equal(pieces[0].encodingName, undefined);
+  // An index without a piece changes nothing.
+  startFromEncoding(pieces, 3, "fugue.mei");
+  assert.equal(pieces.length, 1);
 });
 
 test("followPages moves regions with their pages and drops those on pages left out", () => {
@@ -337,4 +271,35 @@ test("campaignPieces leaves out a piece that covers no regions on purpose", () =
     campaignPieces([none, marked, both]).map((p) => p.id),
     ["piece-02", "piece-03"],
   );
+});
+
+test("suggestEncoding pairs by title, else by order of the file names", () => {
+  const piece = (title: string, encodingName?: string): Piece => {
+    const p = createPiece([]);
+    p.meta.title = title;
+    p.encodingName = encodingName;
+    return p;
+  };
+  const names = ["10_fugue.mei", "2_prelude.mei", "1_intro.mei"];
+  // A word of the title in one file name decides.
+  assert.equal(
+    suggestEncoding([piece("Fugue in C")], 0, names),
+    "10_fugue.mei",
+  );
+  // Without a title: unused files in numeric order, pieces in order.
+  const untitled = [piece(""), piece(""), piece("")];
+  assert.equal(suggestEncoding(untitled, 0, names), "1_intro.mei");
+  assert.equal(suggestEncoding(untitled, 1, names), "2_prelude.mei");
+  assert.equal(suggestEncoding(untitled, 2, names), "10_fugue.mei");
+  // A file a piece starts from is not suggested again, and a piece that has
+  // one gets no suggestion.
+  const mixed = [piece("", "1_intro.mei"), piece("")];
+  assert.equal(suggestEncoding(mixed, 0, names), undefined);
+  assert.equal(suggestEncoding(mixed, 1, names), "2_prelude.mei");
+  // Two files share the title's word: the order decides.
+  assert.equal(
+    suggestEncoding([piece("Sonata")], 0, ["sonata_b.mei", "sonata_a.mei"]),
+    "sonata_a.mei",
+  );
+  assert.equal(suggestEncoding([piece("x")], 0, []), undefined);
 });

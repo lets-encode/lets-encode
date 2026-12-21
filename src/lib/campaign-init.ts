@@ -12,12 +12,8 @@
 //   - sources/<piece>/score.mei  (one per piece; built by mei-facsimile.ts)
 //   - tracking/task.csv      (buildTaskCsv: per piece, a measure-correction
 //                             or layout pre-task, a score-setup pre-task and
-//                             one encoding task per covered page for a
-//                             facsimile piece; one
-//                             whole-file task for an encoded piece; a
-//                             score-setup pre-task plus per-page or whole-file
-//                             tasks for a physical piece; each with a
-//                             validation subtask)
+//                             one encoding task per covered page; each with
+//                             a validation subtask)
 //   - tracking/state.csv     (buildStateCsv: tasks encoding_required, subtasks pending)
 //   - tracking/lock.csv      (buildLockCsv: header only)
 //   - tracking/history.csv   (buildHistoryCsv: header only)
@@ -54,51 +50,40 @@ export interface ConfigZone {
 /** One work within the source: its own MEI, its own tasks. */
 export interface ConfigPiece {
   id: string;
-  /**
-   * 'facsimile' (regions volunteers encode), 'encoded' (an uploaded score) or
-   * 'physical-only' (transcribed from the physical source; no images).
-   */
+  /** 'facsimile': regions of the page images that volunteers encode. */
   kind: string;
   /** Repo path of this piece's MEI — the `fragment` its tasks address. */
   path: string;
-  /** Regions this piece covers. Empty for encoded and physical pieces. */
+  /** Regions this piece covers. */
   zones: ConfigZone[];
   /**
-   * For a facsimile piece, how its score is prepared before encoding:
-   * 'measure-detection' (measure boxes detected at creation and corrected in
-   * the measure-correction pre-task), 'omr' (staff and measure boxes from
-   * the Musibot layout model, corrected in the layout pre-task; a score-setup
-   * pre-task follows; encoding starts from its transcription) or
-   * 'omr-instruments' (as 'omr', with the instrument of every staff box named
-   * in the layout pre-task and no score-setup pre-task). Unset means
-   * 'measure-detection'.
+   * How the piece's score is prepared before encoding: 'measure-detection'
+   * (measure boxes detected at creation and corrected in the
+   * measure-correction pre-task) or 'omr-instruments' (staff and measure
+   * boxes from the Musibot layout model, corrected in the layout pre-task,
+   * which also names the instrument of every staff box; encoding starts from
+   * its transcription). Unset means 'measure-detection'.
    */
   preparation?: string;
-  /** For a physical piece, how many pages of the source it spans; unset = unknown. */
-  pages?: number;
   /**
-   * For a facsimile piece, the repo path of the uploaded encoding it starts
-   * from (uploadPath): its measures are aligned with the corrected ones in
-   * the encoding-alignment pre-task. Unset means none.
+   * The repo path of the uploaded encoding the piece starts from
+   * (uploadPath): its measures are aligned with the corrected ones in the
+   * encoding-alignment pre-task. Unset means none.
    */
   encoding?: string;
   header: { title: string; composer: string };
 }
 
-/** The ways a facsimile piece's score can be prepared before encoding. */
-export const PREPARATIONS = [
-  "measure-detection",
-  "omr",
-  "omr-instruments",
-] as const;
+/** The ways a piece's score can be prepared before encoding. */
+export const PREPARATIONS = ["measure-detection", "omr-instruments"] as const;
 export type Preparation = (typeof PREPARATIONS)[number];
 
 /** Whether a preparation takes its staff and measure boxes from the Musibot layout model. */
 export const usesOmr = (preparation?: string | null): boolean =>
-  preparation === "omr" || preparation === "omr-instruments";
+  preparation === "omr-instruments";
 
 /** How a piece's encoding is divided into tasks. */
-export const DIVISIONS = ["page", "none"] as const;
+export const DIVISIONS = ["page"] as const;
 export type Division = (typeof DIVISIONS)[number];
 
 /** A schema-v3 campaign config object. */
@@ -154,8 +139,6 @@ export interface CampaignFields {
   description: string;
   language?: string;
   license: string;
-  /** 'facsimile' | 'mei-template' | 'physical-only' — what the source itself is. */
-  sourceKind: string;
   sourceHeader: {
     title: string;
     composer: string;
@@ -165,7 +148,6 @@ export interface CampaignFields {
   images: string[];
   rightsAcknowledged: string;
   pieces: ConfigPiece[];
-  division?: Division;
   required_validations?: number;
   pass_threshold?: number;
   allow_self_validation?: boolean;
@@ -186,7 +168,7 @@ const DEFAULTS = {
 /** The repo path a piece's MEI is committed to, and its tasks address. */
 export const piecePath = (id: string): string => `sources/${id}/score.mei`;
 
-/** The repo path of the uploaded encoding a facsimile piece starts from. */
+/** The repo path of the uploaded encoding a piece starts from. */
 export const uploadPath = (id: string): string => `sources/${id}/upload.mei`;
 
 // JSON string syntax is valid for YAML double-quoted scalars and escapes
@@ -195,25 +177,21 @@ function yamlStr(value: unknown): string {
   return JSON.stringify(String(value ?? ""));
 }
 
-// Three piece kinds and three preparations are implemented. Fail loudly rather
+// One piece kind and two preparations are implemented. Fail loudly rather
 // than silently mis-initialising.
 export function assertSupported(config: CampaignConfig): void {
   if (!config.pieces?.length)
     throw new Error("config.pieces must contain at least one piece.");
   for (const piece of config.pieces) {
-    if (
-      piece.kind !== "facsimile" &&
-      piece.kind !== "encoded" &&
-      piece.kind !== "physical-only"
-    ) {
+    if (piece.kind !== "facsimile") {
       throw new Error(
-        `Unsupported piece kind: ${piece.kind} (only 'facsimile', 'encoded' and 'physical-only' are implemented).`,
+        `Unsupported piece kind: ${piece.kind} (only 'facsimile' is implemented).`,
       );
     }
     if (!piece.path) throw new Error(`Piece ${piece.id} has no path.`);
-    if (piece.encoding && piece.kind !== "facsimile")
+    if (piece.encoding && usesOmr(piece.preparation))
       throw new Error(
-        `Piece ${piece.id} has an encoding to align but is not a facsimile piece.`,
+        `Piece ${piece.id} starts from an encoding and cannot be prepared by OMR.`,
       );
     if (
       piece.preparation !== undefined &&
@@ -260,7 +238,7 @@ export function buildCampaignConfig(
     },
     automation: { ...automation },
     source: {
-      kind: fields.sourceKind,
+      kind: "facsimile",
       images: fields.images,
       header: {
         title: fields.sourceHeader.title,
@@ -273,7 +251,7 @@ export function buildCampaignConfig(
     pieces: fields.pieces,
     fragmentation: {
       strategy: "by-piece",
-      division: fields.division ?? DEFAULTS.division,
+      division: DEFAULTS.division,
     },
     validation: {
       required_validations:
@@ -342,7 +320,6 @@ export function configToYaml(config: CampaignConfig): string {
           : "") +
         `    path: ${yamlStr(piece.path)}\n` +
         (piece.encoding ? `    encoding: ${yamlStr(piece.encoding)}\n` : "") +
-        (piece.pages ? `    pages: ${piece.pages}\n` : "") +
         `    zones:${zones ? `\n${zones}` : " []\n"}` +
         `    header:\n` +
         `      title: ${yamlStr(piece.header.title)}\n` +
@@ -397,7 +374,7 @@ const preTaskId = (n: number): string => `P${String(n).padStart(4, "0")}`;
 export type PieceSurfaces = Record<string, number[]>;
 
 /**
- * The pages a facsimile piece is split by: measured pages, else every page it
+ * The pages a piece is split by: measured pages, else every page it
  * covers. Both are the piece's own surface numbers, counted from 1 at its first
  * covered page, since config zones carry the source's page numbers.
  */
@@ -408,10 +385,8 @@ function surfacesFor(piece: ConfigPiece, surfaces?: PieceSurfaces): number[] {
   return [...covered].map((_, i) => i + 1);
 }
 
-/** What the task plan reads of a config; without a division, pieces are divided by page. */
-export type PlanConfig = Pick<CampaignConfig, "pieces"> & {
-  fragmentation?: { division?: Division };
-};
+/** What the task plan reads of a config. */
+export type PlanConfig = Pick<CampaignConfig, "pieces">;
 
 /** One planned task: the row pair the task and state tables each emit for it. */
 export interface PlannedTask {
@@ -424,98 +399,46 @@ export interface PlannedTask {
 /**
  * The campaign's tasks, in table order.
  *
- * A facsimile piece opens with its measure-correction pre-task (DESIGN.md §7a,
- * locator `measure-zones`) covering measure boxes and numbers, page/system
- * breaks and movement boundaries — or, when prepared by OMR, with its layout
- * pre-task (locator `omr-layout`), which covers staff boxes as well and whose
- * measures come from the layout model rather than from detection at creation.
- * Its score-setup pre-task (locator
- * `score-setup`, depending on the measure task) follows, delivering the
- * piece's initial score definition — staves with their clefs and instrument
- * labels, key signature and meter; its submission rebuilds the file and
- * regenerates every measure body for that definition, which is why encoding
- * waits for it. The encoding is then split into one task per page carrying
- * measures (locator `surface-N`, matching that page's `<pb>`), each depending
- * on that piece's setup task. A facsimile piece with no measured pages falls
- * back to a single whole-file encoding task.
+ * A piece opens with its measure-correction pre-task (DESIGN.md §7a, locator
+ * `measure-zones`) covering measure boxes and numbers, page/system breaks and
+ * movement boundaries — or, when prepared by OMR, with its layout pre-task
+ * (locator `omr-layout`), which covers staff boxes and instrument names as
+ * well and whose measures come from the layout model rather than from
+ * detection at creation.
  *
- * A facsimile piece that starts from an uploaded encoding (`encoding`) gets
- * an encoding-alignment pre-task (locator `encoding-align`) right after its
- * measure task, on which the score setup depends in turn: the setup starts
- * from the encoding's score definition.
+ * A piece that starts from an uploaded encoding (`encoding`) gets an
+ * encoding-alignment pre-task (locator `encoding-align`) right after its
+ * measure task.
  *
- * A facsimile piece prepared as 'omr-instruments' has no score-setup pre-task:
- * its layout pre-task names the instruments, and the first page task checks
- * the score definition before encoding. That first page task depends on the
- * layout pre-task (or the alignment that follows it) and every later page
- * task on the first page task.
+ * A piece prepared by measure detection then gets its score-setup pre-task
+ * (locator `score-setup`), delivering the piece's initial score definition —
+ * staves with their clefs and instrument labels, key signature and meter; its
+ * submission rebuilds the file and regenerates every measure body for that
+ * definition, which is why encoding waits for it. After an alignment the
+ * setup starts from the encoding's score definition.
  *
- * An encoded piece is already notated, so it gets one whole-file task and no
- * pre-tasks.
+ * The encoding is split into one task per page carrying measures (locator
+ * `surface-N`, matching that page's `<pb>`), each depending on the last
+ * pre-task. A piece with no measured pages gets a single whole-file encoding
+ * task.
  *
- * A physical piece is transcribed from the source itself: there is no
- * facsimile to correct measures on, so its score-setup pre-task is its only
- * pre-task and opens with no dependency. A known
- * page count splits its encoding into one task per page (locator `surface-N`,
- * matching the blank score's `<pb>` markers); without one it gets a single
- * whole-file task. Either way its encoding depends on the setup task.
+ * A piece prepared as 'omr-instruments' has no score-setup pre-task: its
+ * layout pre-task names the instruments, and the first page task checks the
+ * score definition before encoding. That first page task depends on the
+ * layout pre-task and every later page task on the first page task.
  *
- * With the division 'none' (fragmentation.division) no piece's encoding is
- * split by page: every piece gets a single whole-file encoding task after
- * its pre-tasks. On an 'omr-instruments' piece that task checks the score
- * definition before encoding, as the first page task does.
- *
- * Task numbers run continuously across pieces while pre-task numbers run
- * across facsimile and physical pieces only, so every id is unique
- * campaign-wide. Both tables are rendered from this one plan so they cannot
- * fall out of step.
+ * Task numbers and pre-task numbers each run continuously across pieces, so
+ * every id is unique campaign-wide. Both tables are rendered from this one
+ * plan so they cannot fall out of step.
  */
 export function planTasks(
   config: PlanConfig,
   surfaces?: PieceSurfaces,
 ): PlannedTask[] {
-  const undivided = config.fragmentation?.division === "none";
   const planned: PlannedTask[] = [];
   let tasks = 0;
   let preTasks = 0;
   for (const piece of config.pieces) {
-    if (piece.kind === "physical-only") {
-      const setup = preTaskId(++preTasks);
-      planned.push({
-        id: setup,
-        fragment: piece.path,
-        locator: "score-setup",
-        dependsOn: "",
-      });
-      const count = undivided ? 0 : (piece.pages ?? 0);
-      if (count < 1) {
-        planned.push({
-          id: taskId(++tasks),
-          fragment: piece.path,
-          locator: "",
-          dependsOn: setup,
-        });
-      } else {
-        for (let page = 1; page <= count; page++) {
-          planned.push({
-            id: taskId(++tasks),
-            fragment: piece.path,
-            locator: `surface-${page}`,
-            dependsOn: setup,
-          });
-        }
-      }
-      continue;
-    }
-    if (piece.kind !== "facsimile") {
-      planned.push({
-        id: taskId(++tasks),
-        fragment: piece.path,
-        locator: "",
-        dependsOn: "",
-      });
-      continue;
-    }
     const pre = preTaskId(++preTasks);
     const locator = usesOmr(piece.preparation) ? "omr-layout" : "measure-zones";
     planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
@@ -539,7 +462,7 @@ export function planTasks(
       });
       opening = setup;
     }
-    const pages = undivided ? [] : surfacesFor(piece, surfaces);
+    const pages = surfacesFor(piece, surfaces);
     if (pages.length === 0) {
       planned.push({
         id: taskId(++tasks),

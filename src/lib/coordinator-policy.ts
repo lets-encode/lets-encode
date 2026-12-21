@@ -7,6 +7,7 @@ import {
   LOCK_COLUMNS,
   LOCK_PATH,
   STATE_PATH,
+  dependenciesOf,
 } from "./campaign-tables.ts";
 import type {
   CommentRow,
@@ -71,7 +72,7 @@ export function checksOpening(
     preparation === "omr-instruments" &&
     tasks.some(
       (t) =>
-        t.task_id === task.depends_on &&
+        dependenciesOf(task.depends_on).includes(t.task_id) &&
         t.subtask_id === "" &&
         (t.locator === "omr-layout" || t.locator === "encoding-align"),
     )
@@ -133,17 +134,6 @@ export function assembleSubmission({
   for (const contribution of contributions)
     mei = recordContribution(mei, contribution);
   return tidyMei(mei);
-}
-
-/**
- * The kind of the piece at `path` in config.yaml ('physical-only' for a piece
- * without facsimile), or null.
- */
-export function pieceKindForPath(
-  configText: string | null,
-  path: string,
-): string | null {
-  return pieceFieldForPath(configText, path, "kind");
 }
 
 // The lines of a unified diff from its first hunk on. Before the first "@@" a

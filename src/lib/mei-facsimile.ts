@@ -757,8 +757,7 @@ export function buildFacsimileMei(
 }
 
 /**
- * Emit the blank score of a physical piece — one transcribed from the source
- * itself, with no facsimile. With a page count, each page opens with a
+ * Emit a blank score, one with no facsimile. With a page count, each page opens with a
  * `<pb facs="#surface-N"/>` marker and holds one seed measure, so per-page
  * tasks address the same `surface-N` locators a facsimile campaign uses (the
  * page-span join replaces a page's content wholesale; see mei-page-splice.ts).

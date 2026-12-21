@@ -22,9 +22,16 @@ export interface TaskRow {
   allowlist: string;
   /** Reserved for a future per-task claim policy; written empty, not yet enforced. */
   blocklist: string;
-  /** task_id that must be completed before this task can be claimed; empty = none. */
+  /**
+   * The task_ids that must be completed before this task can be claimed,
+   * separated by a space; empty = none.
+   */
   depends_on: string;
 }
+
+/** The task ids of a `depends_on` cell. */
+export const dependenciesOf = (dependsOn: string | undefined): string[] =>
+  (dependsOn ?? "").split(" ").filter(Boolean);
 
 /** A lock row from lock.csv. */
 export interface LockRow {
@@ -399,7 +406,7 @@ export interface PieceRef {
   path: string;
   /** The piece's header title; '' when unset. */
   title: string;
-  /** How the piece is prepared ('measure-detection', 'omr'); absent when the config states none. */
+  /** How the piece is prepared ('measure-detection', 'omr-instruments'); absent when the config states none. */
   preparation?: string;
 }
 

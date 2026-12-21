@@ -9,7 +9,12 @@
 // `now`) and `expires` is `now` plus the lock lifetime, never values the fork
 // supplied.
 
-import { findRow, isPassVerdict, LOCK_PATH } from "./campaign-tables.ts";
+import {
+  dependenciesOf,
+  findRow,
+  isPassVerdict,
+  LOCK_PATH,
+} from "./campaign-tables.ts";
 import { claimRanOut } from "./campaign-reaper.ts";
 import type { ParsedState, TaskRow, LockRow } from "./campaign-tables.ts";
 
@@ -118,14 +123,14 @@ export const encodingClaimOf = (
       );
 
 /**
- * The task a task depends on (its task.csv `depends_on`) while that task is
- * not completed; '' otherwise. `statusOf` gives a task row's status.
+ * The first of the tasks a task depends on (its task.csv `depends_on`) that
+ * is not completed; '' when all are. `statusOf` gives a task row's status.
  */
 export const waitsFor = (
   dependsOn: string | undefined,
   statusOf: (task_id: string) => string | undefined,
 ): string =>
-  dependsOn && statusOf(dependsOn) !== "completed" ? dependsOn : "";
+  dependenciesOf(dependsOn).find((id) => statusOf(id) !== "completed") ?? "";
 
 /**
  * Why `author` may not claim `intent` with the tables as they are, as the

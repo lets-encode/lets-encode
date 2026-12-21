@@ -15,7 +15,7 @@
 // committed the campaign, the record is removed. So every record here describes
 // something that can be continued.
 
-import type { Division, Preparation } from "./campaign-init.ts";
+import type { Preparation } from "./campaign-init.ts";
 import type { EncodingSource } from "./prepare-images.ts";
 import type { SourceMetadata } from "./source-metadata.ts";
 import type { Piece } from "./pieces.ts";
@@ -29,7 +29,7 @@ import {
 } from "./local-store.ts";
 
 /** Records written under any other version are ignored when read back. */
-export const DRAFT_VERSION = 1;
+export const DRAFT_VERSION = 2;
 
 const KEY_PREFIX = "lets-encode:setup:";
 
@@ -40,8 +40,6 @@ export interface DraftEntries {
   title: string;
   description: string;
   license: string;
-  /** How encoding is divided into tasks; absent in drafts stored before. */
-  division?: Division;
   /** Reviews per task; absent in drafts stored before. */
   reviews?: number;
   /** The encoder may review their own work; absent in drafts stored before. */
@@ -59,10 +57,8 @@ export interface DraftEntries {
   encodings: EncodingSource[];
   source: SourceMetadata;
   pieces: Piece[];
-  /** How facsimile pieces are prepared. */
+  /** How the pieces without an uploaded encoding are prepared. */
   preparation: Preparation;
-  /** The preparation was chosen by hand; absent in drafts stored before. */
-  preparationPicked?: boolean;
 }
 
 export interface WizardDraft {

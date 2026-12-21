@@ -1,20 +1,16 @@
 <!--
-  Wizard step 8: whether the facsimile pieces go through optical music
-  recognition, which decides how they get their measures and whether encoding
-  starts from a draft, and the button that finishes the setup. Measure detection contacts
-  the edirom detector for every page when Create campaign is pressed; both optical music
-  recognition options leave the pages as they are — their staves and measures
-  are found in each piece's measure correction task.
+  Wizard step 8: whether the pieces go through optical music recognition,
+  which decides how they get their measures and whether encoding starts from a
+  draft, and the button that finishes the setup. Measure detection contacts the
+  edirom detector for every page when Create campaign is pressed; optical music
+  recognition leaves the pages as they are — their staves and measures are
+  found in each piece's measure correction task.
 
-  When every facsimile piece starts from an uploaded encoding, the choice is
-  put as what goes where a measure is empty or missing in the file, with the two options
-  that apply; until the organiser picks one, it follows the files: empty
-  measures when every measure has notes on every staff, a recognised draft
-  otherwise.
+  A piece that starts from an uploaded encoding is always prepared by measure
+  detection; the choice applies to the other pieces.
 
   Finishing creates the repository, builds the scores, the configuration and
-  the tables and commits them with the pages (campaign-finish.svelte.ts). The step is skipped when the campaign has
-  no page images; the pieces step finishes the setup then.
+  the tables and commits them with the pages (campaign-finish.svelte.ts).
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
@@ -25,7 +21,7 @@
     finishSummary,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
-  import { encodingSize } from "$lib/encoding-align.ts";
+  import { campaignPieces } from "$lib/pieces.ts";
   import WizardCard from "./WizardCard.svelte";
   import FacsimilePages from "./FacsimilePages.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
@@ -41,15 +37,8 @@
         "Page images are sent to the Edirom measure detector (measure-detector.edirom.de).",
     },
     {
-      id: "omr",
-      name: "With a score setup task",
-      info:
-        "Staves and measures are detected and corrected in a measure correction task. The staves are then " +
-        "transcribed in the score setup, and encoding starts from that draft.",
-    },
-    {
       id: "omr-instruments",
-      name: "With instruments named during measure correction",
+      name: "Encoding starts from a recognised draft",
       info:
         "Staves and measures are detected and corrected in a measure correction task, which also names the " +
         "instrument of every staff and transcribes the staves. The first encoding task starts with a " +
@@ -57,82 +46,31 @@
     },
   ];
 
-  const FILE_OPTIONS: { id: Preparation; name: string; info: string }[] = [
-    {
-      id: "measure-detection",
-      name: "Empty measures where a measure is empty or missing in the file",
-      info:
-        "Suits a file that is nearly complete. Measure boxes are detected on every page when you create " +
-        "the campaign and corrected in a measure-correction task; the file's measures are then placed in them. " +
-        "Page images are sent to the Edirom measure detector (measure-detector.edirom.de).",
-    },
-    {
-      id: "omr",
-      name: "Draft from optical music recognition (OMR), only where a measure is empty or missing in the file",
-      info:
-        "Suits a file with passages or staves missing. Staves and measures are recognised and corrected in a " +
-        "measure-correction task; the file's measures are then placed in them, and encoding starts " +
-        "from a recognised draft in measures and staves that are empty in the file and in measures missing from it.",
-    },
-  ];
-
-  // The facsimile pieces all start from uploaded encodings, and those files.
-  const facsimile = $derived(
-    wizard.pieces.filter((piece) => piece.kind === "facsimile"),
+  // How many of the campaign's pieces start from an uploaded encoding; the
+  // choice applies to the others.
+  const pieces = $derived(campaignPieces(wizard.pieces));
+  const fromEncoding = $derived(
+    pieces.filter((piece) => piece.encodingName).length,
   );
-  const fromFiles = $derived(
-    facsimile.length > 0 && facsimile.every((piece) => piece.encodingName),
-  );
-  const files = $derived(
-    fromFiles
-      ? facsimile.flatMap((piece) => {
-          const encoding = wizard.encodings.find(
-            (e) => e.name === piece.encodingName,
-          );
-          return encoding
-            ? [{ name: encoding.name, ...encodingSize(encoding.mei) }]
-            : [];
-        })
-      : [],
-  );
-  const options = $derived(fromFiles ? FILE_OPTIONS : OPTIONS);
-
-  $effect(() => {
-    if (!fromFiles) return;
-    if (!wizard.preparationPicked)
-      wizard.preparation = files.some((file) => file.withEmptyStaff > 0)
-        ? "omr"
-        : "measure-detection";
-    else if (wizard.preparation === "omr-instruments")
-      wizard.preparation = "omr";
-  });
+  const choosing = $derived(fromEncoding < pieces.length);
 
   const finisher = new CampaignFinisher();
   onDestroy(() => finisher.cancel());
 </script>
 
 {#snippet choice(option: { id: Preparation; name: string; info: string })}
-  <label
-    class="option"
-    class:on={wizard.preparation === option.id}
-    title={fromFiles ? option.info : undefined}
-  >
+  <label class="option" class:on={wizard.preparation === option.id}>
     <input
       type="radio"
       name="preparation"
       value={option.id}
       bind:group={wizard.preparation}
-      onchange={() => {
-        wizard.preparationPicked = true;
-        finisher.reset();
-      }}
+      onchange={() => finisher.reset()}
       disabled={finisher.busy}
     />
     <span class="option-text">
       <span class="option-name">{option.name}</span>
-      {#if !fromFiles}
-        <span class="option-info">{option.info}</span>
-      {/if}
+      <span class="option-info">{option.info}</span>
     </span>
   </label>
 {/snippet}
@@ -144,10 +82,10 @@
 <WizardCard
   step="preparation"
   heading="Prepare the scores"
-  intro={fromFiles
-    ? "The pieces start from your uploaded encodings. Choose what goes where a measure is empty or missing in the file: this cannot be changed once the campaign is created."
-    : "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."}
-  status="choosing the preparation"
+  intro={choosing
+    ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
+    : "The pieces start from your uploaded encodings. Measure boxes are detected on every page when you create the campaign. Page images are sent to the Edirom measure detector (measure-detector.edirom.de)."}
+  status={choosing ? "choosing the preparation" : "measure detection"}
   {material}
   panes={{
     form: "Options",
@@ -166,51 +104,52 @@
   nextIcon={finisher.busy ? null : finisher.error ? "arrow-right" : "check"}
   finish={!finisher.error}
 >
-  <div class="options" role="radiogroup" aria-label="Preparation">
-    {#each options.filter((o) => !o.id.startsWith("omr")) as option (option.id)}
-      {@render choice(option)}
-    {/each}
-    <div class="omr-group">
-      <div class="omr-head">
-        <div>
-          <p class="omr-title">Optical music recognition (OMR)</p>
-          <p class="omr-credit">
-            Recognises the notes on the pages, so encoding starts from a draft.
-            Page images are sent to the Musibot AI. Musibot is developed at the
-            Prague Music Computing Group, part of UFAL (Faculty of Mathematics
-            and Physics, Charles University), as part of the project OmniOMR.
-          </p>
-        </div>
-        <div class="omr-logos">
-          <img
-            src="/assets/logos/pmcg.png"
-            alt="Prague Music Computing Group"
-            width="600"
-            height="140"
-          />
-          <img
-            src="/assets/logos/omniomr.png"
-            alt="OmniOMR"
-            width="400"
-            height="305"
-          />
-        </div>
-      </div>
-      {#each options.filter( (o) => o.id.startsWith("omr"), ) as option (option.id)}
+  {#if choosing}
+    <div class="options" role="radiogroup" aria-label="Preparation">
+      {#each OPTIONS.filter((o) => !o.id.startsWith("omr")) as option (option.id)}
         {@render choice(option)}
       {/each}
+      <div class="omr-group">
+        <div class="omr-head">
+          <div>
+            <p class="omr-title">Optical music recognition (OMR)</p>
+            <p class="omr-credit">
+              Recognises the notes on the pages, so encoding starts from a
+              draft. Page images are sent to the Musibot AI. Musibot is
+              developed at the Prague Music Computing Group, part of UFAL
+              (Faculty of Mathematics and Physics, Charles University), as part
+              of the project OmniOMR.
+            </p>
+          </div>
+          <div class="omr-logos">
+            <img
+              src="/assets/logos/pmcg.png"
+              alt="Prague Music Computing Group"
+              width="600"
+              height="140"
+            />
+            <img
+              src="/assets/logos/omniomr.png"
+              alt="OmniOMR"
+              width="400"
+              height="305"
+            />
+          </div>
+        </div>
+        {#each OPTIONS.filter( (o) => o.id.startsWith("omr"), ) as option (option.id)}
+          {@render choice(option)}
+        {/each}
+      </div>
     </div>
-  </div>
-  {#each files as file (file.name)}
-    <p class="hint">
-      {file.name}: {file.measures} measure{file.measures === 1 ? "" : "s"},
-      {file.withEmptyStaff === 0
-        ? "none"
-        : file.withEmptyStaff === file.measures
-          ? "all"
-          : file.withEmptyStaff} with an empty staff.
-    </p>
-  {/each}
+    {#if fromEncoding > 0}
+      <p class="hint">
+        {fromEncoding === 1
+          ? "The piece that starts from an uploaded encoding is"
+          : "The pieces that start from an uploaded encoding are"} prepared by measure
+        detection.
+      </p>
+    {/if}
+  {/if}
   {#snippet pinned()}
     {#if finisher.error}
       <Notice tone="err" {...splitMessage(finisher.error)} />

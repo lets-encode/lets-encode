@@ -3,6 +3,12 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-21
+
+- A campaign needs page images; encoded and physical pieces, the undivided encoding and the OMR preparation with a score setup are removed.
+- The Pieces step lists encodings without a piece, gives whole pages to a piece and cuts back overlapping regions.
+- A task can depend on several tasks.
+
 ## 2026-12-15
 
 - Campaign repositories get the Actions policy that lets GitHub start the automation for pull requests.

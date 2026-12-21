@@ -106,7 +106,7 @@
     surface: (surface) => svgEls[surface],
     screenWidth: (surface) => svgWidths[surface] || 400,
     canEdit: () => true,
-    canDraw: () => pieces[selectedPiece]?.kind === "facsimile",
+    canDraw: () => !!pieces[selectedPiece],
     shown: () => true,
     touch: () => wizardLayout.coarse,
     scope: () => selectedPiece,
@@ -131,7 +131,9 @@
     dropBelow: (surface) => minSizeOn(surface),
     nudge: { near: NUDGE, far: NUDGE_FAR },
     snap: (surface, box, own, keepSize) =>
-      keepSize ? snapWhole(box, surface, own) : snapEdges(box, surface, own),
+      keepSize
+        ? snapWhole(box, surface, own)
+        : trimToFree(snapEdges(box, surface, own), surface, own),
     // Regions of two pieces cannot overlap.
     accept: (surface, edited) => {
       const clash = firstClash(edited);
@@ -273,6 +275,40 @@
     };
   }
 
+  // A drawn or resized region that reaches into another piece's region is
+  // cut back to that region's edge, on the side that keeps the most of it.
+  // A box that would be left without area is returned as it is.
+  function trimToFree(box: Box, surface: number, own: PieceZone[]): Box {
+    const owner = own.length
+      ? (locate(own[0])?.piece ?? selectedPiece)
+      : selectedPiece;
+    let out = box;
+    for (const { zone: o, p } of zonesOn(surface)) {
+      if (p === owner || own.includes(o)) continue;
+      if (
+        !(
+          out.ulx < o.lrx &&
+          o.ulx < out.lrx &&
+          out.uly < o.lry &&
+          o.uly < out.lry
+        )
+      )
+        continue;
+      const cuts: Box[] = [
+        { ...out, lrx: o.ulx },
+        { ...out, ulx: o.lrx },
+        { ...out, lry: o.uly },
+        { ...out, uly: o.lry },
+      ];
+      const area = (b: Box) =>
+        Math.max(0, b.lrx - b.ulx) * Math.max(0, b.lry - b.uly);
+      const best = cuts.reduce((a, b) => (area(b) > area(a) ? b : a));
+      if (area(best) <= 0) return box;
+      out = best;
+    }
+    return out;
+  }
+
   // Snapping shifts a moved region or group, keeping its size: whichever
   // edge of `box` snaps decides the shift.
   function snapWhole(box: Box, surface: number, own: PieceZone[]): Box {
@@ -285,6 +321,44 @@
       lrx: box.lrx + dx,
       lry: box.lry + dy,
     };
+  }
+
+  // Whether the selected piece's only region on a page is the whole page,
+  // with no other piece on it.
+  const hasWholePage = (surface: number): boolean => {
+    const page = pages[surface];
+    const on = pieces.flatMap((piece, p) =>
+      piece.zones
+        .filter((zone) => zone.surface === surface)
+        .map((zone) => ({ p, zone })),
+    );
+    return (
+      on.length === 1 &&
+      on[0].p === selectedPiece &&
+      on[0].zone.ulx <= 0 &&
+      on[0].zone.uly <= 0 &&
+      on[0].zone.lrx >= page.width &&
+      on[0].zone.lry >= page.height
+    );
+  };
+
+  // Give the whole of a page to the selected piece: every region on the page
+  // goes, and one region of the selected piece covers it.
+  function giveWholePage(surface: number) {
+    const page = pages[surface];
+    if (!pieces[selectedPiece] || !page) return;
+    for (const piece of pieces)
+      piece.zones = piece.zones.filter((zone) => zone.surface !== surface);
+    pieces[selectedPiece].zones.push({
+      surface,
+      ulx: 0,
+      uly: 0,
+      lrx: page.width,
+      lry: page.height,
+    });
+    notice = null;
+    ed.clear();
+    ed.commit();
   }
 
   const overlapNotice = (clash: number, surface: number) =>
@@ -311,7 +385,21 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (ed.keydown(e) || e.key !== "Escape") return;
+    if (ed.keydown(e)) return;
+    // Delete or Backspace removes the selected regions while the focus is in
+    // the pages' pane or on nothing; a focused region takes the key itself.
+    const target = e.target as Element;
+    if (
+      (e.key === "Delete" || e.key === "Backspace") &&
+      !target.closest("input, textarea, select, [contenteditable], .zone") &&
+      (target === document.body || body?.parentElement?.contains(target)) &&
+      (selectedZone || members.length)
+    ) {
+      e.preventDefault();
+      ed.deleteSelection();
+      return;
+    }
+    if (e.key !== "Escape") return;
     if (
       !(e.target as Element).closest(
         "input, textarea, select, [contenteditable]",
@@ -362,28 +450,16 @@
           {/each}
         </select>
       </label>
-      {#if pieces[selectedPiece]?.kind !== "facsimile"}
-        <span class="drag-hint">An uploaded encoding needs no regions</span>
-      {/if}
       <BoxModeToggles editor={ed} noun="region" class="mode" />
     {:else}
       <span
         class="drag-hint"
-        title={pieces[selectedPiece]?.kind === "facsimile"
-          ? `Drag on a page, or click two corners, to give a region to ${labelFor(selectedPiece)}. ${/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+"}drag a region to copy it. Shift+click a region to add it to the selection, or Shift+drag to select every region the rectangle touches; the selected regions move and copy together.`
-          : `${labelFor(selectedPiece)} is an uploaded encoding — it needs no regions`}
+        title={`Drag on a page, or click two corners, to give a region to ${labelFor(selectedPiece)}. ${/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+"}drag a region to copy it. Shift+click a region to add it to the selection, or Shift+drag to select every region the rectangle touches; the selected regions move and copy together.`}
       >
-        {#if pieces[selectedPiece]?.kind === "facsimile"}
-          Drag on a page, or click two corners, to give a region to
-          <strong style="color: {pieceColour(selectedPiece)}"
-            >{labelFor(selectedPiece)}</strong
-          >
-        {:else}
-          <strong style="color: {pieceColour(selectedPiece)}"
-            >{labelFor(selectedPiece)}</strong
-          >
-          is an uploaded encoding — it needs no regions
-        {/if}
+        Drag on a page, or click two corners, to give a region to
+        <strong style="color: {pieceColour(selectedPiece)}"
+          >{labelFor(selectedPiece)}</strong
+        >
       </span>
     {/if}
     {#snippet end()}
@@ -428,6 +504,17 @@
         {@const rx = 6 / scale}
         <figure>
           <figcaption class="page-label">Page {i + 1} · Facsimile</figcaption>
+          {#if pieces[selectedPiece] && !hasWholePage(i)}
+            <button
+              type="button"
+              class="wholebtn"
+              style="--piece: {pieceColour(selectedPiece)}"
+              aria-label={`Give the whole of page ${i + 1} to ${labelFor(selectedPiece)}`}
+              title={`Give the whole page to ${labelFor(selectedPiece)}. Other regions on this page are removed.`}
+              onclick={() => giveWholePage(i)}
+              ><Icon name="page-one" size={14} /></button
+            >
+          {/if}
           {#if failed[i]}
             <p class="msg-error-inline">Page {i + 1} could not be displayed.</p>
           {/if}
@@ -736,6 +823,7 @@
     border-bottom: 1px solid var(--line);
   }
   figure {
+    position: relative;
     min-width: 0;
     margin: 0;
     display: flex;
@@ -820,6 +908,34 @@
   @media (hover: hover) {
     .delbtn:hover {
       border-color: var(--danger);
+    }
+  }
+  /* Gives the whole page to the selected piece: at the right end of the
+     page's caption line, in the piece's colour. */
+  .wholebtn {
+    position: absolute;
+    right: 0;
+    top: -4px;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--piece);
+    background: var(--card);
+    border: 1px solid var(--line-input);
+    border-radius: var(--radius-strip);
+    cursor: pointer;
+  }
+  .wholebtn:focus-visible {
+    outline: 2px solid var(--piece);
+    outline-offset: 1px;
+  }
+  @media (hover: hover) {
+    .wholebtn:hover {
+      border-color: var(--piece);
     }
   }
 </style>

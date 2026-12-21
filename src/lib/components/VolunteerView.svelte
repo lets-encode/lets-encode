@@ -13,6 +13,7 @@
     findRow,
     pieceLabel,
     pieceZone,
+    dependenciesOf,
   } from "$lib/campaign-tables.ts";
   import type {
     HistoryRow,
@@ -239,7 +240,9 @@
         `≈ ${measures} measures${staves ? `, ${staves} ${staves === 1 ? "staff" : "staves"}` : ""}`,
       );
     }
-    const dep = findRow(taskDefs, featured.task, "")?.depends_on;
+    const dep = dependenciesOf(
+      findRow(taskDefs, featured.task, "")?.depends_on,
+    )[0];
     const depCard = dep ? cards.find((c) => c.task === dep) : undefined;
     // A page task that depends on a page other than the one before it (the
     // first page of an 'omr-instruments' piece) does not continue it.

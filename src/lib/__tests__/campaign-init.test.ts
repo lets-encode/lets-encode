@@ -33,28 +33,6 @@ function facsimile(id: string, surfaces: number[], title = ""): ConfigPiece {
   };
 }
 
-function encoded(id: string, title = ""): ConfigPiece {
-  return {
-    id,
-    kind: "encoded",
-    path: piecePath(id),
-    zones: [],
-    header: { title, composer: "" },
-  };
-}
-
-/** A physical piece (no facsimile), optionally with a known page count. */
-function physical(id: string, pages?: number, title = ""): ConfigPiece {
-  return {
-    id,
-    kind: "physical-only",
-    path: piecePath(id),
-    zones: [],
-    ...(pages ? { pages } : {}),
-    header: { title, composer: "" },
-  };
-}
-
 // The wizard's fields for the worked example (one-note test case; DESIGN.md §6).
 const WORKED_EXAMPLE_FIELDS = {
   name: "test-campaign-one-note",
@@ -82,7 +60,6 @@ const BLANK_FIELDS: CampaignFields = {
   title: "",
   description: "",
   license: "CC-BY-4.0",
-  sourceKind: "facsimile",
   sourceHeader: { title: "", composer: "", publisher: "", date: "" },
   images: [],
   rightsAcknowledged: "",
@@ -178,7 +155,7 @@ test("configToYaml: committed images and the rights acknowledgement are recorded
     build({
       images: ["sources/img/01.jpg", "sources/img/02.jpg"],
       rightsAcknowledged: "v1",
-      pieces: [encoded("piece-01")],
+      pieces: [facsimile("piece-01", [])],
     }),
   );
   assert.ok(
@@ -187,7 +164,7 @@ test("configToYaml: committed images and the rights acknowledgement are recorded
     ),
   );
   assert.ok(yaml.includes('  rights_acknowledged: "v1"\n'));
-  // An encoded piece has no regions.
+  // A piece without regions.
   assert.ok(yaml.includes("    zones: []\n"));
 });
 
@@ -219,7 +196,6 @@ test("configToYaml: the tasks step's values are recorded", () => {
   const yaml = configToYaml(
     build({
       pieces: [facsimile("piece-01", [1])],
-      division: "none",
       required_validations: 2,
       pass_threshold: 2,
       allow_self_validation: true,
@@ -227,7 +203,7 @@ test("configToYaml: the tasks step's values are recorded", () => {
   );
   assert.ok(
     yaml.includes(
-      'fragmentation:\n  strategy: "by-piece"\n  division: "none"\n' +
+      'fragmentation:\n  strategy: "by-piece"\n  division: "page"\n' +
         "validation:\n  required_validations: 2\n  pass_threshold: 2\n" +
         "  allow_self_validation: true\nlocking:\n",
     ),
@@ -245,16 +221,6 @@ const brief = (task: ReturnType<typeof planTasks>[number]) => [
   task.dependsOn,
 ];
 
-test("an OMR-prepared facsimile piece opens with the layout pre-task instead", () => {
-  const piece = { ...facsimile("piece-01", [1, 2]), preparation: "omr" };
-  assert.deepEqual(planTasks(build({ pieces: [piece] })).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "omr-layout", ""],
-    ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0002"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "P0002"],
-  ]);
-});
-
 test("an omr-instruments piece has no setup task; later pages wait for the first page", () => {
   const piece = {
     ...facsimile("piece-01", [1, 2, 3]),
@@ -266,54 +232,6 @@ test("an omr-instruments piece has no setup task; later pages wait for the first
     ["T0002", "sources/piece-01/score.mei", "surface-2", "T0001"],
     ["T0003", "sources/piece-01/score.mei", "surface-3", "T0001"],
   ]);
-});
-
-test("the division 'none' gives every piece one whole-file encoding task after its pre-tasks", () => {
-  const plan = (piece: ConfigPiece) =>
-    planTasks(build({ pieces: [piece], division: "none" })).map(brief);
-  assert.deepEqual(
-    plan({ ...facsimile("piece-01", [1, 2]), preparation: "omr" }),
-    [
-      ["P0001", "sources/piece-01/score.mei", "omr-layout", ""],
-      ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
-      ["T0001", "sources/piece-01/score.mei", "", "P0002"],
-    ],
-  );
-  assert.deepEqual(
-    plan({
-      ...facsimile("piece-01", [1, 2, 3]),
-      preparation: "omr-instruments",
-    }),
-    [
-      ["P0001", "sources/piece-01/score.mei", "omr-layout", ""],
-      ["T0001", "sources/piece-01/score.mei", "", "P0001"],
-    ],
-  );
-  assert.deepEqual(plan(physical("piece-01", 3)), [
-    ["P0001", "sources/piece-01/score.mei", "score-setup", ""],
-    ["T0001", "sources/piece-01/score.mei", "", "P0001"],
-  ]);
-  // Measured pages do not divide it either.
-  assert.deepEqual(
-    planTasks(
-      build({ pieces: [facsimile("piece-01", [1, 2])], division: "none" }),
-      { "piece-01": [1, 2] },
-    ).map(brief),
-    [
-      ["P0001", "sources/piece-01/score.mei", "measure-zones", ""],
-      ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
-      ["T0001", "sources/piece-01/score.mei", "", "P0002"],
-    ],
-  );
-  const config = build({
-    pieces: [facsimile("piece-01", [1])],
-    division: "none",
-    required_validations: 2,
-  });
-  assert.match(
-    buildStateCsv(config),
-    /^task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n/,
-  );
 });
 
 test("a piece starting from an uploaded encoding gets the alignment between its measure task and its setup", () => {
@@ -334,29 +252,21 @@ test("a piece starting from an uploaded encoding gets the alignment between its 
   );
 });
 
-test("an omr-instruments piece with an encoding opens its pages after the alignment", () => {
-  const piece = {
-    ...facsimile("piece-01", [1, 2]),
-    preparation: "omr-instruments",
-    encoding: "sources/piece-01/upload.mei",
-  };
-  assert.deepEqual(planTasks(build({ pieces: [piece] })).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "omr-layout", ""],
-    ["P0002", "sources/piece-01/score.mei", "encoding-align", "P0001"],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0002"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "T0001"],
-  ]);
-});
-
-test("only a facsimile piece may carry an encoding to align", () => {
+test("a piece that starts from an encoding cannot be prepared by OMR", () => {
   assert.throws(
     () =>
       configToYaml(
         build({
-          pieces: [{ ...encoded("piece-01"), encoding: "sources/x.mei" }],
+          pieces: [
+            {
+              ...facsimile("piece-01", [1]),
+              preparation: "omr-instruments",
+              encoding: "sources/x.mei",
+            },
+          ],
         }),
       ),
-    /not a facsimile piece/,
+    /cannot be prepared by OMR/,
   );
 });
 
@@ -394,11 +304,15 @@ test("an OMR piece starting after the source's first page numbers its page tasks
 
 test("configToYaml: a facsimile piece records its preparation", () => {
   const yaml = configToYaml(
-    build({ pieces: [{ ...facsimile("piece-01", [1]), preparation: "omr" }] }),
+    build({
+      pieces: [
+        { ...facsimile("piece-01", [1]), preparation: "omr-instruments" },
+      ],
+    }),
   );
   assert.match(
     yaml,
-    /    kind: "facsimile"\n    preparation: "omr"\n    path: /,
+    /    kind: "facsimile"\n    preparation: "omr-instruments"\n    path: /,
   );
 });
 
@@ -427,7 +341,7 @@ test("several pieces: ids stay unique and every task addresses its own piece", (
   const config = build({
     pieces: [
       facsimile("piece-01", [1, 2]),
-      encoded("piece-02"),
+      facsimile("piece-02", []),
       facsimile("piece-03", [2, 3]),
     ],
   });
@@ -436,60 +350,15 @@ test("several pieces: ids stay unique and every task addresses its own piece", (
     ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
     ["T0001", "sources/piece-01/score.mei", "surface-1", "P0002"],
     ["T0002", "sources/piece-01/score.mei", "surface-2", "P0002"],
-    // An encoded piece is already notated: one whole-file task, no pre-tasks.
-    ["T0003", "sources/piece-02/score.mei", "", ""],
-    ["P0003", "sources/piece-03/score.mei", "measure-zones", ""],
-    ["P0004", "sources/piece-03/score.mei", "score-setup", "P0003"],
-    ["T0004", "sources/piece-03/score.mei", "surface-1", "P0004"],
-    ["T0005", "sources/piece-03/score.mei", "surface-2", "P0004"],
+    // A piece without pages: one whole-file task after its pre-tasks.
+    ["P0003", "sources/piece-02/score.mei", "measure-zones", ""],
+    ["P0004", "sources/piece-02/score.mei", "score-setup", "P0003"],
+    ["T0003", "sources/piece-02/score.mei", "", "P0004"],
+    ["P0005", "sources/piece-03/score.mei", "measure-zones", ""],
+    ["P0006", "sources/piece-03/score.mei", "score-setup", "P0005"],
+    ["T0004", "sources/piece-03/score.mei", "surface-1", "P0006"],
+    ["T0005", "sources/piece-03/score.mei", "surface-2", "P0006"],
   ]);
-});
-
-test("pre-task ids stay unique across mixed facsimile and physical pieces", () => {
-  const config = build({
-    pieces: [
-      facsimile("piece-01", [1]),
-      physical("piece-02", 1),
-      facsimile("piece-03", [1]),
-    ],
-  });
-  const planned = planTasks(config);
-  const ids = planned.map((task) => task.id);
-  assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(
-    planned
-      .filter((task) => task.locator === "score-setup")
-      .map((task) => task.id),
-    ["P0002", "P0003", "P0005"],
-  );
-});
-
-test("a physical piece with a page count: a setup pre-task, then one task per page", () => {
-  const config = build({ pieces: [physical("piece-01", 3)] });
-  assert.deepEqual(planTasks(config).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "score-setup", ""],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0001"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "P0001"],
-    ["T0003", "sources/piece-01/score.mei", "surface-3", "P0001"],
-  ]);
-});
-
-test("a physical piece without a page count: a setup pre-task, then one whole-file task", () => {
-  const config = build({ pieces: [physical("piece-01")] });
-  assert.deepEqual(planTasks(config).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "score-setup", ""],
-    ["T0001", "sources/piece-01/score.mei", "", "P0001"],
-  ]);
-});
-
-test("configToYaml: a physical piece records its page count", () => {
-  const yaml = configToYaml(build({ pieces: [physical("piece-01", 4)] }));
-  assert.ok(yaml.includes('    kind: "physical-only"\n'));
-  assert.ok(yaml.includes("    pages: 4\n"));
-  // Without a count, no pages line is written.
-  assert.ok(
-    !configToYaml(build({ pieces: [physical("piece-02")] })).includes("pages:"),
-  );
 });
 
 test("two pieces may share a page without sharing a task", () => {
@@ -510,7 +379,7 @@ test("the state table mirrors the task table row for row", () => {
   const config = build({
     pieces: [
       facsimile("piece-01", [1, 2]),
-      encoded("piece-02"),
+      facsimile("piece-02", []),
       facsimile("piece-03", [3]),
     ],
   });
@@ -537,11 +406,15 @@ test("lock.csv and history.csv are header-only", () => {
 test("buildStateCsv: required_validations controls the validate_status columns", () => {
   const config = build({
     required_validations: 3,
-    pieces: [encoded("piece-01")],
+    pieces: [facsimile("piece-01", [1])],
   });
   assert.equal(
     buildStateCsv(config),
     "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2,validate_status_3\n" +
+      "P0001,,encoding_required,,,,,\n" +
+      "P0001,S0001,pending,,,,,\n" +
+      "P0002,,encoding_required,,,,,\n" +
+      "P0002,S0001,pending,,,,,\n" +
       "T0001,,encoding_required,,,,,\n" +
       "T0001,S0001,pending,,,,,\n",
   );
@@ -550,7 +423,7 @@ test("buildStateCsv: required_validations controls the validate_status columns",
 test("configToYaml: YAML-sensitive characters are escaped", () => {
   const config = build({
     title: 'A "quoted" \\ title\nsecond line',
-    pieces: [encoded("piece-01")],
+    pieces: [facsimile("piece-01", [1])],
   });
   assert.ok(
     configToYaml(config).includes(
@@ -566,7 +439,7 @@ test("assertSupported: rejects unsupported piece shapes", () => {
     /at least one piece/,
   );
 
-  const unsupportedKind = build({ pieces: [encoded("piece-01")] });
+  const unsupportedKind = build({ pieces: [facsimile("piece-01", [1])] });
   unsupportedKind.pieces[0].kind = "musicxml";
   assert.throws(() => assertSupported(unsupportedKind), /piece kind/);
 
@@ -581,7 +454,7 @@ test("assertSupported: rejects unsupported piece shapes", () => {
   // A shared path would make a submission ambiguous: the coordinator resolves
   // a task by its fragment path alone.
   const clashing = build({
-    pieces: [encoded("piece-01"), encoded("piece-02")],
+    pieces: [facsimile("piece-01", [1]), facsimile("piece-02", [2])],
   });
   clashing.pieces[1].path = clashing.pieces[0].path;
   assert.throws(() => assertSupported(clashing), /distinct path/);

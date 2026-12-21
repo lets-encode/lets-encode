@@ -1,12 +1,11 @@
 <!--
-  Wizard step 4: what the campaign is built from — page images, PDFs, existing
-  encodings or a IIIF manifest. A campaign needs page images or an encoding.
+  Wizard step 4: what the campaign is built from — page images, PDFs or a IIIF
+  manifest, and optionally existing encodings. A campaign needs page images.
 
   Continuing reads the upload: a PDF is rasterised to one page per document page,
   a manifest's canvases are listed, and each page gets a small preview. Nothing
   is fetched at committing size — the next step chooses which of these pages the
-  campaign keeps. An upload with no page images has nothing to choose, so that
-  step is skipped and the flow continues at the source step. Reading a long
+  campaign keeps. Reading a long
   source is the expensive part of this step, so coming back to it and continuing
   again with the same upload keeps the pages already read.
 -->
@@ -37,10 +36,10 @@
 
   const manifestUrl = $derived(wizard.iiifManifestUrl.trim());
   const hasUpload = $derived(wizard.files.length > 0 || manifestUrl !== "");
-  // Without new material the pages chosen and encodings read earlier (or kept
-  // with a continued setup) go on to the next steps.
+  // Without new material the pages chosen earlier (or kept with a continued
+  // setup) go on to the next steps.
   const kept = $derived(wizard.images.length);
-  const noMaterial = $derived(!hasUpload && !kept && !wizard.encodings.length);
+  const noMaterial = $derived(!hasUpload && !kept);
   // The acknowledgement is about material being published, so it only gates
   // Continue when there is material.
   const canContinue = $derived(
@@ -114,8 +113,9 @@
       );
       busy = false;
       if (setup !== currentSetup()) return;
-      if (!prepared.candidates.length && !prepared.encodings.length) {
-        error = "The upload contains no pages or encodings.";
+      // An upload of encodings alone adds them to the pages kept earlier.
+      if (!prepared.candidates.length && !kept) {
+        error = "The upload contains no page images.";
         log.fail();
         return;
       }
@@ -166,7 +166,7 @@
   nextIcon={busy ? null : "arrow-right"}
   nextDisabled={!canContinue}
   nextReason={!busy && noMaterial
-    ? "Add page images, a PDF, a IIIF manifest or an encoding."
+    ? "Add page images, a PDF or a IIIF manifest."
     : undefined}
   footnote={hasUpload ? acknowledgement : undefined}
 >

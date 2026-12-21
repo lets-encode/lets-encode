@@ -68,7 +68,6 @@ test("stores a draft under its account and campaign name and reads it back", () 
   const onTasks = draft({
     entries: entries({
       step: "tasks",
-      division: "none",
       reviews: 2,
       selfReview: true,
     }),

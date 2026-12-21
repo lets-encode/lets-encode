@@ -256,9 +256,7 @@ export function firstElementOfPage(
  * Splice the fork's encoding of one page into the base score. `locator` is the
  * page's `surface-N` id; the base's span for that page is replaced by the
  * fork's span content wholesale, and everything outside it is preserved from
- * the base, so per-page tasks cannot touch each other's pages. A facsimile
- * piece's measures and a physical piece's measures, which the encoder adds and
- * numbers, are taken alike. Throws if either side is missing the page break or
+ * the base, so per-page tasks cannot touch each other's pages. Throws if either side is missing the page break or
  * the result fails the integrity checks (assertSpliceIntegrity); a failure on
  * the base score is a BaseScoreError.
  */

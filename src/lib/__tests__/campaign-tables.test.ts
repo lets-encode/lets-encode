@@ -299,7 +299,6 @@ test("configPieces: reads the pieces configToYaml writes, in order", () => {
         title: "",
         description: "",
         license: "CC-BY-4.0",
-        sourceKind: "facsimile",
         sourceHeader: { title: "", composer: "", publisher: "", date: "" },
         images: [],
         rightsAcknowledged: "",
@@ -313,7 +312,7 @@ test("configPieces: reads the pieces configToYaml writes, in order", () => {
           },
           {
             id: "piece-02",
-            kind: "encoded",
+            kind: "facsimile",
             path: "pieces/piece-02/score.mei",
             zones: [],
             header: { title: "", composer: "" },
@@ -349,7 +348,6 @@ test("configPieceRegions: maps a piece's regions to its score pages by image", (
         title: "",
         description: "",
         license: "CC-BY-4.0",
-        sourceKind: "facsimile",
         sourceHeader: { title: "", composer: "", publisher: "", date: "" },
         images: [
           "sources/img/01.jpg",

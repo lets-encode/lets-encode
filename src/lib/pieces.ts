@@ -1,9 +1,7 @@
 // The pieces a campaign is divided into: the distinct works within one physical
-// source. A facsimile piece is defined by the regions of the page images it
-// covers; an encoded piece comes from an uploaded MEI or MusicXML and has no
-// regions; a physical piece is encoded straight from the source in front of the
-// organiser — no images, just metadata and an optional page count. Each piece
-// becomes one MEI and one group of tasks.
+// source. A piece is defined by the regions of the page images it covers and
+// can start from an uploaded MEI or MusicXML. Each piece becomes one MEI and
+// one group of tasks.
 //
 // Pure data and helpers — no DOM, forge or network access.
 
@@ -20,36 +18,22 @@ export interface PieceZone {
   lry: number;
 }
 
-/**
- * How a piece's notation reaches the campaign: regions of the facsimile that
- * volunteers encode, an encoding the organiser already had, or transcription
- * from the physical source itself (no digital facsimile).
- */
-export type PieceKind = "facsimile" | "encoded" | "physical-only";
-
 export interface Piece {
   /** Stable within a campaign; also the directory its MEI is written to. */
   id: string;
-  kind: PieceKind;
-  /** Regions this piece covers. Always empty for encoded and physical pieces. */
+  /** Regions this piece covers. */
   zones: PieceZone[];
   /**
-   * For a facsimile piece, that it deliberately covers no regions of the
-   * source; such a piece produces no tasks.
+   * That the piece deliberately covers no regions of the source; such a piece
+   * produces no tasks.
    */
   noRegions?: boolean;
   meta: SourceMetadata;
   /**
-   * The uploaded file the piece's notation comes from: an encoded piece's
-   * whole score, or for a facsimile piece the encoding aligned with its
+   * The uploaded file the piece starts from: the encoding aligned with its
    * corrected measures.
    */
   encodingName?: string;
-  /**
-   * For a physical piece, how many pages of the source it spans; 0 = unknown.
-   * A known count splits its encoding into one task per page.
-   */
-  pages?: number;
 }
 
 /** How many distinct colours the editor cycles through for piece regions. */
@@ -75,28 +59,12 @@ export function nextPieceId(pieces: Piece[]): string {
   return `piece-${pad2(n)}`;
 }
 
-export function createPiece(pieces: Piece[], kind: PieceKind): Piece {
+export function createPiece(pieces: Piece[]): Piece {
   return {
     id: nextPieceId(pieces),
-    kind,
     zones: [],
     meta: emptySourceMetadata(),
   };
-}
-
-/**
- * An encoded piece for an uploaded encoding, titled from its file name. Used
- * to seed the initial pieces and to re-add an encoding whose piece was removed.
- */
-export function createEncodedPiece(
-  pieces: Piece[],
-  encodingName: string,
-): Piece {
-  const piece = createPiece(pieces, "encoded");
-  piece.encodingName = encodingName;
-  // The file name is the only title known before the organiser edits it.
-  piece.meta.title = encodingName.replace(/\.[^.]+$/, "");
-  return piece;
 }
 
 /**
@@ -212,8 +180,7 @@ export function coverPages(
   sizes: Array<{ width: number; height: number }>,
 ): { blocked: number[]; blockers: string[] } {
   const piece = pieces[index];
-  if (!piece || piece.kind !== "facsimile")
-    return { blocked: [], blockers: [] };
+  if (!piece) return { blocked: [], blockers: [] };
   const blocked: number[] = [];
   const blockers = new Set<string>();
   for (const surface of surfaces) {
@@ -272,8 +239,8 @@ export interface PiecePages {
  * its surface numbering stays continuous and stable.
  */
 /**
- * The pieces a campaign is created with: every piece but a facsimile piece
- * marked as covering no regions on purpose.
+ * The pieces a campaign is created with: every piece but one marked as
+ * covering no regions on purpose.
  */
 export function campaignPieces(pieces: Piece[]): Piece[] {
   return pieces.filter((piece) => !(piece.noRegions && !piece.zones.length));
@@ -288,7 +255,6 @@ export function partitionPages(
     page.boxes.map((box) => pieceForBox(pieces, surface, box)),
   );
   return pieces.map((piece, p) => {
-    if (piece.kind !== "facsimile") return { pages: [], measuredSurfaces: [] };
     const covered = pagesCovered(piece);
     const pages = covered
       .filter((surface) => detected[surface])
@@ -326,45 +292,62 @@ export function followPages(
 }
 
 /**
- * The pieces a fresh campaign starts with: one per uploaded encoding, plus a
- * single facsimile piece covering the pages when there are any. One encoding
- * uploaded with page images is taken to be the pages' piece: the facsimile
- * piece starts from it instead. An organiser with one work per source then has
- * nothing to add.
+ * The pieces a fresh campaign starts with: a single piece for the pages. One
+ * uploaded encoding is taken to be that piece's: the piece starts from it. An
+ * organiser with one work per source then has nothing to add.
  */
-export function initialPieces(
-  encodingNames: string[],
-  hasImages: boolean,
-): Piece[] {
-  if (hasImages && encodingNames.length === 1) {
-    const piece = createPiece([], "facsimile");
-    piece.encodingName = encodingNames[0];
-    return [piece];
-  }
-  const pieces: Piece[] = [];
-  for (const name of encodingNames) {
-    pieces.push(createEncodedPiece(pieces, name));
-  }
-  if (hasImages) pieces.push(createPiece(pieces, "facsimile"));
-  return pieces;
+export function initialPieces(encodingNames: string[]): Piece[] {
+  const piece = createPiece([]);
+  if (encodingNames.length === 1) piece.encodingName = encodingNames[0];
+  return [piece];
 }
 
 /**
- * Let the facsimile piece at `index` start from the uploaded encoding `name`,
- * or from none. An encoded piece made from that file is removed: a file is
- * one piece's notation. Returns the pieces.
+ * Let the piece at `index` start from the uploaded encoding `name`, or from
+ * none.
  */
 export function startFromEncoding(
   pieces: Piece[],
   index: number,
   name: string | undefined,
-): Piece[] {
+): void {
   const piece = pieces[index];
-  if (!piece || piece.kind !== "facsimile") return pieces;
-  piece.encodingName = name;
-  return name === undefined
-    ? pieces
-    : pieces.filter(
-        (other) => other.kind !== "encoded" || other.encodingName !== name,
-      );
+  if (piece) piece.encodingName = name;
+}
+
+/** A name as lower-case words of letters and digits, without a file extension. */
+const nameWords = (name: string): string[] =>
+  name
+    .replace(/\.[^.]+$/, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 2);
+
+/**
+ * The uploaded encoding the piece at `index` most likely starts from, among
+ * the encodings no piece starts from; undefined when the piece has one or
+ * none is left. The file whose name shares the most words with the piece's
+ * title is taken when one file leads; otherwise the pieces without an
+ * encoding and the unused files, sorted by name with numbers in numeric
+ * order, are paired in order.
+ */
+export function suggestEncoding(
+  pieces: Piece[],
+  index: number,
+  encodingNames: string[],
+): string | undefined {
+  const piece = pieces[index];
+  if (!piece || piece.encodingName) return undefined;
+  const unused = encodingNames
+    .filter((name) => !pieces.some((p) => p.encodingName === name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const title = new Set(nameWords(piece.meta.title));
+  const scores = unused.map(
+    (name) => nameWords(name).filter((word) => title.has(word)).length,
+  );
+  const best = Math.max(0, ...scores);
+  if (best > 0 && scores.filter((score) => score === best).length === 1)
+    return unused[scores.indexOf(best)];
+  const position = pieces.slice(0, index).filter((p) => !p.encodingName).length;
+  return unused[position];
 }

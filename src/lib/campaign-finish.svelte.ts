@@ -29,17 +29,17 @@ import {
   uploadPath,
   usesOmr,
   type PieceSurfaces,
+  type Preparation,
 } from "./campaign-init.ts";
 import { buildPieceHead } from "./source-metadata.ts";
-import {
-  buildBlankScoreMei,
-  buildFacsimileMei,
-  initialFacsimileModel,
-  relinkFacsimileImages,
-  replaceMeiHead,
-} from "./mei-facsimile.ts";
+import { buildFacsimileMei, initialFacsimileModel } from "./mei-facsimile.ts";
 import { tidyMei } from "./mei-format.ts";
-import { campaignPieces, partitionPages, type DetectedPage } from "./pieces.ts";
+import {
+  campaignPieces,
+  partitionPages,
+  type DetectedPage,
+  type Piece,
+} from "./pieces.ts";
 import {
   wizard,
   clearFinishedSetup,
@@ -71,7 +71,7 @@ export function finishSummary(owner: string): string {
   const pages = wizard.images.length;
   const content = [
     `${pieces} piece${pieces === 1 ? "" : "s"}`,
-    ...(pages ? [`${pages} page${pages === 1 ? "" : "s"}`] : []),
+    `${pages} page${pages === 1 ? "" : "s"}`,
   ].join(" and ");
   const licence = licenseById(wizard.license).name.split(" — ")[0];
   return `Creates the public repository ${owner}/${name} with ${content} under ${licence}, and publishes the campaign at ${location.host}/${name}.`;
@@ -79,6 +79,13 @@ export function finishSummary(owner: string): string {
 
 /** The template's text of a selectable licence, named by its SPDX id. */
 const licenseTextPath = (id: string): string => `licenses/${id}.txt`;
+
+/**
+ * How a piece is prepared: a piece that starts from an uploaded encoding by
+ * measure detection, the others as chosen in the preparation step.
+ */
+export const preparationOf = (piece: Piece): Preparation =>
+  piece.encodingName ? "measure-detection" : wizard.preparation;
 
 /** Files the campaign template carries for its own repository, removed from a campaign at init. */
 const TEMPLATE_ONLY_PATHS = [
@@ -107,18 +114,19 @@ export class CampaignFinisher {
   }
 
   /**
-   * Every page with its size and, for the measure-detection preparation, its
-   * detected measure boxes. One result per page image, not per piece: two
-   * pieces sharing a page share its measures. A page the detector fails on is
-   * tried once more; a second failure stops the finish before anything is
-   * created. With OMR the measures are found later, in each piece's layout
-   * task, so only the sizes are read.
+   * Every page with its size and, when a piece is prepared by measure
+   * detection, its detected measure boxes. One result per page image, not per
+   * piece: two pieces sharing a page share its measures. A page the detector
+   * fails on is tried once more; a second failure stops the finish before
+   * anything is created. With OMR the measures are found later, in each
+   * piece's layout task, so with every piece prepared by OMR only the sizes
+   * are read.
    */
   private async measurePages(): Promise<DetectedPage[]> {
     const pagesOut: DetectedPage[] = [];
     const name = (i: number) =>
       wizard.images[i].path.split("/").pop() ?? `${i + 1}.jpg`;
-    if (usesOmr(wizard.preparation)) {
+    if (campaignPieces(wizard.pieces).every((p) => usesOmr(preparationOf(p)))) {
       this.log.step("Reading the page sizes", { timed: false });
       for (const [i, image] of wizard.images.entries()) {
         const { width, height } = await imageSize(image.blob);
@@ -236,14 +244,19 @@ export class CampaignFinisher {
             `The campaign template has no text for the licence ${license} (${licenseTextPath(license)}).`,
           );
         const pieces = campaignPieces(wizard.pieces);
-        const split = partitionPages(pieces, detected);
-        // The committed pages, as an uploaded encoding's facsimile is relinked to
-        // them: every one was measured at its committed size.
-        const images = detected.map((page) => ({
-          target: page.image,
-          width: page.width,
-          height: page.height,
-        }));
+        // An OMR piece has no measures yet: its layout task finds them.
+        const split = partitionPages(pieces, detected).map((part, i) =>
+          usesOmr(preparationOf(pieces[i]))
+            ? {
+                pages: part.pages.map((page) => ({
+                  ...page,
+                  boxes: [],
+                  measures: [],
+                })),
+                measuredSurfaces: [],
+              }
+            : part,
+        );
         const surfaces: PieceSurfaces = {};
         const scores: FileChange[] = [];
 
@@ -272,49 +285,13 @@ export class CampaignFinisher {
             wizard.source,
             { creator: user.login },
           );
-          if (piece.kind === "encoded") {
-            const encoding = wizard.encodings.find(
-              (e) => e.name === piece.encodingName,
-            );
-            if (!encoding)
-              throw new Error(
-                `The encoding for ${piece.id} is no longer available.`,
-              );
-            this.log.detail(`from the encoding ${encoding.name}`);
-            // An uploaded encoding's facsimile references the files and pixel
-            // sizes it was authored against, so it is pointed at the pages this
-            // campaign committed: surface n to page n, coordinates scaled with it.
-            const relinked = relinkFacsimileImages(encoding.mei, images);
-            scores.push({
-              path: piecePath(piece.id),
-              content: tidyMei(replaceMeiHead(relinked, head)),
-            });
-            return;
-          }
-          if (piece.kind === "physical-only") {
-            // A blank score to transcribe the physical source into. A known page
-            // count writes one page-break marker per page, matching the per-page
-            // tasks planTasks derives from config; no measure-correction pre-task
-            // exists, since there is no facsimile to correct measures on.
-            const count = piece.pages ?? 0;
-            this.log.detail(
-              count > 0
-                ? `blank score, ${count} page(s) from the physical source`
-                : "blank score, transcribed from the physical source",
-            );
-            scores.push({
-              path: piecePath(piece.id),
-              content: tidyMei(buildBlankScoreMei(head, count)),
-            });
-            return;
-          }
           // Stage A: facsimile and labelled zones only. The measure body is
           // generated once this piece's measure-correction pre-task validates.
-          // An OMR piece has no zones yet: its layout task finds them, so its
-          // page tasks are planned from the pages it covers.
+          // An OMR piece has no zones yet, so its page tasks are planned from
+          // the pages it covers.
           const model = initialFacsimileModel(split[i].pages);
           this.log.detail(
-            usesOmr(wizard.preparation)
+            usesOmr(preparationOf(piece))
               ? `${split[i].pages.length} page(s); staves and measures are found in the measure correction task`
               : `${split[i].pages.length} page(s), ${split[i].measuredSurfaces.length} with measures`,
           );
@@ -335,7 +312,7 @@ export class CampaignFinisher {
             this.log.detail(`starts from the encoding ${encoding.name}`);
             scores.push({ path: uploadPath(piece.id), content: encoding.mei });
           }
-          if (!usesOmr(wizard.preparation))
+          if (!usesOmr(preparationOf(piece)))
             surfaces[piece.id] = split[i].measuredSurfaces;
         });
 
@@ -345,15 +322,9 @@ export class CampaignFinisher {
             title: wizard.title.trim(),
             description: wizard.description.trim(),
             license,
-            division: wizard.division,
             required_validations: wizard.reviews,
             pass_threshold: wizard.reviews,
             allow_self_validation: wizard.selfReview,
-            sourceKind: wizard.images.length
-              ? "facsimile"
-              : wizard.encodings.length
-                ? "mei-template"
-                : "physical-only",
             sourceHeader: {
               title: wizard.source.title,
               composer: wizard.source.composer,
@@ -366,17 +337,10 @@ export class CampaignFinisher {
               : "",
             pieces: pieces.map((piece) => ({
               id: piece.id,
-              kind: piece.kind,
+              kind: "facsimile",
               path: piecePath(piece.id),
-              ...(piece.kind === "physical-only" && piece.pages
-                ? { pages: piece.pages }
-                : {}),
-              ...(piece.kind === "facsimile"
-                ? { preparation: wizard.preparation }
-                : {}),
-              ...(piece.kind === "facsimile" && piece.encodingName
-                ? { encoding: uploadPath(piece.id) }
-                : {}),
+              preparation: preparationOf(piece),
+              ...(piece.encodingName ? { encoding: uploadPath(piece.id) } : {}),
               zones: piece.zones.map((zone) => ({
                 // config records the source's page numbers, 1-based.
                 surface: zone.surface + 1,
