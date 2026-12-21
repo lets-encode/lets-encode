@@ -223,6 +223,8 @@ export interface StaffModel {
   /**
    * The staffDef's xml:id, kept through parse and rebuild; absent gets a
    * generated one. Written on the first movement's score definition only.
+   * A merge of a setup task in a campaign divided by segment numbers ids of
+   * the generated form again by position (stableIds, segment-submission.ts).
    */
   id?: string;
   /** MEI clef.shape: 'G', 'F', 'C', 'perc' (percussion) or 'TAB' (tablature). */

@@ -199,12 +199,14 @@ const NUMBERED = new Set([
 const ANCHORS = new Set(["measure", "scoreDef", "section", "mdiv"]);
 
 /**
- * `mei` with each xml:id in its `<body>` that numbers its element across the
- * document (`staff-12`, on an element named as in NUMBERED) replaced by one
- * numbered within the nearest enclosing measure, score definition, section
- * or movement with an xml:id (`measure-3-staff-2`). The ids of a built part
- * then depend on that part alone, so a part taken from a built score does
- * not repeat an id of the parts around it, and the same part built from two
+ * `mei` with each xml:id in its `<body>` that numbers its element (on an
+ * element named as in NUMBERED), across the document (`staff-12`) or within
+ * any enclosing element (`scoreDef-1-staffDef-1`), replaced by one numbered
+ * by its position within the nearest enclosing measure, score definition,
+ * section or movement with an xml:id (`measure-3-staff-2`). The ids of a
+ * built part then depend on that part's elements alone, not on the ids the
+ * model carries, so a part taken from a built score does not repeat an id
+ * of the parts around it or of its own, and the same part built from two
  * models that differ elsewhere is the same text.
  */
 export function stableIds(mei: string): string {
@@ -221,7 +223,10 @@ export function stableIds(mei: string): string {
       continue;
     }
     let id = tag.attributes?.get("xml:id") ?? "";
-    if (NUMBERED.has(tag.name) && new RegExp(`^${tag.name}-\\d+$`).test(id)) {
+    if (
+      NUMBERED.has(tag.name) &&
+      new RegExp(`^(?:.*-)?${tag.name}-\\d+$`).test(id)
+    ) {
       const anchor = [...open]
         .reverse()
         .find((o) => ANCHORS.has(o.name) && o.id)?.id;

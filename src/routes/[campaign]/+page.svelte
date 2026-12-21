@@ -508,7 +508,7 @@
                 onopen={selection.openTask}
               />
 
-              <div class="instrow sidehost" bind:contentRect={instrowBox}>
+              <div class="instrow" bind:contentRect={instrowBox}>
                 {#if model.previewPieces.length > 0 && !railChips}
                   <div class="railslot">
                     <PieceRail

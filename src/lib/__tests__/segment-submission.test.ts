@@ -797,6 +797,14 @@ test("stableIds numbers the builder's ids within their measure or definition", (
     "own",
   ])
     assert.ok(mei.includes(`xml:id="${id}"`), id);
+  // An id the model carries, numbered within its definition or another, is
+  // numbered again by position next to a new one.
+  assert.equal(
+    stableIds(
+      '<body><mdiv xml:id="mdiv-1"><scoreDef xml:id="scoreDef-2"><staffDef xml:id="scoreDef-1-staffDef-1"/><staffDef xml:id="staffDef-1"/><staffDef xml:id="violin"/><staffDef xml:id="scoreDef-2-staffDef-1"/></scoreDef></mdiv></body>',
+    ),
+    '<body><mdiv xml:id="mdiv-1"><scoreDef xml:id="scoreDef-2"><staffDef xml:id="scoreDef-2-staffDef-1"/><staffDef xml:id="scoreDef-2-staffDef-2"/><staffDef xml:id="violin"/><staffDef xml:id="scoreDef-2-staffDef-3"/></scoreDef></mdiv></body>',
+  );
 });
 
 // --- Assembly and acceptance -------------------------------------------------
