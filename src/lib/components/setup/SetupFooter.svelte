@@ -59,7 +59,11 @@
         : "cut time";
 </script>
 
-<WorkspaceFooter class="presses-docked" {status}>
+<WorkspaceFooter
+  class="presses-docked"
+  {status}
+  problem={canEdit ? problem : null}
+>
   {#snippet summary()}
     {#if change}
       measure {change.label} · {meterText(change)}
@@ -68,7 +72,6 @@
       · {meterText(model)}
     {/if}
   {/snippet}
-  {#if problem && canEdit}<p class="blockline">{problem}</p>{/if}
   {#if step === 1 && !change}
     <button
       type="button"
@@ -99,14 +102,3 @@
     </button>
   {/if}
 </WorkspaceFooter>
-
-<style>
-  /* Why Submit is refused, on a line of its own above the row. */
-  .blockline {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--danger);
-  }
-</style>

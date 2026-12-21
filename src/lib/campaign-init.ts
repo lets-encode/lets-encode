@@ -89,6 +89,14 @@ export const divisibleBySegment = (
   piece: Pick<ConfigPiece, "preparation" | "encoding">,
 ): boolean => !usesOmr(piece.preparation) && !piece.encoding;
 
+/** How a new campaign's encoding is divided: by segment when every piece can
+    be, by page otherwise or when `override` is 'page'. */
+export const campaignDivision = (
+  pieces: Pick<ConfigPiece, "preparation" | "encoding">[],
+  override?: "page" | null,
+): Division =>
+  override !== "page" && pieces.every(divisibleBySegment) ? "segment" : "page";
+
 /**
  * How a piece's encoding is divided into tasks: 'page', one encoding task per
  * page; 'segment', one per larger segment, set in the segmentation pre-task.

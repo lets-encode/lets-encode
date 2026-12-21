@@ -1460,6 +1460,20 @@ select.ctl:disabled {
   display: flex;
   flex-direction: column;
 }
+/* A line of its own above the buttons of a task's footer
+   (WorkspaceFooter): why the step's button is not available yet, in red
+   where the submission is refused. Markup: <p class="blockline"> or <p
+   class="blockline err"> in the footer's row. */
+.blockline {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.blockline.err {
+  color: var(--danger);
+}
 
 /* ------------------------------------------------------- selection controls
    The selected box or measure in a score workspace's side panel (its

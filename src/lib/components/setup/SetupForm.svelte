@@ -75,6 +75,7 @@
       {starts}
       {selected}
       {onpick}
+      docked
     />{/if}
   {#if change}
     <fieldset disabled={!canEdit} class="sec-meter">

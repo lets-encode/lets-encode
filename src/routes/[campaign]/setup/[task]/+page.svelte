@@ -43,7 +43,7 @@
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
-  import { scoreDefTaskSegment, segmentName } from "$lib/campaign-graph.ts";
+  import { scoreDefTaskSegment, taskScope } from "$lib/campaign-graph.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import { startName } from "$lib/setup/segment-definitions.ts";
 
@@ -113,9 +113,9 @@
   });
   const { model, preview, marking, staffList, recognition } = editor;
   const defs = new DefinitionStarts(model, () =>
-    segmentId === null
-      ? null
-      : { segment: segmentId, name: segmentName(segmentId) },
+    data && segmentId !== null
+      ? { segment: segmentId, name: taskScope(data.locator) }
+      : null,
   );
   // The step list's entries for a segment's definition starts.
   const startEntries = $derived(
@@ -437,12 +437,14 @@
       <RunnerBanner {runner} surface="inline" />
     {/snippet}
 
+    <!-- A segment's task box is named as the heading above: by the
+         segment's label where it has one. -->
     {#snippet taskBox(headAction: Snippet | undefined)}
       {#if session.card}
         <PreTaskBox
           {session}
           {campaign}
-          card={session.card}
+          card={segmentId === null ? session.card : { ...session.card, scope }}
           tools={resultNote}
           {headAction}
         />

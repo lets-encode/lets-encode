@@ -15,7 +15,7 @@
 // committed the campaign, the record is removed. So every record here describes
 // something that can be continued.
 
-import type { Division, Preparation } from "./campaign-init.ts";
+import type { Preparation } from "./campaign-init.ts";
 import type { EncodingSource } from "./prepare-images.ts";
 import type { SourceMetadata } from "./source-metadata.ts";
 import type { Piece } from "./pieces.ts";
@@ -44,8 +44,8 @@ export interface DraftEntries {
   reviews?: number;
   /** The encoder may review their own work; absent in drafts stored before. */
   selfReview?: boolean;
-  /** How the encoding is divided into tasks; absent in drafts stored before. */
-  division?: Division;
+  /** 'page' when /new?division=page divided this setup's encoding by page. */
+  divisionOverride?: "page";
   iiifManifestUrl: string;
   copyrightAccepted: boolean;
   /** Paths of the prepared page images, in page order; the bytes are in IndexedDB. */
@@ -127,6 +127,13 @@ export function parseDraft(text: string | null): WizardDraft | null {
   if (!entries.source || typeof entries.source !== "object") return null;
   return draft;
 }
+
+/**
+ * The division override a draft carries: 'page' or none. A `division` field,
+ * which older drafts carry, is not read.
+ */
+export const draftDivisionOverride = (entries: DraftEntries): "page" | null =>
+  entries.divisionOverride === "page" ? "page" : null;
 
 /** The record `owner` stored for the setup named `handle`. */
 export function readDraft(owner: string, handle: string): WizardDraft | null {

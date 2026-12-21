@@ -9,7 +9,7 @@
 // What is collected is also mirrored into the browser's storage as a draft, so a
 // setup that is interrupted can be continued; see wizard-draft.ts.
 
-import type { Division, Preparation } from "./campaign-init.ts";
+import type { Preparation } from "./campaign-init.ts";
 import type {
   EncodingSource,
   PageCandidate,
@@ -21,6 +21,7 @@ import { DEFAULT_LICENSE } from "./licenses.ts";
 import {
   DRAFT_VERSION,
   discardDraft,
+  draftDivisionOverride,
   readDraft,
   writeDraft,
   type DraftEntries,
@@ -104,8 +105,9 @@ export const wizard = $state<{
   reviews: number;
   /** The encoder may review their own work; for test campaigns. */
   selfReview: boolean;
-  /** How the encoding is divided into tasks; 'segment' only from /new?division=segment. */
-  division: Division;
+  /** 'page' divides this setup's encoding by page, from /new?division=page;
+      null leaves the division to the pieces (campaignDivision). */
+  divisionOverride: "page" | null;
   /** Page images, PDFs and encodings picked in the upload step. */
   files: File[];
   /** A IIIF Presentation manifest whose canvases are fetched and committed. */
@@ -161,7 +163,7 @@ export const wizard = $state<{
   license: DEFAULT_LICENSE,
   reviews: 1,
   selfReview: false,
-  division: "page",
+  divisionOverride: null,
   files: [],
   iiifManifestUrl: "",
   copyrightAccepted: false,
@@ -251,7 +253,7 @@ export function resetWizard(): void {
   wizard.license = DEFAULT_LICENSE;
   wizard.reviews = 1;
   wizard.selfReview = false;
-  wizard.division = "page";
+  wizard.divisionOverride = null;
   wizard.files = [];
   wizard.iiifManifestUrl = "";
   wizard.copyrightAccepted = false;
@@ -353,7 +355,7 @@ export function draftSnapshot(): DraftSnapshot {
       license: wizard.license,
       reviews: wizard.reviews,
       selfReview: wizard.selfReview,
-      division: wizard.division,
+      divisionOverride: wizard.divisionOverride ?? undefined,
       iiifManifestUrl: wizard.iiifManifestUrl,
       copyrightAccepted: wizard.copyrightAccepted,
       imagePaths: wizard.images.map((image) => image.path),
@@ -452,7 +454,7 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
     MAX_REVIEWS,
   );
   wizard.selfReview = entries.selfReview === true;
-  wizard.division = entries.division === "segment" ? "segment" : "page";
+  wizard.divisionOverride = draftDivisionOverride(entries);
   wizard.iiifManifestUrl = entries.iiifManifestUrl;
   wizard.copyrightAccepted = entries.copyrightAccepted;
   wizard.repo = draft.repo;

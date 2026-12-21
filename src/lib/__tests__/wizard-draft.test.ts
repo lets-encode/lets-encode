@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DRAFT_VERSION,
   discardDraft,
+  draftDivisionOverride,
   parseDraft,
   readDraft,
   resumableDrafts,
@@ -159,4 +160,21 @@ test("reports the browser refusing a write rather than throwing", () => {
     },
   });
   assert.equal(writeDraft(draft()), "quota exceeded");
+});
+
+test("a draft carries the division override 'page' or none", () => {
+  assert.equal(draftDivisionOverride(entries()), null);
+  assert.equal(
+    draftDivisionOverride(entries({ divisionOverride: "page" })),
+    "page",
+  );
+  // Older drafts stored the division itself.
+  for (const division of ["segment", "page"]) {
+    const stored = JSON.stringify(
+      draft({ entries: { ...entries(), division } as DraftEntries }),
+    );
+    const read = parseDraft(stored);
+    assert.ok(read?.entries);
+    assert.equal(draftDivisionOverride(read.entries), null);
+  }
 });

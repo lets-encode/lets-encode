@@ -183,16 +183,6 @@
   :global(.wfoot) > .btn {
     margin-left: auto;
   }
-  .blockline {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--ink-soft);
-  }
-  .blockline.err {
-    color: var(--danger);
-  }
   /* A failed transcription's line, with its retry at the right end. */
   .retryline {
     display: flex;

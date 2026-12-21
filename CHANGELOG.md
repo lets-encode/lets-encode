@@ -11,10 +11,11 @@ parentheses.
 - The tasks before encoding are called setup tasks in the task filter and the counts per piece.
 - The Upload step states which pages and encodings are accepted.
 - A box being drawn or moved stays when the page loses the pointer during the drag.
-- A campaign can divide encoding by segment in place of by page, for testing through /new?division=segment.
+- The wizard creates campaigns divided by segment unless a piece is prepared by OMR or starts from an encoding.
 - In a campaign divided by segment, the segmentation is a task of its own with an editor for movements, sections and changes of key or time signature.
 - In a campaign divided by segment, each segment gets a repeats and endings task, a score definition task where one starts, and one encoding task.
 - The task Score setup is called Score definition.
+- With the side panel docked below the board, the list of pieces stays beside the lanes instead of above them.
 
 ## 2026-12-15
 

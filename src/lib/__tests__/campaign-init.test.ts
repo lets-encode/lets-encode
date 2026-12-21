@@ -10,6 +10,7 @@ import {
   buildHistoryCsv,
   buildCampaignReadme,
   assertSupported,
+  campaignDivision,
   planTasks,
   piecePath,
   type CampaignFields,
@@ -539,5 +540,20 @@ test("assertSupported: division by segment refuses a piece prepared by OMR or st
       ...encoded,
       fragmentation: { ...encoded.fragmentation, division: "page" },
     }),
+  );
+});
+
+test("campaignDivision: by segment when every piece can be, by page otherwise or when overridden", () => {
+  const detected = { preparation: "measure-detection" };
+  assert.equal(campaignDivision([detected, {}]), "segment");
+  assert.equal(campaignDivision([detected], null), "segment");
+  assert.equal(campaignDivision([detected], "page"), "page");
+  assert.equal(
+    campaignDivision([detected, { preparation: "omr-instruments" }]),
+    "page",
+  );
+  assert.equal(
+    campaignDivision([detected, { encoding: "sources/x/upload.mei" }]),
+    "page",
   );
 });

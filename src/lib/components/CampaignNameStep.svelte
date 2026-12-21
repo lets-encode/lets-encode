@@ -46,14 +46,15 @@
   // Arriving with a chosen name (/new?slug=, from the landing's start card):
   // prefill the name field unless a name is held already, and drop the
   // parameter, so a return to this step does not apply it again. Names are
-  // lowercase, so the field lowercases what is entered. /new?division=segment
-  // divides this setup's encoding by segment, for test campaigns.
+  // lowercase, so the field lowercases what is entered. /new?division=page
+  // divides this setup's encoding by page, for testing.
   $effect(() => {
     const chosen = page.url.searchParams.get("slug");
     const division = page.url.searchParams.get("division");
     if (!chosen && division === null) return;
     if (chosen && !wizard.claim) wizard.handle = chosen.toLowerCase();
-    if (division === "segment") wizard.division = "segment";
+    if (division !== null)
+      wizard.divisionOverride = division === "page" ? "page" : null;
     const url = new URL(page.url);
     url.searchParams.delete("slug");
     url.searchParams.delete("division");
@@ -276,8 +277,8 @@
         required
       />
       <span class="hint">Used in the URL and as the Git repository name.</span>
-      {#if wizard.division === "segment"}
-        <span class="hint">Test: encoding is divided by segment.</span>
+      {#if wizard.divisionOverride === "page"}
+        <span class="hint">Test: encoding is divided by page.</span>
       {/if}
       {#if handleCheck.state === "checking"}
         <span class="hint">Checking availability…</span>

@@ -440,7 +440,11 @@ export function taskScope(locator: string): string {
   const page = pageOfLocator(locator);
   if (page !== null) return `p. ${page}`;
   const segment = taskSegmentOf(locator);
-  return segment === null ? "" : segmentName(segment);
+  if (segment === null) return "";
+  // The score definition task of a movement's first section defines the
+  // whole movement's staves.
+  const first = /^scoredef-section-(\d+)-1$/.exec(locator);
+  return first ? `Movement ${first[1]}` : segmentName(segment);
 }
 
 /** A task's name without its piece: description, then scope. */

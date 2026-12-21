@@ -498,6 +498,18 @@ test("a segment task's scope and name come from the segment's id", () => {
     "Repeats and endings · Movement 2 · Section 1",
   );
   assert.equal(taskName("scoredef-mdiv-2"), "Score definition · Movement 2");
+  // A movement's first section defines the whole movement; a later one
+  // only a marked change.
+  assert.equal(
+    taskName("scoredef-section-2-1"),
+    "Score definition · Movement 2",
+  );
+  assert.equal(
+    taskName("scoredef-section-2-3"),
+    "Score definition · Movement 2 · Section 3",
+  );
+  assert.equal(taskScope("scoredef-section-12-1"), "Movement 12");
+  assert.equal(taskScope("scoredef-section-2-10"), "Movement 2 · Section 10");
   assert.equal(
     taskName("segment-section-1-3"),
     "Encode · Movement 1 · Section 3",
