@@ -504,17 +504,6 @@
         {@const rx = 6 / scale}
         <figure>
           <figcaption class="page-label">Page {i + 1} · Facsimile</figcaption>
-          {#if pieces[selectedPiece] && !hasWholePage(i)}
-            <button
-              type="button"
-              class="wholebtn"
-              style="--piece: {pieceColour(selectedPiece)}"
-              aria-label={`Give the whole of page ${i + 1} to ${labelFor(selectedPiece)}`}
-              title={`Give the whole page to ${labelFor(selectedPiece)}. Other regions on this page are removed.`}
-              onclick={() => giveWholePage(i)}
-              ><Icon name="page-one" size={14} /></button
-            >
-          {/if}
           {#if failed[i]}
             <p class="msg-error-inline">Page {i + 1} could not be displayed.</p>
           {/if}
@@ -560,7 +549,13 @@
                   height={Math.max(0, zone.lry - zone.uly)}
                   {rx}
                   onpointerdown={(e) => ed.boxDown(e, i, zone)}
-                  onkeydown={(e) => ed.boxKeydown(e, i, zone)}
+                  onkeydown={(e) => {
+                    // The element stays for another region once this one is
+                    // removed, so it gives up the focus.
+                    const removes = e.key === "Delete" || e.key === "Backspace";
+                    if (ed.boxKeydown(e, i, zone) && removes)
+                      e.currentTarget.blur();
+                  }}
                 />
                 <clipPath id={`pillclip-${i}-${p}-${z}`}>
                   <rect
@@ -652,6 +647,18 @@
                   ><Icon name="trash" size={14} /></button
                 >
               </BoxHandles>
+            {/if}
+            {#if pieces[selectedPiece] && !hasWholePage(i)}
+              <button
+                type="button"
+                class="wholebtn"
+                data-control
+                style="--piece: {pieceColour(selectedPiece)}"
+                aria-label={`Give the whole of page ${i + 1} to ${labelFor(selectedPiece)}`}
+                title={`Give the whole page to ${labelFor(selectedPiece)}. Other regions on this page are removed.`}
+                onclick={() => giveWholePage(i)}
+                ><Icon name="page-one" size={14} /></button
+              >
             {/if}
           </div>
         </figure>
@@ -910,13 +917,14 @@
       border-color: var(--danger);
     }
   }
-  /* Gives the whole page to the selected piece: at the right end of the
-     page's caption line, in the piece's colour. */
+  /* Gives the whole page to the selected piece: inside the page's
+     bottom-right corner, in the piece's colour. It lies over a selected
+     region and its handles (BoxHandles, z-index 4). */
   .wholebtn {
     position: absolute;
-    right: 0;
-    top: -4px;
-    z-index: 1;
+    right: 8px;
+    bottom: 8px;
+    z-index: 5;
     box-sizing: border-box;
     width: 22px;
     height: 22px;

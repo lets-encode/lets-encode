@@ -8,6 +8,7 @@ parentheses.
 - A campaign needs page images; encoded and physical pieces, the undivided encoding and the OMR preparation with a score setup are removed.
 - The Pieces step lists encodings without a piece, gives whole pages to a piece and cuts back overlapping regions.
 - A task can depend on several tasks.
+- A box being drawn or moved stays when the page loses the pointer during the drag.
 
 ## 2026-12-15
 

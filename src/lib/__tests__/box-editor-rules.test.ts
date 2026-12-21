@@ -6,6 +6,7 @@ import {
   isDoubleTap,
   primaryOf,
   recorded,
+  releasedUnseen,
   toggled,
   travelled,
 } from "../box-editor-rules.ts";
@@ -17,6 +18,17 @@ test("travelled measures the pointer's travel in screen pixels", () => {
   assert.equal(travelled(6, 0, page, 500, 3), true);
   assert.equal(travelled(4, 0, page, 500, 3), false);
   assert.equal(travelled(3, 4, page, 1000, 5), true);
+});
+
+test("releasedUnseen is a mouse the page does not hold moving with the button up", () => {
+  assert.equal(releasedUnseen(false, "mouse", 0), true);
+  // The secondary button alone is not the gesture's button.
+  assert.equal(releasedUnseen(false, "mouse", 2), true);
+  assert.equal(releasedUnseen(false, "mouse", 1), false);
+  // A held pointer reports its release itself.
+  assert.equal(releasedUnseen(true, "mouse", 0), false);
+  assert.equal(releasedUnseen(false, "touch", 0), false);
+  assert.equal(releasedUnseen(false, "pen", 0), false);
 });
 
 test("isDoubleTap needs the same thing within DOUBLE_TAP_MS", () => {

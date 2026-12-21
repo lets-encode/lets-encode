@@ -29,6 +29,17 @@ export const travelled = (
   px: number,
 ): boolean => Math.hypot(dx, dy) * (screenWidth / page.width) >= px;
 
+/**
+ * Whether a move of a gesture's pointer shows that its button was released
+ * where no release reached the page: a mouse the page element does not hold
+ * (`captured` false) moving with the primary button up.
+ */
+export const releasedUnseen = (
+  captured: boolean,
+  pointerType: string,
+  buttons: number,
+): boolean => !captured && pointerType === "mouse" && (buttons & 1) === 0;
+
 /** Whether a tap on `on` at time `t` (ms) follows the tap `last` on the same thing within DOUBLE_TAP_MS. */
 export const isDoubleTap = <K>(
   last: { on: K; t: number } | null,

@@ -41,6 +41,7 @@ import {
   MOVE_SLOP_PX,
   primaryOf,
   recorded,
+  releasedUnseen,
   TAP_SLOP_PX,
   toggled,
   travelled,
@@ -344,8 +345,14 @@ export class BoxEditor<T, S> {
       this.#release(e);
       this.#lost(e.pointerId);
     };
+    // The page element can lose the pointer while the button is still down.
+    // The gesture goes on with the window's listeners; a release that
+    // reaches no listener shows in the next move (releasedUnseen).
     const lost = (e: PointerEvent) => {
-      if (e.target === this.#captured) this.#lost(e.pointerId);
+      const held = this.#captured;
+      if (!held || e.target !== held) return;
+      held.style.cursor = "";
+      this.#captured = null;
     };
     const blur = () => this.cancel();
     window.addEventListener("pointermove", move);
@@ -741,8 +748,15 @@ export class BoxEditor<T, S> {
     )
       this.#press = null;
     const m = this.marquee;
-    if (m?.id === e.pointerId) this.#marqueeTo(e, m);
     const d = this.#drag;
+    if (
+      (m?.id === e.pointerId || d?.id === e.pointerId) &&
+      releasedUnseen(this.#captured !== null, e.pointerType, e.buttons)
+    ) {
+      this.#up(e);
+      return;
+    }
+    if (m?.id === e.pointerId) this.#marqueeTo(e, m);
     if (d?.id !== e.pointerId) return;
     this.#lastPointer = { clientX: e.clientX, clientY: e.clientY };
     this.#apply(this.#lastPointer, e);
