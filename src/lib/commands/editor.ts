@@ -15,7 +15,7 @@ import {
 import { usesOmr } from "../campaign-init.ts";
 import { claimRefusal, encodingClaimOf } from "../campaign-claim.ts";
 import { liveLocks } from "../campaign-reaper.ts";
-import { pageOfLocator } from "../campaign-graph.ts";
+import { pageOfLocator, segmentOfLocator } from "../campaign-graph.ts";
 import type { ScoreDefModel } from "../mei-facsimile.ts";
 import {
   checksOpening,
@@ -23,6 +23,7 @@ import {
   REASON_TEXT,
 } from "../coordinator-policy.ts";
 import { firstElementOfPage } from "../mei-page-splice.ts";
+import { firstElementOfSegment } from "../segment-places.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { seedFromKeptWork, workRepoOf } from "./task-branch.ts";
 import {
@@ -308,11 +309,13 @@ const openEditor: CommandDef<
         le_base: base,
       });
       // mei-friend opens at page 1; `select` makes it page to the given
-      // element. A page task selects the first note (else measure) of its page
-      // in the file mei-friend opens. Without either, mei-friend opens at page 1.
-      // In speed mode mei-friend does not page to the selected element on
-      // load, so `speed=false` accompanies it.
-      if (pageNo) {
+      // element. A page task selects the first note (else measure) of its
+      // page, a segment task that of its segment, in the file mei-friend
+      // opens. Without either, mei-friend opens at page 1. In speed mode
+      // mei-friend does not page to the selected element on load, so
+      // `speed=false` accompanies it.
+      const segmentId = segmentOfLocator(taskDef.locator);
+      if (pageNo || segmentId !== null) {
         try {
           const mei = await f.getRepoFile(
             workRepo.owner,
@@ -320,13 +323,17 @@ const openEditor: CommandDef<
             fragment,
             ref,
           );
-          const elementId = mei && firstElementOfPage(mei, taskDef.locator);
+          const elementId =
+            mei &&
+            (segmentId !== null
+              ? firstElementOfSegment(mei, segmentId)
+              : firstElementOfPage(mei, taskDef.locator));
           if (elementId) {
             params.set("select", elementId);
             params.set("speed", "false");
-          } else console.log("[editor] nothing to select on", taskDef.locator);
+          } else console.log("[editor] nothing to select in", taskDef.locator);
         } catch (e) {
-          console.log("[editor] could not read the page's first element", e);
+          console.log("[editor] could not read the task's first element", e);
         }
       }
       const url = `${meiFriendUrl}/?${params}`;

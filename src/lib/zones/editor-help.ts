@@ -1,6 +1,6 @@
-// The measure correction's editing hints and outline legend, shown by the
-// toolbar's help icon, and the instruments step's short explanation in the
-// side panel.
+// The measure correction's, the segmentation's and the repeats and endings'
+// editing hints and outline legend, shown by the toolbar's help icon, and the instruments
+// step's short explanation in the side panel.
 
 // Shortcut names as the viewer's keyboard labels them.
 export const mac =
@@ -38,7 +38,49 @@ export interface HelpState {
   /** What one box of the active layer is called. */
   readonly boxName: string;
   readonly omr: boolean;
+  /** The task is a segmentation. */
+  readonly segmentation: boolean;
+  /** The task sets one segment's repeats and endings. */
+  readonly repeats: boolean;
+  /** The measure correction sets movement starts and the repeats, endings
+      and signs (a campaign not divided by segment). */
+  readonly sections: boolean;
 }
+
+// How the repeats, endings and signs are drawn.
+const MARKS_LINE =
+  "A repeat start shows in the measure's label, a repeat end or double repeat in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.";
+
+// The repeats and endings of one segment set marks on its measures and
+// edit no box.
+const repeatsHelp = (s: HelpState): HelpPart[][] => [
+  ["Measures outside this segment are dimmed and cannot be selected."],
+  [MARKS_LINE],
+  s.coarse
+    ? [
+        "A tap on a measure selects it, a finger drag scrolls the pages, a pinch zooms.",
+      ]
+    : [
+        `${s.canEdit ? `${MOD}Z undo · ${MOD}${SHIFT}Z redo · ` : ""}Tab reaches a page's measures, A D the previous and next measure · ← → change pages · ${MOD}scroll or a pinch zooms`,
+      ],
+];
+
+// The segmentation sets divisions on measures and edits no box.
+const segmentationHelp = (s: HelpState): HelpPart[][] => [
+  [
+    "A movement start is a double bar with a filled label. A section start is a single bar with a label. The measures of one segment share a tint.",
+  ],
+  [
+    "A label with a dashed edge, “Key / time signature”, marks a measure where the key or time signature changes.",
+  ],
+  s.coarse
+    ? [
+        "A tap on a measure selects it, a finger drag scrolls the pages, a pinch zooms.",
+      ]
+    : [
+        `${s.canEdit ? `${MOD}Z undo · ${MOD}${SHIFT}Z redo · ` : ""}Tab reaches a page's measures, A D the previous and next division · ← → change pages · ${MOD}scroll or a pinch zooms`,
+      ],
+];
 
 const namingHelp = (s: HelpState): HelpPart[][] => [
   [
@@ -77,61 +119,69 @@ const namingHelp = (s: HelpState): HelpPart[][] => [
 
 /** The help's lines for the step in view. */
 export const helpLines = (s: HelpState): HelpPart[][] =>
-  s.step4
-    ? namingHelp(s)
-    : [
-        ...(s.canEdit && s.coarse
-          ? [
-              [
-                `With draw mode on (the box with a finger in the toolbar) tap a box to select it, then drag it or its edges and corners, or drag on the page to draw a ${s.boxName}. With draw mode off a finger drag scrolls the pages, and a double tap on a box selects it and turns draw mode on; in draw mode a double tap on a box or on the page outside a box turns it off. Pinch to zoom.`,
-              ],
-              [
-                "To resize without dragging, tap a corner dot of the selected box, then tap where the corner should go.",
-              ],
-              [
-                `To select several boxes, choose Select several (the squares with a tick) in draw mode and tap them; tap a selected box to take it out. Drag one of them to move them all; Duplicate copies them below or beside them.`,
-              ],
-            ]
-          : s.canEdit
-            ? [
-                [
-                  `Drag on the page to draw a ${s.boxName}. Or click one corner, which leaves a cross, then the opposite corner. Drag a box to move it; its edges and corners resize it, or click a corner and then where it should go. ${MOD}drag a box to copy it.`,
-                ],
-                [
-                  `Arrow keys move the selected box (${SHIFT}arrow moves 5 times as far). Esc removes the cross, then deselects the box.`,
-                ],
-                [
-                  `${SHIFT}click a box to add it to the selection or take it out, or ${SHIFT}drag on the page to select every box the rectangle touches. Drag one of the selected boxes to move them all, ${MOD}drag to copy them all.`,
-                ],
-              ]
-            : []),
-        ...(s.coarse
-          ? []
-          : [
-              [
-                `${s.canEdit ? `${MOD}Z undo · ${MOD}${SHIFT}Z redo · ${mac ? "⌫" : "Delete"} removes the selected box · N adds a box beside it · ` : ""}Tab reaches a page's boxes, A D the previous and next box · ← → change pages${s.canEdit ? " when no box is selected" : ""} · ${MOD}scroll or a pinch zooms`,
-              ],
-            ]),
-        [
-          ...(s.omr
-            ? [
-                { text: "Wine red", tone: "staff" },
-                ": staff · ",
-                { text: "dark green", tone: "grand" },
-                ": grand staff (staves one performer plays together, often joined by a brace) · ",
-              ]
-            : []),
-          { text: "teal", tone: "measure" },
-          ": measure · ",
-          { text: "thick purple", tone: "movement" },
-          ": section start · ",
-          { text: "blue bracket before the number", tone: "system" },
-          ": system start",
-        ],
-        [
-          "Measure labels: the measure number, after a double bar where the measure starts a section.",
-        ],
-        [
-          "A repeat start shows in the measure's label, a repeat end or double repeat in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.",
-        ],
-      ];
+  s.segmentation
+    ? segmentationHelp(s)
+    : s.repeats
+      ? repeatsHelp(s)
+      : s.step4
+        ? namingHelp(s)
+        : [
+            ...(s.canEdit && s.coarse
+              ? [
+                  [
+                    `With draw mode on (the box with a finger in the toolbar) tap a box to select it, then drag it or its edges and corners, or drag on the page to draw a ${s.boxName}. With draw mode off a finger drag scrolls the pages, and a double tap on a box selects it and turns draw mode on; in draw mode a double tap on a box or on the page outside a box turns it off. Pinch to zoom.`,
+                  ],
+                  [
+                    "To resize without dragging, tap a corner dot of the selected box, then tap where the corner should go.",
+                  ],
+                  [
+                    `To select several boxes, choose Select several (the squares with a tick) in draw mode and tap them; tap a selected box to take it out. Drag one of them to move them all; Duplicate copies them below or beside them.`,
+                  ],
+                ]
+              : s.canEdit
+                ? [
+                    [
+                      `Drag on the page to draw a ${s.boxName}. Or click one corner, which leaves a cross, then the opposite corner. Drag a box to move it; its edges and corners resize it, or click a corner and then where it should go. ${MOD}drag a box to copy it.`,
+                    ],
+                    [
+                      `Arrow keys move the selected box (${SHIFT}arrow moves 5 times as far). Esc removes the cross, then deselects the box.`,
+                    ],
+                    [
+                      `${SHIFT}click a box to add it to the selection or take it out, or ${SHIFT}drag on the page to select every box the rectangle touches. Drag one of the selected boxes to move them all, ${MOD}drag to copy them all.`,
+                    ],
+                  ]
+                : []),
+            ...(s.coarse
+              ? []
+              : [
+                  [
+                    `${s.canEdit ? `${MOD}Z undo · ${MOD}${SHIFT}Z redo · ${mac ? "⌫" : "Delete"} removes the selected box · N adds a box beside it · ` : ""}Tab reaches a page's boxes, A D the previous and next box · ← → change pages${s.canEdit ? " when no box is selected" : ""} · ${MOD}scroll or a pinch zooms`,
+                  ],
+                ]),
+            [
+              ...(s.omr
+                ? [
+                    { text: "Wine red", tone: "staff" },
+                    ": staff · ",
+                    { text: "dark green", tone: "grand" },
+                    ": grand staff (staves one performer plays together, often joined by a brace) · ",
+                  ]
+                : []),
+              { text: "teal", tone: "measure" },
+              ": measure · ",
+              ...(s.sections
+                ? [
+                    { text: "thick purple", tone: "movement" },
+                    ": section start · ",
+                  ]
+                : []),
+              { text: "blue bracket before the number", tone: "system" },
+              ": system start",
+            ],
+            s.sections
+              ? [
+                  "Measure labels: the measure number, after a double bar where the measure starts a section.",
+                ]
+              : ["Measure labels: the measure number."],
+            ...(s.sections ? [[MARKS_LINE]] : []),
+          ];

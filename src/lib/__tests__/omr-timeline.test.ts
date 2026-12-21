@@ -35,7 +35,6 @@ function piece(clefs: string[], corrections: OmrRecord["clefs"] = []) {
         label: String(p + 1),
         pb: true,
         sb: false,
-        mdiv: false,
       },
     ],
     staves: [box],

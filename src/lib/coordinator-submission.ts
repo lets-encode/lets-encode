@@ -23,6 +23,7 @@ import type {
   HistoryRow,
   LockRow,
   ParsedState,
+  StateRow,
   TaskRow,
 } from "./campaign-tables.ts";
 import type { CommandEnvelope } from "./command-envelope.ts";
@@ -34,9 +35,10 @@ import {
 } from "./campaign-submit.ts";
 import { measuredSurfaceIds } from "./mei-facsimile.ts";
 import { BaseScoreError } from "./mei-page-splice.ts";
-import { replanPageTasks } from "./campaign-plan.ts";
+import { planSegmentTasks, replanPageTasks } from "./campaign-plan.ts";
+import { scoreSegments } from "./mei-segments.ts";
 import type { Contribution } from "./mei-provenance.ts";
-import { isPreTask } from "./campaign-graph.ts";
+import { isPreTask, pageOfLocator } from "./campaign-graph.ts";
 import {
   appendedCommentsFromPatch,
   assembleSubmission,
@@ -45,6 +47,7 @@ import {
   rejectionDetail,
   rejectionOutcome,
   resolveEncodingTask,
+  submissionPart,
   validationIntentFromPatch,
   validationVerdict,
 } from "./coordinator-policy.ts";
@@ -241,7 +244,10 @@ export function assembleEncoding(
     const message = (err as Error).message;
     return {
       mei: null,
-      detail: `Could not splice page ${task.locator} into ${task.fragment}: ${message}`,
+      detail:
+        pageOfLocator(task.locator) !== null
+          ? `Could not splice page ${task.locator} into ${task.fragment}: ${message}`
+          : `Could not join ${submissionPart(task.locator)} into ${task.fragment}: ${message}`,
       baseFailed: err instanceof BaseScoreError,
       spliceError: message,
     };
@@ -332,11 +338,75 @@ export const submittedSideFiles = (
   changedPaths: string[],
 ): string[] => sideFilesOf(task).filter((path) => changedPaths.includes(path));
 
+// What each reason planSegmentTasks gives means for a segmentation.
+const PLAN_REFUSAL: Record<string, string> = {
+  no_segments: "The score has no segment.",
+  duplicate_segment: "Two segments of the score have the same identifier.",
+  no_first_definition:
+    "No score definition starts in the first segment of the score.",
+  task_in_progress:
+    "A task of a segment that this segmentation removes or changes has already been started.",
+  unknown_dependency:
+    "A task of the piece depends on a task this segmentation removes.",
+};
+
+/**
+ * The task table and state rows of a campaign once the segmentation `task`
+ * of a piece is accepted with the score `mei`: the tasks of the score's
+ * larger segments (scoreSegments; a segment in which a score definition
+ * starts has `definitions`) as planSegmentTasks plans them. Not ok, with the
+ * reason in words, when the score cannot be divided into segments or the
+ * plan is refused.
+ */
+export function segmentTaskPlan({
+  task,
+  tasks,
+  state,
+  locks,
+  history,
+  mei,
+}: {
+  task: TaskRow;
+  tasks: TaskRow[];
+  state: ParsedState;
+  locks: LockRow[];
+  history: HistoryRow[];
+  mei: string;
+}):
+  | { ok: true; tasks: TaskRow[]; stateRows: StateRow[] }
+  | { ok: false; detail: string } {
+  const read = scoreSegments(mei);
+  if (!read.ok) return { ok: false, detail: read.message };
+  const plan = planSegmentTasks(
+    tasks,
+    state,
+    locks,
+    history,
+    task.fragment,
+    read.segments.map((s) => ({
+      id: s.id,
+      definition: s.definitions.length > 0,
+    })),
+    task.task_id,
+  );
+  return plan.ok
+    ? plan
+    : {
+        ok: false,
+        detail:
+          PLAN_REFUSAL[plan.reason] ??
+          `The tasks of the segments cannot be planned (${plan.reason}).`,
+      };
+}
+
 /**
  * An accepted encoding's decision: the score, the side files read from the
  * fork (those missing there are left out), the task table when the piece's
- * page tasks are rebuilt, and the state and lock tables. `held` are the
- * author's locks the decision left out; they stay in lock.csv.
+ * page tasks are rebuilt or, for a segmentation, its segments' tasks are
+ * planned (segmentTaskPlan), and the state and lock tables. A segmentation
+ * whose tasks cannot be planned is rejected (`segments_unplanned`, with the
+ * reason in `detail`). `held` are the author's locks the decision left out;
+ * they stay in lock.csv.
  */
 export function acceptedEncoding({
   pr,
@@ -363,18 +433,40 @@ export function acceptedEncoding({
   const nextLocks = [...accepted.locks, ...held];
   // An accepted measure or layout correction fixes which pages carry
   // measures: the piece's page tasks are rebuilt for those pages, so a page
-  // without music gets no task.
-  const replan =
-    task.locator === "omr-layout" || task.locator === "measure-zones"
-      ? replanPageTasks(
-          tasks,
-          accepted.state,
-          nextLocks,
-          pastHistory,
-          task.fragment,
-          measuredSurfaceIds(mei),
-        )
-      : null;
+  // without music gets no task. A piece without page tasks keeps its tasks.
+  // An accepted segmentation plans the tasks of the piece's segments.
+  let replan: { tasks: TaskRow[]; stateRows: StateRow[] } | null = null;
+  if (task.locator === "omr-layout" || task.locator === "measure-zones")
+    replan = replanPageTasks(
+      tasks,
+      accepted.state,
+      nextLocks,
+      pastHistory,
+      task.fragment,
+      measuredSurfaceIds(mei),
+    );
+  else if (task.locator === "segmentation") {
+    const plan = segmentTaskPlan({
+      task,
+      tasks,
+      state: accepted.state,
+      locks: nextLocks,
+      history: pastHistory,
+      mei,
+    });
+    if (!plan.ok)
+      return {
+        ok: false,
+        reason: "segments_unplanned",
+        detail: plan.detail,
+        history: {
+          ...accepted.history,
+          outcome: "rejected",
+          detail: "segments_unplanned",
+        },
+      };
+    replan = plan;
+  }
   const newState = replan
     ? { ...accepted.state, rows: replan.stateRows }
     : accepted.state;

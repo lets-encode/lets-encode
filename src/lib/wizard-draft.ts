@@ -15,7 +15,7 @@
 // committed the campaign, the record is removed. So every record here describes
 // something that can be continued.
 
-import type { Preparation } from "./campaign-init.ts";
+import type { Division, Preparation } from "./campaign-init.ts";
 import type { EncodingSource } from "./prepare-images.ts";
 import type { SourceMetadata } from "./source-metadata.ts";
 import type { Piece } from "./pieces.ts";
@@ -44,6 +44,8 @@ export interface DraftEntries {
   reviews?: number;
   /** The encoder may review their own work; absent in drafts stored before. */
   selfReview?: boolean;
+  /** How the encoding is divided into tasks; absent in drafts stored before. */
+  division?: Division;
   iiifManifestUrl: string;
   copyrightAccepted: boolean;
   /** Paths of the prepared page images, in page order; the bytes are in IndexedDB. */

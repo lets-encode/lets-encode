@@ -11,22 +11,28 @@
 //   B. + measures      — one <measure n="label" facs="#zone"> (holding an
 //      <mRest/>) per zone.
 //   C. + breaks        — a <pb/> before each page's first measure, an <sb/>
-//      before each other measure flagged as a system start, and one <mdiv> per
-//      movement/section/piece (a zone's mdiv flag starts a new one). A page
-//      break implies a system break, so a page's first measure emits only the
-//      <pb/>. A <pb/> @n is its page number; an <sb/> @n counts system breaks in
-//      document order. Written by the measure-correction pre-task's submission.
+//      before each other measure flagged as a system start, one <mdiv> per
+//      movement and, in a movement divided into sections, one <section> per
+//      section (a zone's `division` starts either). A page break implies a
+//      system break, so a page's first measure emits only the <pb/>. A <pb/>
+//      @n is its page number; an <sb/> @n counts system breaks in document
+//      order. Written by the measure-correction pre-task's submission.
 // parseFacsimileMei reads any stage back into the model; the <meiHead> block
 // is carried verbatim across rebuilds, and the <scoreDef> — staves, clefs, key
 // signature, meter and instrument labels, written by the score-setup task and
 // defaulting to DEFAULT_SCORE_DEF — is parsed and re-emitted alongside it.
+// Each <mdiv> opens with the score definition of its movement, and a change
+// of key or meter inside a movement is a <scoreDef xml:id="scoredef-change-N">
+// before its measure (FacsimileModel.movementDefs and defChanges).
 
 import { addXmlIds } from "./mei-ids.ts";
 import { MEI_SCHEMA_URL } from "./mei-schema.ts";
 import {
   elementsNamed,
   firstElementNamed,
+  type ElementAt,
   startTags,
+  tagsIn,
   xmlEscape,
   tagAttribute,
   xmlUnescape,
@@ -71,11 +77,29 @@ export interface ZoneModel {
   /** Whether the measure starts a new system (emitted as <sb/> at stage C, unless pb already implies it). */
   sb: boolean;
   /**
-   * Whether the measure starts a new movement/section/piece — it opens a new
-   * <mdiv> at stage C. The score's first measure always opens the first
-   * <mdiv>; its flag is ignored.
+   * The division the measure starts: "mdiv" opens a new movement (<mdiv>),
+   * "section" a new section (<section>) within the movement at stage C. The
+   * score's first measure always opens the first movement; its division is
+   * ignored. Absent means none.
    */
-  mdiv: boolean;
+  division?: Division;
+  /** The name of the movement the measure starts (<mdiv> @label). Absent or '' is none. */
+  mdivName?: string;
+  /**
+   * The name of the section the measure starts (<section> @label); on a
+   * movement start, that of the movement's first section, written only when
+   * the movement is divided into sections. Absent or '' is none.
+   */
+  sectionName?: string;
+  /**
+   * The score definition (key, meter or staves) changes at the measure: a
+   * <scoreDef xml:id="scoredef-change-N"> before it at stage C, holding the
+   * values of FacsimileModel.defChanges, empty without; with a key, it holds
+   * a <staffDef n keysig> in a <staffGrp> for each staff of the movement
+   * written in another key (staffKeysig). A movement start
+   * implies it and does not carry it. Absent means false.
+   */
+  defChange?: boolean;
   /**
    * Whether the measure is a pickup (an incomplete measure that is not
    * counted), emitted as @metcon="false" on its <measure> at stage C.
@@ -101,6 +125,9 @@ export interface ZoneModel {
   /** The navigation signs the measure carries (MEASURE_SIGNS order). */
   signs?: MeasureSign[];
 }
+
+/** The level of a division: a movement (<mdiv>) or a section (<section>). */
+export type Division = "mdiv" | "section";
 
 /**
  * A navigation sign on a measure: segno, coda, D.C., D.S. and Fine are a
@@ -135,15 +162,21 @@ export const SIGN_TEXT: Record<MeasureSign, string> = {
 const SIGN_AT_START = new Set<MeasureSign>(["segno", "coda"]);
 
 /** The beats of a measure in `scoreDef`'s meter. */
-function meterBeats(scoreDef: ScoreDefModel): number {
+function meterBeats(
+  scoreDef: Pick<ScoreDefModel, "meterCount" | "meterSym">,
+): number {
   if (scoreDef.meterSym === "common") return 4;
   if (scoreDef.meterSym === "cut") return 2;
   return Math.max(1, Number(scoreDef.meterCount) || 4);
 }
 
+/** The xml:ids signsXml gives the signs it writes. */
+export const BUILT_SIGN_ID = /^(?:repeatMark|dir)-\d+-\d+$/;
+
 /**
  * A measure's signs as control events on its first staff, above it: @tstamp
- * 0 is the left barline, the meter's beats + 1 the right barline.
+ * 0 is the left barline, the meter's beats + 1 the right barline. Each has
+ * an xml:id of the form BUILT_SIGN_ID matches.
  */
 function signsXml(
   signs: MeasureSign[] | undefined,
@@ -300,6 +333,22 @@ export interface ScoreDefModel {
   meterSym: string;
 }
 
+/**
+ * A change of key signature or meter inside a movement, with the value
+ * conventions of ScoreDefModel; an absent field does not change. The key
+ * '0' is written, as it cancels the key before it.
+ */
+export interface DefChangeModel {
+  keysig?: string;
+  meterCount?: string;
+  meterUnit?: string;
+  /** 'common' or 'cut'; when set, meterCount and meterUnit are not written. */
+  meterSym?: string;
+}
+
+/** The xml:id prefix of the `<scoreDef>` that marks a change (ZoneModel.defChange). */
+export const DEF_CHANGE_PREFIX = "scoredef-change-";
+
 /** The score definition a piece carries until its setup task replaces it. */
 export const DEFAULT_SCORE_DEF: ScoreDefModel = {
   staves: [
@@ -333,6 +382,20 @@ export interface FacsimileModel {
   headXml: string;
   /** The score definition; absent falls back to DEFAULT_SCORE_DEF. */
   scoreDef?: ScoreDefModel;
+  /**
+   * The score definitions of the movements after the first, keyed by the
+   * ordinal of the movement's first measure (0-based, over the zones of all
+   * pages in order). A movement without one has a copy of the definition of
+   * the movement before it. An entry at a measure that starts no movement is
+   * not written.
+   */
+  movementDefs?: Record<number, ScoreDefModel>;
+  /**
+   * The values of the changes of key and meter, keyed like movementDefs by
+   * the ordinal of a measure with `defChange` that starts no movement. An
+   * entry at another measure is not written.
+   */
+  defChanges?: Record<number, DefChangeModel>;
   pages: PageModel[];
 }
 
@@ -382,8 +445,8 @@ export function nextLabel(prevLabel: string | undefined): string {
 }
 
 /**
- * The labels of a score's measures in reading order. A section start counts
- * from 1, or is 0 when it is a pickup. A pickup inside a section completes
+ * The labels of a score's measures in reading order. A movement start counts
+ * from 1, or is 0 when it is a pickup. A pickup inside a movement completes
  * the measure before it: the two are numbered as halves (12a, 12b), the
  * first only while its label is automatic. Other measures count on from the
  * previous label (nextLabel). A measure with an `override` takes that label.
@@ -392,14 +455,14 @@ export function measureLabels(
   measures: {
     override: string | null;
     pickup: boolean;
-    sectionStart: boolean;
+    movementStart: boolean;
   }[],
 ): string[] {
   const labels: string[] = [];
   measures.forEach((m, i) => {
     const prev = labels[i - 1];
     let auto: string;
-    if (m.sectionStart || i === 0) auto = m.pickup ? "0" : "1";
+    if (m.movementStart || i === 0) auto = m.pickup ? "0" : "1";
     else if (m.pickup) {
       const base = parseInt(prev, 10) || 0;
       const before = measures[i - 1];
@@ -410,6 +473,24 @@ export function measureLabels(
     labels.push(m.override ?? auto);
   });
   return labels;
+}
+
+/**
+ * The overrides behind `labels`, the labels of `measures`: a label that
+ * differs from the one measureLabels gives its measure, with the overrides
+ * before it and the measure after it (a pickup changes the label of the
+ * measure before it), is an override; null where the label is automatic.
+ */
+export function labelOverrides(
+  measures: { pickup: boolean; movementStart: boolean }[],
+  labels: string[],
+): (string | null)[] {
+  const read = measures.map((m) => ({ ...m, override: null as string | null }));
+  read.forEach((m, i) => {
+    if (labels[i] !== measureLabels(read.slice(0, i + 2))[i])
+      m.override = labels[i];
+  });
+  return read.map((m) => m.override);
 }
 
 /**
@@ -439,7 +520,6 @@ export function initialFacsimileModel(pages: FacsimilePage[]): FacsimileModel {
               label,
               pb: firstOfPage,
               sb: i === 0 && !firstOfPage,
-              mdiv: false,
             };
             firstOfPage = false;
             return zone;
@@ -458,16 +538,21 @@ export function initialFacsimileModel(pages: FacsimilePage[]): FacsimileModel {
 // inside the outer one, with bar.thru where the barlines run through and an
 // <instrDef> where a brace's staves are one instrument.
 // `optimize` marks a score whose systems leave out staves (@optimize): a
-// renderer hides a staff that holds only rests. `withIds` writes the staves'
-// and groups' model ids as xml:id; a document has each id once, so only one
-// copy of the score definition carries them.
+// renderer hides a staff that holds only rests. `ids` holds the ids written
+// so far: the staves' and groups' model ids not in it are written as xml:id
+// and added to it, as a document has each id once; null writes none.
+// `ownId` is the <scoreDef>'s own xml:id; absent writes none.
 function buildScoreDefXml(
   scoreDef: ScoreDefModel,
   optimize = false,
-  withIds = false,
+  ids: Set<string> | null = null,
+  ownId?: string,
 ): string {
-  const idOf = (id: string | undefined) =>
-    withIds && id ? ` xml:id="${xmlEscape(id)}"` : "";
+  const idOf = (id: string | undefined) => {
+    if (!ids || !id || ids.has(id)) return "";
+    ids.add(id);
+    return ` xml:id="${xmlEscape(id)}"`;
+  };
   const keysig =
     scoreDef.keysig === "0" ? "" : ` keysig="${xmlEscape(scoreDef.keysig)}"`;
   const meter = scoreDef.meterSym
@@ -562,7 +647,7 @@ function buildScoreDefXml(
   };
   emit(1, count, "                     ");
   return (
-    `               <scoreDef${keysig}${optimize ? ' optimize="true"' : ""}>\n` +
+    `               <scoreDef${ownId ? ` xml:id="${xmlEscape(ownId)}"` : ""}${keysig}${optimize ? ' optimize="true"' : ""}>\n` +
     `                  <staffGrp>\n` +
     rows.join("\n") +
     `\n                  </staffGrp>\n` +
@@ -628,12 +713,9 @@ export function buildFacsimileMei(
 ): string {
   const withBreaks = Boolean(opts.withBreaks);
   const withMeasures = withBreaks;
-  const body = seedStaves(
-    (model.scoreDef ?? DEFAULT_SCORE_DEF).staves.length,
-    opts.emptyMeasures,
-  );
   const scoreDef = model.scoreDef ?? DEFAULT_SCORE_DEF;
-  // Some system shows fewer staff boxes than the definition has staves.
+  // Some system shows fewer staff boxes than the opening definition has
+  // staves.
   const omits = model.pages.some(
     (page) =>
       page.staves?.length &&
@@ -642,19 +724,40 @@ export function buildFacsimileMei(
       ),
   );
   const surfaces: string[] = [];
-  // Section content grouped per movement: mdivParts[k] holds <mdiv> k+1's lines.
-  const mdivParts: string[][] = [[]];
+  // The movements with their sections, each section with its name and lines,
+  // each movement with its score definition, whether that is its own (not a
+  // copy of the one before) and its seed measure body.
+  type SectionPart = { name: string; lines: string[] };
+  type Movement = {
+    name: string;
+    sections: SectionPart[];
+    def: ScoreDefModel;
+    own: boolean;
+    body: string;
+  };
+  const movement = (def: ScoreDefModel, own: boolean): Movement => ({
+    name: "",
+    sections: [{ name: "", lines: [] }],
+    def,
+    own,
+    body: seedStaves(def.staves.length, opts.emptyMeasures),
+  });
+  const movements: Movement[] = [movement(scoreDef, true)];
+  const current = () => movements[movements.length - 1].sections.at(-1)!;
   let measureNo = 0;
+  let defChangeNo = 0;
   // System breaks are numbered in document order; a page break's @n records its
   // page number (the surface ordinal), per the MEI guidelines for <pb>.
   let sbNo = 0;
-  const beats = meterBeats(scoreDef);
+  // The meter in force at the measure being written.
+  let meter: Pick<ScoreDefModel, "meterCount" | "meterUnit" | "meterSym"> =
+    scoreDef;
   // The ending the measures being written belong to, and the endings so far.
   let openEnding: string | null = null;
   let endingNo = 0;
   const closeEnding = () => {
     if (openEnding === null) return;
-    mdivParts[mdivParts.length - 1].push(`               </ending>`);
+    current().lines.push(`               </ending>`);
     openEnding = null;
   };
 
@@ -676,13 +779,36 @@ export function buildFacsimileMei(
           `lrx="${Math.round(m.lrx)}" lry="${Math.round(m.lry)}"/>`,
       );
       if (!withMeasures) return;
+      // The measure's division; the first movement is implicit.
+      const division = measureNo > 1 ? zone.division : "mdiv";
       // An ending closes before another ending, a measure of none, or a new
-      // movement; a break at the boundary stands outside both endings.
+      // movement or section; a break at the boundary stands outside both
+      // endings.
       const ending = zone.ending || null;
-      if (ending !== openEnding || (zone.mdiv && measureNo > 1)) closeEnding();
-      // A flagged measure opens the next movement (the first one is implicit).
-      if (zone.mdiv && measureNo > 1) mdivParts.push([]);
-      const parts = mdivParts[mdivParts.length - 1];
+      if (ending !== openEnding || (division && measureNo > 1)) closeEnding();
+      if (division === "mdiv") {
+        // The first movement exists from the start: it also holds the page
+        // breaks of pages without measure zones before the first measure.
+        if (measureNo > 1) {
+          // A definition that equals the one before but for its ids is a copy.
+          const before = movements[movements.length - 1].def;
+          const own = model.movementDefs?.[measureNo - 1];
+          movements.push(
+            own && sameScoreDef(own, before)
+              ? movement(before, false)
+              : movement(own ?? before, !!own),
+          );
+        }
+        movements[movements.length - 1].name = zone.mdivName ?? "";
+        meter = movements[movements.length - 1].def;
+        current().name = zone.sectionName ?? "";
+      } else if (division === "section") {
+        movements[movements.length - 1].sections.push({
+          name: zone.sectionName ?? "",
+          lines: [],
+        });
+      }
+      const parts = current().lines;
       // A page break ties the flow to the page surface and, per the MEI
       // guidelines, implies a system break — so a measure that starts a page
       // emits only the <pb/>, never a redundant <sb/>. A page break's @n is
@@ -696,6 +822,36 @@ export function buildFacsimileMei(
           `               <sb xml:id="sb-${p}-${zi + 1}" n="${++sbNo}"/>`,
         );
       }
+      if (zone.defChange && division !== "mdiv") {
+        const change = model.defChanges?.[measureNo - 1] ?? {};
+        const open = `               <scoreDef xml:id="${DEF_CHANGE_PREFIX}${++defChangeNo}"${defChangeAttributes(change)}`;
+        // A staff written in another key than the score's (a transposing
+        // instrument, a staff with a key of its own) restates its key at a
+        // change of key; a renderer otherwise draws the score's key on it.
+        const keys = change.keysig
+          ? movements[movements.length - 1].def.staves.flatMap((staff, i) => {
+              const key = staffKeysig(change.keysig!, staff);
+              return key === change.keysig
+                ? []
+                : [
+                    `                     <staffDef n="${i + 1}" keysig="${xmlEscape(key)}"/>`,
+                  ];
+            })
+          : [];
+        parts.push(
+          keys.length
+            ? `${open}>\n                  <staffGrp>\n${keys.join("\n")}\n                  </staffGrp>\n               </scoreDef>`
+            : `${open}/>`,
+        );
+        if (change.meterSym)
+          meter = { meterCount: "", meterUnit: "", meterSym: change.meterSym };
+        else if (change.meterCount || change.meterUnit)
+          meter = {
+            meterCount: change.meterCount ?? meter.meterCount,
+            meterUnit: change.meterUnit ?? meter.meterUnit,
+            meterSym: "",
+          };
+      }
       if (ending !== null && openEnding === null) {
         parts.push(
           `               <ending xml:id="ending-${++endingNo}" n="${xmlEscape(ending)}" label="${xmlEscape(ending)}.">`,
@@ -704,8 +860,8 @@ export function buildFacsimileMei(
       }
       parts.push(
         `               <measure xml:id="measure-${measureNo}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}">\n` +
-          body +
-          signsXml(zone.signs, measureNo, beats) +
+          movements[movements.length - 1].body +
+          signsXml(zone.signs, measureNo, meterBeats(meter)) +
           `               </measure>`,
       );
     });
@@ -713,11 +869,10 @@ export function buildFacsimileMei(
     // from transcription later) still opens with its page break, so the
     // page's span exists for the per-page tasks.
     if (withMeasures && !page.zones.length) {
-      mdivParts[mdivParts.length - 1].push(
+      current().lines.push(
         `               <pb xml:id="pb-${p}" n="${p}" facs="#${surfaceId}"/>`,
       );
     }
-
     if (pi === model.pages.length - 1) closeEnding();
     surfaces.push(
       `         <surface xml:id="${surfaceId}" n="${p}" ulx="0" uly="0" ` +
@@ -729,17 +884,31 @@ export function buildFacsimileMei(
     );
   });
 
-  const mdivs = mdivParts.map(
-    (parts, i) =>
-      `         <mdiv xml:id="mdiv-${i + 1}" n="${i + 1}">\n` +
+  // A movement without sections holds one <section> without a label; in a
+  // movement with sections every measure lies in one of them.
+  const label = (name: string) => (name ? ` label="${xmlEscape(name)}"` : "");
+  // The staff and group ids written so far: a movement's own definition
+  // carries those of its ids not written before it, a copy none.
+  const ids = new Set<string>();
+  const mdivs = movements.map(({ name, sections, def, own }, i) => {
+    const sectionsXml = sections.map(
+      (section, j) =>
+        (sections.length === 1
+          ? `               <section>\n`
+          : `               <section xml:id="section-${i + 1}-${j + 1}" n="${j + 1}"${label(section.name)}>\n`) +
+        (section.lines.length ? section.lines.join("\n") + "\n" : "") +
+        `               </section>\n`,
+    );
+    return (
+      `         <mdiv xml:id="mdiv-${i + 1}" n="${i + 1}"${label(name)}>\n` +
       `            <score>\n` +
-      buildScoreDefXml(scoreDef, omits, i === 0) +
-      `\n               <section>\n` +
-      (parts.length ? parts.join("\n") + "\n" : "") +
-      `               </section>\n` +
+      buildScoreDefXml(def, omits, own ? ids : null, `scoreDef-${i + 1}`) +
+      `\n` +
+      sectionsXml.join("") +
       `            </score>\n` +
-      `         </mdiv>`,
-  );
+      `         </mdiv>`
+    );
+  });
 
   return addXmlIds(
     MEI_OPENING +
@@ -753,6 +922,19 @@ export function buildFacsimileMei(
       `\n      </body>\n` +
       `   </music>\n` +
       `</mei>`,
+  );
+}
+
+/** The key and meter attributes of a change's `<scoreDef>`, each with a space before it. */
+function defChangeAttributes(change: DefChangeModel): string {
+  const attribute = (name: string, value: string | undefined) =>
+    value ? ` ${name}="${xmlEscape(value)}"` : "";
+  return (
+    attribute("keysig", change.keysig) +
+    (change.meterSym
+      ? attribute("meter.sym", change.meterSym)
+      : attribute("meter.count", change.meterCount) +
+        attribute("meter.unit", change.meterUnit))
   );
 }
 
@@ -790,7 +972,7 @@ export function buildBlankScoreMei(
       `      <body>\n` +
       `         <mdiv xml:id="mdiv-1" n="1">\n` +
       `            <score>\n` +
-      buildScoreDefXml(scoreDef, false, true) +
+      buildScoreDefXml(scoreDef, false, new Set()) +
       `\n               <section>\n` +
       parts.join("\n") +
       `\n               </section>\n` +
@@ -802,21 +984,34 @@ export function buildBlankScoreMei(
   );
 }
 
+// The start tag of an empty `<scoreDef>` with no attribute but its xml:id.
+const EMPTY_SCORE_DEF = /^<scoreDef(?:\s+xml:id="[^"]*")?\s*\/?>$/;
+/**
+ * Whether a `<scoreDef>` element marks a change: its xml:id has
+ * DEF_CHANGE_PREFIX, or it is empty with no attribute but its xml:id.
+ */
+const isChangeMarker = (el: ElementAt): boolean =>
+  (tagAttribute(el.tag, "xml:id") ?? "").startsWith(DEF_CHANGE_PREFIX) ||
+  (el.inner.trim() === "" && EMPTY_SCORE_DEF.test(el.tag));
+
 /**
  * Swap every `<scoreDef>` block of an MEI document for one built from the
- * model, leaving the measures as they are, and keeping the document's
- * @optimize. The first block carries the model's ids. Used for a piece whose
- * measures hold notation a rebuild would discard.
+ * model, leaving the measures and the empty blocks that mark a change of the
+ * score definition as they are, and keeping the document's @optimize. The
+ * first block carries the model's ids. Used for a piece whose measures hold
+ * notation a rebuild would discard.
  */
 export function replaceScoreDef(mei: string, scoreDef: ScoreDefModel): string {
-  const scoreDefs = [...elementsNamed(mei, "scoreDef", true)];
+  const scoreDefs = [...elementsNamed(mei, "scoreDef", true)].filter(
+    (el) => !isChangeMarker(el),
+  );
   const optimize = scoreDefs.some((el) => /\boptimize="true"/.test(el.tag));
   let out = "";
   let last = 0;
   for (const [i, el] of scoreDefs.entries()) {
     out +=
       mei.slice(last, el.start) +
-      buildScoreDefXml(scoreDef, optimize, i === 0).trim();
+      buildScoreDefXml(scoreDef, optimize, i === 0 ? new Set() : null).trim();
     last = el.end;
   }
   return out + mei.slice(last);
@@ -840,17 +1035,24 @@ export const withoutIds = (def: ScoreDefModel): ScoreDefModel => ({
   groups: def.groups.map(({ id: _, ...group }) => group),
 });
 
+/** Whether two score definitions are written the same but for their ids. */
+const sameScoreDef = (a: ScoreDefModel, b: ScoreDefModel): boolean =>
+  buildScoreDefXml(a) === buildScoreDefXml(b);
+
 /**
  * `mei` with its opening score definition (its first `<scoreDef>`) and every
  * later block that repeats it (a movement's copy) built from the model; the
- * other blocks (a key or meter change) stay as they are, and so does the
- * document's @optimize. The opening block carries the model's ids.
+ * other blocks (a key or meter change, the empty block that marks one) stay
+ * as they are, and so does the document's @optimize. The opening block
+ * carries the model's ids.
  */
 export function replaceOpeningScoreDef(
   mei: string,
   scoreDef: ScoreDefModel,
 ): string {
-  const blocks = [...elementsNamed(mei, "scoreDef", true)];
+  const blocks = [...elementsNamed(mei, "scoreDef", true)].filter(
+    (el) => !isChangeMarker(el),
+  );
   if (!blocks.length) return mei;
   const plain = (el: (typeof blocks)[number]) =>
     JSON.stringify(withoutIds(parseScoreDef(mei.slice(el.start, el.end))));
@@ -862,7 +1064,7 @@ export function replaceOpeningScoreDef(
     if (i > 0 && plain(el) !== opening) continue;
     out +=
       mei.slice(last, el.start) +
-      buildScoreDefXml(scoreDef, optimize, i === 0).trim();
+      buildScoreDefXml(scoreDef, optimize, i === 0 ? new Set() : null).trim();
     last = el.end;
   }
   return out + mei.slice(last);
@@ -1105,14 +1307,26 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   while (headStart > 0 && /[ \t]/.test(text[headStart - 1])) headStart--;
   const headXml = text.slice(headStart, headAt.end);
 
-  // Which zones the body marks as system/page starts and as movement starts,
-  // and which measures it marks as pickups (stage C), keyed by zone id via
-  // each measure's facs link. A second or later <mdiv> flags its first
-  // measure; the first <mdiv> is implicit.
+  // Which zones the body marks as system/page starts and as movement or
+  // section starts, and which measures it marks as pickups (stage C), keyed
+  // by zone id via each measure's facs link. A second or later <mdiv> flags
+  // its first measure; the first <mdiv> is implicit. A second or later
+  // <section> directly in an <mdiv>'s score flags its first measure; an
+  // <mdiv> with one such <section> has none. The score definitions that
+  // start at a measure come from scoreDefinitions.
   const body = firstElementNamed(text, "body")?.inner ?? "";
   const pbZones = new Set<string>();
   const sbZones = new Set<string>();
-  const mdivZones = new Set<string>();
+  const divisionOf = new Map<string, Division>();
+  const mdivNameOf = new Map<string, string>();
+  const sectionNameOf = new Map<string, string>();
+  const movementDefOf = new Map<string, ScoreDefModel>();
+  const defChangeOf = new Map<string, DefChangeModel>();
+  for (const start of scoreDefinitions(text)) {
+    if (!start.zone) continue;
+    if (start.kind === "change") defChangeOf.set(start.zone, start.change);
+    else if (start.measure > 0) movementDefOf.set(start.zone, start.scoreDef);
+  }
   const pickupZones = new Set<string>();
   const rptStartZones = new Set<string>();
   const rptEndZones = new Set<string>();
@@ -1128,14 +1342,22 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   let pendingSb = false;
   let pendingMdiv = false;
   let seenMdiv = false;
+  let pendingSection = false;
+  let pendingMdivName = "";
+  let pendingSectionName = "";
+  // The depth of <section> elements, and the sections opened directly in the
+  // current <mdiv>'s score.
+  let sectionDepth = 0;
+  let sectionsInMdiv = 0;
   // The body's tokens, as the pattern
-  // /<(mdiv|pb|sb|measure|ending)\b[^>]*>|<\/ending>|<repeatMark\b[^>]*>|<dir\b[^>]*>[^<]*<\/dir>/g
+  // /<(mdiv|section|pb|sb|measure|ending)\b[^>]*>|<\/(ending|section)>|<repeatMark\b[^>]*>|<dir\b[^>]*>[^<]*<\/dir>/g
   // matches them, found in linear time: a start tag ends at the next ">", and
   // a <dir> is a token, with its text, when only text stands before </dir>.
   const tokens: string[] = [];
-  const opener = /<(?:mdiv|pb|sb|measure|ending|repeatMark|dir)\b|<\/ending>/g;
+  const opener =
+    /<(?:mdiv|section|pb|sb|measure|ending|repeatMark|dir)\b|<\/(?:ending|section)>/g;
   for (let m = opener.exec(body); m; m = opener.exec(body)) {
-    if (m[0] === "</ending>") {
+    if (m[0] === "</ending>" || m[0] === "</section>") {
       tokens.push(m[0]);
       continue;
     }
@@ -1171,6 +1393,17 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
     } else if (token.startsWith("<mdiv")) {
       if (seenMdiv) pendingMdiv = true;
       seenMdiv = true;
+      pendingSection = false;
+      pendingMdivName = tagAttribute(token, "label") ?? "";
+      pendingSectionName = "";
+      sectionsInMdiv = 0;
+    } else if (token === "</section>") {
+      sectionDepth = Math.max(0, sectionDepth - 1);
+    } else if (token.startsWith("<section")) {
+      if (token.endsWith("/>")) continue;
+      if (sectionDepth++ > 0) continue;
+      if (++sectionsInMdiv > 1) pendingSection = true;
+      pendingSectionName = tagAttribute(token, "label") ?? "";
     } else if (token.startsWith("<pb")) {
       pendingPb = true;
       hasBreaks = true;
@@ -1180,9 +1413,13 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       hasMeasures = true;
       const facs = tagAttribute(token, "facs");
       if (facs?.startsWith("#")) {
-        if (pendingPb) pbZones.add(facs.slice(1));
-        if (pendingSb) sbZones.add(facs.slice(1));
-        if (pendingMdiv) mdivZones.add(facs.slice(1));
+        const id = facs.slice(1);
+        if (pendingPb) pbZones.add(id);
+        if (pendingSb) sbZones.add(id);
+        if (pendingMdiv) divisionOf.set(id, "mdiv");
+        else if (pendingSection) divisionOf.set(id, "section");
+        if (pendingMdivName) mdivNameOf.set(id, pendingMdivName);
+        if (pendingSectionName) sectionNameOf.set(id, pendingSectionName);
         if (tagAttribute(token, "metcon") === "false")
           pickupZones.add(facs.slice(1));
         if (tagAttribute(token, "left") === "rptstart")
@@ -1199,11 +1436,20 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       pendingPb = false;
       pendingSb = false;
       pendingMdiv = false;
+      pendingSection = false;
+      pendingMdivName = "";
+      pendingSectionName = "";
     }
   }
 
   const pages: PageModel[] = [];
   let label: string | undefined;
+  const scoreDef = parseScoreDef(text);
+  const movementDefs: Record<number, ScoreDefModel> = {};
+  const defChanges: Record<number, DefChangeModel> = {};
+  // The definition of the movement being read and the ordinal of the zone.
+  let inForce = scoreDef;
+  let ordinal = -1;
   // A self-closing <surface/> is a complete (zone-less, graphic-less) element,
   // so the first alternative keeps it from swallowing text up to the next
   // </surface>.
@@ -1223,12 +1469,27 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       };
       label = tagAttribute(tag, "n") ?? nextLabel(label);
       const id = tagAttribute(tag, "xml:id") ?? "";
+      ordinal++;
+      // A movement's definition is its own where it differs from the one
+      // before but for its ids.
+      const own = divisionOf.get(id) === "mdiv" && movementDefOf.get(id);
+      if (own && !sameScoreDef(own, inForce)) {
+        movementDefs[ordinal] = own;
+        inForce = own;
+      }
+      const change = defChangeOf.get(id);
+      if (change && Object.keys(change).length) defChanges[ordinal] = change;
       zones.push({
         box,
         label,
         pb: pbZones.has(id),
         sb: sbZones.has(id),
-        mdiv: mdivZones.has(id),
+        ...(divisionOf.has(id) ? { division: divisionOf.get(id) } : {}),
+        ...(mdivNameOf.has(id) ? { mdivName: mdivNameOf.get(id) } : {}),
+        ...(sectionNameOf.has(id)
+          ? { sectionName: sectionNameOf.get(id) }
+          : {}),
+        ...(defChangeOf.has(id) ? { defChange: true } : {}),
         pickup: pickupZones.has(id),
         ...(rptStartZones.has(id) ? { rptStart: true } : {}),
         ...(rptEndZones.has(id) ? { rptEnd: true } : {}),
@@ -1264,11 +1525,105 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
 
   return {
     headXml,
-    scoreDef: parseScoreDef(text),
+    scoreDef,
+    ...(Object.keys(movementDefs).length ? { movementDefs } : {}),
+    ...(Object.keys(defChanges).length ? { defChanges } : {}),
     pages,
     hasMeasures,
     hasBreaks,
   };
+}
+
+/** A score definition that starts at a measure (scoreDefinitions). */
+export type ScoreDefinitionStart = {
+  /** The `<scoreDef>`'s xml:id; "" without one. */
+  id: string;
+  /** The ordinal of the measure it starts at, over the body's measures in document order. */
+  measure: number;
+  /** That measure's xml:id; "" without one. */
+  measureId: string;
+  /** The xml:id of the zone that measure's `@facs` names; "" without one. */
+  zone: string;
+} & (
+  | { kind: "movement"; scoreDef: ScoreDefModel }
+  | { kind: "change"; change: DefChangeModel }
+);
+
+/**
+ * The score definitions that start in `mei`, in document order: per
+ * `<mdiv>`, the first `<scoreDef>` in it before its first measure whose
+ * xml:id lacks DEF_CHANGE_PREFIX (kind "movement", read by parseScoreDef),
+ * and each `<scoreDef>` whose xml:id has DEF_CHANGE_PREFIX before a measure
+ * that starts no movement (kind "change", its key and meter attributes). A
+ * definition is listed at the measure after it; one with no measure after
+ * it in its `<mdiv>` is not listed, nor is any other `<scoreDef>`. The
+ * content of `<parts>` is not read.
+ */
+export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
+  const body = firstElementNamed(mei, "body");
+  if (!body) return [];
+  const text = mei.slice(0, body.end);
+  const elementAt = new Map(
+    [...elementsNamed(text, "scoreDef", true)].map((el) => [el.start, el]),
+  );
+  const starts: ScoreDefinitionStart[] = [];
+  let opening: { id: string; scoreDef: ScoreDefModel } | null = null;
+  let change: { id: string; change: DefChangeModel } | null = null;
+  // Whether the current <mdiv> holds a measure, and an opening, so far.
+  let measured = false;
+  let opened = false;
+  let ordinal = 0;
+  let parts = 0;
+  for (const tag of tagsIn(text, body.start)) {
+    if (tag.name === "parts") {
+      if (tag.kind === "start") parts++;
+      else if (tag.kind === "end" && parts > 0) parts--;
+      continue;
+    }
+    if (parts > 0 || tag.kind === "end") continue;
+    const attribute = (name: string) => {
+      const value = tag.attributes?.get(name);
+      return value === undefined ? undefined : xmlUnescape(value);
+    };
+    if (tag.name === "mdiv") {
+      measured = opened = false;
+      opening = change = null;
+    } else if (tag.name === "scoreDef") {
+      const id = attribute("xml:id") ?? "";
+      if (id.startsWith(DEF_CHANGE_PREFIX)) {
+        const values: DefChangeModel = {};
+        for (const [field, name] of [
+          ["keysig", "keysig"],
+          ["meterCount", "meter.count"],
+          ["meterUnit", "meter.unit"],
+          ["meterSym", "meter.sym"],
+        ] as const) {
+          const value = attribute(name);
+          if (value !== undefined) values[field] = value;
+        }
+        change = { id, change: values };
+      } else if (!measured && !opened) {
+        const el = elementAt.get(tag.start);
+        opening = {
+          id,
+          scoreDef: parseScoreDef(el ? text.slice(el.start, el.end) : ""),
+        };
+        opened = true;
+      }
+    } else if (tag.name === "measure") {
+      const at = {
+        measure: ordinal++,
+        measureId: attribute("xml:id") ?? "",
+        zone: (attribute("facs") ?? "").replace(/^#/, ""),
+      };
+      if (opening) starts.push({ kind: "movement", ...opening, ...at });
+      else if (change && measured)
+        starts.push({ kind: "change", ...change, ...at });
+      measured = true;
+      opening = change = null;
+    }
+  }
+  return starts;
 }
 
 /** A committed page image a surface can be relinked to. */

@@ -11,9 +11,8 @@
 import { tick } from "svelte";
 import type { SetupInput } from "./host.ts";
 import { fitRoom } from "../components/FacsimileFrame.svelte";
-import { buildBlankScoreMei } from "../mei-facsimile.ts";
+import { buildBlankScoreMei, type ScoreDefModel } from "../mei-facsimile.ts";
 import { getVerovio, loadSnippet, renderPage } from "../verovio-render.ts";
-import type { SetupModel } from "./setup-model.svelte.ts";
 import {
   staffMatch,
   type FirstMeasure,
@@ -39,7 +38,9 @@ const SHEET_PAD = { top: 9, x: 36, y: 16 };
 
 export interface SetupPreviewHost {
   data: () => SetupInput | null;
-  /** The source's first measure, where the piece has one. */
+  /** The definition to render; null while its values are invalid. */
+  definition: () => ScoreDefModel | null;
+  /** The source's measure, where the piece has one. */
   firstMeasure: () => FirstMeasure | null;
   /** The page a comment anchor shows whole; null while the first measure is shown. */
   anchorPage: () => number | null;
@@ -48,7 +49,6 @@ export interface SetupPreviewHost {
 }
 
 export class SetupPreview {
-  #model: SetupModel;
   #host: SetupPreviewHost;
   previewSvg = $state("");
   previewError = $state("");
@@ -130,8 +130,7 @@ export class SetupPreview {
     return { width: Math.floor(width), offset: Math.round(offset) };
   });
 
-  constructor(model: SetupModel, host: SetupPreviewHost) {
-    this.#model = model;
+  constructor(host: SetupPreviewHost) {
     this.#host = host;
   }
 
@@ -201,10 +200,10 @@ export class SetupPreview {
   /** Run inside an `$effect`: renders the values on screen while they are
       valid. */
   render() {
-    const model = this.#model.scoreDef;
+    const def = this.#host.definition();
     const data = this.#host.data();
-    if (!data || !this.#model.meterValid || !this.#model.groupsValid) return;
-    const mei = buildBlankScoreMei(data.model.headXml, 0, model);
+    if (!data || !def) return;
+    const mei = buildBlankScoreMei(data.model.headXml, 0, def);
     let dropped = false;
     getVerovio()
       .then((tk) => {

@@ -11,9 +11,10 @@
 //   - config.yaml            (configToYaml)
 //   - sources/<piece>/score.mei  (one per piece; built by mei-facsimile.ts)
 //   - tracking/task.csv      (buildTaskCsv: per piece, a measure-correction
-//                             or layout pre-task, a score-setup pre-task and
-//                             one encoding task per covered page; each with
-//                             a validation subtask)
+//                             or layout pre-task, then by page a score-setup
+//                             pre-task and one encoding task per covered
+//                             page, by segment a segmentation pre-task; each
+//                             with a validation subtask)
 //   - tracking/state.csv     (buildStateCsv: tasks encoding_required, subtasks pending)
 //   - tracking/lock.csv      (buildLockCsv: header only)
 //   - tracking/history.csv   (buildHistoryCsv: header only)
@@ -82,8 +83,17 @@ export type Preparation = (typeof PREPARATIONS)[number];
 export const usesOmr = (preparation?: string | null): boolean =>
   preparation === "omr-instruments";
 
-/** How a piece's encoding is divided into tasks. */
-export const DIVISIONS = ["page"] as const;
+/** Whether a piece can be divided by segment: prepared by measure detection,
+    without an uploaded encoding. */
+export const divisibleBySegment = (
+  piece: Pick<ConfigPiece, "preparation" | "encoding">,
+): boolean => !usesOmr(piece.preparation) && !piece.encoding;
+
+/**
+ * How a piece's encoding is divided into tasks: 'page', one encoding task per
+ * page; 'segment', one per larger segment, set in the segmentation pre-task.
+ */
+export const DIVISIONS = ["page", "segment"] as const;
 export type Division = (typeof DIVISIONS)[number];
 
 /** A schema-v3 campaign config object. */
@@ -120,7 +130,7 @@ export interface CampaignConfig {
   pieces: ConfigPiece[];
   fragmentation: {
     strategy: string;
-    /** 'page': one encoding task per page of a piece; 'none': one per piece. */
+    /** 'page': one encoding task per page of a piece; 'segment': one per larger segment. */
     division: Division;
   };
   validation: {
@@ -148,6 +158,7 @@ export interface CampaignFields {
   images: string[];
   rightsAcknowledged: string;
   pieces: ConfigPiece[];
+  division?: Division;
   required_validations?: number;
   pass_threshold?: number;
   allow_self_validation?: boolean;
@@ -206,6 +217,12 @@ export function assertSupported(config: CampaignConfig): void {
     throw new Error(
       `Unsupported division: ${config.fragmentation.division} (only ${DIVISIONS.map((d) => `'${d}'`).join(", ")} are implemented).`,
     );
+  if (config.fragmentation.division === "segment")
+    for (const piece of config.pieces)
+      if (!divisibleBySegment(piece))
+        throw new Error(
+          `Piece ${piece.id}: division by segment needs measure detection without an uploaded encoding.`,
+        );
   // Two pieces sharing a path would make a submission ambiguous: the
   // coordinator resolves a task by its fragment path alone.
   const paths = config.pieces.map((piece) => piece.path);
@@ -251,7 +268,7 @@ export function buildCampaignConfig(
     pieces: fields.pieces,
     fragmentation: {
       strategy: "by-piece",
-      division: DEFAULTS.division,
+      division: fields.division ?? DEFAULTS.division,
     },
     validation: {
       required_validations:
@@ -385,8 +402,11 @@ function surfacesFor(piece: ConfigPiece, surfaces?: PieceSurfaces): number[] {
   return [...covered].map((_, i) => i + 1);
 }
 
-/** What the task plan reads of a config. */
-export type PlanConfig = Pick<CampaignConfig, "pieces">;
+/** What the task plan reads of a config: its pieces and, optionally, its
+    division ('page' when absent). */
+export type PlanConfig = Pick<CampaignConfig, "pieces"> & {
+  fragmentation?: Pick<CampaignConfig["fragmentation"], "division">;
+};
 
 /** One planned task: the row pair the task and state tables each emit for it. */
 export interface PlannedTask {
@@ -427,6 +447,13 @@ export interface PlannedTask {
  * score definition before encoding. That first page task depends on the
  * layout pre-task and every later page task on the first page task.
  *
+ * In a campaign divided by segment (`fragmentation.division` 'segment') a
+ * piece gets its measure-correction pre-task and a segmentation pre-task
+ * (locator `segmentation`) that depends on it, and nothing else: the score
+ * definition, repeats and endings, and encoding tasks of its segments are
+ * planned when the segmentation is accepted (planSegmentTasks,
+ * campaign-plan.ts).
+ *
  * Task numbers and pre-task numbers each run continuously across pieces, so
  * every id is unique campaign-wide. Both tables are rendered from this one
  * plan so they cannot fall out of step.
@@ -438,10 +465,20 @@ export function planTasks(
   const planned: PlannedTask[] = [];
   let tasks = 0;
   let preTasks = 0;
+  const bySegment = config.fragmentation?.division === "segment";
   for (const piece of config.pieces) {
     const pre = preTaskId(++preTasks);
     const locator = usesOmr(piece.preparation) ? "omr-layout" : "measure-zones";
     planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
+    if (bySegment) {
+      planned.push({
+        id: preTaskId(++preTasks),
+        fragment: piece.path,
+        locator: "segmentation",
+        dependsOn: pre,
+      });
+      continue;
+    }
     let opening = pre;
     if (piece.encoding) {
       opening = preTaskId(++preTasks);

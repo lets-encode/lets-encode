@@ -1,7 +1,7 @@
 <!--
   The measure correction's task tools in the side panel: the layout steps
   of an OMR-prepared piece with their counts, or the measure and section
-  counts. While the instruments step is open to an editor, its two parts,
+  counts (the measures only in a campaign divided by segment). While the instruments step is open to an editor, its two parts,
   the first system and the other systems, follow it as substeps.
 -->
 <script lang="ts">
@@ -17,6 +17,7 @@
     instrumentCount,
     onstep,
     systems = null,
+    sections = true,
   }: {
     model: ZonePages;
     /** The task corrects an OMR layout, in steps. */
@@ -33,6 +34,8 @@
       block: string | null;
       onfix: (fixed: boolean) => void;
     } | null;
+    /** The measure correction sets movement starts. */
+    sections?: boolean;
   } = $props();
 
   const subs = $derived(naming && layoutStep === 4 ? systems : null);
@@ -41,6 +44,12 @@
   const grandstaffCount = $derived(model.grandstaffCount);
   const measureCount = $derived(model.measureCount);
   const movementCount = $derived(model.movementCount);
+  // "· 3 sections" after the measures; '' without sections.
+  const sectionCount = $derived(
+    sections
+      ? ` · ${movementCount} section${movementCount === 1 ? "" : "s"}`
+      : "",
+  );
 </script>
 
 <div class="wtools">
@@ -51,7 +60,7 @@
       aria-label="Steps"
       title={`The ${naming ? "four" : "three"} steps of the measure correction. Each step shows only its own boxes.`}
     >
-      {#each [{ step: 1, glyph: "staff", tone: "var(--ink-staff)", long: "Staff boxes", short: "Staves", count: `${staffCount}`, n: staffCount }, { step: 2, glyph: "grand", tone: "var(--ink-grand)", long: "Grand staves", short: "Grand", count: `${grandstaffCount}`, n: grandstaffCount }, { step: 3, glyph: "measure", tone: "var(--ink-measure)", long: "Measures", short: "Measures", count: `${measureCount} · ${movementCount} section${movementCount === 1 ? "" : "s"}`, n: measureCount }, ...(naming ? [{ step: 4, glyph: "names", tone: "var(--ink)", long: "Instruments", short: "Instr.", count: `${instrumentCount}`, n: instrumentCount }] : [])] as s (s.step)}
+      {#each [{ step: 1, glyph: "staff", tone: "var(--ink-staff)", long: "Staff boxes", short: "Staves", count: `${staffCount}`, n: staffCount }, { step: 2, glyph: "grand", tone: "var(--ink-grand)", long: "Grand staves", short: "Grand", count: `${grandstaffCount}`, n: grandstaffCount }, { step: 3, glyph: "measure", tone: "var(--ink-measure)", long: "Measures", short: "Measures", count: `${measureCount}${sectionCount}`, n: measureCount }, ...(naming ? [{ step: 4, glyph: "names", tone: "var(--ink)", long: "Instruments", short: "Instr.", count: `${instrumentCount}`, n: instrumentCount }] : [])] as s (s.step)}
         <button
           type="button"
           class="step"
@@ -98,8 +107,7 @@
     {/if}
   {:else}
     <span class="abcount"
-      >{measureCount} measure{measureCount === 1 ? "" : "s"} · {movementCount}
-      section{movementCount === 1 ? "" : "s"}</span
+      >{measureCount} measure{measureCount === 1 ? "" : "s"}{sectionCount}</span
     >
   {/if}
 </div>

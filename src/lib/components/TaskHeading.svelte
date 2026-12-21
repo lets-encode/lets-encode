@@ -11,7 +11,7 @@
     piece,
     task,
   }: {
-    /** What the task asks for ("Encode", "Score setup", …). */
+    /** What the task asks for ("Encode", "Score definition", …). */
     description: string;
     /** The part of the piece the task covers ("p. 3"); '' for the whole piece. */
     scope?: string;

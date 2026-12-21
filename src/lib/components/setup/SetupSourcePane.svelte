@@ -1,5 +1,6 @@
 <!--
-  The score setup's source side: the first measure's page, framed on the
+  The score setup's source side: the first measure's page (or that of the
+  measure a segment's score definition starts at), framed on the
   measure and the names in front of its system, the measure outlined, or a
   comment anchor's page whole until the fit button returns; then the divider
   that moves the boundary to the preview, each side keeping at least a fifth
@@ -23,6 +24,7 @@
     split = $bindable(),
     facsW = $bindable(),
     facsH = $bindable(),
+    measureName = "first measure",
   }: {
     /** The shown page's image. */
     url: string;
@@ -41,6 +43,8 @@
     /** The facsimile box's size, in CSS pixels. */
     facsW: number;
     facsH: number;
+    /** The framed measure, as the label names it. */
+    measureName?: string;
   } = $props();
 </script>
 
@@ -51,7 +55,7 @@
 >
   <span class="page-label"
     >{anchorPage === null
-      ? "Facsimile · first measure"
+      ? `Facsimile · ${measureName}`
       : `Page ${shownPage + 1} · Facsimile`}</span
   >
   <div class="facsbox" bind:clientWidth={facsW} bind:clientHeight={facsH}>
@@ -64,7 +68,9 @@
         : { ulx: 0, uly: 0, lrx: page.width, lry: page.height }}
       mark={shownPage === firstMeasure.page ? firstMeasure.box : undefined}
       label={`Page ${shownPage + 1} of the source`}
-      fitLabel="Show the first measure"
+      fitLabel={measureName === "first measure"
+        ? "Show the first measure"
+        : `Show ${measureName}`}
       away={anchorPage !== null}
       {onfit}
       {align}

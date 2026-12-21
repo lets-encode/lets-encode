@@ -8,7 +8,8 @@ import type { SetupInput, SetupServices } from "./host.ts";
 import { SetupModel } from "./setup-model.svelte.ts";
 import { SetupPreview } from "./setup-preview.svelte.ts";
 import { SetupRecognition } from "./setup-recognition.svelte.ts";
-import { firstMeasureOf } from "./source-frame.ts";
+import type { ScoreDefModel } from "../mei-facsimile.ts";
+import { firstMeasureOf, measureFrameOf } from "./source-frame.ts";
 import { StaffListEditor } from "./staff-list.svelte.ts";
 
 export interface SetupEditorHost {
@@ -24,6 +25,13 @@ export interface SetupEditorHost {
   pickStaff(i: number): void;
   /** Run inside an effect after each change of the setup: saves a draft. */
   draft?(): void;
+  /** The measure the source side shows (a segment's selected definition
+      start); absent or null for the source's first measure. */
+  measure?(): { page: number; zone: number } | null;
+  /** What the preview renders while a change of key and time signature is
+      selected, null while its values are invalid; undefined while the
+      form's definition is shown. */
+  changeDef?(): ScoreDefModel | null | undefined;
 }
 
 export class SetupEditor {
@@ -59,8 +67,9 @@ export class SetupEditor {
       },
       model,
     ));
-    const preview = (this.preview = new SetupPreview(model, {
+    const preview = (this.preview = new SetupPreview({
       data: () => host.data(),
+      definition: () => this.previewDef,
       firstMeasure: () => this.firstMeasure,
       anchorPage: () => this.anchorPage,
       markable: () => this.markable,
@@ -87,19 +96,35 @@ export class SetupEditor {
     $effect(() => preview.observeSheet());
   }
 
-  // The source side of the work area: the first measure's page, framed on
-  // the measure and the names in front of its system, the measure outlined
-  // (source-frame.ts).
-  firstMeasure = $derived.by(() =>
-    firstMeasureOf(this.#host.data()?.model.pages),
-  );
+  // The source side of the work area: the page of the first measure, or of
+  // the measure the host names, framed on the measure and the names in
+  // front of its system, the measure outlined (source-frame.ts).
+  firstMeasure = $derived.by(() => {
+    const pages = this.#host.data()?.model.pages;
+    const at = this.#host.measure?.();
+    return pages && at && pages[at.page]?.zones[at.zone]
+      ? measureFrameOf(pages, at)
+      : firstMeasureOf(pages);
+  });
+  // The definition the preview renders; null while its values are invalid.
+  previewDef = $derived.by(() => {
+    const change = this.#host.changeDef?.();
+    if (change !== undefined) return change;
+    return this.model.meterValid && this.model.groupsValid
+      ? this.model.scoreDef
+      : null;
+  });
   shownPage = $derived.by(
     () => this.anchorPage ?? this.firstMeasure?.page ?? 0,
   );
-  // Groups are marked in step 2, by the volunteer holding the task.
+  // Groups are marked in step 2, by the volunteer holding the task, while
+  // the form's definition is shown.
   markable = $derived.by(
     () =>
-      this.#host.canEdit() && this.step === 2 && this.model.staves.length > 1,
+      this.#host.canEdit() &&
+      this.step === 2 &&
+      this.model.staves.length > 1 &&
+      this.#host.changeDef?.() === undefined,
   );
 
   goStep = (step: 1 | 2) => {

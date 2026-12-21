@@ -3,7 +3,11 @@
 // from a loaded task and turned back into page models for the draft and the
 // submission.
 
-import { measureLabels, type MeasureSign } from "../mei-facsimile.ts";
+import {
+  labelOverrides,
+  type Division,
+  type MeasureSign,
+} from "../mei-facsimile.ts";
 import type { MeasureBox, PageModel } from "../mei-facsimile.ts";
 import { centreInRegions } from "../box-geometry.ts";
 import type { CorrectorInput } from "./host.ts";
@@ -20,8 +24,13 @@ export type EditZone = {
   label: string;
   sb: boolean;
   sbOverride: boolean | null;
-  mdiv: boolean;
   pickup: boolean;
+  // The division the measure starts, its names and the score definition
+  // change (ZoneModel).
+  division?: Division;
+  mdivName?: string;
+  sectionName?: string;
+  defChange?: boolean;
   // Repeat barlines, the ending and the navigation signs (ZoneModel).
   rptStart?: boolean;
   rptEnd?: boolean;
@@ -98,8 +107,11 @@ export function editPagesFrom(
         label: z.label,
         sb: z.sb,
         sbOverride: null,
-        mdiv: z.mdiv,
         pickup: z.pickup ?? false,
+        division: z.division,
+        mdivName: z.mdivName,
+        sectionName: z.sectionName,
+        defChange: z.defChange,
         rptStart: z.rptStart,
         rptEnd: z.rptEnd,
         rptBoth: z.rptBoth,
@@ -116,18 +128,17 @@ export function editPagesFrom(
     };
   });
   // A label that differs from what automatic numbering would produce is
-  // an override (e.g. 10a/10b) — keep it through renumbering. The
-  // measure after each one is included, since a pickup changes the
-  // label of the measure before it. With measures dropped, the labels
-  // left are numbered automatically.
+  // an override (e.g. 10a/10b) — keep it through renumbering
+  // (labelOverrides). With measures dropped, the labels left are numbered
+  // automatically.
   if (droppedMeasures) renumber(pages);
   else {
     const measures = numbering(pages);
-    measures.forEach((m, i) => {
-      const auto = measureLabels(measures.slice(0, i + 2))[i];
-      if (m.zone.label !== auto) m.override = m.zone.label;
-    });
-    for (const m of measures) m.zone.override = m.override;
+    const overrides = labelOverrides(
+      measures,
+      measures.map((m) => m.zone.label),
+    );
+    measures.forEach((m, i) => (m.zone.override = overrides[i]));
   }
   // Likewise a system beginning that differs from what the rows give.
   pages.forEach((pg, p) => {
@@ -162,8 +173,11 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
       label: z.label,
       pb: i === 0,
       sb: z.sb,
-      mdiv: z.mdiv,
       pickup: z.pickup,
+      division: z.division,
+      mdivName: z.mdivName || undefined,
+      sectionName: z.sectionName || undefined,
+      defChange: z.defChange || undefined,
       rptStart: z.rptStart || undefined,
       rptEnd: z.rptEnd || undefined,
       rptBoth: z.rptBoth || undefined,

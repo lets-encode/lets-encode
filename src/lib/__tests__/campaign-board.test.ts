@@ -45,7 +45,7 @@ test("cardTitle is the task's name, then its piece: config name, else piece dire
   );
   assert.equal(
     cardTitle("sources/piece-1/score.mei", "score-setup", names),
-    "Score setup · Sonata in C",
+    "Score definition · Sonata in C",
   );
   assert.equal(
     cardTitle("sources/piece-1/score.mei", "surface-2", names),
@@ -59,7 +59,7 @@ test("cardTitle is the task's name, then its piece: config name, else piece dire
   );
   assert.equal(
     cardTitle("sources/piece-01/score.mei", "score-setup", {}),
-    "Score setup · Piece 1",
+    "Score definition · Piece 1",
   );
   assert.equal(
     cardTitle("sources/sonata/score.mei", "", {}),
@@ -77,7 +77,7 @@ test("taskName and taskScope: the page is the scope; pre-tasks cover the whole p
   assert.equal(taskScope("surface-12"), "p. 12");
   assert.equal(taskScope("measure-zones"), "");
   assert.equal(taskName("omr-layout"), "Measure correction");
-  assert.equal(taskName("score-setup"), "Score setup");
+  assert.equal(taskName("score-setup"), "Score definition");
   assert.equal(taskName("surface-4"), "Encode · p. 4");
 });
 

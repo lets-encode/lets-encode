@@ -244,7 +244,7 @@ test("doneGroups groups by campaign in list order and filters", () => {
       task: "D2",
       campaignSlug: "b",
       campaign: "Beta",
-      title: "Score setup",
+      title: "Score definition",
     }),
     task({
       task: "D3",

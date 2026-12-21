@@ -414,8 +414,9 @@ test("nextTaskId with the prefix P continues after the highest P####", () => {
   assert.equal(nextTaskId(pieceTasks, ["P0007"]), "T0005");
 });
 
-// A piece after its segmentation: measure correction, segmentation and score
-// setup, with the page tasks planned at creation; a second piece beside it.
+// A piece after its segmentation: measure correction and segmentation, with
+// a score setup and page tasks as a plan edited by hand may have them; a
+// second piece beside it.
 const SCORE = "sources/score.mei";
 const segmentedTasks = parseTaskCsv(
   TASK_HEADER +
@@ -451,30 +452,50 @@ const planned = (rows: TaskRow[]) =>
   rows
     .filter((r) => r.subtask_id === "")
     .map((r) => `${r.task_id}:${r.locator}:${r.depends_on}`);
-
-test("planSegmentTasks: each segment gets a repeats and endings task and an encoding task that waits for it and the score setup", () => {
-  const r = planSegmentTasks(
-    segmentedTasks,
-    stateOf(segmentedTasks, ["P0001", "P0002"]),
+// The segments of the piece: a movement, then a movement of two sections.
+// The first two start a score definition.
+const S1 = "mdiv-1";
+const S2 = "section-2-1";
+const S3 = "section-2-2";
+const S4 = "section-2-3";
+const segs = (...list: [string, boolean][]) =>
+  list.map(([id, definition]) => ({ id, definition }));
+const threeSegments = segs([S1, true], [S2, true], [S3, false]);
+const planPiece = (
+  tasks: TaskRow[],
+  segments: { id: string; definition: boolean }[],
+  started: string[] = [],
+  segmentation = "P0002",
+  history: HistoryRow[] = [],
+) =>
+  planSegmentTasks(
+    tasks,
+    stateOf(tasks, started),
     [],
-    [],
+    history,
     SCORE,
-    ["mdiv-1", "A", "B"],
-    "P0002",
-    "P0003",
+    segments,
+    segmentation,
   );
+
+test("planSegmentTasks: per segment a repeats and endings task, a score definition task where one starts, and an encoding task that waits for both", () => {
+  const r = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
   assert.ok(r.ok);
-  // The page tasks are gone; the other piece's rows are as they were.
+  // The score setup and the page tasks are gone; the other piece's rows are
+  // as they were.
   assert.deepEqual(planned(r.tasks), [
     "P0001:measure-zones:",
     "P0002:segmentation:P0001",
-    "P0003:score-setup:P0002",
-    "P0005:repeats-mdiv-1:P0002",
-    "P0006:repeats-A:P0002",
-    "P0007:repeats-B:P0002",
-    "T0004:segment-mdiv-1:P0003 P0005",
-    "T0005:segment-A:P0003 P0006",
-    "T0006:segment-B:P0003 P0007",
+    `P0005:repeats-${S1}:P0002`,
+    `P0006:repeats-${S2}:P0002`,
+    `P0007:repeats-${S3}:P0002`,
+    // The chain of score definition tasks.
+    `P0008:scoredef-${S1}:P0002`,
+    `P0009:scoredef-${S2}:P0008`,
+    `T0004:segment-${S1}:P0005 P0008`,
+    `T0005:segment-${S2}:P0006 P0009`,
+    // No definition starts in S3: its encoding waits for the one before it.
+    `T0006:segment-${S3}:P0007 P0009`,
     "P0004:measure-zones:",
     "T0003:surface-1:P0004",
   ]);
@@ -486,8 +507,8 @@ test("planSegmentTasks: each segment gets a repeats and endings task and an enco
   assert.deepEqual(
     r.tasks.filter((t) => t.task_id === "T0005"),
     [
-      row("T0005", "", "segment-A", "P0003 P0006"),
-      row("T0005", "S0001", "segment-A", ""),
+      row("T0005", "", `segment-${S2}`, "P0006 P0009"),
+      row("T0005", "S0001", `segment-${S2}`, ""),
     ],
   );
   assert.deepEqual(
@@ -495,7 +516,7 @@ test("planSegmentTasks: each segment gets a repeats and endings task and an enco
     r.tasks.map((t) => `${t.task_id}/${t.subtask_id}`),
   );
   assert.equal(
-    r.stateRows.find((s) => s.task_id === "T0005" && s.subtask_id === "")
+    r.stateRows.find((s) => s.task_id === "P0009" && s.subtask_id === "")
       ?.status,
     "encoding_required",
   );
@@ -506,157 +527,137 @@ test("planSegmentTasks: each segment gets a repeats and endings task and an enco
     [],
     [],
     SCORE,
-    ["mdiv-1", "A", "B"],
+    threeSegments,
     "P0002",
-    "P0003",
   );
   assert.ok(again.ok);
   assert.deepEqual(again.tasks, r.tasks);
 });
 
 test("planSegmentTasks: ids the history names are not given out again", () => {
-  const r = planSegmentTasks(
-    segmentedTasks,
-    stateOf(segmentedTasks),
-    [],
-    [
-      historyRow("P0009", "claim", "accepted"),
-      historyRow("T0020", "claim", "accepted"),
-    ],
-    SCORE,
-    ["A"],
-    "P0002",
-    "P0003",
-  );
+  const r = planPiece(segmentedTasks, segs(["A", true]), [], "P0002", [
+    historyRow("P0009", "claim", "accepted"),
+    historyRow("T0020", "claim", "accepted"),
+  ]);
   assert.ok(r.ok);
-  assert.deepEqual(planned(r.tasks).slice(3, 5), [
+  assert.deepEqual(planned(r.tasks).slice(2, 5), [
     "P0010:repeats-A:P0002",
-    "T0021:segment-A:P0003 P0010",
+    "P0011:scoredef-A:P0002",
+    "T0021:segment-A:P0010 P0011",
   ]);
 });
 
-test("planSegmentTasks: after a changed segmentation a started task is carried over as it stands, the others are rebuilt", () => {
-  const first = planSegmentTasks(
-    segmentedTasks,
-    stateOf(segmentedTasks),
-    [],
-    [],
-    SCORE,
-    ["mdiv-1", "A", "B"],
-    "P0002",
-    "P0003",
-  );
+test("planSegmentTasks: after a changed segmentation a started repeats and endings task is carried over as it stands, the others are rebuilt", () => {
+  const first = planPiece(segmentedTasks, threeSegments);
   assert.ok(first.ok);
-  // The plan was edited by hand since: the encoding of A waits only for its
-  // repeats and endings task, and that task was done and the encoding begun.
+  // The plan was edited by hand since: the repeats and endings task of S2
+  // waits for the measure correction, and it was submitted.
   const edited = first.tasks.map((t) =>
-    t.task_id === "T0005" && t.subtask_id === ""
-      ? { ...t, depends_on: "P0006" }
-      : t.task_id === "T0006" && t.subtask_id === ""
-        ? { ...t, depends_on: "P0007" }
-        : t,
+    t.task_id === "P0006" && t.subtask_id === ""
+      ? { ...t, depends_on: "P0001" }
+      : t,
   );
-  const state = stateOf(edited, ["P0006", "T0005"]);
-  // B is divided into B and C; mdiv-1 and A stay.
-  const r = planSegmentTasks(
+  // S4 is added after S3.
+  const r = planPiece(
     edited,
-    state,
-    [],
-    [],
-    SCORE,
-    ["mdiv-1", "A", "B", "C"],
-    "P0002",
-    "P0003",
+    segs([S1, true], [S2, true], [S3, false], [S4, false]),
+    ["P0006"],
   );
   assert.ok(r.ok);
-  assert.deepEqual(planned(r.tasks).slice(3, 11), [
-    "P0005:repeats-mdiv-1:P0002",
-    "P0006:repeats-A:P0002",
-    "P0007:repeats-B:P0002",
-    "P0008:repeats-C:P0002",
-    "T0004:segment-mdiv-1:P0003 P0005",
+  assert.deepEqual(planned(r.tasks).slice(2, 13), [
+    `P0005:repeats-${S1}:P0002`,
     // Started: the row as it stood.
-    "T0005:segment-A:P0006",
-    // Not started: its dependencies are set again.
-    "T0006:segment-B:P0003 P0007",
-    "T0007:segment-C:P0003 P0008",
+    `P0006:repeats-${S2}:P0001`,
+    `P0007:repeats-${S3}:P0002`,
+    `P0010:repeats-${S4}:P0002`,
+    `P0008:scoredef-${S1}:P0002`,
+    `P0009:scoredef-${S2}:P0008`,
+    `T0004:segment-${S1}:P0005 P0008`,
+    `T0005:segment-${S2}:P0006 P0009`,
+    `T0006:segment-${S3}:P0007 P0009`,
+    `T0007:segment-${S4}:P0010 P0009`,
+    "P0004:measure-zones:",
   ]);
   assert.equal(
-    r.stateRows.find((s) => s.task_id === "T0005" && s.subtask_id === "")
+    r.stateRows.find((s) => s.task_id === "P0006" && s.subtask_id === "")
       ?.status,
     "validation_required",
   );
 
-  // A segmentation without A would drop its started tasks: not allowed.
-  const without = planSegmentTasks(
-    edited,
-    state,
-    [],
-    [],
-    SCORE,
-    ["mdiv-1", "B"],
-    "P0002",
-    "P0003",
+  // A segmentation without S2 would drop its started task: not allowed.
+  assert.deepEqual(
+    planPiece(edited, segs([S1, true], [S3, false]), ["P0006"]),
+    { ok: false, reason: "task_in_progress" },
   );
-  assert.deepEqual(without, { ok: false, reason: "task_in_progress" });
-  // Without A's started tasks it is: the tasks of A go.
-  const dropped = planSegmentTasks(
-    edited,
-    stateOf(edited),
-    [],
-    [],
-    SCORE,
-    ["mdiv-1", "B"],
-    "P0002",
-    "P0003",
-  );
+  // Without the started task it is: the tasks of S2 go, and S3 follows the
+  // score definition of S1.
+  const dropped = planPiece(edited, segs([S1, true], [S3, false]));
   assert.ok(dropped.ok);
-  assert.deepEqual(planned(dropped.tasks).slice(3, 7), [
-    "P0005:repeats-mdiv-1:P0002",
-    "P0007:repeats-B:P0002",
-    "T0004:segment-mdiv-1:P0003 P0005",
-    "T0006:segment-B:P0003 P0007",
+  assert.deepEqual(planned(dropped.tasks).slice(2, 7), [
+    `P0005:repeats-${S1}:P0002`,
+    `P0007:repeats-${S3}:P0002`,
+    `P0008:scoredef-${S1}:P0002`,
+    `T0004:segment-${S1}:P0005 P0008`,
+    `T0006:segment-${S3}:P0007 P0008`,
   ]);
 });
 
-test("planSegmentTasks refuses a started page task, no segments, a segment twice and an unknown task", () => {
+test("planSegmentTasks: a segment that gains or loses its score definition gains or loses its task", () => {
+  const first = planPiece(segmentedTasks, threeSegments);
+  assert.ok(first.ok);
+  // The definition starts in S3 instead of S2.
+  const moved = segs([S1, true], [S2, false], [S3, true]);
+  const r = planPiece(first.tasks, moved);
+  assert.ok(r.ok);
+  assert.deepEqual(planned(r.tasks).slice(2, 10), [
+    `P0005:repeats-${S1}:P0002`,
+    `P0006:repeats-${S2}:P0002`,
+    `P0007:repeats-${S3}:P0002`,
+    `P0008:scoredef-${S1}:P0002`,
+    `P0010:scoredef-${S3}:P0008`,
+    `T0004:segment-${S1}:P0005 P0008`,
+    `T0005:segment-${S2}:P0006 P0008`,
+    `T0006:segment-${S3}:P0007 P0010`,
+  ]);
+  // The score definition of S2 has started: it cannot be dropped.
+  assert.deepEqual(planPiece(first.tasks, moved, ["P0009"]), {
+    ok: false,
+    reason: "task_in_progress",
+  });
+});
+
+test("planSegmentTasks refuses a started page task, no segments, a segment twice, a first segment without a score definition and an unknown task", () => {
   const plan = (
-    segments: string[],
+    segments: { id: string; definition: boolean }[],
     started: string[] = [],
     segmentation = "P0002",
-  ) =>
-    planSegmentTasks(
-      segmentedTasks,
-      stateOf(segmentedTasks, started),
-      [],
-      [],
-      SCORE,
-      segments,
-      segmentation,
-      "P0003",
-    );
-  assert.deepEqual(plan(["A"], ["T0001"]), {
+  ) => planPiece(segmentedTasks, segments, started, segmentation);
+  assert.deepEqual(plan(segs(["A", true]), ["T0001"]), {
     ok: false,
     reason: "task_in_progress",
   });
   assert.deepEqual(plan([]), { ok: false, reason: "no_segments" });
-  assert.deepEqual(plan(["A", "A"]), {
+  assert.deepEqual(plan(segs(["A", true], ["A", false])), {
     ok: false,
     reason: "duplicate_segment",
   });
-  assert.deepEqual(plan(["A"], [], "P0099"), {
+  assert.deepEqual(plan(segs(["A", false], ["B", true])), {
+    ok: false,
+    reason: "no_first_definition",
+  });
+  assert.deepEqual(plan(segs(["A", true]), [], "P0099"), {
     ok: false,
     reason: "unknown_dependency",
   });
   // A task of another piece, or none, is not this piece's segmentation.
-  assert.deepEqual(plan(["A"], [], "P0004"), {
+  assert.deepEqual(plan(segs(["A", true]), [], "P0004"), {
     ok: false,
     reason: "unknown_dependency",
   });
-  assert.deepEqual(plan(["A"], [], ""), {
+  assert.deepEqual(plan(segs(["A", true]), [], ""), {
     ok: false,
     reason: "unknown_dependency",
   });
   // The other piece's started page task does not stand in the way.
-  assert.equal(plan(["A"], ["T0003"]).ok, true);
+  assert.equal(plan(segs(["A", true]), ["T0003"]).ok, true);
 });

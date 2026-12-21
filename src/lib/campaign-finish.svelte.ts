@@ -25,6 +25,7 @@ import {
   buildHistoryCsv,
   buildCommentCsv,
   buildCampaignReadme,
+  divisibleBySegment,
   piecePath,
   uploadPath,
   usesOmr,
@@ -188,6 +189,23 @@ export class CampaignFinisher {
         "This campaign has no name reserved. Go back to the first step and continue from there.";
       return;
     }
+    // Division by segment is refused before anything is measured or created
+    // for a piece that starts from an encoding or is prepared by OMR
+    // (assertSupported).
+    const unsupported =
+      wizard.division === "segment"
+        ? campaignPieces(wizard.pieces).find(
+            (piece) =>
+              !divisibleBySegment({
+                preparation: preparationOf(piece),
+                encoding: piece.encodingName,
+              }),
+          )
+        : undefined;
+    if (unsupported) {
+      this.error = `Cannot divide “${unsupported.meta.title.trim() || pieceIdLabel(unsupported.id)}” by segment: division by segment needs measure detection without an uploaded encoding.`;
+      return;
+    }
 
     this.busy = true;
     this.log.clear();
@@ -325,6 +343,7 @@ export class CampaignFinisher {
             required_validations: wizard.reviews,
             pass_threshold: wizard.reviews,
             allow_self_validation: wizard.selfReview,
+            division: wizard.division,
             sourceHeader: {
               title: wizard.source.title,
               composer: wizard.source.composer,

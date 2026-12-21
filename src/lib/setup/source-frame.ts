@@ -5,20 +5,35 @@
 import type { PageModel } from "../mei-facsimile.ts";
 import { pageSystems } from "../omr-layout.ts";
 
-/**
- * The first measure is the first zone of the first page with zones. Its
- * staves (`anchor`) run from the system's first staff to its last where the
- * layout has staff boxes (an OMR-prepared piece), else over the measure's
- * zone. The frame takes in the page from its left edge to the measure's end
- * and the staves with room above and below: 0.6 of a staff box's height, or
- * a tenth of the zone's.
- */
+/** The first measure is the first zone of the first page with zones. */
 export function firstMeasureOf(pages: PageModel[] | undefined) {
   const i = pages?.findIndex((p) => p.zones.length > 0) ?? -1;
-  if (!pages || i < 0) return null;
+  return pages && i >= 0 ? measureFrameOf(pages, { page: i, zone: 0 }) : null;
+}
+
+/**
+ * The measure of zone `at.zone` on page `at.page`. Its staves (`anchor`) run
+ * from the first staff of its system to the last where the layout has staff
+ * boxes (an OMR-prepared piece), else over the measure's zone. The frame
+ * takes in the page from its left edge to the measure's end and the staves
+ * with room above and below: 0.6 of a staff box's height, or a tenth of the
+ * zone's.
+ */
+export function measureFrameOf(
+  pages: PageModel[],
+  at: { page: number; zone: number },
+) {
+  const i = at.page;
   const pg = pages[i];
-  const box = pg.zones[0].box;
-  const system = pg.staves?.length ? pageSystems(pg).systems[0] : undefined;
+  const box = pg.zones[at.zone].box;
+  // The measure's system: a page's systems start at its first zone and at
+  // every zone with a page or system break (pageSystems).
+  const systemNo = pg.zones
+    .slice(1, at.zone + 1)
+    .filter((z) => z.pb || z.sb).length;
+  const system = pg.staves?.length
+    ? pageSystems(pg).systems[systemNo]
+    : undefined;
   const staffBoxes = system?.length ? system : null;
   const anchor = staffBoxes
     ? { uly: staffBoxes[0].uly, lry: staffBoxes[staffBoxes.length - 1].lry }
@@ -41,7 +56,7 @@ export function firstMeasureOf(pages: PageModel[] | undefined) {
   };
 }
 
-export type FirstMeasure = NonNullable<ReturnType<typeof firstMeasureOf>>;
+export type FirstMeasure = ReturnType<typeof measureFrameOf>;
 
 // Like for like: the source's first system is scaled and placed so its
 // staves line up with the preview's. With as many staves on both sides

@@ -15,6 +15,7 @@
     taskDescription,
     handle,
     pageOfLocator,
+    taskSegmentOf,
   } from "$lib/campaign-graph.ts";
   import type { Logins } from "$lib/campaign-graph.ts";
   import { nextTaskId, taskStarted } from "$lib/campaign-plan.ts";
@@ -123,9 +124,11 @@
     if (
       g.task.locator === "measure-zones" ||
       g.task.locator === "omr-layout" ||
-      g.task.locator === "encoding-align"
+      g.task.locator === "encoding-align" ||
+      g.task.locator === "segmentation"
     )
       return "all pages";
+    if (taskSegmentOf(g.task.locator) !== null) return "1 segment";
     if (g.task.locator === "score-setup") return "score definition";
     return "whole file";
   };

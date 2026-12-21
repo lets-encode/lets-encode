@@ -45,7 +45,6 @@ const zone = (uly: number, lry: number, pb: boolean, sb: boolean) => ({
   label: "1",
   pb,
   sb,
-  mdiv: false,
 });
 
 // Two systems: Fl. I, Fl. II, then a grand staff (piano).

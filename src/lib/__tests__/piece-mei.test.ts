@@ -157,7 +157,6 @@ test("the piece header drops into a facsimile scaffold", () => {
             label: "1",
             pb: true,
             sb: false,
-            mdiv: false,
           },
         ],
       },

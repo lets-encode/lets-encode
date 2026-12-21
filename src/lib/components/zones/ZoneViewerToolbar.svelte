@@ -5,7 +5,9 @@
   the paging, the help and the ⋯ menu. Where the toolbar narrows, groups
   move into the ⋯ menu; none changes place. How many pages a row shows is
   in the toolbar, or in the ⋯ menu below MEDIUM_TOOL. In draw mode the
-  toolbar takes the class "drawing".
+  toolbar takes the class "drawing". With the boxes locked (the
+  segmentation, a segment's repeats and endings) no box is drawn or moved:
+  there are no draw and select toggles and no overlaps.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -27,6 +29,9 @@
     coarse,
     boxName,
     step4,
+    locked = false,
+    onundo = () => ed.undo(),
+    onredo = () => ed.redo(),
     helpOpen = $bindable(),
     viewOpen = $bindable(),
   }: {
@@ -43,6 +48,11 @@
     boxName: string;
     /** The instruments step is in view. */
     step4: boolean;
+    /** The boxes are selected, not edited. */
+    locked?: boolean;
+    /** Undo and redo; the editor's own by default. */
+    onundo?: () => void;
+    onredo?: () => void;
     helpOpen: boolean;
     viewOpen: boolean;
   } = $props();
@@ -63,7 +73,7 @@
     <button
       type="button"
       class="tbtn tbtn-icon"
-      onclick={() => ed.undo()}
+      onclick={onundo}
       disabled={!ed.canUndo}
       aria-label="Undo"
       title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
@@ -71,13 +81,16 @@
     <button
       type="button"
       class="tbtn tbtn-icon"
-      onclick={() => ed.redo()}
+      onclick={onredo}
       disabled={!ed.canRedo}
       aria-label="Redo"
       title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
     >
   {/if}
-  {#if canEdit && coarse}<BoxModeToggles editor={ed} noun={boxName} />{/if}
+  {#if canEdit && coarse && !locked}<BoxModeToggles
+      editor={ed}
+      noun={boxName}
+    />{/if}
   {#if canEdit}<span class="vline"></span>{/if}
   {#if step4}
     <button
@@ -100,7 +113,7 @@
       onview={(v) => (view.view = v)}
       onfirstonright={(on) => (view.firstOnRight = on)}
     />{/if}
-  {#if !view.viewCompact && !step4}{@render boxesButton()}{@render overlapButton()}{@render wholePageButton()}<span
+  {#if !view.viewCompact && !step4}{@render boxesButton()}{#if !locked}{@render overlapButton()}{/if}{@render wholePageButton()}<span
       class="vline viewline"
     ></span>{/if}
   {#if !step4}<ZoomLevel
@@ -133,6 +146,7 @@
       label={view.spreadLabel}
       {total}
       compact={view.medium}
+      range={view.ranged}
       atStart={view.atTop}
       atEnd={view.atEnd}
       ongo={view.go}

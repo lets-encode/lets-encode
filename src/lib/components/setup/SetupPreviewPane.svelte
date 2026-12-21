@@ -32,8 +32,8 @@
   } = $props();
 </script>
 
-<section class="previewbox" aria-label="Preview of the setup">
-  <span class="page-label">Preview of the setup</span>
+<section class="previewbox" aria-label="Preview of the score definition">
+  <span class="page-label">Preview of the score definition</span>
   {#if !meterValid}
     <p class="note">Enter a whole number of beats to see the preview.</p>
   {:else if !groupsValid}

@@ -33,12 +33,17 @@ import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
 import {
   isPreTask,
   pageOfLocator,
+  repeatsSegmentOfLocator,
+  scoreDefSegmentOfLocator,
+  segmentName,
   segmentOfLocator,
+  taskSegmentOf,
 } from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
 import { replaceMeiHead } from "./mei-facsimile.ts";
 import { firstElementNamed } from "./mei-xml.ts";
 import { UPLOAD_APPLICATION } from "./encoding-merge.ts";
+import { mergeSetupSubmission } from "./segment-submission.ts";
 
 export type PullRequestKind =
   | "claim"
@@ -105,15 +110,51 @@ export function spliceTaskPart(
 }
 
 /**
+ * The part of a piece a submission of the task at `locator` contributes, as
+ * the messages about it name it: "page surface-N", a segment by its name
+ * (segmentName, "Movement 1 · Section 2"), "the repeats and endings of
+ * <segment name>", "the score definition of <segment name>", "the
+ * segmentation", or "the encoding" for any other.
+ */
+export function submissionPart(locator: string): string {
+  if (pageOfLocator(locator) !== null) return `page ${locator}`;
+  const segment = segmentOfLocator(locator);
+  if (segment !== null) return segmentName(segment);
+  const repeats = repeatsSegmentOfLocator(locator);
+  if (repeats !== null)
+    return `the repeats and endings of ${segmentName(repeats)}`;
+  const definition = scoreDefSegmentOfLocator(locator);
+  if (definition !== null)
+    return `the score definition of ${segmentName(definition)}`;
+  return locator === "segmentation" ? "the segmentation" : "the encoding";
+}
+
+/**
+ * Whether the score a submission of the task at `locator` makes is joined
+ * from the submitted score and the campaign's (assembleSubmission): a page,
+ * a segment, or a setup task of a piece divided into segments.
+ */
+export const joinsParts = (locator: string): boolean =>
+  pageOfLocator(locator) !== null ||
+  taskSegmentOf(locator) !== null ||
+  locator === "segmentation";
+
+/**
  * The campaign score a submitted encoding of `task` makes, as the campaign
  * automation assembles it for its schema check and its commit: for a page
  * task, the page of `forkMei` spliced into `baseMei`, with the opening score
- * definition where the task checks it (checksOpening); otherwise `forkMei`
- * with the header of `baseMei`. Of the fork's header only the applications
- * the app itself records are carried over: the Musibot recognition models
- * and the uploaded encoding. Then `contributions` are recorded in the header,
- * in order, and the score is tidied (tidyMei). Throws when the
- * campaign has no score at the task's fragment or the page cannot be spliced.
+ * definition where the task checks it (checksOpening); for a segment task
+ * (`segment-<xml:id>`), the segment spliced likewise (spliceTaskPart); for a
+ * segmentation, repeats and endings or score definition task, the merge of
+ * segment-submission.ts (mergeSetupSubmission), which keeps the header of
+ * `baseMei`; otherwise `forkMei` with the header of `baseMei`. Of the fork's
+ * header only the applications the app itself records are carried over: the
+ * Musibot recognition models and the uploaded encoding. Then `contributions`
+ * are recorded in the header, in order, and the score is tidied (tidyMei).
+ * Throws when the campaign has no score at the task's fragment, when the
+ * part cannot be joined (a BaseScoreError when the campaign's score is at
+ * fault), and for a measure or layout correction of a piece that has tasks
+ * of its segments.
  */
 export function assembleSubmission({
   task,
@@ -134,7 +175,10 @@ export function assembleSubmission({
   if (baseMei == null)
     throw new Error(`${task.fragment} is missing from the campaign.`);
   let mei = forkMei;
-  if (pageOfLocator(task.locator) !== null) {
+  const merged = mergeSetupSubmission(task.locator, baseMei, forkMei);
+  if (merged !== null) {
+    mei = merged;
+  } else if (pageOfLocator(task.locator) !== null) {
     mei = splicePage(baseMei, forkMei, task.locator);
     if (
       checksOpening(
@@ -144,7 +188,21 @@ export function assembleSubmission({
       )
     )
       mei = spliceOpeningScoreDef(mei, forkMei);
+  } else if (segmentOfLocator(task.locator) !== null) {
+    mei = spliceTaskPart(baseMei, forkMei, task.locator)!;
   } else {
+    // The measures of a piece divided into segments stay as its segment
+    // tasks were planned for.
+    if (
+      (task.locator === "measure-zones" || task.locator === "omr-layout") &&
+      tasks.some(
+        (t) =>
+          t.fragment === task.fragment && taskSegmentOf(t.locator) !== null,
+      )
+    )
+      throw new Error(
+        `The measures of ${task.fragment} cannot change once the piece is divided into segments.`,
+      );
     const head = firstElementNamed(baseMei, "meiHead");
     if (head)
       mei = replaceMeiHead(forkMei, baseMei.slice(head.start, head.end));
@@ -716,6 +774,8 @@ export const REASON_TEXT: Record<string, string> = {
   mei_invalid: "the submitted MEI failed the machine check",
   splice_invalid:
     "the encoding could not be joined into the campaign's score; this is an error of the platform, not of the encoding",
+  segments_unplanned:
+    "the tasks of the piece's segments cannot be planned from this segmentation",
   invalid_verdict: "a review verdict must approve or request changes",
   fail_without_comment:
     "a change request must carry a note saying what needs to change",

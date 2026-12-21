@@ -5,7 +5,7 @@
 // undo history keeps.
 
 import type { BoxEditor } from "../box-editor.svelte.ts";
-import type { MeasureBox, MeasureSign } from "../mei-facsimile.ts";
+import type { Division, MeasureBox, MeasureSign } from "../mei-facsimile.ts";
 import { MEASURE_SIGNS } from "../mei-facsimile.ts";
 import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import { NO_INSTRUMENTS } from "../instrument-naming.ts";
@@ -24,7 +24,10 @@ import {
   resortStaves,
   rowStarts,
   sectionLocked,
+  setDivision,
+  toggleDefChange,
 } from "./measures.ts";
+import { outline as outlineOf } from "./segments.ts";
 
 /** One step of the undo history. */
 export type ZoneSnapshot = { pages: EditPage[]; named: LayoutInstruments };
@@ -66,10 +69,15 @@ export class ZonePages {
     1 +
       this.pages.reduce(
         (n, pg, p) =>
-          n + pg.zones.filter((z, i) => z.mdiv && (p > 0 || i > 0)).length,
+          n +
+          pg.zones.filter((z, i) => z.division === "mdiv" && (p > 0 || i > 0))
+            .length,
         0,
       ),
   );
+
+  /** The movements and segments, as the segmentation lists them. */
+  outline = $derived(outlineOf(this.pages));
 
   /** A page's boxes in a layer. */
   items(p: number, layer: Layer): { box: MeasureBox }[] {
@@ -100,7 +108,6 @@ export class ZonePages {
         label: "",
         sb: false,
         sbOverride: null,
-        mdiv: false,
         pickup: false,
       });
     return this.items(p, layer).length - 1;
@@ -134,13 +141,36 @@ export class ZonePages {
     zone.sb = next;
     this.#host.commit();
   }
-  // Each section counts its measures from 1.
+  // Sets or clears a movement start; each movement counts its measures from
+  // 1. A section start becomes a movement start.
   toggleSection(p: number, z: number) {
     if (!this.#host.canEdit() || sectionLocked(p, z)) return;
-    this.pages[p].zones[z].mdiv = !this.pages[p].zones[z].mdiv;
+    const zone = this.pages[p].zones[z];
+    zone.division = zone.division === "mdiv" ? undefined : "mdiv";
     renumber(this.pages);
     this.#host.commit();
   }
+  // The segmentation: what a measure starts (undefined: nothing), the names
+  // of a movement and a section, kept on their first measure, and the
+  // places where the key or time signature changes. Removing a division
+  // joins its measures to the segment before (setDivision).
+  setDivision(p: number, z: number, division: Division | undefined) {
+    if (!this.#host.canEdit()) return;
+    if (setDivision(this.pages, p, z, division)) this.#host.commit();
+  }
+  // Each keystroke sets the name; the field's change event records the step.
+  setName(p: number, z: number, level: Division, value: string) {
+    if (!this.#host.canEdit()) return;
+    const zone = this.pages[p].zones[z];
+    const name = value.trim() ? value : undefined;
+    if (level === "mdiv") zone.mdivName = name;
+    else zone.sectionName = name;
+  }
+  toggleDefChange(p: number, z: number) {
+    if (!this.#host.canEdit()) return;
+    if (toggleDefChange(this.pages, p, z)) this.#host.commit();
+  }
+
   togglePickup(p: number, z: number) {
     if (!this.#host.canEdit()) return;
     this.pages[p].zones[z].pickup = !this.pages[p].zones[z].pickup;

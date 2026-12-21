@@ -13,6 +13,7 @@ import { parseFacsimileMei } from "./mei-facsimile.ts";
 import type { MeasureBox } from "./mei-facsimile.ts";
 import { resolveFacsimileImageUrls } from "./facsimile-images.ts";
 import { createToolkit, renderPage } from "./verovio-render.ts";
+import { segmentPlaces, type SegmentPlace } from "./segment-places.ts";
 
 export interface PagePreview {
   /** Download URL of the page image; '' = none reachable. */
@@ -39,6 +40,8 @@ export interface PiecePreview {
   pageMeasures: number[];
   /** Staves in the score definition. */
   staves: number;
+  /** Where each larger segment of the score lies, by its xml:id. */
+  segments: Record<string, SegmentPlace>;
   /** True when loading the preview failed, as opposed to there being none. */
   failed: boolean;
 }
@@ -50,6 +53,7 @@ const EMPTY: PiecePreview = {
   incipitPending: false,
   pageMeasures: [],
   staves: 0,
+  segments: {},
   failed: false,
 };
 
@@ -154,6 +158,7 @@ async function loadPreview(
 
   const pageMeasures = parsed.pages.map((page) => page.zones.length);
   const staves = parsed.scoreDef.staves.length;
+  const segments = parsed.hasMeasures ? segmentPlaces(mei) : {};
 
   // A facsimile score renders only once its measures exist; a score without
   // facsimile pages renders as-is.
@@ -165,6 +170,7 @@ async function loadPreview(
       incipitPending: true,
       pageMeasures,
       staves,
+      segments,
       failed: false,
     };
   }
@@ -175,6 +181,7 @@ async function loadPreview(
     incipitPending: false,
     pageMeasures,
     staves,
+    segments,
     failed: false,
   };
 }

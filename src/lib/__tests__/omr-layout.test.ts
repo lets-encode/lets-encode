@@ -115,7 +115,6 @@ const zone = (uly: number, lry: number, ulx: number, start = false) => ({
   label: "",
   pb: false,
   sb: start,
-  mdiv: false,
 });
 const staff = (uly: number) => ({ ulx: 0, uly, lrx: 1000, lry: uly + 60 });
 
@@ -232,7 +231,6 @@ test("the corrected layout restores the tight measure boxes and the staff boxes 
     label: "1",
     pb,
     sb: false,
-    mdiv: false,
   });
   const pages: PageModel[] = [
     {
@@ -336,7 +334,6 @@ test("withCorrectedLayout refuses a file that does not match the score, or a mis
       label: "1",
       pb: false,
       sb: false,
-      mdiv: false,
     })),
   });
   const json = correctedLayoutJson([page(2)]);

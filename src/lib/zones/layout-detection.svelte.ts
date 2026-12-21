@@ -138,7 +138,6 @@ export class LayoutDetection {
           label: "",
           sb: false,
           sbOverride: null,
-          mdiv: false,
           pickup: false,
         }));
         this.#pages[p].staves = boxes.staves.map((box) => ({ box }));

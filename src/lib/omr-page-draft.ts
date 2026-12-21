@@ -290,7 +290,7 @@ async function draftPages(
           : []),
         ...(unrecorded
           ? [
-              `${unrecorded} of ${flat.length} staves are not in the recognition record, since their boxes changed after the score setup, and stay empty.`,
+              `${unrecorded} of ${flat.length} staves are not in the recognition record, since their boxes changed after the score definition, and stay empty.`,
             ]
           : []),
         ...(left

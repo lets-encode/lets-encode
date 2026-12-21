@@ -519,8 +519,9 @@ export function mergeEncoding(
       .replace(/\/>$/, ">");
     // The file's other barlines (final, double …) are kept where the layout
     // has none; repeats come from the layout alone, and a final barline is
-    // kept only on the last measure of a movement. A multi-measure rest's
-    // left barline goes to its first measure, its right to its last.
+    // kept only on the last measure of a movement or section. A
+    // multi-measure rest's left barline goes to its first measure, its right
+    // to its last.
     const next = layout[i + 1];
     const endsMovement =
       !next || /<\/(section|mdiv)>/.test(base.slice(box.end, next.start));

@@ -22,6 +22,7 @@
     preTaskHref,
     preTaskInstruction,
     reviewViewHref,
+    segmentOfLocator,
     taskAction,
     type TaskAction,
     taskActionHref,
@@ -169,7 +170,7 @@
       // "page 1 of “Die Fledermaus”", "“Die Fledermaus”", "page 1", "".
       const page = pageOfLocator(card.locator);
       const piece = pieceName ? `“${pieceName}”` : "";
-      const what = [page === null ? "" : `page ${page}`, piece]
+      const what = [page === null ? card.scope : `page ${page}`, piece]
         .filter(Boolean)
         .join(" of ");
       const encoding = what ? `the encoding of ${what}` : "the encoding";
@@ -186,6 +187,8 @@
       return card.scope
         ? "Correct the notes of this page's draft, read automatically from the scan, in the mei-friend editor."
         : "Correct the notes of the piece's draft, read automatically from the scan, in the mei-friend editor.";
+    if (segmentOfLocator(card.locator) !== null)
+      return "Encode the music of this segment in the mei-friend editor.";
     return card.scope
       ? "Encode the music of this page in the mei-friend editor."
       : "Encode the music of the piece in the mei-friend editor.";

@@ -59,6 +59,7 @@ import {
   removedRowFromPatch,
   shouldCleanupSubmission,
   isCampaignOperation,
+  joinsParts,
 } from "../src/lib/coordinator-policy.ts";
 import {
   claimComment,
@@ -700,18 +701,20 @@ async function decideEncoding(
   // fork's page into the base score, leaving other pages as they stand: the
   // page's span is taken from the fork wholesale. The first page task of an
   // 'omr-instruments' piece also brings the opening score definition's
-  // clefs, keys, meter and transpositions. Whole-file tasks
-  // (empty locator) and pre-tasks take the fork's file with the campaign's
-  // header (assembleSubmission).
+  // clefs, keys, meter and transpositions. A segment task (`segment-<id>`)
+  // contributes its segment in the same way; a segmentation, repeats and
+  // endings or score definition task is merged through the score's model.
+  // Whole-file tasks (empty locator) and the other pre-tasks take the fork's
+  // file with the campaign's header (assembleSubmission).
   //
   // Failing to assemble the MEI at all and assembling one the schema rejects
   // are both `mei_invalid` submissions; which of the two it was survives only
-  // in `detail`, since the reason code is what the tables record. A page
-  // whose file passes the schema on its own while the assembled score fails
-  // is `splice_invalid`: the join is at fault, not the encoding. So is every
-  // submission the campaign's side fails (baseFailed): its score is missing,
-  // a page task's config.yaml is missing, or the splice fails on the
-  // campaign's score (BaseScoreError).
+  // in `detail`, since the reason code is what the tables record. A joined
+  // part (joinsParts) whose file passes the schema on its own while the
+  // assembled score fails is `splice_invalid`: the join is at fault, not the
+  // encoding. So is every submission the campaign's side fails
+  // (baseFailed): its score is missing, a page task's config.yaml is
+  // missing, or the join fails on the campaign's score (BaseScoreError).
   // Everything but the MEI check is decided before the fork's file is read:
   // a submitter who holds no claim cannot make the run parse their file.
   const precheck = encodingPrecheck({
@@ -775,7 +778,7 @@ async function decideEncoding(
     });
     if (assembled.mei == null)
       console.warn(
-        `Page splice failed for ${task.task_id} (${task.locator}): ${assembled.spliceError}`,
+        `Assembly failed for ${task.task_id} (${task.locator}): ${assembled.spliceError}`,
       );
     ({ mei, detail, baseFailed } = assembled);
   }
@@ -787,7 +790,8 @@ async function decideEncoding(
     meiValid = check.ok;
     if (!check.ok) {
       detail = `${task.fragment}:${check.error}`;
-      joinFailed = isPageTask && (await checkMeiOnce(forkMei!)).ok;
+      joinFailed =
+        joinsParts(task.locator) && (await checkMeiOnce(forkMei!)).ok;
     }
   }
   logPhase("mei_check", checkStart);

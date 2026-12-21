@@ -17,9 +17,11 @@ import type { LayoutInstruments, LayoutRecord } from "../omr-layout.ts";
 import { omrRecordPath } from "../omr-record.ts";
 import { alignmentPath } from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
+import type { DefinitionValue } from "../setup/segment-definitions.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { seedFromKeptWork, workRepoOf } from "./task-branch.ts";
 import { alignmentScore, facsimileScore, setupScore } from "./pre-task.ts";
+import { scoreDefinitionScore } from "./score-definition.ts";
 
 /** A pre-task editor's state, as saveDraft takes it. */
 export type DraftInput = {
@@ -34,6 +36,8 @@ export type DraftInput = {
   instruments?: LayoutInstruments;
   /** A score setup's definition. */
   scoreDef?: ScoreDefModel;
+  /** A segment's score definition task's values of its definition starts. */
+  definitions?: DefinitionValue[];
   /** A score setup's or a naming layout correction's recognition record, when recognition ran in this session. */
   omr?: string;
   /** An encoding alignment's fixed links. */
@@ -89,7 +93,17 @@ const saveDraft: CommandDef<DraftInput, Result & { sha?: string }> = {
       if (current !== (input.base ?? null))
         return { error: DRAFT_CHANGED_ELSEWHERE };
       const files: FileChange[] = [];
-      if (input.scoreDef) {
+      if (input.definitions) {
+        const built = await scoreDefinitionScore(
+          ctx,
+          task,
+          input.definitions,
+          true,
+        );
+        if ("error" in built)
+          return { error: `The draft was not saved: ${built.error}` };
+        files.push({ path: task.fragment, content: built.content });
+      } else if (input.scoreDef) {
         const { content } = await setupScore(ctx, task, input.scoreDef);
         files.push({ path: task.fragment, content });
         if (input.omr)

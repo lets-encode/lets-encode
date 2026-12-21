@@ -459,3 +459,85 @@ test("assertSupported: rejects unsupported piece shapes", () => {
   clashing.pieces[1].path = clashing.pieces[0].path;
   assert.throws(() => assertSupported(clashing), /distinct path/);
 });
+
+test("buildCampaignConfig: the division comes from the fields, 'page' without one", () => {
+  const pieces = [facsimile("piece-01", [1])];
+  assert.equal(build({ pieces }).fragmentation.division, "page");
+  assert.equal(
+    build({ pieces, division: "page" }).fragmentation.division,
+    "page",
+  );
+  const config = build({ pieces, division: "segment" });
+  assert.equal(config.fragmentation.division, "segment");
+  assert.ok(
+    configToYaml(config).includes(
+      'fragmentation:\n  strategy: "by-piece"\n  division: "segment"\n',
+    ),
+  );
+});
+
+test("divided by segment: per piece the measure correction and the segmentation, nothing else", () => {
+  const one = build({
+    division: "segment",
+    pieces: [facsimile("piece-01", [1, 2])],
+  });
+  assert.equal(
+    buildTaskCsv(one),
+    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+      "P0001,,sources/piece-01/score.mei,measure-zones,,,\n" +
+      "P0001,S0001,sources/piece-01/score.mei,measure-zones,,,\n" +
+      "P0002,,sources/piece-01/score.mei,segmentation,,,P0001\n" +
+      "P0002,S0001,sources/piece-01/score.mei,segmentation,,,\n",
+  );
+  assert.equal(
+    buildStateCsv(one),
+    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+      "P0001,,encoding_required,,,\n" +
+      "P0001,S0001,pending,,,\n" +
+      "P0002,,encoding_required,,,\n" +
+      "P0002,S0001,pending,,,\n",
+  );
+  const two = build({
+    division: "segment",
+    pieces: [facsimile("piece-01", [1, 2]), facsimile("piece-02", [])],
+  });
+  const plan = planTasks(two);
+  assert.deepEqual(plan.map(brief), [
+    ["P0001", "sources/piece-01/score.mei", "measure-zones", ""],
+    ["P0002", "sources/piece-01/score.mei", "segmentation", "P0001"],
+    ["P0003", "sources/piece-02/score.mei", "measure-zones", ""],
+    ["P0004", "sources/piece-02/score.mei", "segmentation", "P0003"],
+  ]);
+  assert.equal(new Set(plan.map((t) => t.id)).size, plan.length);
+  // The same pieces divided by page plan as before.
+  assert.deepEqual(
+    planTasks({ ...two, fragmentation: { division: "page" } }),
+    planTasks({ pieces: two.pieces }),
+  );
+});
+
+test("assertSupported: division by segment refuses a piece prepared by OMR or starting from an encoding", () => {
+  const omr = build({
+    division: "segment",
+    pieces: [
+      facsimile("piece-01", [1]),
+      { ...facsimile("piece-02", [2]), preparation: "omr-instruments" },
+    ],
+  });
+  assert.throws(
+    () => assertSupported(omr),
+    /piece-02: division by segment needs measure detection without an uploaded encoding/,
+  );
+  const encoded = build({
+    division: "segment",
+    pieces: [{ ...facsimile("piece-01", [1]), encoding: "sources/x.mei" }],
+  });
+  assert.throws(() => configToYaml(encoded), /piece-01: division by segment/);
+  // Divided by page, the same pieces are supported.
+  assert.doesNotThrow(() =>
+    assertSupported({
+      ...encoded,
+      fragmentation: { ...encoded.fragmentation, division: "page" },
+    }),
+  );
+});

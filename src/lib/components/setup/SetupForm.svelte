@@ -1,10 +1,13 @@
 <!--
   The score setup form in the side panel: in step 1 the key and time
-  signature and the staves, in step 2 the groups. Docked below the score as
-  a sheet, the steps head the form.
+  signature and the staves, in step 2 the groups; for a change of key and
+  time signature (a segment's score definition task) its key and time
+  signature alone. Docked below the score as a sheet, the steps head the
+  form.
 -->
 <script lang="ts">
   import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
+  import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
@@ -26,6 +29,10 @@
     markable,
     compact,
     tapWord,
+    change = null,
+    starts = [],
+    selected = 0,
+    onpick,
   }: {
     model: SetupModel;
     staffList: StaffListEditor;
@@ -44,6 +51,13 @@
     compact: boolean;
     /** "Tap" on a touch screen, else "Click". */
     tapWord: string;
+    /** The selected change of key and time signature; null for the form's
+        definition. */
+    change?: ChangeFields | null;
+    /** A segment's definition starts, for the steps (SetupSteps). */
+    starts?: { name: string; kind: "movement" | "change" }[];
+    selected?: number;
+    onpick?: (i: number) => void;
   } = $props();
 </script>
 
@@ -58,8 +72,22 @@
       staves={model.staves.length}
       groups={model.groups.length}
       {ongo}
+      {starts}
+      {selected}
+      {onpick}
     />{/if}
-  {#if step === 1}
+  {#if change}
+    <fieldset disabled={!canEdit} class="sec-meter">
+      <p class="setup-grouphead">Key and time signature</p>
+      <KeyTimeFields
+        bind:keysig={change.keysig}
+        bind:meterType={change.meterType}
+        bind:meterCount={change.meterCount}
+        bind:meterUnit={change.meterUnit}
+        meterValid={change.meterValid}
+      />
+    </fieldset>
+  {:else if step === 1}
     <fieldset disabled={!canEdit} class="sec-meter">
       <p class="setup-grouphead">Key and time signature</p>
       <KeyTimeFields

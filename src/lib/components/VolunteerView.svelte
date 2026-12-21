@@ -30,6 +30,7 @@
   import {
     pageOfLocator,
     taskAction,
+    taskSegmentOf,
     type TaskAction,
   } from "$lib/campaign-graph.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
@@ -39,6 +40,11 @@
   import TaskRunState from "$lib/components/TaskRunState.svelte";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import type { PagePreview, PiecePreview } from "$lib/piece-previews.ts";
+  import {
+    segmentPagesLabel,
+    segmentSize,
+    type SegmentPlace,
+  } from "$lib/segment-places.ts";
 
   let {
     repoId,
@@ -176,9 +182,8 @@
   // The stage beside a task's name where the name does not say it.
   const typeOf = (c: BoardCard) => (c.column === "validation" ? "review" : "");
 
-  const startPage = (c: BoardCard): number | null => pageOfLocator(c.locator);
-
-  // First-page thumbnails, page crops and measure counts, loaded per piece.
+  // First-page thumbnails, page crops, measure counts and the places of the
+  // larger segments, loaded per piece.
   // A piece's preview is loaded again when its score has changed; the one
   // shown stays until the new one is there.
   let previews = $state<Record<string, PiecePreview>>({});
@@ -204,6 +209,18 @@
     loadPreview(path, scoreVersion(history, taskDefs, path));
   };
 
+  /** Where the segment of an encoding, repeats and endings or score
+      definition task lies, from its piece's preview; null for any other
+      task and while the preview loads. */
+  const segmentOf = (c: BoardCard): SegmentPlace | null => {
+    const id = taskSegmentOf(c.locator);
+    const path = pieces[pieceIndex.get(c.task) ?? 0]?.path;
+    return id === null || !path ? null : (previews[path]?.segments[id] ?? null);
+  };
+  /** The page a task starts on: its page, or its segment's first page. */
+  const startPage = (c: BoardCard): number | null =>
+    pageOfLocator(c.locator) ?? segmentOf(c)?.pages[0]?.page ?? null;
+
   const nextPiece = $derived(
     featured ? pieces[pieceIndex.get(featured.task) ?? 0] : undefined,
   );
@@ -211,6 +228,7 @@
     nextPiece ? previews[nextPiece.path] : undefined,
   );
   const nextPage = $derived(featured ? startPage(featured) : null);
+  const nextSegment = $derived(featured ? segmentOf(featured) : null);
   /** The next task's own page, when the piece has facsimile pages. */
   const nextPagePreview = $derived<PagePreview | undefined>(
     nextPreview?.pages[(nextPage ?? 1) - 1],
@@ -218,8 +236,8 @@
 
   // The next-task card's context line: a review's stage (the title names the
   // task and page); for an open encoding from an OMR draft, what the draft
-  // is; for a preparation task, the piece's pages; the
-  // page's size; and for an encoding section whose preceding section is
+  // is; for a preparation task, the piece's pages; the page's or the
+  // segment's size; and for an encoding section whose preceding section is
   // done, where it picks up.
   const nextContext = $derived.by(() => {
     if (!featured) return "";
@@ -227,12 +245,14 @@
     if (featured.column === "ready" && featured.omr)
       parts.push("starts from a draft");
     const pageCount = nextPreview?.pages.length ?? 0;
-    if (featured.pre && pageCount)
+    if (featured.pre && !featured.scope && pageCount)
       parts.push(`${pageCount} page${pageCount === 1 ? "" : "s"}`);
-    const measures = nextPage
-      ? (nextPreview?.pageMeasures[nextPage - 1] ?? 0)
-      : 0;
-    if (measures) {
+    const measures =
+      nextPage && !nextSegment
+        ? (nextPreview?.pageMeasures[nextPage - 1] ?? 0)
+        : 0;
+    if (nextSegment) parts.push(segmentSize(nextSegment));
+    else if (measures) {
       // A system of an OMR-prepared piece may print fewer staves than the
       // score has, so its page shows no staff count.
       const staves = featured.omr ? 0 : (nextPreview?.staves ?? 0);
@@ -261,15 +281,17 @@
 
   // The crop box's width on screen, for placing the page image so that the
   // page's measures span it, read from their top: the box shows the first
-  // systems of the task's page.
+  // systems of the task's page, or of the segment's measures on its first
+  // page.
   let cropW = $state(0);
   const cropStyle = $derived.by(() => {
     const page = nextPagePreview;
-    if (!page?.box || !page.width || !cropW) return "";
-    const bw = page.box.lrx - page.box.ulx;
+    const box = nextSegment?.pages[0]?.box ?? page?.box;
+    if (!box || !page?.width || !cropW) return "";
+    const bw = box.lrx - box.ulx;
     if (bw <= 0) return "";
     const scale = cropW / bw;
-    return `width:${page.width * scale}px;transform:translate(${-page.box.ulx * scale}px,${-page.box.uly * scale}px)`;
+    return `width:${page.width * scale}px;transform:translate(${-box.ulx * scale}px,${-box.uly * scale}px)`;
   });
 
   // The expanded piece's tasks: actionable ones first, then blocked, then
@@ -374,7 +396,9 @@
                 <PreviewFailed onretry={() => retryPreview(path)} />
               </div>
             {/if}
-            {#if nextPage}
+            {#if nextSegment && segmentPagesLabel(nextSegment)}
+              <span class="croplabel">{segmentPagesLabel(nextSegment)}</span>
+            {:else if nextPage}
               <span class="croplabel">p. {nextPage}</span>
             {/if}
           </div>

@@ -19,15 +19,37 @@
 //
 // A score divided into larger segments (mei-segments.ts) has one task per
 // segment (locator `segment-<xml:id>`). Its accepted PR contributes the
-// content of the segment's element in the same way (spliceSegment), and the
-// segment's measures and page breaks must be the base's.
+// content of the segment's element in the same way (spliceSegment): the
+// segment's measures, page breaks and markers of a change of key or meter
+// must be the base's, and so must what the setup tasks own (measure numbers,
+// pickups, repeat barlines, endings, signs, score definitions). A setup
+// task's file, built from the score's model, contributes the content of
+// several segments and the opening score definitions of movements in one
+// step (spliceSegments).
 
-import { elementsNamed, tagsIn } from "./mei-xml.ts";
-import { divisionContents, scoreSegments } from "./mei-segments.ts";
 import {
+  elementsNamed,
+  tagAttribute,
+  tagsIn,
+  type TagAt,
+  xmlEscape,
+  xmlUnescape,
+} from "./mei-xml.ts";
+import {
+  divisionContents,
+  scoreSegments,
+  segmentName,
+  segmentTitle,
+  type ScoreSegment,
+} from "./mei-segments.ts";
+import {
+  BUILT_SIGN_ID,
   CHECKED_STAFF_FIELDS,
+  DEF_CHANGE_PREFIX,
   parseScoreDef,
   replaceOpeningScoreDef,
+  SIGN_TEXT,
+  type MeasureSign,
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
@@ -145,6 +167,26 @@ function unplacedPageBreaks(xml: string): number {
 }
 
 /**
+ * How a segment splice names what it joins in its messages: `title`, the
+ * names of the segments, and `other`, the score their content is taken
+ * from ("the submission", "the rebuilt score").
+ */
+interface SegmentWords {
+  title: string;
+  other: string;
+}
+
+/** `text` with its first letter in upper case. */
+const capital = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "page N" for the surface `surface-N`, else a page with the surface's xml:id. */
+const pageName = (surface: string): string => {
+  const n = /^surface-(\d+)$/.exec(surface)?.[1];
+  return n ? `page ${n}` : `a page (${surface})`;
+};
+
+/**
  * Assert the structural invariants a page splice must keep: the result carries
  * exactly the base's `<pb>` markers (one per surface, none smuggled in or
  * lost), and no measure xml:id appears twice document-wide. `forkPart` is the
@@ -152,18 +194,26 @@ function unplacedPageBreaks(xml: string): number {
  * first violation, a BaseScoreError when every tag involved lies outside
  * `forkPart`, i.e. the violation is in the base score already; the checks are
  * what turn a fork that would silently corrupt the score into a loud
- * rejection.
+ * rejection. With `words` (a segment splice) the messages name the segments
+ * and pages instead of `locator` and the surfaces.
  */
 function assertSpliceIntegrity(
   baseMei: string,
   splicedMei: string,
   locator: string,
   forkPart: { from: number; to: number },
+  words?: SegmentWords,
 ): void {
   const fault = (...offsets: number[]) =>
     offsets.every((at) => at < forkPart.from || at >= forkPart.to)
       ? BaseScoreError
       : Error;
+  // The score the checks read, as the segment messages name it.
+  const score = !words
+    ? ""
+    : forkPart.to > forkPart.from
+      ? `the score with ${words.title} taken from ${words.other}`
+      : "the score";
   const baseSurfaces = new Set(pbSurfaces(baseMei));
   const breaks = new Map<string, number[]>();
   for (const pb of pageBreaks(splicedMei)) {
@@ -173,26 +223,34 @@ function assertSpliceIntegrity(
   for (const [surface, starts] of breaks) {
     if (!baseSurfaces.has(surface)) {
       throw new Error(
-        `Splicing ${locator} introduced a page break for ${surface} the base score does not have.`,
+        words
+          ? `${capital(words.other)} adds a page break to ${words.title} for ${pageName(surface)}, which is not a page of the score.`
+          : `Splicing ${locator} introduced a page break for ${surface} the base score does not have.`,
       );
     }
     if (starts.length > 1) {
       throw new (fault(...starts))(
-        `${starts.length} page breaks for ${surface} after splicing ${locator}.`,
+        words
+          ? `${capital(score)} holds ${starts.length} page breaks for ${pageName(surface)}.`
+          : `${starts.length} page breaks for ${surface} after splicing ${locator}.`,
       );
     }
   }
   for (const surface of baseSurfaces) {
     if (!breaks.has(surface)) {
       throw new Error(
-        `The page break for ${surface} is missing after splicing ${locator}.`,
+        words
+          ? `The page break for ${pageName(surface)} is missing from ${score}.`
+          : `The page break for ${surface} is missing after splicing ${locator}.`,
       );
     }
   }
 
   if (unplacedPageBreaks(splicedMei) > unplacedPageBreaks(baseMei)) {
     throw new Error(
-      `Splicing ${locator} introduced a page break that names no surface.`,
+      words
+        ? `${capital(words.other)} adds a page break to ${words.title} that names no page.`
+        : `Splicing ${locator} introduced a page break that names no surface.`,
     );
   }
 
@@ -201,7 +259,9 @@ function assertSpliceIntegrity(
     if (tag.name !== "measure" || tag.kind === "end") continue;
     if (tag.attributes === null) {
       throw new (fault(tag.start))(
-        `A measure's attributes cannot be read after splicing ${locator}.`,
+        words
+          ? `A measure of ${score} cannot be read.`
+          : `A measure's attributes cannot be read after splicing ${locator}.`,
       );
     }
     const id = tag.attributes.get("xml:id");
@@ -209,7 +269,9 @@ function assertSpliceIntegrity(
     const first = measureIds.get(id);
     if (first !== undefined) {
       throw new (fault(first, tag.start))(
-        `Duplicate measure xml:id "${id}" after splicing ${locator}.`,
+        words
+          ? `Two measures of ${score} have the same identifier (${id}).`
+          : `Duplicate measure xml:id "${id}" after splicing ${locator}.`,
       );
     }
     measureIds.set(id, tag.start);
@@ -318,40 +380,389 @@ export function segmentSpan(
   return found.length === 1 ? { from: found[0].from, to: found[0].to } : null;
 }
 
-/** A measure or a page break of a segment, as the checks compare them. */
+/**
+ * A measure, a page break or a marker of a change of key or meter (a
+ * `<scoreDef>` whose xml:id starts with DEF_CHANGE_PREFIX) of a segment, as
+ * the checks compare them.
+ */
 interface SegmentMark {
-  kind: "measure" | "pb";
-  /** A measure's xml:id; "" for a page break or a measure without one. */
+  kind: "measure" | "pb" | "scoreDef";
+  /** A measure's or marker's xml:id; "" for a page break or a measure without one. */
   id: string;
   /** The `@facs` as written; "" without one. */
   facs: string;
+  /** A marker's whole element, as compared (markerElement); "" where it is not. */
+  element: string;
+  /** A measure's `@n`, unescaped; "" where it is not a measure or has none. */
+  n: string;
+}
+
+/** The marks as their places are compared: without the measures' numbers. */
+const placed = (marks: SegmentMark[]): string =>
+  JSON.stringify(marks.map(({ n: _n, ...mark }) => mark));
+
+/** A measure by its number, or by its xml:id when it has none. */
+const measureName = (measure: { id: string; n: string }): string =>
+  measure.n
+    ? `measure ${measure.n}`
+    : `a measure without a number${measure.id ? ` (${measure.id})` : ""}`;
+
+/**
+ * The element `xml` (a start tag through its end tag, or an empty-element
+ * tag) as a marker is compared: each tag with its name and its attributes
+ * other than xml:id, sorted by name, values unescaped, an empty-element tag
+ * as a start tag and an end tag, and the text between tags with the
+ * whitespace at its ends removed. Two elements that differ only in their
+ * xml:ids, the order of attributes, the quotes around values and the
+ * whitespace between tags compare equal. Null when a tag's attributes cannot
+ * be read.
+ */
+function markerElement(xml: string): string | null {
+  let out = "";
+  let last = 0;
+  for (const tag of tagsIn(xml)) {
+    out += xmlEscape(xmlUnescape(xml.slice(last, tag.start).trim()));
+    last = tag.end;
+    if (tag.attributes === null) return null;
+    const attributes = [...tag.attributes]
+      .filter(([name]) => name !== "xml:id")
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([name, value]) => ` ${name}="${xmlEscape(xmlUnescape(value))}"`)
+      .join("");
+    if (tag.kind !== "end") out += `<${tag.name}${attributes}>`;
+    if (tag.kind !== "start") out += `</${tag.name}>`;
+  }
+  return out;
 }
 
 /**
- * The measures and page breaks in `span` of `mei`, in order. A measure whose
- * attributes cannot be read throws `Fault`.
+ * The element of `xml` that starts with `tag`: through the first end tag of
+ * its name after it, which holds for an element that holds no element of
+ * its own name; to the end of `xml` without one.
+ */
+function elementText(xml: string, tag: TagAt): string {
+  if (tag.kind === "empty") return xml.slice(tag.start, tag.end);
+  const close = `</${tag.name}>`;
+  const at = xml.indexOf(close, tag.end);
+  return xml.slice(tag.start, at < 0 ? xml.length : at + close.length);
+}
+
+/**
+ * The measures, page breaks and markers in `span` of `mei`, in order; a
+ * marker's whole element is given as markerElement compares it where
+ * `markerElements`. A measure or marker that cannot be read throws `Fault`
+ * with a message that names the segment `title` and the score `side`.
  */
 function segmentMarks(
   mei: string,
   span: { from: number; to: number },
-  segmentId: string,
+  title: string,
+  side: string,
   Fault: new (message: string) => Error,
+  markerElements: boolean,
 ): SegmentMark[] {
   const marks: SegmentMark[] = [];
-  for (const tag of tagsIn(mei.slice(span.from, span.to))) {
-    if (tag.kind === "end" || (tag.name !== "measure" && tag.name !== "pb"))
+  const xml = mei.slice(span.from, span.to);
+  for (const tag of tagsIn(xml)) {
+    if (tag.kind === "end") continue;
+    if (tag.name === "scoreDef") {
+      // A marker is told by its xml:id, read in the start tag as written.
+      const id = /\bxml:id\s*=\s*["']([^"']*)["']/.exec(
+        xml.slice(tag.start, tag.end),
+      )?.[1];
+      if (!id?.startsWith(DEF_CHANGE_PREFIX)) continue;
+      // A <scoreDef> holds no <scoreDef>: the element ends at the next end tag.
+      const closeAt =
+        tag.kind === "empty" ? tag.end : xml.indexOf("</scoreDef>", tag.end);
+      const end =
+        tag.kind === "empty" ? tag.end : closeAt + "</scoreDef>".length;
+      const element =
+        tag.attributes === null || closeAt < 0
+          ? null
+          : markerElements
+            ? markerElement(xml.slice(tag.start, end))
+            : "";
+      if (element === null)
+        throw new Fault(
+          `A change of key or time signature in ${title} cannot be read in ${side} (${id}).`,
+        );
+      marks.push({ kind: "scoreDef", id, facs: "", element, n: "" });
       continue;
+    }
+    if (tag.name !== "measure" && tag.name !== "pb") continue;
     if (tag.name === "measure" && tag.attributes === null)
-      throw new Fault(
-        `A measure's attributes cannot be read in segment ${segmentId}.`,
-      );
+      throw new Fault(`A measure of ${title} cannot be read in ${side}.`);
     marks.push({
       kind: tag.name,
       id: tag.name === "measure" ? (tag.attributes?.get("xml:id") ?? "") : "",
       facs: tag.attributes?.get("facs") ?? "",
+      element: "",
+      n:
+        tag.name === "measure"
+          ? xmlUnescape(tag.attributes?.get("n") ?? "")
+          : "",
     });
   }
   return marks;
+}
+
+/** The repeat barlines of `@left` and `@right`. */
+const isRepeatBar = (value: string): boolean => value.startsWith("rpt");
+
+/**
+ * What of a segment's content `xml` the encoding may not change: each
+ * measure's repeat barlines (`@left`, `@right`) and whether it is a pickup
+ * (`@metcon`), each `<ending>` with its attributes but its xml:id and its
+ * measures' xml:ids, each sign the score builder wrote (BUILT_SIGN_ID) by
+ * its xml:id with its measure and its element as markerElement compares it,
+ * and each `<scoreDef>` that is no marker of a change of key or meter.
+ */
+function encodingOwned(xml: string): {
+  measures: { left: string; right: string; pickup: boolean }[];
+  endings: string[];
+  signs: Map<string, { measure: { id: string; n: string }; element: string }>;
+  scoreDefs: string[];
+} {
+  const measures: { left: string; right: string; pickup: boolean }[] = [];
+  const endings: { attributes: string; measures: string[] }[] = [];
+  const open: { attributes: string; measures: string[] }[] = [];
+  const signs = new Map<
+    string,
+    { measure: { id: string; n: string }; element: string }
+  >();
+  const scoreDefs: string[] = [];
+  let measure = { id: "", n: "" };
+  for (const tag of tagsIn(xml)) {
+    const attribute = (name: string) =>
+      xmlUnescape(tag.attributes?.get(name) ?? "");
+    if (tag.name === "ending") {
+      if (tag.kind === "end") open.pop();
+      else {
+        const ending = {
+          attributes: markerElement(xml.slice(tag.start, tag.end)) ?? "",
+          measures: [],
+        };
+        endings.push(ending);
+        if (tag.kind === "start") open.push(ending);
+      }
+      continue;
+    }
+    if (tag.kind === "end") continue;
+    if (tag.name === "measure") {
+      measure = { id: attribute("xml:id"), n: attribute("n") };
+      for (const ending of open) ending.measures.push(measure.id);
+      measures.push({
+        left: attribute("left"),
+        right: attribute("right"),
+        pickup: attribute("metcon") === "false",
+      });
+    } else if (
+      (tag.name === "repeatMark" || tag.name === "dir") &&
+      BUILT_SIGN_ID.test(attribute("xml:id"))
+    ) {
+      signs.set(attribute("xml:id"), {
+        measure,
+        element: markerElement(elementText(xml, tag)) ?? "",
+      });
+    } else if (
+      tag.name === "scoreDef" &&
+      !attribute("xml:id").startsWith(DEF_CHANGE_PREFIX)
+    ) {
+      scoreDefs.push(markerElement(elementText(xml, tag)) ?? "");
+    }
+  }
+  return {
+    measures,
+    endings: endings.map((e) => `${e.attributes} ${e.measures.join(" ")}`),
+    signs,
+    scoreDefs,
+  };
+}
+
+/** A sign's name as the score shows it. */
+const signName = (element: string): string => {
+  if (element.startsWith("<dir")) return SIGN_TEXT.toCoda;
+  const func = /\bfunc="([^"]*)"/.exec(element)?.[1] ?? "";
+  return SIGN_TEXT[func as MeasureSign] || func;
+};
+
+/**
+ * The content of segment `segment` (of the base's segments) in the base
+ * and in `otherMei`, with their marks (segmentMarks), after the checks that
+ * the other score holds the segment's element under the same name, and the
+ * base's measures (same xml:ids in the same order with the same `@facs`)
+ * and markers (same xml:ids at the same measures, with the same element as
+ * markerElement compares it where `strict`). With `strict` (an encoding),
+ * also what encodingOwned reads must be the base's, but for a change of
+ * `@left` or `@right` that involves no repeat barline. The messages name
+ * the segment by its label or name and the other score as `other`. A fault
+ * of the base is a BaseScoreError.
+ */
+function segmentParts(
+  baseMei: string,
+  otherMei: string,
+  segment: ScoreSegment,
+  other: string,
+  strict: boolean,
+): {
+  base: { from: number; to: number };
+  fork: { from: number; to: number };
+  baseMarks: SegmentMark[];
+  forkMarks: SegmentMark[];
+} {
+  const title = segmentTitle(segment);
+  const contentOf = (
+    mei: string,
+    side: string,
+    Fault: new (message: string) => Error,
+  ) => {
+    const found = divisionContents(mei, segment.content);
+    if (found.length !== 1)
+      throw new Fault(
+        found.length
+          ? `${capital(side)} holds ${title} more than once (${segment.content}).`
+          : `${title} is missing from ${side} (${segment.content}).`,
+      );
+    return found[0];
+  };
+  const base = contentOf(baseMei, "the score", BaseScoreError);
+  const fork = contentOf(otherMei, other, Error);
+  const kind = (name: string) => (name === "mdiv" ? "movement" : name);
+  if (fork.name !== base.name)
+    throw new Error(
+      `${title} is a ${kind(base.name)} in the score and a ${kind(fork.name)} in ${other}.`,
+    );
+
+  const baseMarks = segmentMarks(
+    baseMei,
+    base,
+    title,
+    "the score",
+    BaseScoreError,
+    strict,
+  );
+  const forkMarks = segmentMarks(otherMei, fork, title, other, Error, strict);
+  const measuresOf = (marks: SegmentMark[]) =>
+    marks.filter((mark) => mark.kind === "measure");
+  const baseMeasures = measuresOf(baseMarks);
+  const forkMeasures = measuresOf(forkMarks);
+  // Measures are compared by xml:id.
+  const unnamed = baseMeasures.find((m) => !m.id);
+  if (unnamed)
+    throw new BaseScoreError(
+      `${capital(measureName(unnamed))} of ${title} has no identifier (xml:id) in the score.`,
+    );
+  const dropped = baseMeasures.find(
+    (m) => !forkMeasures.some((f) => f.id === m.id),
+  );
+  if (dropped)
+    throw new Error(
+      `${capital(measureName(dropped))} of ${title} is missing from ${other}.`,
+    );
+  const added = forkMeasures.find(
+    (f) => !baseMeasures.some((m) => m.id === f.id),
+  );
+  if (added)
+    throw new Error(
+      `${capital(other)} adds a measure to ${title}${added.n ? `, numbered ${added.n}` : added.id ? ` (${added.id})` : ""}.`,
+    );
+  if (forkMeasures.length !== baseMeasures.length)
+    throw new Error(
+      `${title} holds ${baseMeasures.length} measures in the score and ${forkMeasures.length} in ${other}.`,
+    );
+  const moved = baseMeasures.find((m, i) => forkMeasures[i].id !== m.id);
+  if (moved)
+    throw new Error(
+      `The measures of ${title} stand in another order in ${other}, from ${measureName(moved)} on.`,
+    );
+  const relinked = baseMeasures.find((m, i) => forkMeasures[i].facs !== m.facs);
+  if (relinked)
+    throw new Error(
+      `${capital(measureName(relinked))} of ${title} is linked to another measure box in ${other}.`,
+    );
+
+  // Each marker with the number of measures before it.
+  const markersOf = (marks: SegmentMark[]) => {
+    let measures = 0;
+    return marks.flatMap((mark) => {
+      if (mark.kind === "measure") measures++;
+      return mark.kind === "scoreDef" ? [{ ...mark, measures }] : [];
+    });
+  };
+  const baseMarkers = markersOf(baseMarks);
+  const forkMarkers = markersOf(forkMarks);
+  // A marker stands before the measure it changes.
+  const at = (marker: { id: string; measures: number }) => {
+    const measure = baseMeasures[marker.measures];
+    return measure ? `at ${measureName(measure)}` : `at the end (${marker.id})`;
+  };
+  for (const marker of baseMarkers) {
+    const found = forkMarkers.find((f) => f.id === marker.id);
+    if (!found)
+      throw new Error(
+        `The change of key or time signature ${at(marker)} of ${title} is missing from ${other}.`,
+      );
+    if (found.measures !== marker.measures)
+      throw new Error(
+        `The change of key or time signature ${at(marker)} of ${title} stands at another measure in ${other}.`,
+      );
+    if (found.element !== marker.element)
+      throw new Error(
+        `${capital(other)} changes the key or time signature ${at(marker)} of ${title}; it is set in the score definition task.`,
+      );
+  }
+  const extra = forkMarkers.find(
+    (f) => !baseMarkers.some((m) => m.id === f.id),
+  );
+  if (extra)
+    throw new Error(
+      `${capital(other)} adds a change of key or time signature to ${title}; changes are set in the segmentation.`,
+    );
+
+  if (strict) {
+    const owned = (mei: string, span: { from: number; to: number }) =>
+      encodingOwned(mei.slice(span.from, span.to));
+    const was = owned(baseMei, base);
+    const is = owned(otherMei, fork);
+    baseMeasures.forEach((measure, i) => {
+      const [before, after] = [was.measures[i], is.measures[i]];
+      const name = measureName(measure);
+      if (forkMeasures[i].n !== measure.n)
+        throw new Error(
+          `${capital(other)} changes the number of ${name} in ${title}; measure numbers are set in the measure correction.`,
+        );
+      if (after.pickup !== before.pickup)
+        throw new Error(
+          `${capital(other)} changes whether ${name} in ${title} is a pickup; pickups are set in the measure correction.`,
+        );
+      const repeats = (a: string, b: string) =>
+        a !== b && (isRepeatBar(a) || isRepeatBar(b));
+      if (
+        repeats(before.left, after.left) ||
+        repeats(before.right, after.right)
+      )
+        throw new Error(
+          `${capital(other)} changes the repeat barlines of ${name} in ${title}; repeats are set in the repeats and endings task.`,
+        );
+    });
+    if (JSON.stringify(is.endings) !== JSON.stringify(was.endings))
+      throw new Error(
+        `${capital(other)} adds, removes or changes an ending in ${title}; endings are set in the repeats and endings task.`,
+      );
+    for (const [id, sign] of was.signs)
+      if (
+        is.signs.get(id)?.element !== sign.element ||
+        is.signs.get(id)?.measure.id !== sign.measure.id
+      )
+        throw new Error(
+          `${capital(other)} removes or changes the sign ${signName(sign.element)} of ${measureName(sign.measure)} in ${title}; signs are set in the repeats and endings task.`,
+        );
+    if (JSON.stringify(is.scoreDefs) !== JSON.stringify(was.scoreDefs))
+      throw new Error(
+        `${capital(other)} adds or changes a score definition in ${title}; keys, time signatures and staves are set in the score definition tasks.`,
+      );
+  }
+  return { base, fork, baseMarks, forkMarks };
 }
 
 /**
@@ -365,111 +776,188 @@ function segmentMarks(
  *
  * Throws when the fork lacks that element or has it under another name;
  * when the segment's measures are not the base's (same xml:ids in the same
- * order with the same `@facs`); when the result fails the page break and
- * measure id checks (assertSpliceIntegrity); when a page break of the
- * segment stands at another measure; or when the result divides into other
- * segments than the base. A fault of the base score is a BaseScoreError: it
- * fails the page break and measure id checks itself, its segments cannot be
- * read, it has no segment `segmentId`, the element that holds the segment's
- * notation stands in it twice, or a measure of the segment has no xml:id.
+ * order with the same `@facs`); when its markers of a change of key or
+ * meter are not the base's (same xml:ids at the same measures with the same
+ * attributes and content, compared as markerElement compares them); when it
+ * changes what other tasks own (segmentParts with `strict`: measure numbers,
+ * pickups, repeat barlines, endings, the signs the builder wrote, a score
+ * definition); when the result fails the page break and measure id checks
+ * (assertSpliceIntegrity); when a page break of the segment stands at
+ * another measure; or when the result divides into other segments than the
+ * base. A fault of the base score is a BaseScoreError: it fails the page
+ * break and measure id checks itself, its segments cannot be read, it has
+ * no segment `segmentId`, the element that holds the segment's notation
+ * stands in it twice, or a measure of the segment has no xml:id.
  */
 export function spliceSegment(
   baseMei: string,
   forkMei: string,
   segmentId: string,
 ): string {
-  // With nothing taken from a fork, every violation is the base's.
-  assertSpliceIntegrity(baseMei, baseMei, `segment ${segmentId}`, {
-    from: 0,
-    to: 0,
-  });
   const before = scoreSegments(baseMei);
   if (!before.ok) throw new BaseScoreError(before.message);
   const segment = before.segments.find((s) => s.id === segmentId);
-  if (!segment)
-    throw new BaseScoreError(`The score has no segment ${segmentId}.`);
-  const contentOf = (
-    mei: string,
-    side: string,
-    Fault: new (message: string) => Error,
-  ) => {
-    const found = divisionContents(mei, segment.content);
-    if (found.length !== 1)
-      throw new Fault(
-        found.length
-          ? `The ${side} holds ${found.length} elements with the xml:id "${segment.content}".`
-          : `No element with the xml:id "${segment.content}" found for segment ${segmentId} in the ${side}.`,
-      );
-    return found[0];
+  const words = {
+    title: segment ? segmentTitle(segment) : segmentName(segmentId),
+    other: "the submission",
   };
-  const base = contentOf(baseMei, "score", BaseScoreError);
-  const fork = contentOf(forkMei, "submitted score", Error);
-  if (fork.name !== base.name)
-    throw new Error(
-      `The element with the xml:id "${segment.content}" is a <${base.name}> in the score and a <${fork.name}> in the submission.`,
-    );
-
-  const baseMarks = segmentMarks(baseMei, base, segmentId, BaseScoreError);
-  const forkMarks = segmentMarks(forkMei, fork, segmentId, Error);
-  const measuresOf = (marks: SegmentMark[]) =>
-    marks.filter((mark) => mark.kind === "measure");
-  const baseMeasures = measuresOf(baseMarks);
-  const forkMeasures = measuresOf(forkMarks);
-  // Measures are compared by xml:id.
-  if (baseMeasures.some((m) => !m.id))
-    throw new BaseScoreError(
-      `A measure of segment ${segmentId} has no xml:id in the score.`,
-    );
-  const named = (id: string) => id || "without an xml:id";
-  const dropped = baseMeasures.find(
-    (m) => !forkMeasures.some((f) => f.id === m.id),
+  // With nothing taken from a fork, every violation is the base's.
+  assertSpliceIntegrity(baseMei, baseMei, "", { from: 0, to: 0 }, words);
+  if (!segment)
+    throw new BaseScoreError(`The score has no ${segmentName(segmentId)}.`);
+  const { base, fork, baseMarks, forkMarks } = segmentParts(
+    baseMei,
+    forkMei,
+    segment,
+    words.other,
+    true,
   );
-  if (dropped)
-    throw new Error(
-      `Measure ${named(dropped.id)} of segment ${segmentId} is missing from the submission.`,
-    );
-  const added = forkMeasures.find(
-    (f) => !baseMeasures.some((m) => m.id === f.id),
-  );
-  if (added)
-    throw new Error(
-      `The submission adds a measure ${named(added.id)} to segment ${segmentId}.`,
-    );
-  if (forkMeasures.length !== baseMeasures.length)
-    throw new Error(
-      `Segment ${segmentId} holds ${baseMeasures.length} measures in the score and ${forkMeasures.length} in the submission.`,
-    );
-  const moved = baseMeasures.find((m, i) => forkMeasures[i].id !== m.id);
-  if (moved)
-    throw new Error(
-      `The measures of segment ${segmentId} stand in another order in the submission, from measure ${named(moved.id)} on.`,
-    );
-  const relinked = baseMeasures.find((m, i) => forkMeasures[i].facs !== m.facs);
-  if (relinked)
-    throw new Error(
-      `Measure ${named(relinked.id)} of segment ${segmentId} names another zone in the submission.`,
-    );
-
   const spliced =
     baseMei.slice(0, base.from) +
     forkMei.slice(fork.from, fork.to) +
     baseMei.slice(base.to);
-  assertSpliceIntegrity(baseMei, spliced, `segment ${segmentId}`, {
-    from: base.from,
-    to: base.from + fork.to - fork.from,
-  });
-  if (JSON.stringify(forkMarks) !== JSON.stringify(baseMarks))
+  assertSpliceIntegrity(
+    baseMei,
+    spliced,
+    "",
+    { from: base.from, to: base.from + fork.to - fork.from },
+    words,
+  );
+  if (placed(forkMarks) !== placed(baseMarks))
     throw new Error(
-      `A page break of segment ${segmentId} stands at another measure in the submission.`,
+      `A page break in ${words.title} stands at another measure in the submission.`,
     );
   const after = scoreSegments(spliced);
   if (!after.ok)
     throw new Error(
-      `The submission changes the sections of segment ${segmentId}: ${after.message}`,
+      `The submission changes the sections of ${words.title}: ${after.message}`,
     );
   if (JSON.stringify(after.segments) !== JSON.stringify(before.segments))
     throw new Error(
-      `The submission changes the division of the score into segments.`,
+      "The submission changes the movements or sections of the score.",
+    );
+  return spliced;
+}
+
+/**
+ * The base score with the content of the larger segments `segmentIds` taken
+ * from `builtMei` (a file built from the score's model), and the opening
+ * `<scoreDef>` of each `<mdiv>` of `openingMdivs` (by xml:id;
+ * ScoreSegment.definitions[0] of its first segment); everything else stays
+ * the base's, the header included. Each segment is checked as by
+ * spliceSegment, except that its measures' content, its markers' attributes
+ * and content, and what encodingOwned reads may differ. The messages call
+ * `builtMei` the rebuilt score. Throws on a difference those checks find,
+ * when `builtMei` opens such an `<mdiv>` with another or no `<scoreDef>`, or
+ * when the result divides into other segments than the base. A fault of the
+ * base score is a BaseScoreError: as for spliceSegment, and when it has no
+ * segment of `segmentIds`, no `<mdiv>` of `openingMdivs` with a segment, or
+ * no opening `<scoreDef>` with an xml:id in one.
+ */
+export function spliceSegments(
+  baseMei: string,
+  builtMei: string,
+  segmentIds: string[],
+  openingMdivs: string[] = [],
+): string {
+  const before = scoreSegments(baseMei);
+  if (!before.ok) throw new BaseScoreError(before.message);
+  const ids = [...new Set(segmentIds)];
+  const words = {
+    title: ids
+      .map((id) => {
+        const segment = before.segments.find((s) => s.id === id);
+        return segment ? segmentTitle(segment) : segmentName(id);
+      })
+      .join(", "),
+    other: "the rebuilt score",
+  };
+  assertSpliceIntegrity(baseMei, baseMei, "", { from: 0, to: 0 }, words);
+  const parts = ids.map((segmentId) => {
+    const segment = before.segments.find((s) => s.id === segmentId);
+    if (!segment)
+      throw new BaseScoreError(`The score has no ${segmentName(segmentId)}.`);
+    return {
+      segment,
+      ...segmentParts(baseMei, builtMei, segment, words.other, false),
+    };
+  });
+  const replacements = parts.map(({ base, fork }) => ({
+    base,
+    text: builtMei.slice(fork.from, fork.to),
+  }));
+  const built = scoreSegments(builtMei);
+  for (const mdiv of new Set(openingMdivs)) {
+    const movement = segmentName(mdiv);
+    const openingOf = (segments: ScoreSegment[]) => {
+      const id = segments.find((s) => s.mdiv === mdiv)?.definitions[0];
+      return id?.startsWith(DEF_CHANGE_PREFIX) ? undefined : id;
+    };
+    if (!before.segments.some((s) => s.mdiv === mdiv))
+      throw new BaseScoreError(`The score has no ${movement}.`);
+    const id = openingOf(before.segments);
+    if (!id)
+      throw new BaseScoreError(
+        `${movement} of the score does not open with a score definition with an identifier (xml:id).`,
+      );
+    if (!built.ok || openingOf(built.segments) !== id)
+      throw new Error(
+        `${movement} of the rebuilt score does not open with the score definition of the score (${id}).`,
+      );
+    const elementOf = (
+      mei: string,
+      side: string,
+      Fault: new (message: string) => Error,
+    ) => {
+      const found = [...elementsNamed(mei, "scoreDef", true)].filter(
+        (el) => tagAttribute(el.tag, "xml:id") === id,
+      );
+      if (found.length !== 1)
+        throw new Fault(
+          found.length
+            ? `${capital(side)} holds the opening score definition of ${movement} more than once (${id}).`
+            : `The opening score definition of ${movement} is missing from ${side} (${id}).`,
+        );
+      return found[0];
+    };
+    const base = elementOf(baseMei, "the score", BaseScoreError);
+    const fork = elementOf(builtMei, words.other, Error);
+    // An opening inside a segment's content comes with that content.
+    if (!parts.some((p) => p.base.from <= base.start && base.end <= p.base.to))
+      replacements.push({
+        base: { from: base.start, to: base.end },
+        text: builtMei.slice(fork.start, fork.end),
+      });
+  }
+  replacements.sort((a, b) => a.base.from - b.base.from);
+  let spliced = "";
+  let last = 0;
+  for (const { base, text } of replacements) {
+    spliced += baseMei.slice(last, base.from) + text;
+    last = base.to;
+  }
+  spliced += baseMei.slice(last);
+  // The base passed the checks on its own, so a violation is the fork's.
+  assertSpliceIntegrity(
+    baseMei,
+    spliced,
+    "",
+    { from: 0, to: spliced.length },
+    words,
+  );
+  for (const { segment, baseMarks, forkMarks } of parts)
+    if (placed(forkMarks) !== placed(baseMarks))
+      throw new Error(
+        `A page break in ${segmentTitle(segment)} stands at another measure in the rebuilt score.`,
+      );
+  const after = scoreSegments(spliced);
+  if (!after.ok)
+    throw new Error(
+      `The rebuilt score changes the sections of ${words.title}: ${after.message}`,
+    );
+  if (JSON.stringify(after.segments) !== JSON.stringify(before.segments))
+    throw new Error(
+      "The rebuilt score changes the movements or sections of the score.",
     );
   return spliced;
 }

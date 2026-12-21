@@ -3,9 +3,14 @@
   active layer's boxes over it (staff, grand-staff or measure boxes with
   their marks), the endings' brackets, the overlaps, the first corner of a
   box drawn by two clicks and a Shift+drag's rectangle; over the page the
-  selected box's handles. Cropped to the piece's part of the page, the frame
-  shows that part of the full-size canvas, shifted by its offset; percentage
-  margins are of the frame's width.
+  selected box's handles. With the boxes locked a click selects a measure, a
+  click beside the boxes deselects it, and no box is drawn or changed. In
+  the segmentation the measures take the movement ink in two tints, one per
+  segment in turn, with their divisions' bars and labels. In a task limited
+  to one segment the measures outside it are veiled, with their numbers
+  only, and cannot be selected. Cropped to the piece's part of the
+  page, the frame shows that part of the full-size canvas, shifted by its
+  offset; percentage margins are of the frame's width.
 -->
 <script lang="ts">
   import BoxHandles from "$lib/components/BoxHandles.svelte";
@@ -30,6 +35,7 @@
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { PageView } from "$lib/zones/page-view.svelte.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import { divisionLabel } from "$lib/zones/segments.ts";
   import MeasureMarks from "./MeasureMarks.svelte";
 
   let {
@@ -42,6 +48,10 @@
     tool,
     canEdit,
     coarse,
+    locked = false,
+    segmentation = false,
+    sections = true,
+    marks = true,
   }: {
     /** The page's index. */
     p: number;
@@ -55,9 +65,57 @@
     canEdit: boolean;
     /** A touch screen. */
     coarse: boolean;
+    /** Measures are selected, not edited: no box is drawn or changed. */
+    locked?: boolean;
+    /** The segmentation: the segments' tints and divisions are drawn. */
+    segmentation?: boolean;
+    /** Movement starts are drawn (a campaign not divided by segment). */
+    sections?: boolean;
+    /** The repeats, endings and signs are drawn. */
+    marks?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
+  const outline = $derived(model.outline);
+  // In the segmentation, what a measure starts and its title.
+  const startOf = (p: number, z: number) =>
+    segmentation ? divisionLabel(outline, p, z) : null;
+  const segTitle = (p: number, z: number) =>
+    [
+      startOf(p, z)?.title ?? "",
+      pages[p].zones[z].defChange ? "Key or time signature changes here" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  // A measure's accessible name: its number and page, what it starts and
+  // carries, and what can be done with it.
+  const zoneLabel = (zone: EditZone, p: number, z: number, title: string) => {
+    const name = `Measure ${zone.override ?? zone.label}, page ${p + 1}`;
+    if (segmentation)
+      return `${name}${title ? `, ${title[0].toLowerCase()}${title.slice(1)}` : ""}`;
+    const facts = [
+      sbActive(pages, p, z) ? "starts a system" : "",
+      sections && startsMovement(pages, p, z) ? "starts a section" : "",
+      zone.pickup ? "pickup" : "",
+      ...(marks ? markNames(zone).map((m) => m.toLowerCase()) : []),
+    ].filter(Boolean);
+    const action = !canEdit
+      ? ""
+      : locked
+        ? ": select to set its repeats, ending and signs"
+        : `: select, drag, or edit its number, breaks${marks ? " and repeats" : ""}`;
+    return `${name}${facts.map((f) => `, ${f}`).join("")}${action}`;
+  };
+  // In a task limited to one segment, the numbers of its first and last
+  // measure, and the title of a measure outside it.
+  const covers = $derived.by(() => {
+    const s = sel.scoped;
+    if (!s?.length) return "";
+    const at = (m: { p: number; z: number }) => pages[m.p].zones[m.z].label;
+    return `${at(s[0])}–${at(s[s.length - 1])}`;
+  });
+  const outsideTitle = (p: number, z: number) =>
+    `Measure ${pages[p].zones[z].label} belongs to "${outline.segments[outline.segmentOf[p]?.[z]]?.label ?? ""}". This task covers measures ${covers}.`;
   const selected = $derived(sel.selected);
   const v = $derived(view.shownArea(pg));
   const vw = $derived(v.lrx - v.ulx);
@@ -142,15 +200,23 @@
       ? undefined
       : `${(-v.uly / vw) * 100}%`}
   >
+    <!-- With the boxes locked a click beside them deselects; Esc does
+         it from the keyboard (Corrector.keydown). -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <svg
       bind:this={view.svgEls[p]}
       viewBox={`0 0 ${pg.width} ${pg.height}`}
       class:staves={tool === "staves"}
       class:grandstaves={tool === "grandstaves"}
-      class:pan={coarse && (!ed.drawMode || !view.showBoxes)}
+      class:pan={locked || (coarse && (!ed.drawMode || !view.showBoxes))}
       role="application"
       aria-label={`Page ${p + 1}, ${tool === "staves" ? "staff boxes" : tool === "grandstaves" ? "grand staves" : "measures"}`}
-      onpointerdown={(e) => ed.pageDown(e, p)}
+      onpointerdown={locked ? undefined : (e) => ed.pageDown(e, p)}
+      onclick={locked
+        ? (e) => {
+            if (!(e.target as Element).closest(".zone")) ed.select(p, null);
+          }
+        : undefined}
     >
       <!-- Pages far from the view keep their size but draw nothing. -->
       {#if view.nearPages.includes(p)}
@@ -184,53 +250,92 @@
           />
         {/each}
         {#each view.showBoxes && tool === "measures" ? paintOrder(pg, p) : [] as { zone, z } (z)}
-          <rect
-            class="zonebox-measure zone"
-            class:selected={sel.inSelection(p, z)}
-            class:mdivstart={startsMovement(pages, p, z)}
-            vector-effect="non-scaling-stroke"
-            role="button"
-            tabindex={sel.tabStop(p, z)}
-            data-box={z}
-            aria-current={selected?.p === p && selected?.z === z
-              ? "true"
-              : undefined}
-            aria-label={`Measure ${zone.override ?? zone.label}, page ${p + 1}${sbActive(pages, p, z) ? ", starts a system" : ""}${startsMovement(pages, p, z) ? ", starts a section" : ""}${zone.pickup ? ", pickup" : ""}${markNames(
-              pages[p].zones[z],
-            )
-              .map((m) => `, ${m.toLowerCase()}`)
-              .join(
-                "",
-              )}${canEdit ? ": select, drag, or edit its number, breaks and repeats" : ""}`}
-            x={zone.box.ulx}
-            y={zone.box.uly}
-            width={zone.box.lrx - zone.box.ulx}
-            height={zone.box.lry - zone.box.uly}
-            onpointerdown={(e) => ed.boxDown(e, p, zone)}
-            onkeydown={(e) => sel.zoneKeydown(e, p, z)}
-          >
-            {#if zoneTitle(pages, p, z)}
-              <title>{zoneTitle(pages, p, z)}</title>
-            {/if}
-          </rect>
-          <MeasureMarks
-            {zone}
-            fs={zoneLabelFont(
+          {#if !sel.inScope(p, z)}
+            {@const fs = zoneLabelFont(
               p,
               pg.width,
               zone.box,
               zone.label.length,
-              startsMovement(pages, p, z),
+              false,
             )}
-            system={sbActive(pages, p, z)}
-            section={startsMovement(pages, p, z)}
-            on={sel.inSelection(p, z)}
-          />
+            <rect
+              class="veil"
+              vector-effect="non-scaling-stroke"
+              x={zone.box.ulx}
+              y={zone.box.uly}
+              width={zone.box.lrx - zone.box.ulx}
+              height={zone.box.lry - zone.box.uly}
+              ><title>{outsideTitle(p, z)}</title></rect
+            >
+            <text
+              aria-hidden="true"
+              class="veilnum"
+              x={zone.box.ulx + fs * 0.6}
+              y={zone.box.uly + fs * 1.72}
+              font-size={fs}>{zone.label}</text
+            >
+          {:else}
+            {@const title = segmentation
+              ? segTitle(p, z)
+              : zoneTitle(pages, p, z, sections)}
+            <rect
+              class="zonebox-measure zone"
+              class:selected={sel.inSelection(p, z)}
+              class:mdivstart={!segmentation &&
+                sections &&
+                startsMovement(pages, p, z)}
+              class:segment={segmentation}
+              class:alt={segmentation && outline.segmentOf[p][z] % 2 === 1}
+              vector-effect="non-scaling-stroke"
+              role="button"
+              tabindex={sel.tabStop(p, z)}
+              data-box={z}
+              aria-current={selected?.p === p && selected?.z === z
+                ? "true"
+                : undefined}
+              aria-label={zoneLabel(zone, p, z, title)}
+              x={zone.box.ulx}
+              y={zone.box.uly}
+              width={zone.box.lrx - zone.box.ulx}
+              height={zone.box.lry - zone.box.uly}
+              onpointerdown={locked ? undefined : (e) => ed.boxDown(e, p, zone)}
+              onclick={locked ? () => ed.select(p, zone) : undefined}
+              onkeydown={(e) => sel.zoneKeydown(e, p, z)}
+            >
+              {#if title}
+                <title>{title}</title>
+              {/if}
+            </rect>
+            <MeasureMarks
+              {zone}
+              fs={zoneLabelFont(
+                p,
+                pg.width,
+                zone.box,
+                zone.label.length,
+                sections && startsMovement(pages, p, z),
+              )}
+              system={sbActive(pages, p, z)}
+              section={sections && startsMovement(pages, p, z)}
+              {marks}
+              on={sel.inSelection(p, z)}
+              seg={segmentation
+                ? {
+                    start: startOf(p, z) && {
+                      movement: startOf(p, z)!.movement,
+                      text: startOf(p, z)!.label,
+                      section: startOf(p, z)!.section,
+                    },
+                    defChange: !!zone.defChange,
+                  }
+                : null}
+            />
+          {/if}
         {/each}
         <!-- Endings: a bracket over each run of measures of
              one ending in a system, with its number; closed
              at the end unless it is the run's last ending. -->
-        {#if view.showBoxes && tool === "measures"}
+        {#if view.showBoxes && tool === "measures" && marks}
           {#each endingRuns(pages, p) as run, i (i)}
             {@const fs = labelFont(p, pg.width)}
             {@const y = run.uly - fs * 0.6}
@@ -252,7 +357,7 @@
             </g>
           {/each}
         {/if}
-        {#each view.showBoxes && view.showOverlaps ? overlaps(pg, tool) : [] as o, i (i)}
+        {#each view.showBoxes && view.showOverlaps && !locked ? overlaps(pg, tool) : [] as o, i (i)}
           <rect
             class="overlap"
             x={o.ulx}
@@ -285,7 +390,7 @@
       {/if}
     </svg>
 
-    {#if canEdit && view.showBoxes && sel.selectedItem?.p === p && !sel.groupZs.length}
+    {#if canEdit && !locked && view.showBoxes && sel.selectedItem?.p === p && !sel.groupZs.length}
       {@render handles(p, sel.selectedItem.z)}
     {/if}
   </div>
@@ -369,6 +474,36 @@
   .zone.mdivstart.selected {
     fill: rgba(var(--layer-movement), 0.42);
     stroke: rgb(var(--layer-movement));
+  }
+  /* The segmentation: the measures in the movement ink with a 1px edge,
+     their fill in two strengths, one per segment in turn; the selected
+     measure as a selected box. */
+  .segment {
+    fill: rgba(var(--layer-movement), 0.07);
+    stroke: rgba(var(--layer-movement), 0.5);
+    stroke-width: calc(1px * var(--stroke-scale, 1));
+  }
+  .segment.alt {
+    fill: rgba(var(--layer-movement), 0.2);
+  }
+  .segment.selected {
+    fill: rgba(var(--layer-movement), 0.42);
+    stroke: rgb(var(--layer-movement));
+    stroke-width: calc(3px * var(--stroke-scale, 1));
+  }
+  /* A measure outside the task's segment: veiled on the facsimile with a
+     dashed edge, its number in the faint ink without a label. */
+  .veil {
+    fill: rgba(var(--paper-label), 0.62);
+    stroke: var(--line-input);
+    stroke-width: calc(1px * var(--stroke-scale, 1));
+    stroke-dasharray: 3 3;
+  }
+  .veilnum {
+    font-family: var(--mono);
+    font-weight: 600;
+    fill: var(--ink-faint);
+    pointer-events: none;
   }
   /* An ending's bracket over its measures, its number on paper. */
   .volta {

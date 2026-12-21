@@ -1,14 +1,15 @@
 // How the measure correction shows its pages: the zoom and the fit in
 // force, one or two pages per row, the part of each page shown, whether the
 // boxes and their overlaps are drawn, the rows the desk scrolls through and
-// the position it keeps, and the tool column's width classes.
+// the position it keeps, and the tool column's width classes. A task limited
+// to one segment shows only the pages the segment touches.
 
 import { tick, untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import type { CorrectorInput } from "./host.ts";
 import type { MeasureBox } from "../mei-facsimile.ts";
 import { DOCKED_QUERY } from "../side-panels.ts";
-import { buildSpreads, shownPagesLabel } from "../page-spreads.ts";
+import { buildSpreads, shownPagesLabel, type Spread } from "../page-spreads.ts";
 import {
   applyAnchor,
   pagingRow,
@@ -55,6 +56,8 @@ export interface PageViewHost {
   deselect(): void;
   /** Hiding or showing the boxes clears the editor's state. */
   boxesToggled(): void;
+  /** The first and last page shown, 0-based; null shows every page. */
+  range(): [number, number] | null;
 }
 
 export class PageView {
@@ -176,21 +179,57 @@ export class PageView {
   // below MEDIUM_TOOL, and on a phone sheet (inSheet) the help.
   viewMenu = $derived(this.inSheet || this.medium);
   shownView = $derived(this.narrow ? "single" : this.view);
-  spreads = $derived.by(() =>
-    buildSpreads(this.#host.pages().length, this.shownView, this.firstOnRight),
-  );
+  // The rows of the whole piece; with a range, only those that hold a page
+  // of it, each with those pages, so two pages keep the pairs of the whole.
+  spreads = $derived.by((): Spread[] => {
+    const all = buildSpreads(
+      this.#host.pages().length,
+      this.shownView,
+      this.firstOnRight,
+    );
+    const range = this.#host.range();
+    if (!range) return all;
+    const [a, b] = range;
+    return all.flatMap((sp) => {
+      const pages = sp.pages.filter((p) => p >= a && p <= b);
+      if (pages.length === sp.pages.length) return [sp];
+      if (!pages.length) return [];
+      return [
+        { pages, lonelySide: pages[0] === sp.pages[0] ? "left" : "right" },
+      ];
+    });
+  });
+  // The pages shown, 0-based.
+  #shown = $derived.by(() => {
+    const range = this.#host.range();
+    const pages = this.#host.pages();
+    return range ? pages.slice(range[0], range[1] + 1) : pages;
+  });
   shownPages = $derived(
     this.shownRows.flatMap((r) => this.spreads[r]?.pages ?? []),
   );
-  spreadLabel = $derived.by(() =>
-    shownPagesLabel(
+  /** The pages are limited to a range of more than one page. */
+  ranged = $derived.by(() => {
+    const range = this.#host.range();
+    return !!range && range[0] !== range[1];
+  });
+  // "Pages 8–9 of 11"; with a range, "Pages 8–9 of 8–11" or "Page 9 of 9".
+  spreadLabel = $derived.by(() => {
+    const label = shownPagesLabel(
       this.spreads,
       this.shownRows.length ? this.shownRows : [this.rowIndex],
       this.#host.pages().length,
-    ),
-  );
+    );
+    const range = this.#host.range();
+    if (!range) return label;
+    const [a, b] = range;
+    return label.replace(
+      / of \d+$/,
+      ` of ${a === b ? a + 1 : `${a + 1}–${b + 1}`}`,
+    );
+  });
   hasPartPages = $derived.by(() =>
-    this.#host.pages().some((pg) => !this.isWhole(this.partOf(pg), pg)),
+    this.#shown.some((pg) => !this.isWhole(this.partOf(pg), pg)),
   );
   showBoxes = $derived.by(() => this.boxesOn && !this.#host.step4());
   // Labels and box borders grow a little with zoom (damped) so they do not
@@ -211,7 +250,7 @@ export class PageView {
   // desk padding, the page heading above each sheet and the sheet's bottom
   // margin. A page cropped to the piece fits its shown part.
   fitZoom(): number {
-    const pages = this.#host.pages();
+    const pages = this.#shown;
     if (!pages.length || !this.deskW || !this.deskH) return 1;
     const aspect = Math.max(
       ...pages.map((pg) => {

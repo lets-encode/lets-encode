@@ -9,6 +9,7 @@ import {
   canClaim,
   handle,
   preTaskInstruction,
+  segmentOfLocator,
   taskDescription,
   taskName,
   taskScope,
@@ -190,7 +191,7 @@ export interface BoardCard {
   column: ColumnKey;
   /** The one-line title: description, scope, piece (cardTitle). */
   title: string;
-  /** What the task asks for ("Encode", "Measure correction", "Score setup"). */
+  /** What the task asks for ("Encode", "Measure correction", "Score definition"). */
   description: string;
   /** The part of the piece the task covers ("p. 3"); '' for the whole piece. */
   scope: string;
@@ -290,6 +291,8 @@ export function cardSummary(
     return card.scope
       ? "Correct the notes read automatically from this page."
       : "Correct the notes read automatically from the pages of the piece.";
+  if (segmentOfLocator(card.locator) !== null)
+    return "Encode the music of this segment.";
   return card.scope
     ? "Encode the music of this page."
     : "Encode the music of the piece.";

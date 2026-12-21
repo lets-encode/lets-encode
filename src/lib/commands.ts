@@ -44,10 +44,13 @@ import {
   readFacsimile,
   submitZones,
   submitOmrLayout,
+  submitSegmentation,
+  submitRepeats,
   submitScoreSetup,
   submitEncodingAlignment,
 } from "./commands/pre-task.ts";
 import { saveDraft } from "./commands/drafts.ts";
+import { submitScoreDefinition } from "./commands/score-definition.ts";
 
 /** The app command registry. */
 export const commands = {
@@ -66,7 +69,10 @@ export const commands = {
   claimTask,
   submitZones,
   submitOmrLayout,
+  submitSegmentation,
+  submitRepeats,
   submitScoreSetup,
+  submitScoreDefinition,
   submitEncodingAlignment,
   saveDraft,
 };

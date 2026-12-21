@@ -29,6 +29,10 @@
     step4,
     canEdit,
     coarse,
+    locked = false,
+    segmentation = false,
+    sections = true,
+    marks = true,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -42,6 +46,14 @@
     canEdit: boolean;
     /** A touch screen. */
     coarse: boolean;
+    /** Measures are selected, not edited (ZonePageCanvas). */
+    locked?: boolean;
+    /** The segmentation. */
+    segmentation?: boolean;
+    /** Movement starts are drawn. */
+    sections?: boolean;
+    /** The repeats, endings and signs are drawn. */
+    marks?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
@@ -106,6 +118,10 @@
               {tool}
               {canEdit}
               {coarse}
+              {locked}
+              {segmentation}
+              {sections}
+              {marks}
             />
           </div>
         {/each}

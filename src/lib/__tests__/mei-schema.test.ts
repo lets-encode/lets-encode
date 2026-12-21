@@ -13,6 +13,7 @@ import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
   initialFacsimileModel,
+  parseFacsimileMei,
 } from "../mei-facsimile.ts";
 import type { FacsimilePage, ScoreDefModel } from "../mei-facsimile.ts";
 import {
@@ -34,6 +35,7 @@ import {
 import { alignMeasures, mapStaves, readMeasures } from "../encoding-align.ts";
 import { mergeEncoding } from "../encoding-merge.ts";
 import { skeleton, upload } from "./encoding-fixture.ts";
+import { mergeScoreDefinition } from "../segment-submission.ts";
 import {
   loadMeiValidator,
   validateMei,
@@ -98,6 +100,121 @@ test("repeats, endings and signs validate, an ending also across a page break", 
     buildFacsimileMei(model, { withBreaks: true }),
   );
   assert.ok(check.ok, `repeats and endings: ${check.error}`);
+});
+
+test("movements with named sections and the marks of a score definition change validate", async () => {
+  const model = {
+    ...initialFacsimileModel(PAGES),
+    headXml: buildSourceHead(source()),
+  };
+  const [a, b, c] = model.pages[0].zones;
+  Object.assign(a, { mdivName: "Allegro & <Presto>", sectionName: "A" });
+  Object.assign(b, { ending: "1", defChange: true });
+  Object.assign(c, {
+    division: "section",
+    sectionName: 'Trio "1"',
+    ending: "1",
+    defChange: true,
+  });
+  Object.assign(model.pages[1].zones[0], {
+    division: "mdiv",
+    mdivName: "Finale",
+  });
+  const mei = buildFacsimileMei(model, { withBreaks: true });
+  assert.match(mei, /<section xml:id="section-1-2"/);
+  assert.equal(
+    (mei.match(/<scoreDef xml:id="scoredef-change-/g) ?? []).length,
+    2,
+  );
+  const check = await validateMei(mei);
+  assert.ok(check.ok, `movements and sections: ${check.error}`);
+});
+
+test("movements with staves of their own and changes of key and meter validate", async () => {
+  const staff = DEFAULT_SCORE_DEF.staves[0];
+  const model = {
+    ...initialFacsimileModel(PAGES),
+    headXml: buildSourceHead(source()),
+    scoreDef: {
+      ...DEFAULT_SCORE_DEF,
+      keysig: "2s",
+      meterCount: "3",
+      staves: [staff, { ...staff, clefShape: "F", clefLine: 4 }],
+    },
+    movementDefs: {
+      3: {
+        ...DEFAULT_SCORE_DEF,
+        keysig: "1f",
+        meterSym: "common",
+        staves: [staff, staff, { ...staff, clefShape: "F", clefLine: 4 }],
+      },
+    },
+    defChanges: {
+      1: { keysig: "3f", meterCount: "2", meterUnit: "4" },
+      2: { keysig: "0", meterSym: "cut" },
+    },
+  };
+  const [a, b, c] = model.pages[0].zones;
+  Object.assign(a, { sectionName: "A" });
+  Object.assign(b, { defChange: true });
+  Object.assign(c, { division: "section", sectionName: "B", defChange: true });
+  Object.assign(model.pages[1].zones[0], { division: "mdiv" });
+  const mei = buildFacsimileMei(model, { withBreaks: true });
+  assert.match(
+    mei,
+    /<scoreDef xml:id="scoredef-change-1" keysig="3f" meter.count="2" meter.unit="4"\/>/,
+  );
+  assert.match(
+    mei,
+    /<scoreDef xml:id="scoredef-change-2" keysig="0" meter.sym="cut"\/>/,
+  );
+  assert.match(mei, /<staff [^>]*n="3">/);
+  const check = await validateMei(mei);
+  assert.ok(check.ok, `score definitions: ${check.error}`);
+});
+
+test("a change of key restating the key of a transposing staff validates", async () => {
+  const staff = DEFAULT_SCORE_DEF.staves[0];
+  const model = {
+    ...initialFacsimileModel(PAGES),
+    headXml: buildSourceHead(source()),
+    scoreDef: {
+      ...DEFAULT_SCORE_DEF,
+      keysig: "2s",
+      staves: [staff, { ...staff, transDiat: -1, transSemi: -2 }],
+    },
+    defChanges: { 1: { keysig: "3f" }, 2: { meterSym: "cut" } },
+  };
+  const [, b, c] = model.pages[0].zones;
+  Object.assign(b, { defChange: true });
+  Object.assign(c, { defChange: true });
+  const mei = buildFacsimileMei(model, { withBreaks: true });
+  assert.match(
+    mei,
+    /<scoreDef xml:id="scoredef-change-1" keysig="3f">\s*<staffGrp xml:id="[^"]*">\s*<staffDef xml:id="[^"]*" n="2" keysig="1f"\/>\s*<\/staffGrp>\s*<\/scoreDef>/,
+  );
+  assert.match(mei, /<scoreDef xml:id="scoredef-change-2" meter.sym="cut"\/>/);
+  assert.equal(
+    buildFacsimileMei(parseFacsimileMei(mei), { withBreaks: true }),
+    mei,
+  );
+  const check = await validateMei(mei);
+  assert.ok(check.ok, `key change with a transposing staff: ${check.error}`);
+
+  // A score definition task's score keeps every xml:id once.
+  const merged = mergeScoreDefinition(
+    mei,
+    buildFacsimileMei(
+      {
+        ...parseFacsimileMei(mei),
+        scoreDef: { ...model.scoreDef, staves: [staff, staff, staff] },
+      },
+      { withBreaks: true },
+    ),
+    "mdiv-1",
+  );
+  const mergedCheck = await validateMei(merged);
+  assert.ok(mergedCheck.ok, `score definition task: ${mergedCheck.error}`);
 });
 
 test("a score carrying the source header validates", async () => {
@@ -311,7 +428,6 @@ test("an optimized score with a resting, unprinted staff validates", async () =>
     label: String(uly),
     pb,
     sb: !pb,
-    mdiv: false,
   });
   const mei = buildFacsimileMei(
     {
@@ -433,14 +549,12 @@ test("named instruments validate: parts, layers, a brace, harps without a bracke
         label: "1",
         pb: true,
         sb: false,
-        mdiv: false,
       },
       {
         box: { ulx: 100, uly: 980, lrx: 900, lry: 1280 },
         label: "2",
         pb: false,
         sb: true,
-        mdiv: false,
       },
     ],
     staves: ys.map((y, i) => ({ ...box(y), staff: ids[i] })),

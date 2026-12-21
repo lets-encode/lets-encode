@@ -33,7 +33,6 @@ export function skeleton(
         label: String(index + 1),
         pb: index === 0,
         sb: i === 0 && index > 0,
-        mdiv: false,
         ...flags[index],
       };
       index++;

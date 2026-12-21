@@ -86,7 +86,6 @@ const zone = (box: PageModel["zones"][number]["box"]) => ({
   label: "1",
   pb: true,
   sb: false,
-  mdiv: false,
 });
 const page = (change: Partial<PageModel> = {}): PageModel => ({
   image: "img/1.jpg",

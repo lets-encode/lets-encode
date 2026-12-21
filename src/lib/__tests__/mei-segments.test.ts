@@ -74,6 +74,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       measures: 4,
       surfaces: ["surface-1", "surface-2"],
       content: "mv1-all",
+      definitions: ["sd1"],
     },
     {
       id: "A",
@@ -84,6 +85,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       measures: 1,
       surfaces: ["surface-2"],
       content: "A",
+      definitions: ["sd2"],
     },
     {
       id: "B",
@@ -94,6 +96,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       measures: 4,
       surfaces: ["surface-2", "surface-3"],
       content: "B",
+      definitions: [],
     },
     {
       id: "C",
@@ -104,6 +107,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       measures: 2,
       surfaces: ["surface-3"],
       content: "C",
+      definitions: [],
     },
   ]);
 });
@@ -123,7 +127,7 @@ test("scoreSegments: a score from buildFacsimileMei reads as one segment per mdi
   }));
   const model = initialFacsimileModel(pages);
   // The second measure of page 2 starts a movement.
-  model.pages[1].zones[1].mdiv = true;
+  model.pages[1].zones[1].division = "mdiv";
   const head = buildPieceHead(
     { title: "Blank", composer: "" },
     emptySourceMetadata(),
@@ -138,6 +142,57 @@ test("scoreSegments: a score from buildFacsimileMei reads as one segment per mdi
     [
       ["mdiv-1", "mdiv", 4, ["surface-1", "surface-2"]],
       ["mdiv-2", "mdiv", 2, ["surface-2"]],
+    ],
+  );
+});
+
+test("scoreSegments: a segment lists the score definitions that start in it", () => {
+  const box = (i: number) => ({
+    ulx: 100 * i,
+    uly: 10,
+    lrx: 100 * i + 90,
+    lry: 90,
+  });
+  const pages: FacsimilePage[] = [1, 2].map((p) => ({
+    image: `img/0${p}.jpg`,
+    width: 400,
+    height: 200,
+    measures: [box(0), box(1), box(2)],
+  }));
+  const model = initialFacsimileModel(pages);
+  const zones = model.pages.flatMap((page) => page.zones);
+  // Movement 1: sections 0–1 and 2–3 with changes at 1, 2 and 3; movement 2
+  // from 4 with a change at 5.
+  Object.assign(zones[1], { defChange: true });
+  Object.assign(zones[2], { division: "section", defChange: true });
+  Object.assign(zones[3], { defChange: true });
+  Object.assign(zones[4], { division: "mdiv" });
+  Object.assign(zones[5], { defChange: true });
+  const mei = buildFacsimileMei(
+    { ...model, headXml: "<meiHead/>", defChanges: { 2: { keysig: "1s" } } },
+    { withBreaks: true },
+  );
+  assert.deepEqual(
+    segmentsOf(mei).map((s) => [s.id, s.definitions]),
+    [
+      ["section-1-1", ["scoreDef-1", "scoredef-change-1"]],
+      ["section-1-2", ["scoredef-change-2", "scoredef-change-3"]],
+      ["mdiv-2", ["scoreDef-2", "scoredef-change-4"]],
+    ],
+  );
+  // An opening without an xml:id is listed as "", a <scoreDef> that is
+  // neither an opening nor a change is not listed.
+  const handmade = score(
+    `<mdiv xml:id="mv"><score><scoreDef/>` +
+      `<section xml:id="A">${measure(1)}<scoreDef xml:id="key" keysig="1s"/>${measure(2)}</section>` +
+      `<section xml:id="B"><scoreDef xml:id="scoredef-change-9" keysig="2s"/>${measure(3)}</section>` +
+      `</score></mdiv>`,
+  );
+  assert.deepEqual(
+    segmentsOf(handmade).map((s) => [s.id, s.definitions]),
+    [
+      ["A", [""]],
+      ["B", ["scoredef-change-9"]],
     ],
   );
 });
@@ -174,7 +229,10 @@ test("scoreSegments: a measure beside the sections of an mdiv is an error", () =
   const read = scoreSegments(mei);
   assert.equal(read.ok, false);
   assert.equal(!read.ok && read.reason, "measures_outside_sections");
-  assert.match(!read.ok ? read.message : "", /Measure m2 of <mdiv> mv/);
+  assert.match(
+    !read.ok ? read.message : "",
+    /^Measure 2 of mv lies outside its sections\.$/,
+  );
   // One section that does not hold every measure is the same case.
   const partly = scoreSegments(
     score(
@@ -259,11 +317,11 @@ test("spliceSegment rejects a fork that adds, drops, reorders or relinks a measu
   assert.throws(
     () =>
       spliceSegment(base, base.replace(measure(7), measure(7) + extra), "B"),
-    /adds a measure new to segment B/,
+    /The submission adds a measure to Trio, numbered 7a\./,
   );
   assert.throws(
     () => spliceSegment(base, base.replace(measure(7), ""), "B"),
-    /Measure m7 of segment B is missing/,
+    /Measure 7 of Trio is missing from the submission\./,
   );
   assert.throws(
     () =>
@@ -272,7 +330,7 @@ test("spliceSegment rejects a fork that adds, drops, reorders or relinks a measu
         base.replace(measure(6) + measure(7), measure(7) + measure(6)),
         "B",
       ),
-    /another order in the submission, from measure m6 on/,
+    /The measures of Trio stand in another order in the submission, from measure 6 on\./,
   );
   assert.throws(
     () =>
@@ -281,7 +339,7 @@ test("spliceSegment rejects a fork that adds, drops, reorders or relinks a measu
         base.replace('xml:id="m7" n="7" facs="#z7"', 'xml:id="m7" facs="#z6"'),
         "B",
       ),
-    /Measure m7 of segment B names another zone/,
+    /Measure 7 of Trio is linked to another measure box in the submission\./,
   );
   // A measure moved in from another segment.
   assert.throws(
@@ -293,7 +351,7 @@ test("spliceSegment rejects a fork that adds, drops, reorders or relinks a measu
           .replace(measure(6), measure(5) + measure(6)),
         "B",
       ),
-    /adds a measure m5 to segment B/,
+    /The submission adds a measure to Trio, numbered 5\./,
   );
 });
 
@@ -317,14 +375,16 @@ test("spliceSegment rejects a measure xml:id that stands twice", () => {
     () => spliceSegment(twice, encoded(twice, [6]), "B"),
     (e) =>
       e instanceof BaseScoreError &&
-      /Duplicate measure xml:id "m5"/.test(e.message),
+      /^Two measures of the score have the same identifier \(m5\)\.$/.test(
+        e.message,
+      ),
   );
 });
 
 test("spliceSegment rejects a page break that is added, dropped or moved", () => {
   assert.throws(
     () => spliceSegment(base, base.replace(pb(3), ""), "B"),
-    /page break for surface-3 is missing/,
+    /The page break for page 3 is missing from the score with Trio taken from the submission\./,
   );
   assert.throws(
     () =>
@@ -333,7 +393,7 @@ test("spliceSegment rejects a page break that is added, dropped or moved", () =>
         base.replace(measure(6), measure(6) + '<pb facs="#surface-9"/>'),
         "B",
       ),
-    /introduced a page break for surface-9/,
+    /The submission adds a page break to Trio for page 9, which is not a page of the score\./,
   );
   assert.throws(
     () =>
@@ -342,7 +402,7 @@ test("spliceSegment rejects a page break that is added, dropped or moved", () =>
         base.replace(pb(3), "").replace(measure(8), measure(8) + pb(3)),
         "B",
       ),
-    /page break of segment B stands at another measure/,
+    /A page break in Trio stands at another measure in the submission\./,
   );
 });
 
@@ -358,7 +418,7 @@ test("spliceSegment: sections may be added inside a section, not inside an mdiv 
   );
   assert.throws(
     () => spliceSegment(base, divided, "mv1"),
-    /changes the sections of segment mv1/,
+    /The submission changes the sections of Allegro: /,
   );
   const halves = base
     .replace(pb(1), `<section xml:id="one">${pb(1)}`)
@@ -366,14 +426,16 @@ test("spliceSegment: sections may be added inside a section, not inside an mdiv 
     .replace(measure(4), `${measure(4)}</section>`);
   assert.throws(
     () => spliceSegment(base, halves, "mv1"),
-    /changes the division of the score into segments/,
+    /The submission changes the movements or sections of the score\./,
   );
 });
 
 test("spliceSegment: faults of the base score are BaseScoreErrors, a fork without the segment is not", () => {
   assert.throws(
     () => spliceSegment(base, base, "nowhere"),
-    (e) => e instanceof BaseScoreError && /no segment nowhere/.test(e.message),
+    (e) =>
+      e instanceof BaseScoreError &&
+      /^The score has no nowhere\.$/.test(e.message),
   );
   const outside = base.replace(
     `<section xml:id="C" n="3">${measure(10)}`,
@@ -389,7 +451,7 @@ test("spliceSegment: faults of the base score are BaseScoreErrors, a fork withou
     (e) =>
       e instanceof Error &&
       !(e instanceof BaseScoreError) &&
-      /No element with the xml:id "B"/.test(e.message),
+      /^Trio is missing from the submission \(B\)\.$/.test(e.message),
   );
 });
 
@@ -460,25 +522,29 @@ test("spliceSegment: a fault the base score has in the segment itself is a BaseS
   const twice = base.replace('xml:id="m10"', 'xml:id="m6"');
   assert.throws(
     () => spliceSegment(twice, encoded(twice, [7]), "B"),
-    isBaseFault(/Duplicate measure xml:id "m6"/),
+    isBaseFault(
+      /^Two measures of the score have the same identifier \(m6\)\.$/,
+    ),
   );
   // A page break of the segment stands in another segment too.
   const broken = base.replace(measure(11), pb(3) + measure(11));
   assert.throws(
     () => spliceSegment(broken, broken, "B"),
-    isBaseFault(/2 page breaks for surface-3/),
+    isBaseFault(/^The score holds 2 page breaks for page 3\.$/),
   );
   // A measure of the segment has no xml:id.
   const unnamed = base.replace('<measure xml:id="m7" ', "<measure ");
   assert.throws(
     () => spliceSegment(unnamed, unnamed, "B"),
-    isBaseFault(/A measure of segment B has no xml:id/),
+    isBaseFault(
+      /^Measure 7 of Trio has no identifier \(xml:id\) in the score\.$/,
+    ),
   );
   // The mdiv and its section share an xml:id.
   const shared = base.replace('xml:id="mv1-all"', 'xml:id="mv1"');
   assert.throws(
     () => spliceSegment(shared, shared, "mv1"),
-    isBaseFault(/holds 2 elements with the xml:id "mv1"/),
+    isBaseFault(/^The score holds Allegro more than once \(mv1\)\.$/),
   );
 });
 
@@ -492,7 +558,9 @@ test("spliceSegment rejects a fork whose element is of another kind or stands tw
     .replace(`${measure(9)}</section>`, `${measure(9)}</mdiv>`);
   assert.throws(
     () => spliceSegment(base, asMdiv, "B"),
-    isForkFault(/is a <section> in the score and a <mdiv> in the submission/),
+    isForkFault(
+      /^Trio is a section in the score and a movement in the submission\.$/,
+    ),
   );
   const inside = base.replace(
     measure(6),
@@ -500,6 +568,6 @@ test("spliceSegment rejects a fork whose element is of another kind or stands tw
   );
   assert.throws(
     () => spliceSegment(base, inside, "B"),
-    isForkFault(/submitted score holds 2 elements with the xml:id "B"/),
+    isForkFault(/^The submission holds Trio more than once \(B\)\.$/),
   );
 });

@@ -12,6 +12,7 @@
     label,
     total,
     compact = false,
+    range = false,
     atStart,
     atEnd,
     ongo,
@@ -21,6 +22,8 @@
     /** The page count, for the label's width. */
     total: number;
     compact?: boolean;
+    /** The label ends in a range of pages ("of 8–11"). */
+    range?: boolean;
     atStart: boolean;
     atEnd: boolean;
     /** Go one row of pages back (-1) or on (1). */
@@ -38,7 +41,7 @@
 >
 <span
   class="pglabel"
-  style={`min-width:${pagesLabelCh(total) - (compact ? "Pages ".length : 0)}ch`}
+  style={`min-width:${pagesLabelCh(total, range) - (compact ? "Pages ".length : 0)}ch`}
   title={compact ? label : undefined}
   >{compact ? label.replace(/^Pages? /, "") : label}</span
 >

@@ -6,6 +6,7 @@ import {
   readingOrderRows,
   measureLabels,
   SIGN_TEXT,
+  type Division,
   type MeasureBox,
   type MeasureSign,
 } from "../mei-facsimile.ts";
@@ -14,7 +15,7 @@ import type { EditPage, EditZone } from "./edit-pages.ts";
 // The page break is derived from position (each page's first measure). A page
 // break implies a system break, so on a page's first measure the system flag
 // is fixed on and the button is disabled. The score's first measure always
-// opens the first movement, so its section flag is fixed on too.
+// opens the first movement, so its movement flag is fixed on too.
 export const pbAt = (z: number) => z === 0;
 export const sbActive = (pages: EditPage[], p: number, z: number) =>
   pbAt(z) || pages[p].zones[z].sb;
@@ -23,7 +24,7 @@ export const sectionLocked = (p: number, z: number) => p === 0 && z === 0;
 // Whether a zone starts a movement in the emitted MEI (the very first
 // measure always opens the first one).
 export const startsMovement = (pages: EditPage[], p: number, z: number) =>
-  sectionLocked(p, z) || (pages[p].zones[z].mdiv && (p > 0 || z > 0));
+  sectionLocked(p, z) || pages[p].zones[z].division === "mdiv";
 
 // Every measure in reading order with what its label is computed from.
 export const numbering = (pages: EditPage[]) =>
@@ -32,16 +33,95 @@ export const numbering = (pages: EditPage[]) =>
       zone,
       override: zone.override,
       pickup: zone.pickup,
-      sectionStart: startsMovement(pages, p, z),
+      movementStart: startsMovement(pages, p, z),
     })),
   );
 
-// Recompute every label from reading order, sections, pickups and
+// Recompute every label from reading order, movements, pickups and
 // overrides ("10a" continues as 11).
 export function renumber(pages: EditPage[]) {
   const measures = numbering(pages);
   const labels = measureLabels(measures);
   measures.forEach((m, i) => (m.zone.label = labels[i]));
+}
+
+/** What a measure starts: a movement, a section, or nothing (undefined). */
+export const divisionAt = (
+  pages: EditPage[],
+  p: number,
+  z: number,
+): Division | undefined =>
+  startsMovement(pages, p, z) ? "mdiv" : pages[p].zones[z].division;
+
+/**
+ * Set what measure p, z starts and renumber; false when nothing changed.
+ * The first measure always starts the first movement. A measure that
+ * starts nothing drops its section name, and what no longer applies is
+ * dropped (dropStale). A section start turned into a movement start takes
+ * its section's name as the movement's name, and a movement start turned
+ * into a section start its movement's name as the section's name, where
+ * the measure has no name at the new level.
+ */
+export function setDivision(
+  pages: EditPage[],
+  p: number,
+  z: number,
+  division: Division | undefined,
+): boolean {
+  const zone = pages[p].zones[z];
+  if (sectionLocked(p, z) || zone.division === division) return false;
+  if (division === "mdiv" && zone.division === "section" && !zone.mdivName) {
+    zone.mdivName = zone.sectionName;
+    zone.sectionName = undefined;
+  } else if (
+    division === "section" &&
+    zone.division === "mdiv" &&
+    !zone.sectionName
+  )
+    zone.sectionName = zone.mdivName;
+  zone.division = division;
+  if (division === undefined) zone.sectionName = undefined;
+  dropStale(pages);
+  renumber(pages);
+  return true;
+}
+
+/**
+ * Drop what does not apply to a measure's division: a movement's name
+ * where no movement starts, a score definition change where one does, and
+ * the first section's name of a movement without sections.
+ */
+export function dropStale(pages: EditPage[]) {
+  let start: EditZone | null = null;
+  let divided = false;
+  const close = () => {
+    if (start && !divided) start.sectionName = undefined;
+  };
+  pages.forEach((pg, p) =>
+    pg.zones.forEach((zone, z) => {
+      if (startsMovement(pages, p, z)) {
+        close();
+        start = zone;
+        divided = false;
+        zone.defChange = undefined;
+      } else {
+        zone.mdivName = undefined;
+        if (zone.division === "section") divided = true;
+      }
+    }),
+  );
+  close();
+}
+
+/**
+ * Toggle the score definition change at measure p, z; false at a movement
+ * start, which always starts with its own score definition.
+ */
+export function toggleDefChange(pages: EditPage[], p: number, z: number) {
+  if (startsMovement(pages, p, z)) return false;
+  const zone = pages[p].zones[z];
+  zone.defChange = zone.defChange ? undefined : true;
+  return true;
 }
 
 // The first box of every reading-order row of a page but its first row,
@@ -105,14 +185,20 @@ export const markNames = (zone: EditZone) => {
   ].filter(Boolean);
 };
 
-// Hover tooltip naming a measure's breaks and pickup flag, if it has any.
-// On the page a system start shows as a blue bracket in the label, a
-// section start as a double bar there, repeats as their signs in the
-// label or a label at the top right, an ending as a bracket over its
-// measures and the signs as tags at the bottom right.
-export const zoneTitle = (pages: EditPage[], p: number, z: number) =>
+// Hover tooltip naming a measure's breaks and pickup flag, if it has any;
+// without `sections` (a campaign whose movements are set in the
+// segmentation) no section start. On the page a system start shows as a
+// blue bracket in the label, a section start as a double bar there, repeats
+// as their signs in the label or a label at the top right, an ending as a
+// bracket over its measures and the signs as tags at the bottom right.
+export const zoneTitle = (
+  pages: EditPage[],
+  p: number,
+  z: number,
+  sections = true,
+) =>
   [
-    startsMovement(pages, p, z) ? "Starts a section" : "",
+    sections && startsMovement(pages, p, z) ? "Starts a section" : "",
     pages[p].zones[z].pickup ? "Pickup" : "",
     pbAt(z)
       ? "First measure on the page: starts a system"

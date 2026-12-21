@@ -30,7 +30,6 @@ const page = (
     label: String(i + 1),
     sb: false,
     sbOverride: null,
-    mdiv: false,
     pickup: false,
   })),
   staves: Array.from({ length: boxes.staves ?? 0 }, (_, i) => ({

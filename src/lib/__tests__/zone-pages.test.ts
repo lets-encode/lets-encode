@@ -15,13 +15,16 @@ import {
   type EditZone,
 } from "../zones/edit-pages.ts";
 import {
+  divisionAt,
   endingRuns,
   markNames,
   renumber,
   resort,
   resortStaves,
   sbActive,
+  setDivision,
   startsMovement,
+  toggleDefChange,
   zoneTitle,
 } from "../zones/measures.ts";
 
@@ -36,7 +39,7 @@ const zoneModel = (
   b: MeasureBox,
   label: string,
   more: Partial<ZoneModel> = {},
-): ZoneModel => ({ box: b, label, pb: false, sb: false, mdiv: false, ...more });
+): ZoneModel => ({ box: b, label, pb: false, sb: false, ...more });
 
 const pageModel = (zones: ZoneModel[], more: Partial<PageModel> = {}) => ({
   image: "img/01.jpg",
@@ -52,7 +55,6 @@ const editZone = (b: MeasureBox, more: Partial<EditZone> = {}): EditZone => ({
   label: "",
   sb: false,
   sbOverride: null,
-  mdiv: false,
   pickup: false,
   ...more,
 });
@@ -203,7 +205,7 @@ test("resortStaves keeps staff boxes top to bottom, then left to right", () => {
 test("the score's first measure starts a section and every page's first measure a system", () => {
   const pages = [
     editPage([editZone(box(0, 0, 1, 1)), editZone(box(1, 0, 2, 1))]),
-    editPage([editZone(box(0, 0, 1, 1), { mdiv: true })]),
+    editPage([editZone(box(0, 0, 1, 1), { division: "mdiv" })]),
   ];
   assert.equal(startsMovement(pages, 0, 0), true);
   assert.equal(startsMovement(pages, 0, 1), false);
@@ -265,6 +267,65 @@ test("staffRoom measures the free space to the nearest box above and below", () 
   assert.deepEqual(staffRoom(list, 3), { top: Infinity, bottom: Infinity });
 });
 
+test("renumber restarts at a movement and counts on through a section", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 0, 100, 100)),
+      editZone(box(100, 0, 200, 100), { division: "section" }),
+      editZone(box(200, 0, 300, 100)),
+      editZone(box(300, 0, 400, 100), { division: "mdiv" }),
+      editZone(box(400, 0, 500, 100), { division: "section" }),
+    ]),
+  ];
+  renumber(pages);
+  assert.deepEqual(
+    pages[0].zones.map((z) => z.label),
+    ["1", "2", "3", "1", "2"],
+  );
+  assert.equal(startsMovement(pages, 0, 1), false);
+});
+
+test("the divisions, their names and the score definition changes pass from the page models to the editor and back", () => {
+  const zones = [
+    zoneModel(box(0, 0, 100, 100), "1", { mdivName: "Allegro" }),
+    zoneModel(box(100, 0, 200, 100), "2", {
+      division: "section",
+      sectionName: "Trio",
+      defChange: true,
+    }),
+    zoneModel(box(200, 0, 300, 100), "1", {
+      division: "mdiv",
+      mdivName: "Finale",
+      sectionName: "A",
+    }),
+  ];
+  const pages = editPagesFrom({
+    model: { pages: [pageModel(zones)] } as never,
+    regions: [],
+    imageUrls: ["https://example.org/01.jpg"],
+  });
+  assert.deepEqual(
+    pages[0].zones.map((z) => z.label),
+    ["1", "2", "1"],
+  );
+  assert.deepEqual(
+    toPageModels(pages, false)[0].zones.map(
+      ({ division, mdivName, sectionName, defChange }) => ({
+        division,
+        mdivName,
+        sectionName,
+        defChange,
+      }),
+    ),
+    zones.map(({ division, mdivName, sectionName, defChange }) => ({
+      division,
+      mdivName,
+      sectionName,
+      defChange,
+    })),
+  );
+});
+
 test("toPageModels marks each page's first measure as the page break and adds staves for a layout task", () => {
   const pages = [
     editPage(
@@ -316,4 +377,119 @@ test("layers name their boxes and give their items", () => {
   assert.equal(itemName(pages, "grandstaves", 0, 1), "Grand staff 2");
   assert.equal(boxNameOf("grandstaves"), "grand staff");
   assert.equal(boxNamesOf("staves"), "staves");
+});
+
+test("setDivision sets what a measure starts and renumbers from the movements", () => {
+  const pages = [
+    editPage(
+      [0, 1, 2, 3].map((i) => editZone(box(100 * i, 0, 100 * i + 100, 100))),
+    ),
+  ];
+  renumber(pages);
+  assert.equal(setDivision(pages, 0, 2, "mdiv"), true);
+  assert.equal(setDivision(pages, 0, 1, "section"), true);
+  assert.deepEqual(
+    pages[0].zones.map((z) => z.label),
+    ["1", "2", "1", "2"],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3].map((z) => divisionAt(pages, 0, z)),
+    ["mdiv", "section", "mdiv", undefined],
+  );
+  // The same choice again and the first measure change nothing.
+  assert.equal(setDivision(pages, 0, 2, "mdiv"), false);
+  assert.equal(setDivision(pages, 0, 0, undefined), false);
+  assert.equal(divisionAt(pages, 0, 0), "mdiv");
+  // Removing the movement start joins its measures to the movement before.
+  assert.equal(setDivision(pages, 0, 2, undefined), true);
+  assert.deepEqual(
+    pages[0].zones.map((z) => z.label),
+    ["1", "2", "3", "4"],
+  );
+});
+
+test("setDivision drops the names and the score definition change that no longer apply", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 0, 100, 100), { sectionName: "Intro" }),
+      editZone(box(100, 0, 200, 100), {
+        division: "section",
+        sectionName: "Trio",
+        defChange: true,
+      }),
+      editZone(box(200, 0, 300, 100), {
+        division: "mdiv",
+        mdivName: "Finale",
+        sectionName: "A",
+      }),
+      editZone(box(300, 0, 400, 100), { division: "section" }),
+    ]),
+  ];
+  // A section start that becomes a movement start drops its change, and
+  // the name of a first section in a movement without sections; its name
+  // names the movement.
+  setDivision(pages, 0, 1, "mdiv");
+  assert.equal(pages[0].zones[1].defChange, undefined);
+  assert.equal(pages[0].zones[1].sectionName, undefined);
+  assert.equal(pages[0].zones[1].mdivName, "Trio");
+  // Movement 1 lost its sections: its first section's name goes.
+  assert.equal(pages[0].zones[0].sectionName, undefined);
+  // A movement start that becomes a section keeps the section's name.
+  setDivision(pages, 0, 2, "section");
+  assert.equal(pages[0].zones[2].mdivName, undefined);
+  assert.equal(pages[0].zones[2].sectionName, "A");
+  // A division removed drops its names.
+  setDivision(pages, 0, 2, undefined);
+  assert.equal(pages[0].zones[2].sectionName, undefined);
+});
+
+test("setDivision carries a name across a change of level where the new level has none", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 0, 100, 100)),
+      editZone(box(100, 0, 200, 100), {
+        division: "mdiv",
+        mdivName: "Menuetto",
+      }),
+      editZone(box(200, 0, 300, 100), {
+        division: "section",
+        sectionName: "Trio",
+      }),
+      editZone(box(300, 0, 400, 100), {
+        division: "mdiv",
+        mdivName: "Finale",
+      }),
+    ]),
+  ];
+  // A named movement start that becomes a section start names the section.
+  setDivision(pages, 0, 1, "section");
+  assert.equal(pages[0].zones[1].sectionName, "Menuetto");
+  assert.equal(pages[0].zones[1].mdivName, undefined);
+  // A named section start that becomes a movement start names the
+  // movement and no longer names a section.
+  setDivision(pages, 0, 2, "mdiv");
+  assert.equal(pages[0].zones[2].mdivName, "Trio");
+  assert.equal(pages[0].zones[2].sectionName, undefined);
+  // A name at the new level stays.
+  pages[0].zones[3].sectionName = "Coda";
+  setDivision(pages, 0, 3, "section");
+  assert.equal(pages[0].zones[3].sectionName, "Coda");
+  assert.equal(pages[0].zones[3].mdivName, undefined);
+});
+
+test("toggleDefChange marks a change of the key or time signature, never at a movement start", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 0, 100, 100)),
+      editZone(box(100, 0, 200, 100), { division: "section" }),
+      editZone(box(200, 0, 300, 100), { division: "mdiv" }),
+    ]),
+  ];
+  assert.equal(toggleDefChange(pages, 0, 1), true);
+  assert.equal(pages[0].zones[1].defChange, true);
+  assert.equal(toggleDefChange(pages, 0, 1), true);
+  assert.equal(pages[0].zones[1].defChange, undefined);
+  assert.equal(toggleDefChange(pages, 0, 0), false);
+  assert.equal(toggleDefChange(pages, 0, 2), false);
+  assert.equal(pages[0].zones[2].defChange, undefined);
 });

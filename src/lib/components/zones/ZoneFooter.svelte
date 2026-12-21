@@ -2,7 +2,9 @@
   The measure correction's action at the side panel's bottom: why Submit is
   not available yet, the transcription's state in the instruments step, the
   claim or the draft state and give back, then the next step, the other
-  systems after the first system's instruments, or the submission.
+  systems after the first system's instruments, or the submission; in the
+  segmentation the submission of the division; in a segment's repeats and
+  endings its submission, below the error that blocks it.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -24,6 +26,9 @@
     onstep,
     onsubmit,
     systems = null,
+    segmentation = false,
+    repeats = false,
+    sections = true,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
@@ -48,7 +53,19 @@
       block: string | null;
       onfix: (fixed: boolean) => void;
     } | null;
+    /** The task is a segmentation. */
+    segmentation?: boolean;
+    /** The task sets one segment's repeats and endings. */
+    repeats?: boolean;
+    /** The measure correction sets movement starts. */
+    sections?: boolean;
   } = $props();
+
+  // What a measure correction corrects, last: the measures and breaks, and
+  // in a campaign not divided by segment the sections.
+  const breaks = $derived(
+    sections ? "measures, breaks and sections" : "measures and breaks",
+  );
 
   const transcription = $derived(transcriber.transcription);
   // The first system's instruments are open: the step's button opens the
@@ -98,7 +115,7 @@
       <p class="blockline">{toOthers.block}</p>
     {/if}
   {:else if submitBlock && canEdit && !(omr && layoutStep < (naming ? 4 : 3))}
-    <p class="blockline">{submitBlock}</p>
+    <p class="blockline" class:err={repeats}>{submitBlock}</p>
   {/if}
   {#if step4 && canEdit && transcription}
     <p
@@ -141,13 +158,21 @@
       onclick={() => onsubmit()}
       disabled={busy || !canEdit || submitBlock !== null}
       title={submitBlock ??
-        (naming
-          ? "Submit the corrected staves, grand staves, measures, breaks, sections and instruments for review"
-          : omr
-            ? "Submit the corrected staves, grand staves, measures, breaks and sections for review"
-            : "Submit the corrected measures, breaks and sections for review")}
+        (segmentation
+          ? "Submit the division for review. When it is approved, each segment gets its tasks."
+          : repeats
+            ? "Submit the repeats, endings and signs of this segment for review"
+            : naming
+              ? `Submit the corrected staves, grand staves, measures, breaks${sections ? ", sections" : ""} and instruments for review`
+              : omr
+                ? `Submit the corrected staves, grand staves, ${breaks} for review`
+                : `Submit the corrected ${breaks} for review`)}
     >
-      Submit corrections
+      {segmentation
+        ? "Submit segmentation"
+        : repeats
+          ? "Submit repeats and endings"
+          : "Submit corrections"}
     </button>
   {/if}
 </WorkspaceFooter>

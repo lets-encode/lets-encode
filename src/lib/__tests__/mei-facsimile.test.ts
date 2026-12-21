@@ -17,8 +17,12 @@ import {
   type FacsimileModel,
   type ScoreDefModel,
   type StaffGroupModel,
+  type ZoneModel,
   replaceScoreDef,
+  replaceOpeningScoreDef,
+  scoreDefinitions,
 } from "../mei-facsimile.ts";
+import { scoreSegments } from "../mei-segments.ts";
 
 // A minimal header for the generated scores; production headers come from
 // buildPieceHead (source-metadata.ts).
@@ -91,15 +95,15 @@ test("volta labels: alphanumeric labels are emitted and nextLabel advances their
   assert.ok(mei.includes('n="1a" facs="#zone-1-2"'));
 });
 
-test("measureLabels: sections count from 1, pickups are 0 at a section start and halves inside one", () => {
+test("measureLabels: movements count from 1, pickups are 0 at a movement start and halves inside one", () => {
   const m = (
     pickup = false,
-    sectionStart = false,
+    movementStart = false,
     override: string | null = null,
   ) => ({
     override,
     pickup,
-    sectionStart,
+    movementStart,
   });
   assert.deepEqual(
     measureLabels([m(true, true), m(), m(), m(true), m(), m(false, true), m()]),
@@ -187,7 +191,7 @@ test("a double repeat is written as right=rptboth on its measure and parsed back
 test("an ending closes at a new section and before a measure without one", () => {
   const m = model();
   Object.assign(m.pages[0].zones[0], { ending: "1" });
-  Object.assign(m.pages[0].zones[1], { ending: "1", mdiv: true });
+  Object.assign(m.pages[0].zones[1], { ending: "1", division: "mdiv" });
   const mei = buildFacsimileMei(m, { withBreaks: true });
   assert.equal((mei.match(/<ending\b/g) ?? []).length, 2);
   assert.equal((mei.match(/<\/ending>/g) ?? []).length, 2);
@@ -281,7 +285,7 @@ test("emptyMeasures: stage C measures hold staves with empty layers, no rests", 
 
 test("replaceScoreDef swaps every <scoreDef> and leaves the measures alone", () => {
   const m = model();
-  m.pages[1].zones[0].mdiv = true;
+  m.pages[1].zones[0].division = "mdiv";
   const mei = buildFacsimileMei(m, { withBreaks: true, emptyMeasures: true });
   const scoreDef = {
     ...DEFAULT_SCORE_DEF,
@@ -307,7 +311,7 @@ test("movements: a flagged zone opens a new <mdiv> with <pb> only, flags round-t
   const m = model();
   // Page 2's first measure carries the page break (default) and starts a new
   // movement; its system break is implied by the pb, so no <sb/> is written.
-  m.pages[1].zones[0].mdiv = true;
+  m.pages[1].zones[0].division = "mdiv";
   const mei = buildFacsimileMei(m, { withBreaks: true });
   assert.equal(SyntaxValidator.validate(mei), true);
   assert.equal((mei.match(/<mdiv /g) ?? []).length, 2);
@@ -324,8 +328,8 @@ test("movements: a flagged zone opens a new <mdiv> with <pb> only, flags round-t
   const z = parsed.pages[1].zones[0];
   assert.equal(z.pb, true);
   assert.equal(z.sb, false);
-  assert.equal(z.mdiv, true);
-  assert.equal(parsed.pages[0].zones[0].mdiv, false);
+  assert.equal(z.division, "mdiv");
+  assert.equal(parsed.pages[0].zones[0].division, undefined);
   const rebuilt = buildFacsimileMei(
     { headXml: parsed.headXml, pages: parsed.pages },
     { withBreaks: true },
@@ -333,7 +337,7 @@ test("movements: a flagged zone opens a new <mdiv> with <pb> only, flags round-t
   assert.equal(rebuilt, mei);
 
   const first = model();
-  first.pages[0].zones[0].mdiv = true;
+  first.pages[0].zones[0].division = "mdiv";
   assert.equal(
     (buildFacsimileMei(first, { withBreaks: true }).match(/<mdiv /g) ?? [])
       .length,
@@ -580,7 +584,7 @@ test("given staff and group ids are written once, on the first movement, and rea
     ],
   };
   const m = { ...model(), scoreDef };
-  m.pages[1].zones[0].mdiv = true;
+  m.pages[1].zones[0].division = "mdiv";
   const mei = buildFacsimileMei(m, { withBreaks: true });
   assert.equal(SyntaxValidator.validate(mei), true);
   const ids = [...mei.matchAll(/\bxml:id="([^"]*)"/g)].map((x) => x[1]);
@@ -925,7 +929,6 @@ test("a system with fewer staff boxes than the definition has staves optimizes t
     label: "",
     pb,
     sb: !pb,
-    mdiv: false,
   });
   const model = (boxes: number[]): FacsimileModel => ({
     headXml: HEAD,
@@ -1021,4 +1024,624 @@ test("reads self-closing staff definitions after one named in a comment", () => 
       ["C", 3],
     ],
   );
+});
+
+// Three pages of three measures in one row each. Movement 1 holds measures
+// 1–2; movement 2 starts at measure 3 and has three sections: 3–4 (named
+// through the movement's first measure), 5–6 (starting in the middle of
+// page 2) and 7–9 (starting at page 3's break). The score definition
+// changes at measure 5, a section start, and at measure 8.
+const ROW = [0, 1, 2].map((k) => ({
+  ulx: 100 + 600 * k,
+  uly: 300,
+  lrx: 700 + 600 * k,
+  lry: 800,
+}));
+const DIVIDED: Record<number, Partial<ZoneModel>> = {
+  0: { mdivName: `Allegro & <Presto>` },
+  2: {
+    division: "mdiv",
+    mdivName: `Menuetto "da capo"`,
+    sectionName: `Menuetto's A & B`,
+  },
+  4: { division: "section", sectionName: "Trio <1>", defChange: true },
+  6: { division: "section" },
+  7: { defChange: true },
+};
+const dividedModel = (): FacsimileModel => {
+  const m = {
+    ...initialFacsimileModel(
+      [1, 2, 3].map((p) => ({
+        image: `img/0${p}.jpg`,
+        width: 2000,
+        height: 1000,
+        measures: ROW,
+      })),
+    ),
+    headXml: HEAD,
+  };
+  m.pages
+    .flatMap((page) => page.zones)
+    .forEach((zone, i) => {
+      Object.assign(zone, DIVIDED[i] ?? {});
+    });
+  return m;
+};
+const divisionsOf = (m: FacsimileModel) =>
+  m.pages.flatMap((page) =>
+    page.zones.map(({ division, mdivName, sectionName, defChange }) => ({
+      division,
+      mdivName,
+      sectionName,
+      defChange,
+    })),
+  );
+
+test("movements and sections: the divisions, names and score definition changes round-trip", () => {
+  const m = dividedModel();
+  const staff = DEFAULT_SCORE_DEF.staves[0];
+  m.scoreDef = { ...DEFAULT_SCORE_DEF, keysig: "1s" };
+  m.movementDefs = {
+    2: {
+      ...DEFAULT_SCORE_DEF,
+      staves: [staff, { ...staff, clefShape: "F", clefLine: 4 }],
+      meterCount: "3",
+      meterUnit: "4",
+    },
+  };
+  m.defChanges = {
+    4: { keysig: "2f", meterCount: "6", meterUnit: "8" },
+    7: { meterSym: "cut" },
+  };
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  assert.equal(SyntaxValidator.validate(mei), true);
+  const parsed = parseFacsimileMei(mei);
+  assert.deepEqual(divisionsOf(parsed), divisionsOf(m));
+  assert.deepEqual(parsed.defChanges, m.defChanges);
+  assert.deepEqual(
+    Object.keys(parsed.movementDefs ?? {}),
+    Object.keys(m.movementDefs),
+  );
+  assert.deepEqual(withoutIds(parsed.movementDefs![2]), m.movementDefs[2]);
+  assert.deepEqual(withoutIds(parsed.scoreDef), m.scoreDef);
+  assert.equal(
+    buildFacsimileMei(
+      {
+        headXml: parsed.headXml,
+        scoreDef: parsed.scoreDef,
+        movementDefs: parsed.movementDefs,
+        defChanges: parsed.defChanges,
+        pages: parsed.pages,
+      },
+      { withBreaks: true },
+    ),
+    mei,
+  );
+});
+
+test("movements and sections: a movement with sections holds one numbered, labelled <section> per section", () => {
+  const mei = buildFacsimileMei(dividedModel(), { withBreaks: true });
+  assert.ok(
+    mei.includes(
+      `<mdiv xml:id="mdiv-1" n="1" label="Allegro &amp; &lt;Presto&gt;">`,
+    ),
+  );
+  assert.ok(
+    mei.includes(
+      `<mdiv xml:id="mdiv-2" n="2" label="Menuetto &quot;da capo&quot;">`,
+    ),
+  );
+  // The movement without sections holds one <section> without a label.
+  const first = mei.slice(mei.indexOf("<mdiv"), mei.indexOf("</mdiv>"));
+  assert.deepEqual(first.match(/<section\b[^>]*>/g), [
+    `<section xml:id="section-1">`,
+  ]);
+  const second = mei.slice(mei.indexOf(`<mdiv xml:id="mdiv-2"`));
+  assert.deepEqual(second.match(/<section\b[^>]*>/g), [
+    `<section xml:id="section-2-1" n="1" label="Menuetto's A &amp; B">`,
+    `<section xml:id="section-2-2" n="2" label="Trio &lt;1&gt;">`,
+    `<section xml:id="section-2-3" n="3">`,
+  ]);
+  // The sections stand directly in the score, after its definition.
+  assert.match(
+    second,
+    /<\/scoreDef>\s*<section xml:id="section-2-1"[^>]*>\s*<measure xml:id="measure-3"/,
+  );
+  // A section that starts in the middle of a page holds the marker and its
+  // first measure; one that starts at a page break holds the break.
+  const content = (id: string) =>
+    new RegExp(`<section xml:id="${id}"[^>]*>([\\s\\S]*?)</section>`).exec(
+      mei,
+    )![1];
+  assert.match(content("section-2-1"), /^\s*<measure xml:id="measure-3"/);
+  assert.match(content("section-2-1"), /<pb xml:id="pb-2"/);
+  assert.match(
+    content("section-2-2"),
+    /^\s*<scoreDef xml:id="scoredef-change-1"\/>\s*<measure xml:id="measure-5"/,
+  );
+  assert.match(
+    content("section-2-3"),
+    /^\s*<pb xml:id="pb-3" n="3" facs="#surface-3"\/>\s*<measure xml:id="measure-7"/,
+  );
+  // A change on a measure inside a section stands directly before it.
+  assert.match(
+    content("section-2-3"),
+    /<\/measure>\s*<scoreDef xml:id="scoredef-change-2"\/>\s*<measure xml:id="measure-8"/,
+  );
+  // A movement start implies the change and carries no marker.
+  const marked = dividedModel();
+  marked.pages[0].zones[2].defChange = true;
+  assert.equal(
+    (
+      buildFacsimileMei(marked, { withBreaks: true }).match(
+        /scoredef-change-/g,
+      ) ?? []
+    ).length,
+    2,
+  );
+});
+
+test("movements and sections: a score without sections keeps one <section> without a label per movement", () => {
+  const m = model();
+  m.pages[1].zones[0].division = "mdiv";
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  const body = mei
+    .slice(mei.indexOf("<body"), mei.indexOf("</body>"))
+    .replace(/<scoreDef[\s\S]*?<\/scoreDef>/g, "<scoreDef/>")
+    .replace(/<measure ([^>]*)>[\s\S]*?<\/measure>/g, "<measure $1/>");
+  assert.equal(
+    body,
+    `<body xml:id="body-1">
+         <mdiv xml:id="mdiv-1" n="1">
+            <score xml:id="score-1">
+               <scoreDef/>
+               <section xml:id="section-1">
+               <pb xml:id="pb-1" n="1" facs="#surface-1"/>
+               <measure xml:id="measure-1" n="1" facs="#zone-1-1"/>
+               <sb xml:id="sb-1-2" n="1"/>
+               <measure xml:id="measure-2" n="2" facs="#zone-1-2"/>
+               </section>
+            </score>
+         </mdiv>
+         <mdiv xml:id="mdiv-2" n="2">
+            <score xml:id="score-2">
+               <scoreDef/>
+               <section xml:id="section-2">
+               <pb xml:id="pb-2" n="2" facs="#surface-2"/>
+               <measure xml:id="measure-3" n="3" facs="#zone-2-1"/>
+               </section>
+            </score>
+         </mdiv>
+      `,
+  );
+  // A section name on a movement without sections is not written.
+  m.pages[1].zones[0].sectionName = "Trio";
+  assert.equal(buildFacsimileMei(m, { withBreaks: true }), mei);
+});
+
+test("movements and sections: a file with one <section> per <mdiv> parses to movement starts only", () => {
+  const mei = buildFacsimileMei(model(), { withBreaks: true }).replace(
+    `<measure xml:id="measure-3"`,
+    `</section></score></mdiv><mdiv><score><section><measure xml:id="measure-3"`,
+  );
+  const zones = parseFacsimileMei(mei).pages.flatMap((page) => page.zones);
+  assert.deepEqual(
+    zones.map((z) => z.division),
+    [undefined, undefined, "mdiv"],
+  );
+  assert.ok(zones.every((z) => !z.sectionName && !z.defChange));
+});
+
+test("movements and sections: scoreSegments reads one segment per movement without sections and one per section", () => {
+  const result = scoreSegments(
+    buildFacsimileMei(dividedModel(), { withBreaks: true }),
+  );
+  assert.ok(result.ok, result.ok ? "" : result.message);
+  assert.deepEqual(
+    result.segments.map(({ id, kind, mdiv, label, n, measures, content }) => ({
+      id,
+      kind,
+      mdiv,
+      label,
+      n,
+      measures,
+      content,
+    })),
+    [
+      {
+        id: "mdiv-1",
+        kind: "mdiv",
+        mdiv: "mdiv-1",
+        label: "Allegro & <Presto>",
+        n: "1",
+        measures: 2,
+        content: "section-1",
+      },
+      {
+        id: "section-2-1",
+        kind: "section",
+        mdiv: "mdiv-2",
+        label: "Menuetto's A & B",
+        n: "1",
+        measures: 2,
+        content: "section-2-1",
+      },
+      {
+        id: "section-2-2",
+        kind: "section",
+        mdiv: "mdiv-2",
+        label: "Trio <1>",
+        n: "2",
+        measures: 2,
+        content: "section-2-2",
+      },
+      {
+        id: "section-2-3",
+        kind: "section",
+        mdiv: "mdiv-2",
+        label: "",
+        n: "3",
+        measures: 3,
+        content: "section-2-3",
+      },
+    ],
+  );
+  assert.deepEqual(result.segments[1].surfaces, ["surface-1", "surface-2"]);
+  // Without sections, every movement is one segment.
+  const plain = model();
+  plain.pages[1].zones[0].division = "mdiv";
+  const two = scoreSegments(buildFacsimileMei(plain, { withBreaks: true }));
+  assert.ok(two.ok);
+  assert.deepEqual(
+    two.segments.map((s) => [s.id, s.kind, s.content]),
+    [
+      ["mdiv-1", "mdiv", "section-1"],
+      ["mdiv-2", "mdiv", "section-2"],
+    ],
+  );
+});
+
+test("movements and sections: an ending closes at a section start", () => {
+  const m = dividedModel();
+  Object.assign(m.pages[1].zones[0], { ending: "1" });
+  Object.assign(m.pages[1].zones[1], { ending: "1" });
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  assert.equal(SyntaxValidator.validate(mei), true);
+  for (const section of mei.match(/<section\b[\s\S]*?<\/section>/g) ?? [])
+    assert.equal(
+      (section.match(/<ending\b/g) ?? []).length,
+      (section.match(/<\/ending>/g) ?? []).length,
+    );
+  assert.equal((mei.match(/<ending\b/g) ?? []).length, 2);
+  const parsed = parseFacsimileMei(mei).pages[1].zones;
+  assert.deepEqual(
+    parsed.map((z) => z.ending),
+    ["1", "1", undefined],
+  );
+});
+
+test("movements and sections: replacing the score definition keeps the markers and the sections", () => {
+  const mei = buildFacsimileMei(dividedModel(), {
+    withBreaks: true,
+    emptyMeasures: true,
+  });
+  const scoreDef = { ...DEFAULT_SCORE_DEF, keysig: "2f" };
+  const outside = (text: string) =>
+    text.replace(/<scoreDef\b[^>]*>[\s\S]*?<\/scoreDef>/g, "");
+  for (const replaced of [
+    replaceScoreDef(mei, scoreDef),
+    replaceOpeningScoreDef(mei, scoreDef),
+  ]) {
+    assert.equal((replaced.match(/<scoreDef keysig="2f">/g) ?? []).length, 2);
+    assert.equal(outside(replaced), outside(mei));
+    assert.deepEqual(
+      divisionsOf(parseFacsimileMei(replaced)),
+      divisionsOf(dividedModel()),
+    );
+  }
+});
+
+// Four pages of three measures in one row each, 12 measures. Movement 1
+// (measures 0–5) has two sections, A (0–1) and B (2–5); the key and meter
+// change in the middle of A (1), at B's start (2), at page 2's break (3,
+// without values) and directly before ending 1 (4). Movement 2 (6–8) has
+// three staves of its own and changes the meter at 7; movement 3 (9–11) has
+// no definition of its own and an empty change at 10.
+const MOVEMENT_TWO: ScoreDefModel = {
+  ...DEFAULT_SCORE_DEF,
+  keysig: "1f",
+  meterSym: "common",
+  staves: [
+    { ...DEFAULT_SCORE_DEF.staves[0], id: "flute", label: "Flute" },
+    { ...DEFAULT_SCORE_DEF.staves[0], id: "oboe", label: "Oboe" },
+    {
+      ...DEFAULT_SCORE_DEF.staves[0],
+      id: "cello",
+      clefShape: "F",
+      clefLine: 4,
+      label: "Cello",
+    },
+  ],
+  groups: [
+    {
+      id: "winds",
+      start: 1,
+      end: 2,
+      symbol: "bracket",
+      label: "",
+      barThru: true,
+      oneInstrument: false,
+    },
+  ],
+};
+const DEF_CHANGES = {
+  1: { keysig: "3f", meterCount: "2", meterUnit: "4" },
+  2: { meterSym: "cut" },
+  4: { keysig: "0" },
+  7: { meterCount: "6", meterUnit: "8" },
+};
+const MARKS: Record<number, Partial<ZoneModel>> = {
+  0: { sectionName: "A" },
+  1: { defChange: true },
+  2: { division: "section", sectionName: "B", defChange: true },
+  3: { defChange: true },
+  4: { defChange: true, ending: "1" },
+  5: { ending: "2" },
+  6: { division: "mdiv" },
+  7: { defChange: true },
+  9: { division: "mdiv" },
+  10: { defChange: true },
+};
+const threeMovements = (): FacsimileModel => {
+  const m: FacsimileModel = {
+    ...initialFacsimileModel(
+      [1, 2, 3, 4].map((p) => ({
+        image: `img/0${p}.jpg`,
+        width: 2000,
+        height: 1000,
+        measures: ROW,
+      })),
+    ),
+    headXml: HEAD,
+    movementDefs: { 6: MOVEMENT_TWO },
+    defChanges: DEF_CHANGES,
+  };
+  m.pages
+    .flatMap((page) => page.zones)
+    .forEach((zone, i) => Object.assign(zone, MARKS[i] ?? {}));
+  return m;
+};
+
+test("score definitions: build, parse and build again gives the same file, with the movements' definitions and the changes' values", () => {
+  const mei = buildFacsimileMei(threeMovements(), { withBreaks: true });
+  assert.equal(SyntaxValidator.validate(mei), true);
+  const parsed = parseFacsimileMei(mei);
+  assert.deepEqual(parsed.movementDefs, { 6: MOVEMENT_TWO });
+  assert.deepEqual(parsed.defChanges, DEF_CHANGES);
+  assert.deepEqual(
+    parsed.pages.flatMap((page) => page.zones.map((z) => !!z.defChange)),
+    [
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+    ],
+  );
+  assert.equal(buildFacsimileMei(parsed, { withBreaks: true }), mei);
+  // A movement whose own definition equals the one before is read as a copy.
+  const same = threeMovements();
+  same.movementDefs = { 6: MOVEMENT_TWO, 9: withoutIds(MOVEMENT_TWO) };
+  const sameMei = buildFacsimileMei(same, { withBreaks: true });
+  assert.equal(sameMei, mei);
+  assert.deepEqual(Object.keys(parseFacsimileMei(sameMei).movementDefs!), [
+    "6",
+  ]);
+});
+
+test("score definitions: each movement opens with its own, and its measures have its staves", () => {
+  const mei = buildFacsimileMei(threeMovements(), { withBreaks: true });
+  const mdivs = mei.match(/<mdiv\b[\s\S]*?<\/mdiv>/g)!;
+  assert.equal(mdivs.length, 3);
+  const openings = mdivs.map((mdiv) => /<scoreDef\b[^>]*>/.exec(mdiv)![0]);
+  assert.deepEqual(openings, [
+    `<scoreDef xml:id="scoreDef-1">`,
+    `<scoreDef xml:id="scoreDef-2" keysig="1f">`,
+    `<scoreDef xml:id="scoreDef-3" keysig="1f">`,
+  ]);
+  const stavesPerMeasure = mdivs.map((mdiv) =>
+    (mdiv.match(/<measure\b[\s\S]*?<\/measure>/g) ?? []).map(
+      (measure) => (measure.match(/<staff /g) ?? []).length,
+    ),
+  );
+  assert.deepEqual(stavesPerMeasure, [
+    [1, 1, 1, 1, 1, 1],
+    [3, 3, 3],
+    [3, 3, 3],
+  ]);
+  // The ids of movement 2's staves and group are written once, in its own
+  // definition; movement 3's copy carries none.
+  for (const id of ["flute", "oboe", "cello", "winds"])
+    assert.equal(mei.split(`xml:id="${id}"`).length - 1, 1, id);
+  assert.match(mdivs[1], /xml:id="flute"/);
+  const plain = (block: string) =>
+    /<scoreDef\b[\s\S]*?<\/scoreDef>/
+      .exec(block)![0]
+      .replace(/ xml:id="[^"]*"/g, "");
+  assert.equal(plain(mdivs[2]), plain(mdivs[1]));
+  assert.notEqual(plain(mdivs[1]), plain(mdivs[0]));
+});
+
+test("score definitions: a change is written with its values where it starts, empty without", () => {
+  const mei = buildFacsimileMei(threeMovements(), { withBreaks: true });
+  assert.deepEqual(mei.match(/<scoreDef xml:id="scoredef-change-[^>]*>/g), [
+    `<scoreDef xml:id="scoredef-change-1" keysig="3f" meter.count="2" meter.unit="4"/>`,
+    `<scoreDef xml:id="scoredef-change-2" meter.sym="cut"/>`,
+    `<scoreDef xml:id="scoredef-change-3"/>`,
+    `<scoreDef xml:id="scoredef-change-4" keysig="0"/>`,
+    `<scoreDef xml:id="scoredef-change-5" meter.count="6" meter.unit="8"/>`,
+    `<scoreDef xml:id="scoredef-change-6"/>`,
+  ]);
+  // In the middle of a section, at a section start, after a page break and
+  // directly before an ending.
+  assert.match(
+    mei,
+    /<\/measure>\s*<scoreDef xml:id="scoredef-change-1"[^>]*\/>\s*<measure xml:id="measure-2"/,
+  );
+  assert.match(
+    mei,
+    /<section xml:id="section-1-2" n="2" label="B">\s*<scoreDef xml:id="scoredef-change-2"[^>]*\/>\s*<measure xml:id="measure-3"/,
+  );
+  assert.match(
+    mei,
+    /<pb xml:id="pb-2"[^>]*\/>\s*<scoreDef xml:id="scoredef-change-3"\/>\s*<measure xml:id="measure-4"/,
+  );
+  assert.match(
+    mei,
+    /<scoreDef xml:id="scoredef-change-4" keysig="0"\/>\s*<ending xml:id="ending-1"[^>]*>\s*<measure xml:id="measure-5"/,
+  );
+});
+
+test("score definitions: entries at measures where none starts are not written and not read back", () => {
+  const m = threeMovements();
+  const plain = buildFacsimileMei(m, { withBreaks: true });
+  m.movementDefs = { ...m.movementDefs, 0: MOVEMENT_TWO, 4: MOVEMENT_TWO };
+  m.defChanges = { ...m.defChanges, 6: { keysig: "2s" }, 8: { keysig: "2s" } };
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  assert.equal(mei, plain);
+  const parsed = parseFacsimileMei(mei);
+  assert.deepEqual(Object.keys(parsed.movementDefs!), ["6"]);
+  assert.deepEqual(parsed.defChanges, DEF_CHANGES);
+  // Without later definitions and values, the model's fields change nothing.
+  const without = model();
+  without.pages[1].zones[0].division = "mdiv";
+  assert.equal(
+    buildFacsimileMei(
+      { ...without, movementDefs: {}, defChanges: {} },
+      { withBreaks: true },
+    ),
+    buildFacsimileMei(without, { withBreaks: true }),
+  );
+  assert.equal(
+    parseFacsimileMei(plain.replace(/scoredef-change/g, "x")).defChanges,
+    undefined,
+  );
+});
+
+test("score definitions: a sign stands at the right barline of the meter in force", () => {
+  const m = threeMovements();
+  const zones = m.pages.flatMap((page) => page.zones);
+  for (const i of [0, 1, 2, 6, 7, 9]) zones[i].signs = ["fine"];
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  const tstamps = [...mei.matchAll(/<repeatMark [^>]*tstamp="(\d+)"/g)].map(
+    (x) => x[1],
+  );
+  // 4/4, 2/4, cut, common, 6/8, common.
+  assert.deepEqual(tstamps, ["5", "3", "3", "5", "7", "5"]);
+});
+
+test("scoreDefinitions lists every movement's opening and every change at the measure it starts at", () => {
+  const mei = buildFacsimileMei(threeMovements(), { withBreaks: true });
+  const starts = scoreDefinitions(mei);
+  assert.deepEqual(
+    starts.map(({ kind, id, measure, measureId, zone }) => [
+      kind,
+      id,
+      measure,
+      measureId,
+      zone,
+    ]),
+    [
+      ["movement", "scoreDef-1", 0, "measure-1", "zone-1-1"],
+      ["change", "scoredef-change-1", 1, "measure-2", "zone-1-2"],
+      ["change", "scoredef-change-2", 2, "measure-3", "zone-1-3"],
+      ["change", "scoredef-change-3", 3, "measure-4", "zone-2-1"],
+      ["change", "scoredef-change-4", 4, "measure-5", "zone-2-2"],
+      ["movement", "scoreDef-2", 6, "measure-7", "zone-3-1"],
+      ["change", "scoredef-change-5", 7, "measure-8", "zone-3-2"],
+      ["movement", "scoreDef-3", 9, "measure-10", "zone-4-1"],
+      ["change", "scoredef-change-6", 10, "measure-11", "zone-4-2"],
+    ],
+  );
+  const values = starts.map((start) =>
+    start.kind === "change" ? start.change : withoutIds(start.scoreDef),
+  );
+  assert.deepEqual(values, [
+    DEFAULT_SCORE_DEF,
+    DEF_CHANGES[1],
+    DEF_CHANGES[2],
+    {},
+    DEF_CHANGES[4],
+    withoutIds(MOVEMENT_TWO),
+    DEF_CHANGES[7],
+    withoutIds(MOVEMENT_TWO),
+    {},
+  ]);
+  // A <scoreDef> an encoder enters between measures is none of them.
+  const entered = mei.replace(
+    `<measure xml:id="measure-9"`,
+    `<scoreDef xml:id="key" keysig="2s"/><measure xml:id="measure-9"`,
+  );
+  assert.deepEqual(scoreDefinitions(entered), starts);
+  assert.equal(
+    parseFacsimileMei(entered).pages[2].zones[2].defChange,
+    undefined,
+  );
+});
+
+test("score definitions: replacing the score definition keeps the filled changes", () => {
+  const mei = buildFacsimileMei(threeMovements(), { withBreaks: true });
+  const markers = (text: string) =>
+    text.match(/<scoreDef xml:id="scoredef-change-[^>]*>/g);
+  const scoreDef = { ...DEFAULT_SCORE_DEF, keysig: "2s" };
+  for (const replaced of [
+    replaceScoreDef(mei, scoreDef),
+    replaceOpeningScoreDef(mei, scoreDef),
+  ])
+    assert.deepEqual(markers(replaced), markers(mei));
+});
+
+test("score definitions: a system with fewer staff boxes than the opening definition has staves optimizes every movement", () => {
+  const staff = DEFAULT_SCORE_DEF.staves[0];
+  const page = (image: string, staves: number[]) => ({
+    image,
+    width: 1000,
+    height: 1000,
+    zones: [
+      {
+        box: { ulx: 0, uly: 0, lrx: 900, lry: 400 },
+        label: "",
+        pb: true,
+        sb: false,
+      },
+      {
+        box: { ulx: 0, uly: 500, lrx: 900, lry: 900 },
+        label: "",
+        pb: false,
+        sb: true,
+      },
+    ],
+    staves: staves.map((uly) => ({ ulx: 0, uly, lrx: 900, lry: uly + 60 })),
+  });
+  const m: FacsimileModel = {
+    headXml: HEAD,
+    scoreDef: { ...DEFAULT_SCORE_DEF, staves: [staff, staff] },
+    pages: [
+      page("img/01.jpg", [20, 150, 520, 650]),
+      page("img/02.jpg", [20, 520]),
+    ],
+  };
+  m.pages[1].zones[0].division = "mdiv";
+  const mei = buildFacsimileMei(m, { withBreaks: true });
+  assert.deepEqual(mei.match(/<scoreDef xml:id="scoreDef-\d"[^>]*>/g), [
+    `<scoreDef xml:id="scoreDef-1" optimize="true">`,
+    `<scoreDef xml:id="scoreDef-2" optimize="true">`,
+  ]);
 });

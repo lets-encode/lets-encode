@@ -5,7 +5,9 @@
   TaskBox with the Approve and Request changes buttons — above the selected
   measure and the task's comments, as two tabs. Clicking a measure in either
   pane highlights it in both, prefills the fail form's anchor and anchors a
-  new comment. Pre-tasks are reviewed in their own editors, not here.
+  new comment. A segment's task opens at the segment's first page with the
+  measures outside the segment veiled. Pre-tasks are reviewed in their own
+  editors, not here.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -46,7 +48,12 @@
     CommentRow,
     PieceRef,
   } from "$lib/campaign-tables.ts";
-  import { pageOfLocator, preTaskHref } from "$lib/campaign-graph.ts";
+  import {
+    pageOfLocator,
+    preTaskHref,
+    segmentOfLocator,
+  } from "$lib/campaign-graph.ts";
+  import { segmentPlace } from "$lib/segment-places.ts";
   import { buildBoard, buildRecord } from "$lib/campaign-board.ts";
   import { liveLocks } from "$lib/campaign-reaper.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
@@ -141,7 +148,40 @@
     const p = pageOfLocator(taskDef?.locator ?? "");
     return p ? p - 1 : null;
   });
-  const startPage = $derived(taskPage ?? 0);
+  /** The larger segment a segment task covers; null for any other task. */
+  const segmentId = $derived(segmentOfLocator(taskDef?.locator ?? ""));
+  // A segment task's score, read here for the segment's pages and measures
+  // and handed to the viewer, which then reads it no more: null while it is
+  // read, "" when it could not be (the viewer then reads it and reports why).
+  let segmentMei = $state<string | null>(null);
+  let segmentRead = "";
+  $effect(() => {
+    if (segmentId === null || !fragment || !owner || !repo) return;
+    const key = `${owner}/${repo}/${fragment}`;
+    if (segmentRead === key) return;
+    segmentRead = key;
+    segmentMei = null;
+    readForge()
+      .getRepoFile(owner, repo, fragment)
+      .then((mei) => {
+        if (segmentRead === key) segmentMei = mei ?? "";
+      })
+      .catch(() => {
+        if (segmentRead === key) segmentMei = "";
+      });
+  });
+  const segment = $derived(
+    segmentId !== null && segmentMei
+      ? segmentPlace(segmentMei, segmentId)
+      : null,
+  );
+  const startPage = $derived(
+    taskPage ?? Math.max(0, (segment?.pages[0]?.page ?? 1) - 1),
+  );
+  /** The measures of the segment, shown; every other measure is veiled. */
+  const focus = $derived(
+    segment ? segment.pages.flatMap((p) => p.measures) : null,
+  );
 
   // The score viewer, bound for the anchor jump and the fail-form prefill.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
@@ -424,14 +464,18 @@
         />
       {/if}
       {#if fragment}
-        {#if scoreW > 0}
+        {#if segmentId !== null && segmentMei === null}
+          <p class="msg muted">Loading the score…</p>
+        {:else if scoreW > 0}
           <RepoScorePreview
             bind:this={preview}
             {owner}
             {repo}
             {fragment}
+            mei={segmentMei || null}
             {startPage}
             {anchor}
+            {focus}
             initialPane={scoreW - 32 < 560 ? "facs" : "both"}
             onmeasureselect={(label) => (selectedMeasure = label)}
           />

@@ -5,14 +5,16 @@
 // The copy is generated from the source's campaign template and gets, in one
 // commit, the source's files as of its default branch:
 //   config.yaml             new name, title, repo id and instigator;
-//                           `preparation` set on every facsimile piece
+//                           `preparation` set on every facsimile piece;
+//                           `division` from --division, else the source's
 //   caller.yml, page images, uploaded encodings
 //                           as they are
 //   README.md               new title and address
 //   sources/<piece>/        a facsimile piece's score with the source's
 //                           corrected boxes (below); any other piece's score
 //                           as the campaign was created
-//   tracking/               fresh tables with the new preparation's task plan
+//   tracking/               fresh tables with the task plan of the new
+//                           preparation and division
 // The page tasks' work, the recognition record (omr.xml) and the tracking
 // history are not copied: the copy starts at its pre-tasks.
 //
@@ -33,16 +35,23 @@
 // --dry-run <dir> writes the copy's files to <dir> instead, with repo id 0,
 // and creates nothing.
 //
-// Usage: GH_TOKEN=... node scripts/copy-campaign.ts <owner>/<repo> <name> <preparation> [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]
+// --division segment|page sets how the copy's encoding is divided into tasks;
+// division by segment needs every piece prepared by measure detection
+// without an uploaded encoding.
+//
+// Usage: GH_TOKEN=... node scripts/copy-campaign.ts <owner>/<repo> <name> <preparation> [--division <segment|page>] [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]
 
 import {
+  DIVISIONS,
   PREPARATIONS,
   buildCommentCsv,
   buildHistoryCsv,
   buildLockCsv,
   buildStateCsv,
   buildTaskCsv,
+  divisibleBySegment,
   type ConfigPiece,
+  type Division,
   type PieceSurfaces,
 } from "../src/lib/campaign-init.ts";
 import {
@@ -95,6 +104,7 @@ if (freshLayout) args.splice(args.indexOf("--fresh-layout"), 1);
 const ownerOption = option("--owner");
 const titleOption = option("--title");
 const dryRun = option("--dry-run");
+const divisionOption = option("--division");
 const [source, name, preparation] = args;
 const [srcOwner, srcRepo] = (source ?? "").split("/");
 if (
@@ -102,11 +112,13 @@ if (
   !srcOwner ||
   !srcRepo ||
   !name ||
-  !(PREPARATIONS as readonly string[]).includes(preparation ?? "")
+  !(PREPARATIONS as readonly string[]).includes(preparation ?? "") ||
+  (divisionOption !== undefined &&
+    !(DIVISIONS as readonly string[]).includes(divisionOption))
 ) {
   console.error(
     "Usage: GH_TOKEN=<token> node scripts/copy-campaign.ts <owner>/<repo> <name> " +
-      `<${PREPARATIONS.join("|")}> [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]`,
+      `<${PREPARATIONS.join("|")}> [--division <${DIVISIONS.join("|")}>] [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]`,
   );
   process.exit(1);
 }
@@ -210,6 +222,10 @@ if (!template)
 const configYaml = await read(CONFIG_PATH);
 if (!configYaml) throw new Error(`${source} has no ${CONFIG_PATH}.`);
 const srcName = configString(configYaml, "name");
+const division = (divisionOption ??
+  (configString(configYaml, "division") || "page")) as Division;
+if (!DIVISIONS.includes(division))
+  throw new Error(`${source} has the unsupported division ${division}.`);
 const title =
   titleOption ?? `${configString(configYaml, "title")} (${preparation})`;
 const user = (await gh.getAuthenticatedUser(token))?.user;
@@ -330,6 +346,7 @@ const plan = {
   pieces: pieces.map((piece) =>
     piece.kind === "facsimile" ? { ...piece, preparation } : piece,
   ),
+  fragmentation: { division },
   validation: {
     required_validations: Number(
       configString(configYaml, "required_validations"),
@@ -337,6 +354,12 @@ const plan = {
     pass_threshold: Number(configString(configYaml, "pass_threshold")),
   },
 };
+if (division === "segment")
+  for (const piece of plan.pieces)
+    if (!divisibleBySegment(piece))
+      throw new Error(
+        `Piece ${piece.id}: division by segment needs measure detection without an uploaded encoding.`,
+      );
 files.push(
   { path: TASK_PATH, content: buildTaskCsv(plan, surfaces) },
   { path: STATE_PATH, content: buildStateCsv(plan, surfaces) },
@@ -350,6 +373,7 @@ const configFor = (repoId: number): gh.FileChange => {
   config = withField(config, "campaign:", "title", title);
   config = withField(config, "campaign:", "instigator", String(user.id));
   config = withField(config, "campaign:", "repo_id", repoId);
+  config = withField(config, "fragmentation:", "division", division);
   return { path: CONFIG_PATH, content: config };
 };
 

@@ -20,7 +20,13 @@ import {
 } from "../staff-groups.ts";
 import { setClef as setStaffClef } from "../staff-edit.ts";
 import { StaffPitchEditor } from "../staff-pitch.svelte.ts";
-import { plainStaff, type MeterType } from "./score-def.ts";
+import {
+  meterFields,
+  meterTypeOf,
+  meterValidOf,
+  plainStaff,
+  type MeterType,
+} from "./score-def.ts";
 
 export interface SetupModelHost {
   /** Whether the viewer holds the task and edits it. */
@@ -45,35 +51,17 @@ export class SetupModel {
   #labelsReadFor = $state<string | null>(null);
   #host: SetupModelHost;
 
-  // A count of 0, a blank, or anything non-numeric would emit a meter no
-  // renderer can read, so the submission waits for a whole number above zero.
-  // A symbol signature carries no count to get wrong.
-  meterValid = $derived(
-    this.meterType !== "numeric" || /^[1-9]\d*$/.test(this.meterCount.trim()),
-  );
+  // The submission waits for a whole number of beats above zero.
+  meterValid = $derived(meterValidOf(this.meterType, this.meterCount));
 
   // Groups must fit the staves and nest without crossing (staff-groups.ts).
   groupsValid = $derived(groupsFit(this.groups, this.staves.length));
 
-  // A symbol signature implies its numeric meter — common time is 4/4, cut
-  // time 2/2 — matching what parseScoreDef reads back.
   scoreDef = $derived<ScoreDefModel>({
     staves: this.staves.map((s) => ({ ...s, label: s.label.trim() })),
     groups: this.groups.map((g) => ({ ...g, label: g.label.trim() })),
     keysig: this.keysig,
-    meterCount:
-      this.meterType === "numeric"
-        ? this.meterCount.trim()
-        : this.meterType === "cut"
-          ? "2"
-          : "4",
-    meterUnit:
-      this.meterType === "numeric"
-        ? this.meterUnit
-        : this.meterType === "cut"
-          ? "2"
-          : "4",
-    meterSym: this.meterType === "numeric" ? "" : this.meterType,
+    ...meterFields(this.meterType, this.meterCount, this.meterUnit),
   });
 
   /** The groups in staff order, an outer group before the groups inside it. */
@@ -83,26 +71,22 @@ export class SetupModel {
     this.#host = host;
   }
 
-  /** Take the loaded task's definition into the form. */
-  load(d: SetupInput) {
-    this.staves = d.model.scoreDef.staves.map((s) => ({ ...s }));
-    this.groups = d.model.scoreDef.groups.map((g) => ({ ...g }));
+  /** Take the loaded task's definition, or `def`, into the form. */
+  load(d: SetupInput, def: ScoreDefModel = d.model.scoreDef) {
+    this.staves = def.staves.map((s) => ({ ...s }));
+    this.groups = def.groups.map((g) => ({ ...g }));
     // A loaded group's one-instrument value is kept, not guessed again.
     this.instrChosen.clear();
     this.groups.forEach((g) => this.instrChosen.add(g));
-    this.keysig = d.model.scoreDef.keysig;
-    this.meterType =
-      d.model.scoreDef.meterSym === ""
-        ? "numeric"
-        : (d.model.scoreDef.meterSym as "common" | "cut");
-    this.meterCount = d.model.scoreDef.meterCount;
-    this.meterUnit = d.model.scoreDef.meterUnit;
+    this.keysig = def.keysig;
+    this.meterType = meterTypeOf(def.meterSym);
+    this.meterCount = def.meterCount;
+    this.meterUnit = def.meterUnit;
     // An OMR-prepared piece still at the default definition opens with the
     // staff count its layout has; the clefs, key and meter follow from the
     // recognition once the task is held.
     this.unset =
-      JSON.stringify(withoutIds(d.model.scoreDef)) ===
-      JSON.stringify(DEFAULT_SCORE_DEF);
+      JSON.stringify(withoutIds(def)) === JSON.stringify(DEFAULT_SCORE_DEF);
     if (d.preparation === "omr" && this.unset) {
       this.staves = Array.from(
         { length: staffCountOf(d.model.pages) },

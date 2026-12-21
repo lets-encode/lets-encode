@@ -945,5 +945,8 @@ test("spliceTaskPart splices a page for a page locator and a segment for a segme
   );
   for (const other of ["", "score-setup", "repeats-B"])
     assert.equal(spliceTaskPart(base, fork, other), null);
-  assert.throws(() => spliceTaskPart(base, fork, "segment-C"), /no segment C/);
+  assert.throws(
+    () => spliceTaskPart(base, fork, "segment-C"),
+    /The score has no C\./,
+  );
 });

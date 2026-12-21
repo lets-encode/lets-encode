@@ -203,7 +203,10 @@ test("a final barline is kept only on the last measure of a movement", () => {
   assert.ok(measuresOf(partial.mei).every((m) => !/right=/.test(m.tag)));
   // Two movements keep a final barline each.
   const movements = merge(
-    skeleton([2, 2], 1, { 2: { mdiv: true, label: "1" }, 3: { label: "2" } }),
+    skeleton([2, 2], 1, {
+      2: { division: "mdiv", label: "1" },
+      3: { label: "2" },
+    }),
     upload(measure(1) + end(2) + measure(1) + end(2)),
   );
   assert.deepEqual(

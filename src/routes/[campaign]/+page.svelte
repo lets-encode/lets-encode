@@ -139,7 +139,14 @@
     () => repo,
   );
   const selection = new TaskSelection(model, () => campaign);
-  const nav = new ScoreNav(model, selection, () => campaign);
+  const nav = new ScoreNav(
+    model,
+    selection,
+    () => campaign,
+    data,
+    () => owner,
+    () => repo,
+  );
   const sync = new TableSync(data, runner, {
     owner: () => owner,
     repo: () => repo,

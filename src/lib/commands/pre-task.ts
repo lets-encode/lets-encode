@@ -1,5 +1,6 @@
 // The facsimile pre-tasks (zone editor): reading a pre-task, and submitting a
-// measure or layout correction, a score setup or an encoding alignment.
+// measure or layout correction, a segmentation, a segment's repeats and
+// endings, a score definition or an encoding alignment.
 
 import { shortId } from "../util.ts";
 import type { FileChange, OpenedChangeRequest } from "../forge/types.ts";
@@ -15,6 +16,7 @@ import {
   STATE_PATH,
   TASK_PATH,
   configPieceRegions,
+  configString,
 } from "../campaign-tables.ts";
 import type { TaskRow, PageRegion } from "../campaign-tables.ts";
 import { usesOmr } from "../campaign-init.ts";
@@ -28,6 +30,7 @@ import {
   replaceScoreDef,
 } from "../mei-facsimile.ts";
 import type {
+  FacsimileModel,
   PageModel,
   ParsedFacsimile,
   ScoreDefModel,
@@ -53,6 +56,13 @@ import type {
   LayoutSource,
 } from "../omr-layout.ts";
 import { omrRecordPath, parseOmrRecord } from "../omr-record.ts";
+import { repeatsSegmentOfLocator, segmentName } from "../campaign-graph.ts";
+import { mergeSetupSubmission } from "../segment-submission.ts";
+import {
+  segmentedPages,
+  segmentScope,
+  type SegmentScope,
+} from "../zones/segments.ts";
 import { alignmentPath, differentReason } from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import { alignEncoding, alignmentMessage } from "../encoding-merge.ts";
@@ -79,6 +89,9 @@ export interface FacsimileTaskData {
   locator: string;
   /** The piece's preparation from config.yaml, one of PREPARATIONS. */
   preparation: string;
+  /** How the campaign divides a piece into encoding tasks
+      (config.yaml `fragmentation.division`): "page" or "segment". */
+  division: string;
   /** Per page (same order as model.pages), the piece's regions on it from
       config.yaml, in image pixels; empty where the config gives none. */
   regions: PageRegion[][];
@@ -113,7 +126,26 @@ export interface FacsimileTaskData {
    * corrected layout, which the alignment is made on; null otherwise.
    */
   campaignScore: { mei: string; corrected: string | null } | null;
+  /** For a repeats and endings task, its segment; null otherwise. */
+  segment: SegmentScope | null;
 }
+
+/**
+ * The model a score is built again from: the header, the score definitions
+ * (the opening one, the movements' own and the changes of key and meter)
+ * and the pages of the parsed score `parsed`, with `change` put over them.
+ */
+const rebuildModel = (
+  parsed: ParsedFacsimile,
+  change: Partial<FacsimileModel> = {},
+): FacsimileModel => ({
+  headXml: parsed.headXml,
+  scoreDef: parsed.scoreDef,
+  movementDefs: parsed.movementDefs,
+  defChanges: parsed.defChanges,
+  pages: parsed.pages,
+  ...change,
+});
 
 const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
   id: "campaign.readFacsimile",
@@ -167,6 +199,15 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     if (usesOmr(preparation))
       model.pages = withCorrectedLayout(model.pages, corrected);
     const instruments = corrected ? layoutInstruments(corrected) : null;
+    // A repeats and endings task covers the measures of its segment.
+    const segmentId = repeatsSegmentOfLocator(task.locator);
+    const scope =
+      segmentId === null ? null : segmentScope(mei, model, segmentId);
+    if (typeof scope === "string") throw new Error(scope);
+    const segment = scope && {
+      ...scope,
+      label: scope.label || segmentName(scope.id),
+    };
     const aligning = task.locator === "encoding-align";
     const [upload, alignment, campaignScore] = aligning
       ? await alignmentInputs(ctx, task, configYaml, from)
@@ -188,6 +229,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       fragment: task.fragment,
       locator: task.locator,
       preparation,
+      division: configString(configYaml, "division") || "page",
       regions: configPieceRegions(
         configYaml,
         task.fragment,
@@ -207,6 +249,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       upload,
       alignment,
       campaignScore,
+      segment,
     };
   },
 };
@@ -258,7 +301,9 @@ async function alignmentInputs(
 // campaign's current score, and for a layout correction its corrected boxes.
 // A layout correction that names the instruments also gives the score its
 // staves (instrumentScoreDef), with the clefs, key and meter proposed from its
-// recognition record `omr` where it has one.
+// recognition record `omr` where it has one. `emptyMeasures` keeps the
+// measures empty without a layout correction's padding and side file (the
+// segmentation of an OMR-prepared piece, whose zones are padded already).
 async function facsimileScore(
   ctx: CommandContext,
   task: TaskRow,
@@ -267,6 +312,7 @@ async function facsimileScore(
   instruments?: LayoutInstruments,
   omr?: string | null,
   source?: LayoutSource | null,
+  emptyMeasures = layout,
 ): Promise<{ content: string; corrected: string | null }> {
   const { forge: f, owner, repo } = ctx;
   const current = await f.getRepoFile(owner, repo, task.fragment);
@@ -276,8 +322,7 @@ async function facsimileScore(
   return {
     content: tidyMei(
       buildFacsimileMei(
-        {
-          headXml: parsed.headXml,
+        rebuildModel(parsed, {
           scoreDef: instruments
             ? instrumentScoreDef(
                 instruments,
@@ -289,8 +334,8 @@ async function facsimileScore(
               )
             : parsed.scoreDef,
           pages,
-        },
-        { withBreaks: true, emptyMeasures: layout, padZones: layout },
+        }),
+        { withBreaks: true, emptyMeasures, padZones: layout },
       ),
     ),
     corrected: layout ? correctedLayoutJson(pages, instruments, source) : null,
@@ -319,18 +364,42 @@ async function submitFacsimile(
   task_id: string,
   pages: PageModel[],
   envelope: CommandEnvelope | null,
-  layout = false,
+  kind: "zones" | "layout" | "segmentation" | "repeats" = "zones",
   rawLayout?: LayoutRecord,
   instruments?: LayoutInstruments,
   omr?: string,
 ): Promise<Result> {
   const { forge: f, owner, repo } = ctx;
+  const layout = kind === "layout";
   try {
     await muteOnce(ctx);
     const taskCsv = await f.getRepoFile(owner, repo, TASK_PATH);
     const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
     if (!task) return { error: `Unknown task ${task_id}.` };
     const fragment = task.fragment;
+    // A segmentation takes only the divisions from the pages it was given;
+    // the measures of an OMR-prepared piece stay empty for transcription.
+    // A segmentation and a repeats and endings task are then merged onto
+    // the campaign's score as the coordinator merges them
+    // (mergeSetupSubmission), which keeps only the fields the task sets.
+    let emptyMeasures = layout;
+    let base: string | null = null;
+    if (kind === "segmentation" || kind === "repeats") {
+      const [current, configYaml] = await Promise.all([
+        f.getRepoFile(owner, repo, fragment),
+        f.getRepoFile(owner, repo, CONFIG_PATH),
+      ]);
+      if (current == null) return { error: `Could not read ${fragment}.` };
+      base = current;
+      if (kind === "segmentation") {
+        const merged = segmentedPages(parseFacsimileMei(current), pages);
+        if (typeof merged === "string") return { error: merged };
+        pages = merged;
+      }
+      emptyMeasures = usesOmr(
+        pieceFieldForPath(configYaml, fragment, "preparation"),
+      );
+    }
     // A recognition record from an earlier session of the claim was saved
     // with the work; the campaign's own record still proposes the score
     // definition when neither is given.
@@ -353,7 +422,7 @@ async function submitFacsimile(
       : null;
     // The boxes' layout model: the raw output's, else the one the campaign's
     // corrected layout names.
-    const { content, corrected } = await facsimileScore(
+    const built = await facsimileScore(
       ctx,
       task,
       pages,
@@ -361,7 +430,14 @@ async function submitFacsimile(
       instruments,
       record ?? campaignRecord,
       layoutSource(rawLayoutJson) ?? layoutSource(campaignCorrected),
+      emptyMeasures,
     );
+    const { corrected } = built;
+    const content =
+      base === null
+        ? built.content
+        : (mergeSetupSubmission(task.locator, base, built.content) ??
+          built.content);
     const correctedChanged =
       corrected !== null && corrected !== campaignCorrected;
     const meiError = await checkMei(content);
@@ -369,11 +445,21 @@ async function submitFacsimile(
       return {
         error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
       };
-    const title = layout
-      ? `Correct the layout (${task_id})`
-      : `Correct measure zones (${task_id})`;
+    const title =
+      kind === "layout"
+        ? `Correct the layout (${task_id})`
+        : kind === "segmentation"
+          ? `Set the segmentation (${task_id})`
+          : kind === "repeats"
+            ? `Set the repeats and endings (${task_id})`
+            : `Correct measure zones (${task_id})`;
     const body = `${title}. Opened from the app.`;
-    const label = `${layout ? "Layout" : "Measure"} correction of ${task_id}`;
+    const label =
+      kind === "segmentation"
+        ? `Segmentation of ${task_id}`
+        : kind === "repeats"
+          ? `Repeats and endings of ${task_id}`
+          : `${layout ? "Layout" : "Measure"} correction of ${task_id}`;
     // The corrected boxes, the layout model's raw output and the recognition
     // record go next to the score, one file each per piece. The score is
     // committed when unchanged too, which gives the pull request a commit
@@ -395,7 +481,7 @@ async function submitFacsimile(
         console.log("[zones] opening PR", { task_id });
         const pr = await openPreTaskSubmission(
           ctx,
-          layout ? "layout" : "zones",
+          kind,
           task_id,
           files,
           (branch) =>
@@ -467,7 +553,11 @@ const submitZones: CommandDef<{ task_id: string; pages: PageModel[] }, Result> =
         0,
       ),
       movements:
-        1 + pages.reduce((n, p) => n + p.zones.filter((z) => z.mdiv).length, 0),
+        1 +
+        pages.reduce(
+          (n, p) => n + p.zones.filter((z) => z.division === "mdiv").length,
+          0,
+        ),
     }),
     run: ({ task_id, pages }, ctx, envelope) =>
       submitFacsimile(ctx, task_id, pages, envelope),
@@ -503,7 +593,11 @@ const submitOmrLayout: CommandDef<
     measures: pages.reduce((n, p) => n + p.zones.length, 0),
     systems: pages.reduce((n, p) => n + p.zones.filter((z) => z.sb).length, 0),
     movements:
-      1 + pages.reduce((n, p) => n + p.zones.filter((z) => z.mdiv).length, 0),
+      1 +
+      pages.reduce(
+        (n, p) => n + p.zones.filter((z) => z.division === "mdiv").length,
+        0,
+      ),
   }),
   run: ({ task_id, pages, layout, instruments, omr }, ctx, envelope) =>
     submitFacsimile(
@@ -511,11 +605,85 @@ const submitOmrLayout: CommandDef<
       task_id,
       pages,
       envelope,
-      true,
+      "layout",
       layout,
       instruments,
       omr,
     ),
+};
+
+// Segmentation: submit what each measure starts (a movement or a section),
+// the movements' and sections' names and the places where the key or time
+// signature changes, taken from `pages` by position onto the campaign's
+// current score, which is rebuilt as for a measure correction with its
+// measures numbered anew; the boxes, the numbers' inputs, the breaks, the
+// repeats, endings and signs and the score definition stay the campaign's.
+// Fails when a page of `pages` holds another number of measures than the
+// campaign's score. The validation subtask reviews the division.
+const submitSegmentation: CommandDef<
+  { task_id: string; pages: PageModel[] },
+  Result
+> = {
+  id: "campaign.submitSegmentation",
+  version: 1,
+  log: "pr",
+  background: true,
+  envelopeInput: ({ task_id, pages }) => ({
+    task_id,
+    movements:
+      1 +
+      pages.reduce(
+        (n, p, i) =>
+          n +
+          p.zones.filter((z, j) => z.division === "mdiv" && (i > 0 || j > 0))
+            .length,
+        0,
+      ),
+    sections: pages.reduce(
+      (n, p) => n + p.zones.filter((z) => z.division === "section").length,
+      0,
+    ),
+    changes: pages.reduce(
+      (n, p) => n + p.zones.filter((z) => z.defChange).length,
+      0,
+    ),
+  }),
+  run: ({ task_id, pages }, ctx, envelope) =>
+    submitFacsimile(ctx, task_id, pages, envelope, "segmentation"),
+};
+
+// Repeats and endings: submit the repeat barlines, endings and signs of the
+// measures of the task's segment, taken from `pages` by position onto the
+// campaign's current score (mergeSetupSubmission); everything else stays the
+// campaign's. Fails when a page of `pages` holds another number of measures
+// than the campaign's score, or when the score has no segment of the task.
+// The validation subtask reviews the marks.
+const submitRepeats: CommandDef<
+  { task_id: string; pages: PageModel[] },
+  Result
+> = {
+  id: "campaign.submitRepeats",
+  version: 1,
+  log: "pr",
+  background: true,
+  envelopeInput: ({ task_id, pages }) => ({
+    task_id,
+    repeats: pages.reduce(
+      (n, p) =>
+        n + p.zones.filter((z) => z.rptStart || z.rptEnd || z.rptBoth).length,
+      0,
+    ),
+    endings: pages.reduce(
+      (n, p) => n + p.zones.filter((z) => z.ending).length,
+      0,
+    ),
+    signs: pages.reduce(
+      (n, p) => n + p.zones.reduce((m, z) => m + (z.signs?.length ?? 0), 0),
+      0,
+    ),
+  }),
+  run: ({ task_id, pages }, ctx, envelope) =>
+    submitFacsimile(ctx, task_id, pages, envelope, "repeats"),
 };
 
 // The score a score setup's definition amounts to, built on the campaign's
@@ -540,24 +708,22 @@ async function setupScore(
     ? replaceScoreDef(current, scoreDef)
     : omr
       ? buildFacsimileMei(
-          {
-            headXml: parsed.headXml,
+          rebuildModel(parsed, {
             scoreDef,
             pages: withCorrectedLayout(
               parsed.pages,
               await f.getRepoFile(owner, repo, correctedLayoutPath(fragment)),
             ),
-          },
+          }),
           {
             withBreaks: parsed.hasBreaks,
             emptyMeasures: true,
             padZones: true,
           },
         )
-      : buildFacsimileMei(
-          { headXml: parsed.headXml, scoreDef, pages: parsed.pages },
-          { withBreaks: parsed.hasBreaks },
-        );
+      : buildFacsimileMei(rebuildModel(parsed, { scoreDef }), {
+          withBreaks: parsed.hasBreaks,
+        });
   return { content: tidyMei(content) };
 }
 
@@ -606,8 +772,8 @@ const submitScoreSetup: CommandDef<
         return {
           error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
         };
-      const title = `Set up the score (${task_id})`;
-      const body = `${title}. Opened from the score setup editor.`;
+      const title = `Set the score definition (${task_id})`;
+      const body = `${title}. Opened from the score definition editor.`;
       // The score is committed when unchanged too, which gives the pull
       // request a commit when the definition is confirmed as it is.
       const files: FileChange[] = [
@@ -616,7 +782,7 @@ const submitScoreSetup: CommandDef<
       ];
       return openAndFinishInBackground(
         ctx,
-        `Score setup of ${task_id}`,
+        `Score definition of ${task_id}`,
         { kind: "encode", task: task_id },
         async () => {
           console.log("[setup] opening PR", { task_id });
@@ -748,10 +914,14 @@ const submitEncodingAlignment: CommandDef<
 export {
   alignmentScore,
   facsimileScore,
+  openPreTaskSubmission,
   readFacsimile,
+  rebuildModel,
   setupScore,
   submitEncodingAlignment,
   submitOmrLayout,
+  submitRepeats,
   submitScoreSetup,
+  submitSegmentation,
   submitZones,
 };

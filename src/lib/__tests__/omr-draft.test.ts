@@ -26,7 +26,6 @@ function skeleton(counts: number[], staffCount = 2): string {
       label: String(++label),
       pb: s === 0 && i === 0,
       sb: i === 0 && s > 0,
-      mdiv: false,
     })),
   );
   const scoreDef = {
@@ -52,7 +51,6 @@ function skeleton(counts: number[], staffCount = 2): string {
               label: String(++label),
               pb: true,
               sb: false,
-              mdiv: false,
             },
           ],
         },

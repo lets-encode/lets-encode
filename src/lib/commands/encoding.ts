@@ -10,7 +10,7 @@ import {
 } from "../campaign-tables.ts";
 import { pageOfLocator } from "../campaign-graph.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { assembleSubmission } from "../coordinator-policy.ts";
+import { assembleSubmission, submissionPart } from "../coordinator-policy.ts";
 import { checkMei } from "../mei-check.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { workRepoOf } from "./task-branch.ts";
@@ -46,8 +46,9 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
         const head = inCampaign ? branch : `${workRepo.owner}:${branch}`;
         const forkHead = inCampaign ? undefined : { ...workRepo, branch };
         // The branch holds mei-friend's commits. The score is assembled the way
-        // the automation assembles it (assembleSubmission) — a page task
-        // contributes only its page, spliced into the campaign's score — and
+        // the automation assembles it (assembleSubmission) — a page or
+        // segment task contributes only its page or segment, spliced into
+        // the campaign's score — and
         // checked against the schema,
         // so a failing submission is refused before a pull request is opened.
         // GitHub's Contents API can briefly lag a push, so the read is retried.
@@ -93,7 +94,7 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
           });
         } catch (e) {
           throw new Error(
-            `${isPageTask ? `page ${task.locator}` : "the encoding"} cannot be joined into ${task.fragment}: ${(e as Error).message}`,
+            `${submissionPart(task.locator)} cannot be joined into ${task.fragment}: ${(e as Error).message}`,
           );
         }
         const meiError = await checkMei(mei);

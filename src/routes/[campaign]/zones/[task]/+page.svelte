@@ -31,6 +31,7 @@
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import ZoneDesk from "$lib/components/zones/ZoneDesk.svelte";
   import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
+  import SegmentOutline from "$lib/components/zones/SegmentOutline.svelte";
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
   import ZoneFooter from "$lib/components/zones/ZoneFooter.svelte";
   import ZoneLoupe from "$lib/components/zones/ZoneLoupe.svelte";
@@ -90,9 +91,26 @@
   const repoId = $derived(session.campaign.repoId);
   const viewer = $derived(session.viewer);
   // The task's kind: measure correction, which for an OMR-prepared piece
-  // (omr-layout) also corrects the staff and grand-staff boxes.
-  const taskTitle = $derived(taskDescription(data?.locator ?? "measure-zones"));
+  // (omr-layout) also corrects the staff and grand-staff boxes, the
+  // segmentation, which sets the movements and sections on the measures, or
+  // the repeats and endings of one segment, named after it.
+  const segment = $derived(data?.segment ?? null);
+  const taskTitle = $derived(
+    `${taskDescription(data?.locator ?? "measure-zones")}${segment ? ` · ${segment.label}` : ""}`,
+  );
   const omr = $derived(data?.locator === "omr-layout");
+  const segmentation = $derived(data?.locator === "segmentation");
+  const repeats = $derived(!!segment);
+  // Measures are selected, not edited: no box is drawn or changed.
+  const locked = $derived(segmentation || repeats);
+  // A campaign divided by segment sets its movements in the segmentation
+  // and the repeats, endings and signs per segment, not in the measure
+  // correction.
+  const sections = $derived(data?.division !== "segment");
+  const marks = $derived(!segmentation && (sections || repeats));
+  // Docked as a sheet, whether the side panel is open: closed, the outline
+  // is one line.
+  let sheetOpen = $state(false);
   // A layout task of an 'omr-instruments' piece also names the instruments,
   // in a fourth step.
   const naming = $derived(omr && data?.preparation === "omr-instruments");
@@ -100,6 +118,7 @@
     data: () => data,
     omr: () => omr,
     naming: () => naming,
+    segmentation: () => segmentation,
     canEdit: () => canEdit,
     runner,
     taskId: () => taskId,
@@ -146,7 +165,11 @@
               ctx,
             )
           : invoke(
-              commands.submitZones,
+              segmentation
+                ? commands.submitSegmentation
+                : repeats
+                  ? commands.submitRepeats
+                  : commands.submitZones,
               { task_id: taskId, pages: c.pageModels() },
               ctx,
             ),
@@ -236,6 +259,9 @@
         {coarse}
         {boxName}
         {omr}
+        {segmentation}
+        {repeats}
+        {sections}
         bind:helpOpen={c.helpOpen}
         bind:viewOpen={c.viewOpen}
       />
@@ -251,6 +277,10 @@
         step4={steps.step4}
         {canEdit}
         {coarse}
+        {locked}
+        {segmentation}
+        {sections}
+        {marks}
       />
       <DraftBubble {session} />
     </div>
@@ -267,6 +297,9 @@
         {coarse}
         {boxName}
         step4={steps.step4}
+        {locked}
+        onundo={sel.undo}
+        onredo={sel.redo}
         bind:helpOpen={c.helpOpen}
         bind:viewOpen={c.viewOpen}
       />
@@ -278,18 +311,29 @@
       </div>
     {/snippet}
 
-    <!-- The task tools in the side panel: the layout steps (an OMR-prepared
-         piece) or the counts. -->
+    <!-- The task tools in the side panel: the segments (a segmentation),
+         the marks (a segment's repeats and endings), the layout steps (an
+         OMR-prepared piece) or the counts. -->
     {#snippet tools()}
-      <ZoneSteps
-        {model}
-        {omr}
-        {naming}
-        layoutStep={steps.layoutStep}
-        instrumentCount={instruments.shownNamed.instruments.length}
-        onstep={setLayoutStep}
-        {systems}
-      />
+      {#if locked}
+        <SegmentOutline
+          {model}
+          {sel}
+          {canEdit}
+          summary={view.docked && !sheetOpen}
+          onlist={() => (sheetOpen = true)}
+          {repeats}
+        />
+      {:else}<ZoneSteps
+          {model}
+          {omr}
+          {naming}
+          layoutStep={steps.layoutStep}
+          instrumentCount={instruments.shownNamed.instruments.length}
+          onstep={setLayoutStep}
+          {systems}
+          {sections}
+        />{/if}
     {/snippet}
 
     {#snippet selection()}
@@ -304,6 +348,9 @@
         docked={view.docked}
         labelMax={MAX_ANCHOR_LENGTH}
         oncompose={auth.user ? () => compose++ : undefined}
+        {segmentation}
+        {repeats}
+        {sections}
       />
     {/snippet}
 
@@ -328,6 +375,9 @@
         onstep={setLayoutStep}
         onsubmit={submit}
         {systems}
+        {segmentation}
+        {repeats}
+        {sections}
       />
     {/snippet}
 
@@ -387,7 +437,9 @@
         <PreTaskBox
           {session}
           {campaign}
-          card={session.card}
+          card={segment
+            ? { ...session.card, scope: segment.label }
+            : session.card}
           tools={resultNote}
           {headAction}
         />
@@ -421,6 +473,7 @@
             ? reviewFooter
             : undefined}
         bar={view.inSheet ? sheetBar : undefined}
+        bind:open={sheetOpen}
         composerHint={sel.selectedLabel
           ? `Comment on measure ${sel.selectedLabel}…`
           : ""}

@@ -20,8 +20,31 @@
 // is no segment. The content of `<parts>` is not read. A measure in no
 // `<mdiv>`, or in an `<mdiv>` beside the `<mdiv>` elements it holds, is an
 // error.
+//
+// The score definitions that start in a segment are, for the first segment
+// of an `<mdiv>`, its opening `<scoreDef>` (the first `<scoreDef>` in the
+// `<mdiv>` before any measure whose xml:id does not start with
+// "scoredef-change-"), and the `<scoreDef>` elements in the segment whose
+// xml:id does.
 
 import { tagsIn, xmlUnescape } from "./mei-xml.ts";
+
+/**
+ * A segment's name from its xml:id as the score builder writes it: `mdiv-K`
+ * is "Movement K", `section-K-J` "Movement K · Section J"; any other id as
+ * it is.
+ */
+export function segmentName(id: string): string {
+  const mdiv = /^mdiv-(\d+)$/.exec(id);
+  if (mdiv) return `Movement ${mdiv[1]}`;
+  const section = /^section-(\d+)-(\d+)$/.exec(id);
+  if (section) return `Movement ${section[1]} · Section ${section[2]}`;
+  return id;
+}
+
+/** A segment as messages name it: by its label, else by segmentName. */
+export const segmentTitle = (segment: { id: string; label: string }): string =>
+  segment.label || segmentName(segment.id);
 
 /** One larger segment of a score. */
 export interface ScoreSegment {
@@ -49,7 +72,15 @@ export interface ScoreSegment {
    * no `<section>`.
    */
   content: string;
+  /**
+   * The xml:ids of the score definitions that start in the segment, in
+   * document order; "" for an opening `<scoreDef>` without one.
+   */
+  definitions: string[];
 }
+
+/** The xml:id prefix of a `<scoreDef>` that marks a change of key or meter. */
+const DEF_CHANGE_PREFIX = "scoredef-change-";
 
 export type SegmentsResult =
   | { ok: true; segments: ScoreSegment[] }
@@ -74,10 +105,16 @@ interface Division {
   from: number;
   to: number;
   children: Division[];
+  /** An `<mdiv>`'s opening `<scoreDef>` xml:id; null without one. */
+  opening: string | null;
+  /** The xml:ids of the change markers the element holds. */
+  markers: string[];
 }
 
 interface MeasureAt {
   id: string;
+  /** The measure's `@n`; "" without one. */
+  n: string;
   surface: string;
 }
 
@@ -95,7 +132,7 @@ function divisions(mei: string): {
   const open: Division[] = [];
   // Each measure with the zone it names and the page break before it; its
   // surface is settled once every zone is read.
-  const read: { id: string; zone: string; page: string }[] = [];
+  const read: { id: string; n: string; zone: string; page: string }[] = [];
   const surfaceOfZone = new Map<string, string>();
   let surface = "";
   let page = "";
@@ -123,6 +160,8 @@ function divisions(mei: string): {
         from: read.length,
         to: read.length,
         children: [],
+        opening: null,
+        markers: [],
       };
       (open.at(-1)?.children ?? roots).push(division);
       if (tag.kind === "start") open.push(division);
@@ -130,6 +169,15 @@ function divisions(mei: string): {
       surface = tag.kind === "start" ? attribute("xml:id") : "";
     } else if (tag.kind === "end") {
       continue;
+    } else if (tag.name === "scoreDef") {
+      const id = attribute("xml:id");
+      if (id.startsWith(DEF_CHANGE_PREFIX)) {
+        for (const division of open) division.markers.push(id);
+        continue;
+      }
+      const mdiv = [...open].reverse().find((d) => d.name === "mdiv");
+      if (mdiv && mdiv.opening === null && mdiv.from === read.length)
+        mdiv.opening = id;
     } else if (tag.name === "zone") {
       if (surface) surfaceOfZone.set(attribute("xml:id"), surface);
     } else if (tag.name === "pb") {
@@ -138,6 +186,7 @@ function divisions(mei: string): {
     } else if (tag.name === "measure") {
       read.push({
         id: attribute("xml:id"),
+        n: attribute("n"),
         zone: attribute("facs").replace(/^#/, ""),
         page,
       });
@@ -145,8 +194,9 @@ function divisions(mei: string): {
   }
   return {
     roots,
-    measures: read.map(({ id, zone, page }) => ({
+    measures: read.map(({ id, n, zone, page }) => ({
       id,
+      n,
       surface: surfaceOfZone.get(zone) ?? page,
     })),
     complete: open.length === 0,
@@ -175,12 +225,18 @@ export function scoreSegments(mei: string): SegmentsResult {
     return {
       ok: false,
       reason: "not_well_formed",
-      message: "An <mdiv> or <section> of the score does not end.",
+      message: "A movement or section of the score does not end.",
     };
+  // Measures by their numbers, by their xml:ids where they have none.
   const named = (from: number, to: number) => {
-    const ids = measures.slice(from, to).map((m) => m.id || "(no id)");
-    return `${ids.length === 1 ? "Measure" : "Measures"} ${ids.join(", ")}`;
+    const names = measures
+      .slice(from, to)
+      .map((m) => m.n || `without a number${m.id ? ` (${m.id})` : ""}`);
+    return `${names.length === 1 ? "Measure" : "Measures"} ${names.join(", ")}`;
   };
+  // A movement by its label, else by its xml:id (segmentName).
+  const movementName = (mdiv: Division) =>
+    mdiv.label || (mdiv.id ? segmentName(mdiv.id) : "a movement");
   const segments: ScoreSegment[] = [];
   const segment = (
     division: Division,
@@ -202,6 +258,12 @@ export function scoreSegments(mei: string): SegmentsResult {
       ),
     ],
     content: content.id,
+    definitions: [
+      ...(division.from === mdiv.from && mdiv.opening !== null
+        ? [mdiv.opening]
+        : []),
+      ...division.markers,
+    ],
   });
   // The measures up to `read` lie in an <mdiv> read so far.
   let read = 0;
@@ -211,7 +273,7 @@ export function scoreSegments(mei: string): SegmentsResult {
       return {
         ok: false,
         reason: "measures_outside_mdiv",
-        message: `${named(read, next)} of the score ${next - read === 1 ? "lies" : "lie"} in no <mdiv> of its own.`,
+        message: `${named(read, next)} of the score ${next - read === 1 ? "lies" : "lie"} in no movement.`,
       };
     if (!mdiv) break;
     read = mdiv.to;
@@ -240,7 +302,7 @@ export function scoreSegments(mei: string): SegmentsResult {
         return {
           ok: false,
           reason: "measures_outside_sections",
-          message: `${named(at, start)} of <mdiv> ${mdiv.id || "(no id)"} ${start - at === 1 ? "lies" : "lie"} outside its sections.`,
+          message: `${named(at, start)} of ${movementName(mdiv)} ${start - at === 1 ? "lies" : "lie"} outside its sections.`,
         };
       if (!section) break;
       at = section.to;
@@ -248,23 +310,53 @@ export function scoreSegments(mei: string): SegmentsResult {
     }
   }
   const seen = new Set<string>();
-  for (const { id, kind, content } of segments) {
+  for (const segment of segments) {
+    const { id, kind, content } = segment;
     if (!id || !content)
       return {
         ok: false,
         reason: "segment_without_id",
         message: id
-          ? `The <section> that holds the measures of <mdiv> ${id} has no xml:id.`
-          : `A <${kind}> that is a segment has no xml:id.`,
+          ? `The section that holds the measures of ${segmentTitle(segment)} has no identifier (xml:id).`
+          : `A ${kind === "mdiv" ? "movement" : "section"} of the score has no identifier (xml:id).`,
       };
     if (seen.has(id))
       return {
         ok: false,
         reason: "duplicate_segment_id",
-        message: `Two segments have the xml:id "${id}".`,
+        message: `Two movements or sections of the score have the same identifier (${id}).`,
       };
     seen.add(id);
   }
+  return { ok: true, segments };
+}
+
+/** A segment with the ordinals of its measures among the score's: from, and up to but excluding, to. */
+export type SegmentRange = ScoreSegment & { from: number; to: number };
+
+/**
+ * The segments of `mei` (scoreSegments) with the ordinals of their
+ * measures, which follow from the order of the segments and their numbers
+ * of measures. Not ok, with a message, when the score cannot be divided
+ * into segments or its segments do not hold `total` measures.
+ */
+export function segmentRanges(
+  mei: string,
+  total: number,
+): { ok: true; segments: SegmentRange[] } | { ok: false; message: string } {
+  const read = scoreSegments(mei);
+  if (!read.ok) return read;
+  let at = 0;
+  const segments = read.segments.map((segment) => ({
+    ...segment,
+    from: at,
+    to: (at += segment.measures),
+  }));
+  if (at !== total)
+    return {
+      ok: false,
+      message: `The segments of the score hold ${at} measures, its measure boxes ${total}.`,
+    };
   return { ok: true, segments };
 }
 

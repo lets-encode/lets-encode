@@ -20,6 +20,9 @@
     coarse,
     boxName,
     omr,
+    segmentation = false,
+    repeats = false,
+    sections = true,
     helpOpen = $bindable(),
     viewOpen = $bindable(),
   }: {
@@ -35,6 +38,12 @@
     boxName: string;
     /** The task corrects an OMR layout. */
     omr: boolean;
+    /** The task is a segmentation. */
+    segmentation?: boolean;
+    /** The task sets one segment's repeats and endings. */
+    repeats?: boolean;
+    /** The measure correction sets movement starts and the marks. */
+    sections?: boolean;
     helpOpen: boolean;
     viewOpen: boolean;
   } = $props();
@@ -56,6 +65,15 @@
       },
       get omr() {
         return omr;
+      },
+      get segmentation() {
+        return segmentation;
+      },
+      get repeats() {
+        return repeats;
+      },
+      get sections() {
+        return sections;
       },
     }),
   );
@@ -116,16 +134,16 @@
           title="Show or hide the boxes on the page"
           onclick={view.toggleBoxes}>Show the boxes</button
         >
-        <button
-          type="button"
-          class="tbtn"
-          class:on={view.showOverlaps}
-          aria-pressed={view.showOverlaps}
-          disabled={!view.showBoxes}
-          title="Show or hide the colour on areas where two boxes overlap"
-          onclick={() => (view.showOverlaps = !view.showOverlaps)}
-          >Show overlaps</button
-        >
+        {#if !segmentation && !repeats}<button
+            type="button"
+            class="tbtn"
+            class:on={view.showOverlaps}
+            aria-pressed={view.showOverlaps}
+            disabled={!view.showBoxes}
+            title="Show or hide the colour on areas where two boxes overlap"
+            onclick={() => (view.showOverlaps = !view.showOverlaps)}
+            >Show overlaps</button
+          >{/if}
         {#if view.hasPartPages}
           <button
             type="button"

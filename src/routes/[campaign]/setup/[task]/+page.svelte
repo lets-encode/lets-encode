@@ -42,6 +42,10 @@
   import SetupForm from "$lib/components/setup/SetupForm.svelte";
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
+  import { commands, invoke } from "$lib/commands.ts";
+  import { scoreDefTaskSegment, segmentName } from "$lib/campaign-graph.ts";
+  import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
+  import { startName } from "$lib/setup/segment-definitions.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -53,7 +57,7 @@
     () => taskId,
     {
       loaded(d) {
-        editor.model.load(d);
+        editor.model.load(d, defs.load(d));
       },
       // A claim of an OMR piece's setup task continues into the piece's
       // recognition in the same overlay.
@@ -66,6 +70,11 @@
   );
   const runner = session.runner;
   const data = $derived(session.data);
+  // A segment's score definition task (`scoredef-<segment id>`) edits the
+  // definitions that start in the segment; null for the piece's score
+  // setup and before the task is loaded. The loaded hook runs after
+  // session.data is set.
+  const segmentId = $derived(data ? scoreDefTaskSegment(data) : null);
   // The recognition service's calls stop when the page goes away.
   const omrStop = new AbortController();
   onDestroy(() => omrStop.abort());
@@ -93,9 +102,34 @@
     },
     picking: () => reviewAsking,
     pickStaff: (i) => pickStaff(i),
-    draft: () => submission.saveDraft(),
+    // A segment's score definition task saves the values of its starts.
+    draft: () => {
+      if (segmentId === null) submission.saveDraft();
+      else if (session.canEdit && defs.starts.length > 0)
+        session.draft({ definitions: defs.values });
+    },
+    measure: () => defs.current?.at ?? null,
+    changeDef: () => defs.changeDef,
   });
   const { model, preview, marking, staffList, recognition } = editor;
+  const defs = new DefinitionStarts(model, () =>
+    segmentId === null
+      ? null
+      : { segment: segmentId, name: segmentName(segmentId) },
+  );
+  // The step list's entries for a segment's definition starts.
+  const startEntries = $derived(
+    defs.starts.map((s) => ({ name: startName(s), kind: s.kind })),
+  );
+  function pickStart(i: number) {
+    defs.selected = i;
+    editor.anchorPage = null;
+    marking.clearMark();
+  }
+  // The heading's scope: the segment's name, else the piece's.
+  const scope = $derived(
+    segmentId === null ? session.pieceName || campaign : defs.name,
+  );
   const firstMeasure = $derived(editor.firstMeasure);
   const anchorPage = $derived(editor.anchorPage);
   const shownPage = $derived(editor.shownPage);
@@ -157,6 +191,24 @@
     model,
     recognition,
   );
+  // A segment's score definition task submits the values of its starts.
+  let submittingDefs = $state(false);
+  async function submitDefinitions() {
+    submittingDefs = true;
+    try {
+      await session.run(
+        (c) =>
+          invoke(
+            commands.submitScoreDefinition,
+            { task_id: taskId, definitions: defs.values },
+            c,
+          ),
+        { overviewOnSuccess: true },
+      );
+    } finally {
+      submittingDefs = false;
+    }
+  }
 
   const coarseQuery = new MediaQuery("(pointer: coarse)", false);
   const tapWord = $derived(coarseQuery.current ? "Tap" : "Click");
@@ -173,7 +225,11 @@
 />
 
 <svelte:head>
-  <title>Score setup · {session.pieceName || campaign} · Let's Encode!</title>
+  <title
+    >Score definition · {scope}{segmentId !== null && session.pieceName
+      ? ` · ${session.pieceName}`
+      : ""} · Let's Encode!</title
+  >
 </svelte:head>
 
 {#if runner.busy && runner.overlay}
@@ -223,7 +279,7 @@
          the setup, split by a divider that moves the boundary. A piece
          without page images has the preview alone. -->
     <div class="workmain">
-      <h1 class="vh">Score setup · {session.pieceName || campaign}</h1>
+      <h1 class="vh">Score definition · {scope}</h1>
       <div class="runrow"><TaskRunState task={taskId} {repoId} pill /></div>
       <div class="desk" bind:this={desk}>
         {#if firstMeasure && data.imageUrls[shownPage]}
@@ -233,6 +289,9 @@
             {shownPage}
             {firstMeasure}
             {anchorPage}
+            measureName={defs.current
+              ? `measure ${defs.current.label}`
+              : undefined}
             onfit={() => (editor.anchorPage = null)}
             align={preview.align}
             {desk}
@@ -243,8 +302,10 @@
         {/if}
         <SetupPreviewPane
           {preview}
-          meterValid={model.meterValid}
-          groupsValid={model.groupsValid}
+          meterValid={defs.change ? defs.change.meterValid : model.meterValid}
+          groupsValid={defs.change && !defs.holdsMovement
+            ? true
+            : model.groupsValid}
           {markable}
           picking={reviewAsking}
           lit={marking.lit}
@@ -258,7 +319,17 @@
 
     <!-- The setup form, in the side panel's Setup tab. -->
     {#snippet setupForm()}
-      {#if !holds}
+      {#if !holds && !defs.change}
+        {#if docked && startEntries.length > 1}<SetupSteps
+            step={setupStep}
+            staves={model.staves.length}
+            groups={model.groups.length}
+            ongo={goStep}
+            starts={startEntries}
+            selected={defs.selected}
+            onpick={pickStart}
+            showSteps={false}
+          />{/if}
         <SetupSummary
           {model}
           {preview}
@@ -281,6 +352,10 @@
           {markable}
           {compact}
           {tapWord}
+          change={defs.change}
+          starts={startEntries}
+          selected={defs.selected}
+          onpick={pickStart}
         />
       {/if}
     {/snippet}
@@ -293,6 +368,10 @@
           staves={model.staves.length}
           groups={model.groups.length}
           ongo={goStep}
+          starts={startEntries}
+          selected={defs.selected}
+          onpick={pickStart}
+          showSteps={canEdit}
         />{/if}
       {#if recognition.omr && canEdit && recognition.result && recognition.result.failed.length > 0}
         <button
@@ -320,10 +399,15 @@
         {recognition}
         {canEdit}
         {busy}
-        checking={submission.submitting && runner.busy && !runner.overlay}
+        checking={(submission.submitting || submittingDefs) &&
+          runner.busy &&
+          !runner.overlay}
         step={setupStep}
         ongo={goStep}
-        onsubmit={submission.submit}
+        onsubmit={segmentId === null ? submission.submit : submitDefinitions}
+        change={defs.change}
+        problem={defs.problem}
+        ready={defs.ready}
       />
     {/snippet}
 
@@ -379,7 +463,7 @@
           ? PANEL_MIN_REVIEW
           : undefined}
         {taskBox}
-        tools={canEdit ? tools : undefined}
+        tools={canEdit || startEntries.length > 1 ? tools : undefined}
         selection={setupForm}
         selectionLabel="Setup"
         selectionActive={canEdit}

@@ -1,0 +1,342 @@
+<!--
+  The segmentation's task tools in the side panel: the segments and the
+  encoding tasks they give, a row per movement with its numbered disc and,
+  in a movement with sections, a row per section with a dot; each segment
+  with its pages, a bar of its size against the largest and its measures.
+  The segment of the selected measure is tinted and, but for the first,
+  removable; a row selects its first measure, and A and D step on from
+  it. Removing a segment moves the focus to the row of the segment its
+  measures join. A closed sheet shows one line with the button that opens
+  the list. In a segment's repeats and endings (`repeats`) the list "Marks"
+  instead: each measure of the segment that carries a mark, with its marks;
+  a row selects the measure.
+-->
+<script lang="ts">
+  import { tick } from "svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import { markNames } from "$lib/zones/measures.ts";
+  import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import {
+    extentTitle,
+    pageRange,
+    taskCount,
+    type Segment,
+  } from "$lib/zones/segments.ts";
+  import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
+
+  let {
+    model,
+    sel,
+    canEdit,
+    summary,
+    onlist,
+    repeats = false,
+  }: {
+    model: ZonePages;
+    sel: BoxSelection;
+    canEdit: boolean;
+    /** One line in place of the list (a closed sheet). */
+    summary: boolean;
+    /** Opens the list. */
+    onlist: () => void;
+    /** The list of the marks of the task's segment. */
+    repeats?: boolean;
+  } = $props();
+
+  let list = $state<HTMLDivElement>();
+  // Removing a division keeps the selected measure, which then belongs to
+  // the segment before; that segment's row takes the focus.
+  async function remove(s: Segment) {
+    model.setDivision(s.first.p, s.first.z, undefined);
+    await tick();
+    list?.querySelector<HTMLElement>(".olrow.on .olmain")?.focus();
+  }
+
+  const outline = $derived(model.outline);
+  const largest = $derived(outline.largest);
+  const n = $derived(outline.segments.length);
+  // The segment of the selected measure; -1 for none.
+  const current = $derived(
+    sel.selectedItem
+      ? (outline.segmentOf[sel.selectedItem.p]?.[sel.selectedItem.z] ?? -1)
+      : -1,
+  );
+  const measures = (m: number) => `${m} measure${m === 1 ? "" : "s"}`;
+  // The segment's measures: "measures 98–132 · 35 measures".
+  const scoped = $derived(repeats ? (sel.scoped ?? []) : []);
+  const labelAt = (at: { p: number; z: number }) =>
+    model.pages[at.p].zones[at.z].label;
+  const extent = $derived(
+    scoped.length
+      ? `measures ${labelAt(scoped[0])}–${labelAt(scoped[scoped.length - 1])} · ${measures(scoped.length)}`
+      : "",
+  );
+  // Each marked measure: "110 · Ending 1 · Repeat end".
+  const marked = $derived(
+    scoped.flatMap((at) => {
+      const names = markNames(model.pages[at.p].zones[at.z]);
+      const ending = names.filter((n) => n.startsWith("Ending "));
+      const rest = names.filter((n) => !n.startsWith("Ending "));
+      return names.length
+        ? [{ at, text: [labelAt(at), ...ending, ...rest].join(" · ") }]
+        : [];
+    }),
+  );
+</script>
+
+{#snippet row(s: Segment, disc: boolean)}
+  {@const i = outline.segments.indexOf(s)}
+  <div class="olrow" class:on={i === current}>
+    <button
+      type="button"
+      class="olmain"
+      title={extentTitle(s)}
+      onclick={() => sel.showMeasure(s.first)}
+    >
+      {#if disc}<span class="stepno">{s.movement}</span>{:else}<span
+          class="subdot"
+        ></span>{/if}
+      <span class="olname"
+        ><b>{s.label}</b><small>{pageRange(s.pages)}</small></span
+      >
+      <span class="olbar"
+        ><i style:width={`${(s.measures / (largest?.measures || 1)) * 100}%`}
+        ></i></span
+      >
+      <span class="oln">{s.measures}</span>
+    </button>
+    <!-- A movement's first section starts with the movement: it is removed
+         as a movement, from the selection's control. -->
+    {#if i === current && i > 0 && s.section !== 1 && canEdit}
+      <button
+        type="button"
+        class="btn btn-icon btn-small btn-danger"
+        aria-label="Remove this division"
+        title="Remove this division. Its measures join the segment before it."
+        onclick={() => remove(s)}><Icon name="trash" /></button
+      >
+    {/if}
+  </div>
+{/snippet}
+
+<div class="outline" bind:this={list}>
+  {#if repeats && summary}
+    <div class="olsum">
+      <b>Marks</b><span>{extent}</span>
+      <button type="button" class="btn btn-small" onclick={onlist}>List</button>
+    </div>
+  {:else if repeats}
+    <div class="olhead"><b>Marks</b><span>{extent}</span></div>
+    {#each marked as m (`${m.at.p}-${m.at.z}`)}
+      <div
+        class="olrow"
+        class:on={sel.selectedItem?.p === m.at.p &&
+          sel.selectedItem?.z === m.at.z}
+      >
+        <button
+          type="button"
+          class="olmain"
+          onclick={() => sel.showMeasure(m.at)}
+          ><span class="olname"><b>{m.text}</b></span></button
+        >
+      </div>
+    {:else}
+      <p class="olnote">No marks set</p>
+    {/each}
+  {:else if summary}
+    <div class="olsum">
+      <b>{n} segment{n === 1 ? "" : "s"}</b>
+      {#if largest}<span>largest {measures(largest.measures)}</span>{/if}
+      <button type="button" class="btn btn-small" onclick={onlist}>List</button>
+    </div>
+  {:else}
+    <div class="olhead">
+      <b>Segments</b><span
+        title="Each segment gets one repeats and endings task and one encoding task."
+        >{taskCount(n)}</span
+      >
+    </div>
+    {#each outline.movements as mv (mv.n)}
+      {#if mv.divided}
+        <div class="olrow">
+          <button
+            type="button"
+            class="olmain"
+            title={extentTitle(mv)}
+            onclick={() => sel.showMeasure(mv.first)}
+          >
+            <span class="stepno">{mv.n}</span>
+            <span class="olname"><b>{mv.label}</b></span>
+            <span class="olcount">{measures(mv.measures)}</span>
+          </button>
+        </div>
+        <div class="olrows">
+          {#each mv.segments as s (s.id)}{@render row(s, false)}{/each}
+        </div>
+      {:else}
+        {@render row(mv.segments[0], true)}
+      {/if}
+    {/each}
+    {#if largest}
+      <p class="olnote">
+        Largest segment: {largest.label}, {measures(largest.measures)}
+      </p>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  /* The outline in the side panel's tools section; the numbered disc
+     (.stepno) and the dot (.subdot) are the step list's (ui.css). */
+  .outline {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .olhead,
+  .olsum {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+  }
+  .olhead {
+    justify-content: space-between;
+  }
+  .olhead b,
+  .olsum b {
+    font-weight: 600;
+  }
+  .olhead span,
+  .olsum span {
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .olsum {
+    align-items: center;
+    margin-bottom: 0;
+  }
+  .olsum .btn {
+    margin-left: auto;
+  }
+  /* A movement's sections, indented under its disc and joined by a line. */
+  .olrows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-left: 15px;
+    padding-left: 13px;
+    border-left: 2px solid var(--line);
+  }
+  /* A row: 36px high, its whole width a button, the trash beside it. */
+  .olrow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 10px;
+  }
+  .olrow.on {
+    background: var(--st-tint);
+  }
+  .olmain {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 3px 8px 3px 2px;
+    font: inherit;
+    color: var(--ink);
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .olrows .olmain {
+    padding-left: 8px;
+  }
+  @media (hover: hover) {
+    .olrow:not(.on) .olmain:hover {
+      background: var(--btn-bg-hover, var(--soft-hover));
+    }
+  }
+  /* A section's dot in the movement ink, filled on the selected segment.
+     Docked, ui.css hides the step list's dots; the outline keeps them. */
+  .olrow .subdot {
+    display: block;
+    border-color: rgb(var(--layer-movement));
+  }
+  .olrow.on .subdot {
+    background: rgb(var(--layer-movement));
+  }
+  .olname {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 6px;
+  }
+  .olname b {
+    font: 600 12.5px var(--font);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .olname small {
+    flex-basis: 100%;
+    font-size: 11.5px;
+    color: var(--ink-faint);
+  }
+  /* A segment's size against the largest: a 6px bar, not a progress bar. */
+  .olbar {
+    flex: none;
+    width: 54px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--bg-tint);
+    overflow: hidden;
+  }
+  .olbar i {
+    display: block;
+    height: 100%;
+    background: var(--ink-soft);
+    border-radius: 3px;
+  }
+  .oln {
+    min-width: 28px;
+    text-align: right;
+    font: 600 12.5px var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .olcount {
+    font-size: 12px;
+    color: var(--ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .olnote {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+  /* A row takes a 44px press on a touch screen. */
+  @media (pointer: coarse) {
+    .olmain {
+      position: relative;
+    }
+    .olmain::after {
+      content: "";
+      position: absolute;
+      inset: -4px 0;
+    }
+  }
+  /* A phone: a row shows its name and its measures. */
+  @media (orientation: portrait) and (max-width: 559px) {
+    .olname small,
+    .olbar {
+      display: none;
+    }
+  }
+</style>

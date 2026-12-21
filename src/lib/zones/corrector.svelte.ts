@@ -1,6 +1,8 @@
 // The measure and layout correction as one unit: its working copy, steps,
 // box editor, page view, selection, instruments step, staff transcription
 // and layout detection, wired to each other and to the page that hosts it.
+// The segmentation and a segment's repeats and endings use it with the boxes
+// locked: measures are selected and their marks set, no box is changed.
 
 import { tick, untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
@@ -20,6 +22,7 @@ import { InstrumentStep } from "./instrument-step.svelte.ts";
 import { LayoutDetection } from "./layout-detection.svelte.ts";
 import { LayoutSteps, type LayoutStep } from "./layout-steps.svelte.ts";
 import { PageView } from "./page-view.svelte.ts";
+import { endingProblem, type SegmentScope } from "./segments.ts";
 import { StaffTranscription } from "./staff-transcription.svelte.ts";
 import {
   draftInput,
@@ -50,6 +53,9 @@ export interface CorrectorHost {
   omr(): boolean;
   /** The layout task also names the instruments, in a fourth step. */
   naming(): boolean;
+  /** The task is a segmentation: the measures' divisions are set, and no
+      box is drawn, moved, resized or deleted. Absent: false. */
+  segmentation?(): boolean;
   canEdit(): boolean;
   runner: UnitWork;
   taskId(): string;
@@ -78,6 +84,10 @@ export class Corrector {
   // in draw mode.
   #coarseQuery = new MediaQuery("(pointer: coarse)", false);
   #host: CorrectorHost;
+  #segmentation = () => this.#host.segmentation?.() ?? false;
+  // No box is drawn, moved, resized or deleted: in the segmentation and in
+  // a task limited to one segment.
+  #locked = () => this.#segmentation() || !!this.segment;
 
   constructor(host: CorrectorHost) {
     this.#host = host;
@@ -97,7 +107,7 @@ export class Corrector {
       surface: (p) => this.view.svgEls[p],
       screenWidth: (p) => this.view.canvasW[p] || model.pages[p]?.width || 0,
       canEdit,
-      canDraw: () => canEdit() && this.view.showBoxes,
+      canDraw: () => canEdit() && this.view.showBoxes && !this.#locked(),
       shown: () => this.view.showBoxes,
       touch: () => this.coarse,
       scope: () => steps.tool,
@@ -123,6 +133,7 @@ export class Corrector {
       step4: () => steps.step4,
       deselect: () => ed.select(0, null),
       boxesToggled: () => ed.clear(),
+      range: () => this.segment?.pages ?? null,
     }));
     this.sel = new BoxSelection({
       editor: ed,
@@ -130,6 +141,8 @@ export class Corrector {
       view,
       tool: () => steps.tool,
       canEdit,
+      locked: this.#locked,
+      scope: () => this.segment,
       settle: this.settle,
     });
 
@@ -218,6 +231,11 @@ export class Corrector {
     });
   }
 
+  /** The segment a task limited to one covers; null in other tasks. */
+  get segment(): SegmentScope | null {
+    return this.#host.data()?.segment ?? null;
+  }
+
   /** A touch screen. */
   get coarse(): boolean {
     return this.#coarseQuery.current;
@@ -227,8 +245,24 @@ export class Corrector {
   items = (p: number, layer: Layer = this.steps.tool) =>
     this.model.items(p, layer);
 
-  // Why the task cannot be submitted yet, or null when it can.
-  submitBlock = $derived.by(() => submitBlockOf(this.work));
+  // Why the task cannot be submitted yet, or null when it can. No state
+  // blocks a segmentation; a segment's repeats and endings are blocked by
+  // an ending without the one before it.
+  submitBlock = $derived.by(() => {
+    if (this.#segmentation()) return null;
+    const s = this.segment;
+    return s
+      ? endingProblem(
+          this.model.pages
+            .flatMap((pg) => pg.zones)
+            .slice(s.from, s.to)
+            .map((zone) => ({
+              label: zone.override ?? zone.label,
+              ending: zone.ending,
+            })),
+        )
+      : submitBlockOf(this.work);
+  });
 
   // What one box of the active layer is called.
   boxName = $derived.by(() => boxNameOf(this.steps.tool));
@@ -242,7 +276,7 @@ export class Corrector {
   load(d: CorrectorInput, continuing: boolean) {
     const { steps, model, view, ed } = this;
     ed.clear();
-    view.anchor = { page: 0, frac: 0 };
+    view.anchor = { page: d.segment?.pages[0] ?? 0, frac: 0 };
     model.load(d);
     const from = steps.editFrom;
     steps.editFrom = null;
@@ -286,14 +320,19 @@ export class Corrector {
   // The page's keys. Text fields keep their own keys; undo, redo and Esc
   // work from any other control; the editing keys (A, D, N, Delete, the
   // arrows) only on the pages or with nothing focused, so a key on a panel
-  // control never moves a box or turns a page. While a drag or a Shift+drag
-  // is under way, Esc undoes it and the other keys do nothing.
+  // control never moves a box or turns a page; A and D also on a row of the
+  // segment outline. While a drag or a Shift+drag is under way, Esc undoes
+  // it and the other keys do nothing. With the boxes locked N, Delete and
+  // the arrows edit no box, undo and redo keep the selected measure, and in
+  // the segmentation A and D go from division to division.
   keydown = (e: KeyboardEvent) => {
     const { ed, sel, view } = this;
+    const segmentation = this.#segmentation();
+    const locked = this.#locked();
     if (e.defaultPrevented) return;
     const target = e.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
-    if (ed.keydown(e)) return;
+    if (sel.keepSelection(() => ed.keydown(e))) return;
     if (
       e.key === "Escape" &&
       (this.helpOpen || this.viewOpen || sel.selected)
@@ -303,8 +342,15 @@ export class Corrector {
       else ed.select(0, null);
       return;
     }
-    if (target !== document.body && !target.closest(".desk")) return;
-    if ((e.key === "Delete" || e.key === "Backspace") && sel.selected) {
+    const outlineRow = !!target.closest(".olmain");
+    if (target !== document.body && !target.closest(".desk") && !outlineRow)
+      return;
+    if (outlineRow && !/^[ad]$/i.test(e.key)) return;
+    if (
+      (e.key === "Delete" || e.key === "Backspace") &&
+      sel.selected &&
+      !locked
+    ) {
       e.preventDefault();
       ed.deleteSelection();
     } else if (
@@ -314,10 +360,14 @@ export class Corrector {
       !e.altKey
     ) {
       e.preventDefault();
-      // The keys leave the view where it is.
-      sel.stepSelection(e.key === "a" || e.key === "A" ? -1 : 1, false);
+      // A measure's keys leave the view where it is; a division may lie
+      // pages away and is scrolled to.
+      const dir = e.key === "a" || e.key === "A" ? -1 : 1;
+      if (segmentation) sel.stepToDivision(dir);
+      else sel.stepSelection(dir, false);
     } else if (
       (e.key === "n" || e.key === "N") &&
+      !locked &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey
@@ -327,6 +377,7 @@ export class Corrector {
     } else if (
       e.key.startsWith("Arrow") &&
       this.#host.canEdit() &&
+      !locked &&
       sel.selectedItem
     ) {
       // A selected box takes the arrow keys; without one, ← → turn pages.

@@ -25,7 +25,7 @@
           load: () => import("$lib/unit-pages/CorrectorUnit.svelte"),
         },
         setup: {
-          name: "Score setup",
+          name: "Score definition",
           load: () => import("$lib/unit-pages/SetupUnit.svelte"),
         },
       }

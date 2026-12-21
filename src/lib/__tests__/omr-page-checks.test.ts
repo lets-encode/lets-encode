@@ -81,7 +81,6 @@ function piece(systems: { staff?: string; xml: string }[][]) {
         label: String(p + 1),
         pb: true,
         sb: false,
-        mdiv: false,
       },
     ],
     staves: staves.map((s, i) => ({ ...box(i), staff: s.staff })),

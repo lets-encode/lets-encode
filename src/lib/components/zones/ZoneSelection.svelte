@@ -3,7 +3,11 @@
   their actions; or the selected box as the heading (for a measure with its
   number field), where it is and previous and next, its actions and, for a
   measure, its breaks, repeats and signs; in the instruments step why and
-  how the staves are named; else how to select a box.
+  how the staves are named; else how to select a box. In the segmentation
+  the selected measure with what it starts and its segment's names,
+  stepping from division to division, without actions on the box; in a
+  segment's repeats and endings its repeats, ending and signs, stepping
+  through the segment's measures.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -18,6 +22,7 @@
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
   import MeasureDetails from "./MeasureDetails.svelte";
+  import SegmentDetails from "./SegmentDetails.svelte";
 
   let {
     editor: ed,
@@ -30,6 +35,9 @@
     docked,
     labelMax,
     oncompose,
+    segmentation = false,
+    repeats = false,
+    sections = true,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -47,9 +55,18 @@
     labelMax: number;
     /** Opens the panel's comment field; absent when no comment can be made. */
     oncompose?: () => void;
+    /** The segmentation: measures are selected, not edited. */
+    segmentation?: boolean;
+    /** One segment's repeats and endings: measures are selected, not
+        edited. */
+    repeats?: boolean;
+    /** The measure correction sets movement starts. */
+    sections?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
+  // The boxes are selected, not edited.
+  const locked = $derived(segmentation || repeats);
   const selectedItem = $derived(sel.selectedItem);
   const groupZs = $derived(sel.groupZs);
   const selectedLabel = $derived(sel.selectedLabel);
@@ -102,7 +119,7 @@
   >
 {/snippet}
 
-{#if selectedItem && groupZs.length}
+{#if selectedItem && groupZs.length && !locked}
   <SelectionPanel
     glyph={toolGlyph.kind}
     tone={toolGlyph.tone}
@@ -137,11 +154,17 @@
     glyph={toolGlyph.kind}
     tone={toolGlyph.tone}
     page={p}
-    item={boxName}
-    onstep={(dir) => sel.stepSelection(dir)}
-    canStep={(dir) => (dir < 0 ? sel.hasPrev : sel.hasNext)}
+    item={segmentation ? "division" : boxName}
+    onstep={(dir) =>
+      segmentation ? sel.stepToDivision(dir) : sel.stepSelection(dir)}
+    canStep={(dir) =>
+      segmentation
+        ? !!(dir < 0 ? sel.prevDivision : sel.nextDivision)
+        : dir < 0
+          ? sel.hasPrev
+          : sel.hasNext}
     keys={["A", "D"]}
-    actions={canEdit ? editActions : undefined}
+    actions={canEdit && !locked ? editActions : undefined}
     oncomment={selectedLabel && oncompose ? () => oncompose() : undefined}
     commentTitle={`Comment on measure ${selectedLabel}`}
     ondeselect={coarse && !(docked && canEdit)
@@ -150,15 +173,32 @@
     deselectTitle={`Deselect the ${boxName}`}
   >
     {#snippet name()}
-      {#if tool === "measures" && canEdit}
+      {#if tool === "measures" && canEdit && !locked}
         <label class="selnumlabel">Measure {@render numberInput(p, z)}</label>
       {:else}
         {itemName(pages, tool, p, z)}
       {/if}
     {/snippet}
     {#snippet details()}
-      {#if tool === "measures"}
-        <MeasureDetails {model} {p} {z} {canEdit} />
+      {#if segmentation}
+        <SegmentDetails
+          {model}
+          {p}
+          {z}
+          {canEdit}
+          {docked}
+          oncommit={() => ed.commit()}
+        />
+      {:else if tool === "measures"}
+        <MeasureDetails
+          {model}
+          {p}
+          {z}
+          {canEdit}
+          {sections}
+          breaks={!repeats}
+          marks={sections || repeats}
+        />
       {/if}
     {/snippet}
   </SelectionPanel>
@@ -175,7 +215,13 @@
   </div>
 {:else}
   <p class="selnone">
-    {#if coarse && canEdit && ed.pickMode}
+    {#if segmentation}
+      {coarse ? "Tap" : "Click"} the first measure of a movement or section.
+    {:else if repeats}
+      {coarse ? "Tap" : "Click"} a measure of this segment to {canEdit
+        ? "set"
+        : "see"} its repeats, ending and signs.
+    {:else if coarse && canEdit && ed.pickMode}
       Tap boxes to select them.
     {:else if coarse && canEdit && !ed.drawMode}
       <!-- One inline run: the flex .selnone drops the spaces around a

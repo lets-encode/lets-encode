@@ -6,7 +6,8 @@
 
   The caller passes the score's text and the addresses of its page images,
   and can pass a measure range to highlight, which marks those measures in
-  both panes; new text for the same score keeps the view where it is.
+  both panes, and the measures a task covers, which leaves the others
+  veiled; new text for the same score keeps the view where it is.
 -->
 <script lang="ts">
   import type { MeasureAnchor, UnitScore } from "$lib/editor-units.ts";
@@ -45,6 +46,7 @@
     loadError = null,
     startPage = 0,
     anchor = null,
+    focus = null,
     initialPane = null,
     initialZones = true,
     onmeasureselect,
@@ -57,6 +59,11 @@
     startPage?: number;
     /** A measure range to highlight in both panes. */
     anchor?: MeasureAnchor | null;
+    /**
+     * The xml:ids of the measures a task covers: every other measure is
+     * veiled in both panes and cannot be selected. Null veils none.
+     */
+    focus?: string[] | null;
     /** The pane the preview opens with; null uses the stored per-browser choice. */
     initialPane?: PreviewPane | null;
     /** Whether the measure-zone overlay starts visible. */
@@ -246,6 +253,7 @@
   let selected = $state<string | null>(null);
   let selectedAt = $state<number | null>(null);
   function selectMeasure(label: string | null, at: number | null = null) {
+    if (label !== null && !selectable(at)) return;
     const off = label === null || (selected === label && selectedAt === at);
     selected = off ? null : label;
     selectedAt = off ? null : at;
@@ -294,14 +302,25 @@
       return n >= a.m1 && n <= a.m2;
     });
   }
-  // Mark the anchored and the selected measures on a rendered encoding page —
-  // Verovio writes each measure's number as data-n.
+  const focused = $derived(focus ? new Set(focus) : null);
+  // Whether the measure at position `at` can be selected: with measures
+  // veiled, only one of those the task covers.
+  const selectable = (at: number | null): boolean =>
+    !focused || (at !== null && focused.has(preview?.measureIds?.[at] ?? ""));
+  // Whether the zone at position `zi` of page `p` lies outside the measures
+  // the task covers; zones and measures are in the same order.
+  const zoneVeiled = (p: number, zi: number): boolean =>
+    !!focused && !focused.has(preview?.measureIds?.[zoneStart[p] + zi] ?? "");
+  // Mark the anchored, the selected and the veiled measures on a rendered
+  // encoding page — Verovio writes each measure's number as data-n and its
+  // xml:id as its id.
   function flagSvg(svg: string): string {
     const a = anchor;
     const sel = selected;
     const selId =
       selectedAt === null ? "" : (preview?.measureIds?.[selectedAt] ?? "");
-    if (!svg || (!a && sel === null)) return svg;
+    const shown = focused;
+    if (!svg || (!a && sel === null && !shown)) return svg;
     try {
       const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
       // A failed parse yields a parsererror document, not an exception — the
@@ -314,6 +333,7 @@
           g.classList.add("m-flag");
         if (sel !== null && (selId ? g.id === selId : label === sel))
           g.classList.add("m-sel");
+        if (shown && !shown.has(g.id)) g.classList.add("m-veil");
       }
       return new XMLSerializer().serializeToString(doc);
     } catch {
@@ -422,16 +442,23 @@
   // The selected measure's position in measureOrder; -1 when not in it.
   const selectedIndex = (): number =>
     selected === null ? -1 : (selectedAt ?? measureOrder.indexOf(selected));
+  // The position of the selectable measure before (-1) or after (1) the
+  // selected one; -1 for none.
+  const stepTarget = (dir: 1 | -1): number => {
+    const i = selectedIndex();
+    if (i < 0) return -1;
+    for (let j = i + dir; j >= 0 && j < measureOrder.length; j += dir)
+      if (selectable(j)) return j;
+    return -1;
+  };
   /** Whether a measure comes before (-1) or after (1) the selected one. */
   export function canStepMeasure(dir: 1 | -1): boolean {
-    const i = selectedIndex();
-    return i >= 0 && measureOrder[i + dir] !== undefined;
+    return stepTarget(dir) >= 0;
   }
   /** Select the measure before (-1) or after (1) the selected one. */
   export function stepMeasure(dir: 1 | -1) {
-    if (!canStepMeasure(dir)) return;
-    const i = selectedIndex() + dir;
-    selectMeasure(measureOrder[i], i);
+    const i = stepTarget(dir);
+    if (i >= 0) selectMeasure(measureOrder[i], i);
   }
 
   /** Clear the measure selection. */
@@ -766,7 +793,7 @@
                                       zoneFlagged(z.label)}
                                     class:sel={zoneSelected(p, zi, z.label)}
                                     role="button"
-                                    tabindex={0}
+                                    tabindex={zoneVeiled(p, zi) ? -1 : 0}
                                     aria-label={`Measure ${z.label}: highlight in both panes`}
                                     x={z.box.ulx}
                                     y={z.box.uly}
@@ -793,6 +820,20 @@
                                     x={z.box.ulx + 6}
                                     y={z.box.uly + 30}>{z.label}</text
                                   >
+                                {/each}
+                              {/if}
+                              {#if focused && near}
+                                {#each pg.zones as z, zi (zi)}
+                                  {#if zoneVeiled(p, zi)}
+                                    <rect
+                                      class="pv-veil"
+                                      vector-effect="non-scaling-stroke"
+                                      x={z.box.ulx}
+                                      y={z.box.uly}
+                                      width={z.box.lrx - z.box.ulx}
+                                      height={z.box.lry - z.box.uly}
+                                    />
+                                  {/if}
                                 {/each}
                               {/if}
                             </svg>
@@ -1045,6 +1086,16 @@
     stroke: rgb(var(--paper-select));
     stroke-width: 2.5;
   }
+  /* A measure outside the task: a white veil with a dashed edge over its
+     zone and label, the scan under it still readable. Clicks pass through
+     to the zone, which does not select it. */
+  .pv-veil {
+    fill: rgba(255, 255, 255, 0.62);
+    stroke: var(--line-input);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    pointer-events: none;
+  }
   .pv-zonelabel {
     font: 24px var(--mono);
     fill: rgb(var(--paper-ink));
@@ -1068,6 +1119,9 @@
   .pv-sheet :global(g.measure.m-flag *) {
     fill: rgb(var(--paper-flag));
     stroke: rgb(var(--paper-flag));
+  }
+  .pv-sheet :global(g.measure.m-veil) {
+    opacity: 0.38;
   }
   /* The selection wins over a fail flag where both mark the same measure. */
   .pv-sheet :global(g.measure.m-sel *) {

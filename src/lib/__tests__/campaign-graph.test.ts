@@ -5,14 +5,26 @@ import {
   blockedBy,
   canClaim,
   claimLabel,
+  isPreTask,
   pageOfLocator,
+  preTaskInstruction,
+  preTaskKind,
+  preTaskRoute,
   repeatsLocator,
   repeatsSegmentOfLocator,
+  scoreDefLocator,
+  scoreDefSegmentOfLocator,
+  scoreDefTaskSegment,
   segmentLocator,
+  segmentName,
   segmentOfLocator,
   taskAction,
   taskActionHref,
+  taskDescription,
   taskHref,
+  taskName,
+  taskScope,
+  workStage,
 } from "../campaign-graph.ts";
 import type { GraphData } from "../campaign-graph.ts";
 import type { StateRow, TaskRow } from "../campaign-tables.ts";
@@ -289,7 +301,7 @@ test("buildGraph: numeric user ids render as logins via the map", () => {
 test("claimLabel names mei-friend for an encoding only", () => {
   assert.equal(claimLabel("surface-3"), "Claim & open in mei-friend");
   assert.equal(claimLabel(""), "Claim & open in mei-friend");
-  assert.equal(claimLabel("score-setup"), "Claim & open score setup");
+  assert.equal(claimLabel("score-setup"), "Claim & open score definition");
   assert.equal(claimLabel("omr-layout"), "Claim & open measure correction");
   assert.equal(claimLabel("measure-zones"), "Claim & open measure correction");
 });
@@ -383,10 +395,116 @@ test("a segment's locators name it by xml:id and are told apart from a page's", 
   // A segment whose xml:id reads like a page's locator stays a segment.
   assert.equal(segmentOfLocator(segmentLocator("surface-3")), "surface-3");
   assert.equal(pageOfLocator(segmentLocator("surface-3")), null);
+  assert.equal(scoreDefLocator("mdiv-2"), "scoredef-mdiv-2");
+  assert.equal(scoreDefSegmentOfLocator("scoredef-mdiv-2"), "mdiv-2");
   for (const other of ["surface-3", "score-setup", "", "segment-"]) {
     assert.equal(segmentOfLocator(other), null);
     assert.equal(repeatsSegmentOfLocator(other), null);
+    assert.equal(scoreDefSegmentOfLocator(other), null);
   }
   assert.equal(segmentOfLocator("repeats-A"), null);
   assert.equal(repeatsSegmentOfLocator("segment-A"), null);
+  assert.equal(scoreDefSegmentOfLocator("segment-A"), null);
+});
+
+test("a setup task's segment is read from its locator, not its id", () => {
+  const definition = { task: "P0007", locator: "scoredef-mdiv-2" };
+  assert.equal(scoreDefTaskSegment(definition), "mdiv-2");
+  assert.equal(scoreDefTaskSegment({ locator: definition.task }), null);
+  const setup = { task: "P0002", locator: "score-setup" };
+  assert.equal(scoreDefTaskSegment(setup), null);
+});
+
+test("preTaskKind finds a pre-task by the kind of its locator", () => {
+  for (const [locator, kind] of [
+    ["score-setup", "score-setup"],
+    ["measure-zones", "measure-zones"],
+    ["omr-layout", "omr-layout"],
+    ["encoding-align", "encoding-align"],
+    ["segmentation", "segmentation"],
+    ["repeats-mdiv-1", "repeats"],
+    ["scoredef-section-2-1", "scoredef"],
+    // Encoding tasks and unknown locators are of no pre-task kind.
+    ["", null],
+    ["surface-3", null],
+    ["segment-mdiv-1", null],
+    ["repeats", null],
+    ["repeats-", null],
+    ["scoredef", null],
+    ["scoredef-", null],
+    ["constructor", null],
+    ["setup", null],
+  ] as const) {
+    assert.equal(preTaskKind(locator), kind, locator);
+    assert.equal(isPreTask(locator), kind !== null, locator);
+  }
+});
+
+test("the segmentation, repeats and endings, and score definition pre-tasks", () => {
+  assert.equal(preTaskRoute("segmentation"), "zones");
+  assert.equal(preTaskRoute("repeats-mdiv-1"), "zones");
+  assert.equal(preTaskRoute("scoredef-mdiv-1"), "setup");
+  assert.equal(preTaskRoute("score-setup"), "setup");
+  assert.equal(workStage("segmentation"), "segmentation");
+  assert.equal(workStage("repeats-mdiv-1"), "repeats and endings");
+  assert.equal(workStage("scoredef-mdiv-1"), "score definition");
+  assert.equal(workStage("score-setup"), "score definition");
+  assert.equal(workStage("segment-mdiv-1"), "encoding");
+  assert.equal(taskDescription("segmentation"), "Segmentation");
+  assert.equal(taskDescription("repeats-mdiv-1"), "Repeats and endings");
+  assert.equal(taskDescription("scoredef-mdiv-1"), "Score definition");
+  assert.equal(taskDescription("score-setup"), "Score definition");
+  assert.equal(
+    preTaskInstruction("segmentation"),
+    "Mark where the movements and sections of the piece start.",
+  );
+  assert.match(
+    preTaskInstruction("segmentation", true),
+    /name them, and mark where the key or time signature changes/,
+  );
+  assert.equal(
+    preTaskInstruction("repeats-mdiv-1", true),
+    "Mark the repeat barlines, endings and signs of this segment.",
+  );
+  assert.equal(
+    preTaskInstruction("scoredef-mdiv-1"),
+    "Enter the staves, clefs, key signature and time signature where this segment starts.",
+  );
+  assert.equal(preTaskInstruction("segment-mdiv-1"), "");
+  assert.equal(
+    claimLabel("repeats-mdiv-1"),
+    "Claim & open repeats and endings",
+  );
+  assert.equal(claimLabel("segmentation"), "Claim & open segmentation");
+  assert.equal(claimLabel("segment-mdiv-1"), "Claim & open in mei-friend");
+  const pre = { locator: "scoredef-mdiv-2", pre: true, checksOpening: false };
+  assert.equal(
+    taskActionHref("c", { task: "P0007", ...pre }, taskAction(pre, "claim")),
+    "/c/setup/P0007",
+  );
+  assert.equal(
+    taskAction(pre, "continue").label,
+    "Continue in score definition",
+  );
+});
+
+test("a segment task's scope and name come from the segment's id", () => {
+  assert.equal(segmentName("mdiv-2"), "Movement 2");
+  assert.equal(segmentName("section-2-1"), "Movement 2 · Section 1");
+  assert.equal(segmentName("Walzer-1"), "Walzer-1");
+  assert.equal(segmentName("section-2"), "section-2");
+  assert.equal(
+    taskName("repeats-section-2-1"),
+    "Repeats and endings · Movement 2 · Section 1",
+  );
+  assert.equal(taskName("scoredef-mdiv-2"), "Score definition · Movement 2");
+  assert.equal(
+    taskName("segment-section-1-3"),
+    "Encode · Movement 1 · Section 3",
+  );
+  assert.equal(taskName("segmentation"), "Segmentation");
+  assert.equal(taskScope("segmentation"), "");
+  assert.equal(taskScope("surface-3"), "p. 3");
+  assert.equal(taskName("surface-3"), "Encode · p. 3");
+  assert.equal(taskScope(""), "");
 });
