@@ -144,7 +144,7 @@
     if (e.target === dialog) dialog.close();
   }}
 >
-  <div class="sheet">
+  <div>
     <div class="stripe" aria-hidden="true">
       <span></span><span></span><span></span>
     </div>
