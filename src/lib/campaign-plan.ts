@@ -7,7 +7,13 @@
 // over verbatim. No GitHub.
 
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
-import { pageOfLocator } from "./campaign-graph.ts";
+import {
+  pageOfLocator,
+  repeatsLocator,
+  repeatsSegmentOfLocator,
+  segmentLocator,
+  segmentOfLocator,
+} from "./campaign-graph.ts";
 import type {
   HistoryRow,
   LockRow,
@@ -165,17 +171,19 @@ export function checkPlan(
 /**
  * The next free `T####` id after every id the plan uses and every id in
  * `used` (the task ids history.csv names): the id of a dropped task, which
- * comments may still name, is not given out again.
+ * comments may still name, is not given out again. With the prefix "P", the
+ * next free pre-task id `P####`.
  */
 export function nextTaskId(
   rows: TaskRow[],
   used: Iterable<string> = [],
+  prefix: "T" | "P" = "T",
 ): string {
   const max = [...rows.map((r) => r.task_id), ...used].reduce((n, id) => {
-    const m = /^T(\d+)$/.exec(id);
-    return m ? Math.max(n, Number(m[1])) : n;
+    const m = /^([TP])(\d+)$/.exec(id);
+    return m?.[1] === prefix ? Math.max(n, Number(m[2])) : n;
   }, 0);
-  return `T${String(max + 1).padStart(4, "0")}`;
+  return `${prefix}${String(max + 1).padStart(4, "0")}`;
 }
 
 /**
@@ -243,4 +251,115 @@ export function replanPageTasks(
   const tasks = [...kept.slice(0, at), ...rebuilt, ...kept.slice(at)];
   const result = checkPlan(current, state, locks, history, tasks);
   return result.ok ? { tasks, stateRows: result.stateRows } : null;
+}
+
+/**
+ * The task table of a campaign after the segmentation of one piece is
+ * accepted. `segments` are the xml:ids of the piece's larger segments in
+ * score order (scoreSegments, mei-segments.ts), `segmentationTask` and
+ * `setupTask` the ids of the piece's segmentation task and score setup task.
+ *
+ * Each segment gets a repeats and endings pre-task (locator
+ * `repeats-<xml:id>`) that depends on the segmentation task, and an encoding
+ * task (locator `segment-<xml:id>`) that depends on the score setup task and
+ * on the segment's repeats and endings task. A segment that already has
+ * either task keeps its id, and a started task is carried over as it
+ * stands; a new pre-task gets the next free `P####` id and a new encoding
+ * task the next free `T####` id (nextTaskId, past the ids `history` names).
+ * Every new or rebuilt task gets the subtask rows of the segmentation task.
+ *
+ * The piece's other encoding tasks are dropped: its page tasks
+ * (`surface-N`), its whole-file task (empty locator) and the tasks of
+ * segments that no longer exist. The segment tasks stand after the piece's
+ * remaining rows, the repeats and endings tasks first.
+ *
+ * Not ok, and the tables stay as they are: `no_segments`;
+ * `duplicate_segment`; `unknown_dependency` when the piece has no task
+ * `segmentationTask` or `setupTask`; and when the rewrite is not allowed
+ * (checkPlan), among others `task_in_progress` when a task to drop has
+ * started and `unknown_dependency` when a task that stays depends on a
+ * dropped one.
+ */
+export function planSegmentTasks(
+  current: TaskRow[],
+  state: ParsedState,
+  locks: LockRow[],
+  history: HistoryRow[],
+  fragment: string,
+  segments: string[],
+  segmentationTask: string,
+  setupTask: string,
+):
+  | { ok: true; tasks: TaskRow[]; stateRows: StateRow[] }
+  | { ok: false; reason: string } {
+  if (segments.length === 0) return { ok: false, reason: "no_segments" };
+  if (new Set(segments).size !== segments.length)
+    return { ok: false, reason: "duplicate_segment" };
+  for (const id of [segmentationTask, setupTask])
+    if (
+      !current.some(
+        (r) =>
+          r.task_id === id && r.subtask_id === "" && r.fragment === fragment,
+      )
+    )
+      return { ok: false, reason: "unknown_dependency" };
+  const isSegmentRow = (r: TaskRow) =>
+    repeatsSegmentOfLocator(r.locator) !== null ||
+    segmentOfLocator(r.locator) !== null;
+  // What goes: the piece's encoding tasks by page or whole file, and its
+  // segment tasks, which are built again below.
+  const isReplaced = (r: TaskRow) =>
+    r.fragment === fragment &&
+    (isSegmentRow(r) || r.locator === "" || pageOfLocator(r.locator) !== null);
+  const kept = current.filter((r) => !isReplaced(r));
+  const existing = new Map(
+    current
+      .filter(
+        (r) =>
+          r.fragment === fragment && isSegmentRow(r) && r.subtask_id === "",
+      )
+      .map((r) => [r.locator, r.task_id]),
+  );
+  const subtasks = rowsOf(current, segmentationTask).filter(
+    (r) => r.subtask_id !== "",
+  );
+  const used = history.map((h) => h.task_id);
+  const built: TaskRow[] = [];
+  const build = (
+    locator: string,
+    prefix: "T" | "P",
+    dependsOn: string,
+  ): string => {
+    const had = existing.get(locator);
+    const id = had ?? nextTaskId([...current, ...built], used, prefix);
+    if (had && taskStarted(state, locks, history, had)) {
+      built.push(...rowsOf(current, had));
+      return id;
+    }
+    for (const row of [
+      { subtask_id: "", depends_on: dependsOn },
+      ...subtasks.map((r) => ({ subtask_id: r.subtask_id, depends_on: "" })),
+    ])
+      built.push({
+        task_id: id,
+        fragment,
+        locator,
+        allowlist: "",
+        blocklist: "",
+        ...row,
+      });
+    return id;
+  };
+  const repeatsIds = segments.map((id) =>
+    build(repeatsLocator(id), "P", segmentationTask),
+  );
+  segments.forEach((id, i) =>
+    build(segmentLocator(id), "T", `${setupTask} ${repeatsIds[i]}`),
+  );
+
+  const last = kept.map((r) => r.fragment).lastIndexOf(fragment);
+  const at = last < 0 ? kept.length : last + 1;
+  const tasks = [...kept.slice(0, at), ...built, ...kept.slice(at)];
+  const result = checkPlan(current, state, locks, history, tasks);
+  return result.ok ? { ok: true, tasks, stateRows: result.stateRows } : result;
 }

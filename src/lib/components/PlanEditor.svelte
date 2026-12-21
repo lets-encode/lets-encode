@@ -18,6 +18,7 @@
   } from "$lib/campaign-graph.ts";
   import type { Logins } from "$lib/campaign-graph.ts";
   import { nextTaskId, taskStarted } from "$lib/campaign-plan.ts";
+  import { dependenciesOf } from "$lib/campaign-tables.ts";
   import type {
     HistoryRow,
     LockRow,
@@ -178,9 +179,20 @@
     groups = groups.filter((_, i) => i !== index);
     // A dependency on the removed task would be dangling — clear it.
     for (const g of groups) {
-      if (g.task.depends_on === removed) g.task.depends_on = "";
+      const deps = dependenciesOf(g.task.depends_on);
+      if (deps.includes(removed))
+        g.task.depends_on = deps.filter((id) => id !== removed).join(" ");
     }
   }
+
+  /** The titles of the tasks a task depends on; an id without a task as it is. */
+  const dependsOnTitles = (g: Group): string =>
+    dependenciesOf(g.task.depends_on)
+      .map((id) => {
+        const other = groups.find((o) => o.task.task_id === id);
+        return other ? titleOf(other) : id;
+      })
+      .join(", ") || "—";
 
   function moveTask(from: number, to: number) {
     const n = groups.length;
@@ -324,6 +336,11 @@
               aria-label="Depends on"
             >
               <option value="">—</option>
+              {#if dependenciesOf(g.task.depends_on).length > 1}
+                <option value={g.task.depends_on}
+                  >{dependenciesOf(g.task.depends_on).join(", ")}</option
+                >
+              {/if}
               {#each groups as other (other.task.task_id)}
                 {#if other.task.task_id !== g.task.task_id}
                   <option value={other.task.task_id}
@@ -333,15 +350,7 @@
               {/each}
             </select>
           {:else}
-            <span class="muted"
-              >{g.task.depends_on
-                ? groups.find((o) => o.task.task_id === g.task.depends_on)
-                  ? titleOf(
-                      groups.find((o) => o.task.task_id === g.task.depends_on)!,
-                    )
-                  : g.task.depends_on
-                : "—"}</span
-            >
+            <span class="muted">{dependsOnTitles(g)}</span>
           {/if}
         </div>
         <span class="chip pstatus">{status}</span>

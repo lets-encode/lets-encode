@@ -156,7 +156,7 @@
       <Icon name="upload" size={22} />
       <span class="choose-text">
         <span class="choose-label">Choose files</span>
-        <span class="types">Page images, PDFs or MEI · optional</span>
+        <span class="types">Page images, PDFs or MEI</span>
       </span>
     </label>
   {/if}
@@ -219,6 +219,16 @@
     flex-direction: column;
     gap: 14px;
     margin-top: 20px;
+  }
+  /* In a card that is too short it shrinks to the drop zone or button with
+     one file below it and no further; the card's content scrolls then. */
+  @media (min-height: 501px) {
+    .upload:has(.dropzone) {
+      min-height: calc(var(--flat-h) + var(--first-file));
+    }
+    .upload:has(.choose) {
+      min-height: calc(var(--choose-h) + var(--first-file));
+    }
   }
   .dropzone {
     display: flex;

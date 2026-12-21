@@ -19,6 +19,7 @@ import {
   isCampaignOperation,
   rejectionOutcome,
   splitContract,
+  spliceTaskPart,
   claimPullRequest,
   classifyPullRequest,
   heldByOpenOperation,
@@ -42,6 +43,7 @@ import {
   validationVerdict,
 } from "../coordinator-policy.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
+import { splicePage, spliceSegment } from "../mei-page-splice.ts";
 import { checkValidation } from "../campaign-submit.ts";
 
 const STATE_HEADER = [
@@ -916,4 +918,32 @@ test("a campaign operation is told from any other pull request", () => {
   assert.equal(isCampaignOperation(["tracking/lock.csv"], null, "x"), true);
   assert.equal(isCampaignOperation(["README.md"], null, "encode-T0001"), true);
   assert.equal(isCampaignOperation(["README.md"], null, "fix-typo"), false);
+});
+
+test("spliceTaskPart splices a page for a page locator and a segment for a segment locator", () => {
+  const measure = (n: number) =>
+    `<measure xml:id="m${n}"><staff><layer><mRest/></layer></staff></measure>`;
+  const base =
+    `<mei><music><body><mdiv xml:id="mv"><score>` +
+    `<section xml:id="A"><pb facs="#surface-1"/>${measure(1)}${measure(2)}</section>` +
+    `<section xml:id="B">${measure(3)}<pb facs="#surface-2"/>${measure(4)}</section>` +
+    `</score></mdiv></body></music></mei>`;
+  const fork = base.replaceAll("<mRest/>", "<note/>");
+  const notesIn = (mei: string | null) =>
+    [...(mei ?? "").matchAll(/<measure xml:id="(m\d)"><staff><layer><note/g)]
+      .map((m) => m[1])
+      .join(" ");
+  assert.equal(notesIn(spliceTaskPart(base, fork, "surface-1")), "m1 m2 m3");
+  assert.equal(
+    spliceTaskPart(base, fork, "surface-1"),
+    splicePage(base, fork, "surface-1"),
+  );
+  assert.equal(notesIn(spliceTaskPart(base, fork, "segment-B")), "m3 m4");
+  assert.equal(
+    spliceTaskPart(base, fork, "segment-B"),
+    spliceSegment(base, fork, "B"),
+  );
+  for (const other of ["", "score-setup", "repeats-B"])
+    assert.equal(spliceTaskPart(base, fork, other), null);
+  assert.throws(() => spliceTaskPart(base, fork, "segment-C"), /no segment C/);
 });

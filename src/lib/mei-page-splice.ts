@@ -16,8 +16,14 @@
 // delimited by the same facs-matched `<pb>` elements, and the result is
 // checked afterwards (assertSpliceIntegrity) so a fork that smuggles in a
 // page break or a duplicate measure is rejected rather than merged.
+//
+// A score divided into larger segments (mei-segments.ts) has one task per
+// segment (locator `segment-<xml:id>`). Its accepted PR contributes the
+// content of the segment's element in the same way (spliceSegment), and the
+// segment's measures and page breaks must be the base's.
 
 import { elementsNamed, tagsIn } from "./mei-xml.ts";
+import { divisionContents, scoreSegments } from "./mei-segments.ts";
 import {
   CHECKED_STAFF_FIELDS,
   parseScoreDef,
@@ -291,6 +297,180 @@ export function splicePage(
     from: base.from,
     to: base.from + fork.to - fork.from,
   });
+  return spliced;
+}
+
+/**
+ * The offsets of the notation of the larger segment `segmentId`
+ * (mei-segments.ts) in `mei`: the content of the element ScoreSegment.content
+ * names. Null when the score's segments cannot be read or it has no such
+ * segment.
+ */
+export function segmentSpan(
+  mei: string,
+  segmentId: string,
+): { from: number; to: number } | null {
+  const read = scoreSegments(mei);
+  if (!read.ok) return null;
+  const content = read.segments.find((s) => s.id === segmentId)?.content;
+  if (content === undefined) return null;
+  const found = divisionContents(mei, content);
+  return found.length === 1 ? { from: found[0].from, to: found[0].to } : null;
+}
+
+/** A measure or a page break of a segment, as the checks compare them. */
+interface SegmentMark {
+  kind: "measure" | "pb";
+  /** A measure's xml:id; "" for a page break or a measure without one. */
+  id: string;
+  /** The `@facs` as written; "" without one. */
+  facs: string;
+}
+
+/**
+ * The measures and page breaks in `span` of `mei`, in order. A measure whose
+ * attributes cannot be read throws `Fault`.
+ */
+function segmentMarks(
+  mei: string,
+  span: { from: number; to: number },
+  segmentId: string,
+  Fault: new (message: string) => Error,
+): SegmentMark[] {
+  const marks: SegmentMark[] = [];
+  for (const tag of tagsIn(mei.slice(span.from, span.to))) {
+    if (tag.kind === "end" || (tag.name !== "measure" && tag.name !== "pb"))
+      continue;
+    if (tag.name === "measure" && tag.attributes === null)
+      throw new Fault(
+        `A measure's attributes cannot be read in segment ${segmentId}.`,
+      );
+    marks.push({
+      kind: tag.name,
+      id: tag.name === "measure" ? (tag.attributes?.get("xml:id") ?? "") : "",
+      facs: tag.attributes?.get("facs") ?? "",
+    });
+  }
+  return marks;
+}
+
+/**
+ * Splice the fork's encoding of one larger segment into the base score.
+ * `segmentId` is the segment's xml:id (mei-segments.ts); the base's content
+ * of the element that holds the segment's notation (ScoreSegment.content) is
+ * replaced by the fork's content of the element with the same xml:id, and
+ * everything outside it is kept from the base: a change the fork makes
+ * outside its segment does not reach the result, and the element's own tag
+ * stays the base's.
+ *
+ * Throws when the fork lacks that element or has it under another name;
+ * when the segment's measures are not the base's (same xml:ids in the same
+ * order with the same `@facs`); when the result fails the page break and
+ * measure id checks (assertSpliceIntegrity); when a page break of the
+ * segment stands at another measure; or when the result divides into other
+ * segments than the base. A fault of the base score is a BaseScoreError: it
+ * fails the page break and measure id checks itself, its segments cannot be
+ * read, it has no segment `segmentId`, the element that holds the segment's
+ * notation stands in it twice, or a measure of the segment has no xml:id.
+ */
+export function spliceSegment(
+  baseMei: string,
+  forkMei: string,
+  segmentId: string,
+): string {
+  // With nothing taken from a fork, every violation is the base's.
+  assertSpliceIntegrity(baseMei, baseMei, `segment ${segmentId}`, {
+    from: 0,
+    to: 0,
+  });
+  const before = scoreSegments(baseMei);
+  if (!before.ok) throw new BaseScoreError(before.message);
+  const segment = before.segments.find((s) => s.id === segmentId);
+  if (!segment)
+    throw new BaseScoreError(`The score has no segment ${segmentId}.`);
+  const contentOf = (
+    mei: string,
+    side: string,
+    Fault: new (message: string) => Error,
+  ) => {
+    const found = divisionContents(mei, segment.content);
+    if (found.length !== 1)
+      throw new Fault(
+        found.length
+          ? `The ${side} holds ${found.length} elements with the xml:id "${segment.content}".`
+          : `No element with the xml:id "${segment.content}" found for segment ${segmentId} in the ${side}.`,
+      );
+    return found[0];
+  };
+  const base = contentOf(baseMei, "score", BaseScoreError);
+  const fork = contentOf(forkMei, "submitted score", Error);
+  if (fork.name !== base.name)
+    throw new Error(
+      `The element with the xml:id "${segment.content}" is a <${base.name}> in the score and a <${fork.name}> in the submission.`,
+    );
+
+  const baseMarks = segmentMarks(baseMei, base, segmentId, BaseScoreError);
+  const forkMarks = segmentMarks(forkMei, fork, segmentId, Error);
+  const measuresOf = (marks: SegmentMark[]) =>
+    marks.filter((mark) => mark.kind === "measure");
+  const baseMeasures = measuresOf(baseMarks);
+  const forkMeasures = measuresOf(forkMarks);
+  // Measures are compared by xml:id.
+  if (baseMeasures.some((m) => !m.id))
+    throw new BaseScoreError(
+      `A measure of segment ${segmentId} has no xml:id in the score.`,
+    );
+  const named = (id: string) => id || "without an xml:id";
+  const dropped = baseMeasures.find(
+    (m) => !forkMeasures.some((f) => f.id === m.id),
+  );
+  if (dropped)
+    throw new Error(
+      `Measure ${named(dropped.id)} of segment ${segmentId} is missing from the submission.`,
+    );
+  const added = forkMeasures.find(
+    (f) => !baseMeasures.some((m) => m.id === f.id),
+  );
+  if (added)
+    throw new Error(
+      `The submission adds a measure ${named(added.id)} to segment ${segmentId}.`,
+    );
+  if (forkMeasures.length !== baseMeasures.length)
+    throw new Error(
+      `Segment ${segmentId} holds ${baseMeasures.length} measures in the score and ${forkMeasures.length} in the submission.`,
+    );
+  const moved = baseMeasures.find((m, i) => forkMeasures[i].id !== m.id);
+  if (moved)
+    throw new Error(
+      `The measures of segment ${segmentId} stand in another order in the submission, from measure ${named(moved.id)} on.`,
+    );
+  const relinked = baseMeasures.find((m, i) => forkMeasures[i].facs !== m.facs);
+  if (relinked)
+    throw new Error(
+      `Measure ${named(relinked.id)} of segment ${segmentId} names another zone in the submission.`,
+    );
+
+  const spliced =
+    baseMei.slice(0, base.from) +
+    forkMei.slice(fork.from, fork.to) +
+    baseMei.slice(base.to);
+  assertSpliceIntegrity(baseMei, spliced, `segment ${segmentId}`, {
+    from: base.from,
+    to: base.from + fork.to - fork.from,
+  });
+  if (JSON.stringify(forkMarks) !== JSON.stringify(baseMarks))
+    throw new Error(
+      `A page break of segment ${segmentId} stands at another measure in the submission.`,
+    );
+  const after = scoreSegments(spliced);
+  if (!after.ok)
+    throw new Error(
+      `The submission changes the sections of segment ${segmentId}: ${after.message}`,
+    );
+  if (JSON.stringify(after.segments) !== JSON.stringify(before.segments))
+    throw new Error(
+      `The submission changes the division of the score into segments.`,
+    );
   return spliced;
 }
 

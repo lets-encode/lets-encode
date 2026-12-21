@@ -18,7 +18,11 @@ import type {
 import type { CommandEnvelope } from "./command-envelope.ts";
 import { envelopeFromPrBody } from "./command-envelope.ts";
 import { tidyMei } from "./mei-format.ts";
-import { spliceOpeningScoreDef, splicePage } from "./mei-page-splice.ts";
+import {
+  spliceOpeningScoreDef,
+  splicePage,
+  spliceSegment,
+} from "./mei-page-splice.ts";
 import {
   applicationsIn,
   recordApplications,
@@ -26,7 +30,11 @@ import {
   type Contribution,
 } from "./mei-provenance.ts";
 import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
-import { isPreTask, pageOfLocator } from "./campaign-graph.ts";
+import {
+  isPreTask,
+  pageOfLocator,
+  segmentOfLocator,
+} from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
 import { replaceMeiHead } from "./mei-facsimile.ts";
 import { firstElementNamed } from "./mei-xml.ts";
@@ -77,6 +85,23 @@ export function checksOpening(
         (t.locator === "omr-layout" || t.locator === "encoding-align"),
     )
   );
+}
+
+/**
+ * The base score with the part of the fork that the task at `locator` covers:
+ * its page (`surface-N`, splicePage) or its larger segment
+ * (`segment-<xml:id>`, spliceSegment). Null for a locator that names neither
+ * a page nor a segment. Throws as the two splices do.
+ */
+export function spliceTaskPart(
+  baseMei: string,
+  forkMei: string,
+  locator: string,
+): string | null {
+  if (pageOfLocator(locator) !== null)
+    return splicePage(baseMei, forkMei, locator);
+  const segment = segmentOfLocator(locator);
+  return segment === null ? null : spliceSegment(baseMei, forkMei, segment);
 }
 
 /**

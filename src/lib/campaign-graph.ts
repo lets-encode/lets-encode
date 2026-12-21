@@ -326,6 +326,24 @@ export function pageOfLocator(locator: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** The locator of the encoding task of the larger segment with xml:id `id`. */
+export const segmentLocator = (id: string): string => `segment-${id}`;
+
+/** The segment's xml:id of an encoding-per-segment locator (`segment-<xml:id>`); null for any other. */
+export function segmentOfLocator(locator: string): string | null {
+  const m = /^segment-(.+)$/.exec(locator);
+  return m ? m[1] : null;
+}
+
+/** The locator of the repeats and endings task of the segment with xml:id `id`. */
+export const repeatsLocator = (id: string): string => `repeats-${id}`;
+
+/** The segment's xml:id of a repeats and endings locator (`repeats-<xml:id>`); null for any other. */
+export function repeatsSegmentOfLocator(locator: string): string | null {
+  const m = /^repeats-(.+)$/.exec(locator);
+  return m ? m[1] : null;
+}
+
 /** What the task asks for, from its locator. An encoding task is called
     "Encode" whether it starts from scratch or from a recognised draft. */
 export function taskDescription(locator: string): string {

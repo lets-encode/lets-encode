@@ -170,6 +170,33 @@
     : undefined}
   footnote={hasUpload ? acknowledgement : undefined}
 >
+  <div class="accepts">
+    <div>
+      <p class="note small">
+        <b>Pages</b> — required. JPG, PNG, PDF or a IIIF manifest.
+      </p>
+      <ul class="note small">
+        <li>The pages of one source: one print or one manuscript.</li>
+        <li>A score. Parts are not supported yet.</li>
+        <li>One page per image.</li>
+      </ul>
+    </div>
+    <div>
+      <p class="note small"><b>Encodings</b> — optional. MEI or MusicXML.</p>
+      <ul class="note small">
+        <li>One file per piece.</li>
+        <li>
+          A score of the same piece as on the pages. Parts are not supported
+          yet.
+        </li>
+        <li>
+          The encoding is a draft. Where it differs from the pages, the pages
+          decide.
+        </li>
+      </ul>
+    </div>
+  </div>
+
   <FileDropzone bind:files={wizard.files} />
 
   <div class="divider" aria-hidden="true">
@@ -199,6 +226,22 @@
 </WizardCard>
 
 <style>
+  /* Which files the upload takes: two compact lists above the drop zone. */
+  .accepts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    line-height: 1.45;
+  }
+  .accepts b {
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .accepts ul {
+    margin-top: 2px;
+    padding-left: 18px;
+  }
   .divider {
     display: flex;
     align-items: center;

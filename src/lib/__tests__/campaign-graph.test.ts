@@ -5,6 +5,11 @@ import {
   blockedBy,
   canClaim,
   claimLabel,
+  pageOfLocator,
+  repeatsLocator,
+  repeatsSegmentOfLocator,
+  segmentLocator,
+  segmentOfLocator,
   taskAction,
   taskActionHref,
   taskHref,
@@ -368,4 +373,20 @@ test("taskHref: the campaign page, with the task open when given", () => {
   assert.equal(taskHref("verdi-requiem"), "/verdi-requiem");
   assert.equal(taskHref("verdi-requiem", null), "/verdi-requiem");
   assert.equal(taskHref("verdi-requiem", "T0003"), "/verdi-requiem?task=T0003");
+});
+
+test("a segment's locators name it by xml:id and are told apart from a page's", () => {
+  assert.equal(segmentLocator("Walzer-1"), "segment-Walzer-1");
+  assert.equal(segmentOfLocator("segment-Walzer-1"), "Walzer-1");
+  assert.equal(repeatsLocator("mdiv-2"), "repeats-mdiv-2");
+  assert.equal(repeatsSegmentOfLocator("repeats-mdiv-2"), "mdiv-2");
+  // A segment whose xml:id reads like a page's locator stays a segment.
+  assert.equal(segmentOfLocator(segmentLocator("surface-3")), "surface-3");
+  assert.equal(pageOfLocator(segmentLocator("surface-3")), null);
+  for (const other of ["surface-3", "score-setup", "", "segment-"]) {
+    assert.equal(segmentOfLocator(other), null);
+    assert.equal(repeatsSegmentOfLocator(other), null);
+  }
+  assert.equal(segmentOfLocator("repeats-A"), null);
+  assert.equal(repeatsSegmentOfLocator("segment-A"), null);
 });

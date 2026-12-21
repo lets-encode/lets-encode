@@ -134,7 +134,7 @@
   const KINDS: { key: Kind; label: string }[] = [
     { key: "encode", label: "Encoding" },
     { key: "review", label: "Review" },
-    { key: "pre", label: "Preparation" },
+    { key: "pre", label: "Setup" },
   ];
   let kinds = $state<Record<Kind, boolean>>({
     encode: true,
@@ -587,9 +587,7 @@
                   >
                 {/if}
                 {#if counts.pre > 0}
-                  <span class="countpill scount pre"
-                    >{counts.pre} preparation</span
-                  >
+                  <span class="countpill scount pre">{counts.pre} setup</span>
                 {/if}
                 <span class="vspacer"></span>
                 {#if !lone}
