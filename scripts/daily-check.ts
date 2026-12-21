@@ -287,14 +287,15 @@ async function checkMusibot(): Promise<void> {
     );
     const started = Date.now();
     let execution: { state: string; error: string | null };
-    do {
+    for (;;) {
+      await sleep(2000);
+      execution = await mb("GET", `${executions}/${id}`);
+      if (execution.state !== "running") break;
       if (Date.now() - started > EXECUTION_WAIT_MS)
         throw new Error(
           `The staff pipeline did not settle within ${EXECUTION_WAIT_MS / 60_000} minutes`,
         );
-      await sleep(2000);
-      execution = await mb("GET", `${executions}/${id}`);
-    } while (execution.state === "running");
+    }
     if (execution.state !== "completed")
       throw new Error(
         `The staff pipeline ended as ${execution.state}: ${execution.error}`,
