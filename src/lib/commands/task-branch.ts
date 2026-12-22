@@ -10,27 +10,42 @@ import {
   keptWorkBranch,
   keptWorkSince,
 } from "../coordinator-policy.ts";
+import { sleep } from "../util.ts";
 import type { CommandContext } from "./core.ts";
 
+const DELETE_TRIES = 3;
+
 // Delete the viewer's task branch `encode-<task_id>` in `workRepo`, else in
-// the repo workRepoOf finds. Non-fatal: a leftover branch is deleted by the
-// next claim of the task.
+// the repo workRepoOf finds, trying again when that fails. Returns the last
+// failure's message, or null once the branch is gone. The next accepted claim
+// of the task deletes a leftover branch.
 async function deleteTaskBranch(
   ctx: CommandContext,
   task_id: string,
   workRepo?: { owner: string; repo: string },
-): Promise<void> {
-  try {
-    workRepo ??= await workRepoOf(ctx, task_id);
-    await ctx.forge.deleteBranch(
-      workRepo.owner,
-      workRepo.repo,
-      `encode-${task_id}`,
-    );
-  } catch (e) {
-    console.warn(`Could not delete encode-${task_id}: ${(e as Error).message}`);
+): Promise<string | null> {
+  for (let tried = 1; ; tried++) {
+    try {
+      workRepo ??= await workRepoOf(ctx, task_id);
+      await ctx.forge.deleteBranch(
+        workRepo.owner,
+        workRepo.repo,
+        `encode-${task_id}`,
+      );
+      return null;
+    } catch (e) {
+      const { message } = e as Error;
+      console.warn(`Could not delete encode-${task_id}: ${message}`);
+      if (tried === DELETE_TRIES) return message;
+      await sleep(tried * 1_000);
+    }
   }
 }
+
+/** What a new claim says when the branch of an earlier one is still there:
+    the editors would open its work in place of the current score. */
+const staleBranchError = (task_id: string, failure: string): string =>
+  `You hold ${task_id}, but your unsubmitted work from an earlier claim could not be removed and would open in place of the current score: ${failure.replace(/\.?$/, ".")} Give the task back and claim it again.`;
 
 // The head repo of a claim's pull request, per campaign repo id and number.
 const claimHeadRepos = new Map<
@@ -149,27 +164,35 @@ async function workSource(
   return null;
 }
 
-// Commit the work kept from the task's expired claims (keptWorkRef) onto
-// the viewer's fresh task branch: the score and the side files it carries.
-// Returns whether there was any.
+// The work kept from the task's expired claims (keptWorkRef): the score and
+// the side files it carries; empty without any.
+async function keptWorkFiles(
+  ctx: CommandContext,
+  task: TaskRow,
+): Promise<{ path: string; content: string }[]> {
+  const { forge: f, owner, repo } = ctx;
+  const kept = await keptWorkRef(ctx, task.task_id);
+  if (!kept) return [];
+  const paths = [task.fragment, ...sideFilesOf(task)];
+  const contents = await Promise.all(
+    paths.map((path) => f.getRepoFile(owner, repo, path, kept)),
+  );
+  return paths.flatMap((path, i) =>
+    contents[i] == null ? [] : [{ path, content: contents[i]! }],
+  );
+}
+
+// Commit the work kept from the task's expired claims (keptWorkFiles) onto
+// the viewer's fresh task branch. Returns whether there was any.
 async function seedFromKeptWork(
   ctx: CommandContext,
   task: TaskRow,
   workRepo: { owner: string; repo: string },
   ref: string,
 ): Promise<boolean> {
-  const { forge: f, owner, repo } = ctx;
-  const kept = await keptWorkRef(ctx, task.task_id);
-  if (!kept) return false;
-  const paths = [task.fragment, ...sideFilesOf(task)];
-  const contents = await Promise.all(
-    paths.map((path) => f.getRepoFile(owner, repo, path, kept)),
-  );
-  const files = paths.flatMap((path, i) =>
-    contents[i] == null ? [] : [{ path, content: contents[i]! }],
-  );
+  const files = await keptWorkFiles(ctx, task);
   if (files.length === 0) return false;
-  await f.commitFiles(
+  await ctx.forge.commitFiles(
     workRepo.owner,
     workRepo.repo,
     files,
@@ -181,8 +204,10 @@ async function seedFromKeptWork(
 
 export {
   deleteTaskBranch,
+  keptWorkFiles,
   rememberClaimRepo,
   seedFromKeptWork,
+  staleBranchError,
   workRepoOf,
   workSource,
 };

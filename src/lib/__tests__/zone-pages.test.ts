@@ -8,6 +8,7 @@ import {
   editPagesFrom,
   itemName,
   layerItems,
+  outsideRegions,
   overlaps,
   staffRoom,
   toPageModels,
@@ -100,7 +101,7 @@ test("editPagesFrom keeps a label that differs from the automatic numbering as a
   assert.equal(pages[0].failed, false);
 });
 
-test("editPagesFrom drops the boxes outside the piece's regions and renumbers", () => {
+test("editPagesFrom keeps the boxes outside the piece's regions, which outsideRegions finds", () => {
   const pages = editPagesFrom({
     model: {
       pages: [
@@ -124,9 +125,12 @@ test("editPagesFrom drops the boxes outside the piece's regions and renumbers", 
   });
   assert.deepEqual(
     pages[0].zones.map((z) => z.label),
-    ["1", "2"],
+    ["5", "6", "7"],
   );
-  assert.deepEqual(pages[0].staves, [{ box: box(0, 0, 400, 50), staff: "s1" }]);
+  assert.equal(pages[0].staves.length, 2);
+  assert.deepEqual(outsideRegions(pages, "measures"), [0]);
+  assert.deepEqual(outsideRegions(pages, "staves"), [0]);
+  assert.deepEqual(outsideRegions(pages, "grandstaves"), []);
   assert.equal(pages[0].failed, true);
 });
 

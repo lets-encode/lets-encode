@@ -51,6 +51,8 @@ export class SetupModel {
   #labelsReadFor = $state<string | null>(null);
   /** Whether the loaded score holds notation (SetupInput). */
   #hasNotation = false;
+  /** Whether the form was filled from the viewer's saved work. */
+  #saved = false;
   #host: SetupModelHost;
 
   // The submission waits for a whole number of beats above zero.
@@ -76,6 +78,7 @@ export class SetupModel {
   /** Take the loaded task's definition, or `def`, into the form. */
   load(d: SetupInput, def: ScoreDefModel = d.model.scoreDef) {
     this.#hasNotation = d.hasNotation;
+    this.#saved = Boolean(d.workSource);
     this.staves = def.staves.map((s) => ({ ...s }));
     this.groups = def.groups.map((g) => ({ ...g }));
     // A loaded group's one-instrument value is kept, not guessed again.
@@ -139,14 +142,15 @@ export class SetupModel {
   setClef = (staff: StaffModel, key: string) =>
     setStaffClef(this.keysig, staff, key);
 
-  /** Run inside an `$effect`: labels already in the file or a saved draft
-      fill the transpositions once the holder opens the task. Where the
-      score holds notation, a staff without a transposition has none. */
+  /** Run inside an `$effect`: labels already in the campaign's score fill the
+      transpositions once the holder opens the task. Where the score holds
+      notation, and in saved work, a staff without a transposition has none. */
   fillLabelsOnce() {
     if (
       !this.#host.canEdit() ||
       this.staves.length === 0 ||
       this.#hasNotation ||
+      this.#saved ||
       this.#labelsReadFor === this.#host.taskId()
     )
       return;

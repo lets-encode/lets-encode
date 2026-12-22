@@ -52,6 +52,7 @@ import logging
 import socket  # noqa: F401  test_app.py patches socket.getaddrinfo through app
 import struct
 import sys
+import tempfile
 import threading
 import time
 from datetime import timedelta
@@ -68,7 +69,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, request, session
-from flask_session import Session
+from flask_session.cachelib import CacheLibSessionInterface
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Load broker/.env (next to this file) into the environment — found regardless of
@@ -112,14 +113,28 @@ try:
         chmod(session_dir, 0o700)
 except OSError as e:
     sys.exit("Cannot create session directory {}: {}".format(session_dir, e))
+try:
+    # The suffix is the one FileSystemCache leaves out of its file list.
+    with tempfile.NamedTemporaryFile(
+        dir=session_dir, suffix=FileSystemCache._fs_transaction_suffix
+    ) as probe:
+        probe.write(b"probe")
+except OSError as e:
+    sys.exit("Cannot write to session directory {}: {}".format(session_dir, e))
 
 
 class SessionFiles(FileSystemCache):
     """
-    Session files without a file limit: on a write, expired files are removed
-    instead, at most every SWEEP_S seconds per process, and the GitHub tokens
-    they hold are revoked. A session without a GitHub token, as /login starts
-    one, holds only the OAuth round trip and is kept PRELOGIN_S at most.
+    Session files without a file limit: a write starts a thread that removes
+    expired files instead, at most every SWEEP_S seconds and one at a time
+    per process. The GitHub token an expired file holds is revoked first; when
+    that fails the file stays for the next sweep, up to REVOKE_RETRY_S after
+    its expiry. A session without a GitHub token, as /login starts one, holds
+    only the OAuth round trip and is kept PRELOGIN_S at most.
+
+    A deleted session leaves ENDED in its place for ENDED_S. A request that
+    read the session before then writes it back when it finishes; set()
+    refuses that write.
 
     The GitHub token is stored encrypted with a key derived from `secret`, so
     the files alone do not yield working tokens. A token that does not
@@ -127,11 +142,18 @@ class SessionFiles(FileSystemCache):
     """
 
     SWEEP_S = 600
-    PRELOGIN_S = 900
+    # As long as authlib keeps the OAuth state in the session.
+    PRELOGIN_S = 3600
+    REVOKE_RETRY_S = 7 * 24 * 3600
+    ENDED = {"ended": True}
+    ENDED_S = 600
 
     def __init__(self, cache_dir, secret):
         super().__init__(cache_dir=cache_dir, threshold=0)
         self._next_sweep = 0.0
+        self._sweep = None
+        # Held from reading what a file holds to replacing or removing it.
+        self._write_lock = threading.Lock()
         key = HKDF(
             algorithm=hashes.SHA256(),
             length=32,
@@ -147,10 +169,25 @@ class SessionFiles(FileSystemCache):
                 value = {**value, "githubToken": sealed.decode()}
             else:
                 timeout = min(timeout or self.PRELOGIN_S, self.PRELOGIN_S)
-        return super().set(key, value, timeout, mgmt_element)
+        with self._write_lock:
+            if self.ended(key):
+                return False
+            return super().set(key, value, timeout, mgmt_element)
 
     def get(self, key):
-        return self._opened(super().get(key))
+        value = super().get(key)
+        return None if value == self.ENDED else self._opened(value)
+
+    def ended(self, key):
+        return super().get(key) == self.ENDED
+
+    def delete(self, key, mgmt_element=False):
+        with self._write_lock:
+            if not path.exists(self._get_filename(key)):
+                return True
+            return super().set(key, self.ENDED, self.ENDED_S) or super().delete(
+                key, mgmt_element
+            )
 
     def _opened(self, value):
         if not (isinstance(value, dict) and "githubToken" in value):
@@ -168,42 +205,57 @@ class SessionFiles(FileSystemCache):
         return opened
 
     def _prune(self):
+        # Called by FileSystemCache.set, so with _write_lock held.
         now = time.time()
-        if now >= self._next_sweep:
-            self._next_sweep = now + self.SWEEP_S
-            self._remove_expired(now)
+        if now < self._next_sweep or (self._sweep and self._sweep.is_alive()):
+            return
+        self._next_sweep = now + self.SWEEP_S
+        self._sweep = threading.Thread(
+            target=self._remove_expired, args=(now,), daemon=True
+        )
+        self._sweep.start()
 
     def _remove_expired(self, now):
-        # The process that removes a file revokes its token, so two processes
-        # sweeping at once revoke it once.
-        tokens = []
         for fname in self._list_dir():
             try:
                 with self._safe_stream_open(fname, "rb") as f:
                     expires = struct.unpack("I", f.read(4))[0]
                     if expires == 0 or expires >= now:
                         continue
-                    value = self.serializer.load(f)
-                remove(fname)
-                self._update_count(delta=-1)
+                    session_data = self._opened(self.serializer.load(f)) or {}
+                token = session_data.get("githubToken")
+                if (
+                    token
+                    and not revoke_github_token(token)
+                    and expires >= now - self.REVOKE_RETRY_S
+                ):
+                    continue
+                with self._write_lock:
+                    # A request may have written the file since it was read.
+                    with self._safe_stream_open(fname, "rb") as f:
+                        if struct.unpack("I", f.read(4))[0] != expires:
+                            continue
+                    remove(fname)
             except FileNotFoundError:
                 continue
             except (OSError, EOFError, struct.error):
                 app.logger.warning(
                     "Cannot read session file '%s'", fname, exc_info=True
                 )
-                continue
-            opened = self._opened(value)
-            if isinstance(opened, dict) and opened.get("githubToken"):
-                tokens.append(opened["githubToken"])
-        if tokens:
-            threading.Thread(
-                target=revoke_github_tokens, args=(tokens,), daemon=True
-            ).start()
 
 
-app.config["SESSION_TYPE"] = "cachelib"
-app.config["SESSION_CACHELIB"] = SessionFiles(session_dir, app.secret_key)
+class SessionInterface(CacheLibSessionInterface):
+    """
+    Sets no cookie for a session that ended while the request was running: the
+    browser may hold the cookie of a newer session by then.
+    """
+
+    def should_set_cookie(self, app, session):
+        return super().should_set_cookie(app, session) and not self.cache.ended(
+            self._get_store_id(session.sid)
+        )
+
+
 # Session cookie hygiene. Secure requires HTTPS, so switch it off for local
 # development by setting FLASK_ENV=development.
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -213,13 +265,14 @@ app.config["SESSION_COOKIE_NAME"] = (
     "lets_encode_session" if development else "__Host-lets_encode_session"
 )
 app.config["SESSION_COOKIE_PATH"] = "/"
-app.config["SESSION_PERMANENT"] = False
 # A stored session expires PERMANENT_SESSION_LIFETIME after the last request
 # that carried it: every request rewrites it with a fresh expiry. The SPA
 # relies on this to keep an open app logged in.
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
-Session(app)
+app.session_interface = SessionInterface(
+    app, client=SessionFiles(session_dir, app.secret_key), permanent=False
+)
 
 # Behind a reverse proxy the client address and Host header Flask sees are the
 # proxy's own, so the per-client rate limits below would collapse into a single
@@ -449,12 +502,13 @@ app.config["MAX_CONTENT_LENGTH"] = IIIF_MAX_BYTES * 4 // 3 + 1024 * 1024
 def revoke_github_token(token):
     # Ask GitHub to invalidate the OAuth token so it cannot be reused after
     # logout. OAuth App tokens do not expire on their own, so without this a
-    # leaked token stays valid indefinitely. Best-effort: never let a failure
-    # here block the user from logging out.
+    # leaked token stays valid indefinitely. Best-effort: a failure is logged
+    # and never raised. Returns False when the token may still be valid and a
+    # later attempt could revoke it.
     client_id = getenv("GITHUB_CLIENT_ID")
     client_secret = getenv("GITHUB_CLIENT_SECRET")
     if not (token and client_id and client_secret):
-        return
+        return True
     try:
         # 204 = revoked, 404 = already invalid; both leave the token unusable.
         res = requests.delete(
@@ -464,18 +518,19 @@ def revoke_github_token(token):
             headers={"Accept": "application/vnd.github+json"},
             timeout=5,
         )
-        if res.status_code not in (204, 404):
-            app.logger.warning(
-                "token_revoke %s",
-                json.dumps(
-                    {
-                        "source": "broker",
-                        "event": "revoke_failed",
-                        "status": res.status_code,
-                    },
-                    separators=(",", ":"),
-                ),
-            )
+        if res.status_code in (204, 404):
+            return True
+        app.logger.warning(
+            "token_revoke %s",
+            json.dumps(
+                {
+                    "source": "broker",
+                    "event": "revoke_failed",
+                    "status": res.status_code,
+                },
+                separators=(",", ":"),
+            ),
+        )
     except requests.RequestException as e:
         app.logger.warning(
             "token_revoke %s",
@@ -488,11 +543,7 @@ def revoke_github_token(token):
                 separators=(",", ":"),
             ),
         )
-
-
-def revoke_github_tokens(tokens):
-    for token in tokens:
-        revoke_github_token(token)
+    return False
 
 
 app.register_blueprint(auth)

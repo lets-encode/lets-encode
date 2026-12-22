@@ -64,6 +64,7 @@
   import { OtherDrafts, SavedClock } from "$lib/wizard/frame-drafts.svelte.ts";
   import {
     WIZARD_STEPS,
+    committedNote,
     discardSetup,
     isSkipped,
     piecesSummary,
@@ -199,6 +200,9 @@
   const registeredTitle = $derived(
     registered && wizard.claim ? registeredNote(wizard.claim.name) : undefined,
   );
+  // A committed campaign's entries are fixed: the earlier steps stay closed.
+  const committed = $derived(committedNote());
+  const stepsBlocked = $derived(navBlocked ?? committed);
   function discardThisSetup() {
     confirmingDiscard = false;
     // The draft goes at once; the name is given back while the page moves
@@ -272,7 +276,7 @@
       {short}
       savedAgo={clock.ago}
       {backDisabled}
-      {navBlocked}
+      navBlocked={stepsBlocked}
       {confirmingDiscard}
       {registered}
       {registeredTitle}
@@ -292,7 +296,7 @@
       {status}
       savedAgo={clock.ago}
       {backDisabled}
-      {navBlocked}
+      navBlocked={stepsBlocked}
       {confirmingDiscard}
       links={popupLinks}
       {discardQuestion}
@@ -440,7 +444,7 @@
         {reasonId}
         {nextReason}
         {nextDisabled}
-        {onBack}
+        onBack={committed ? undefined : onBack}
         {onNext}
         {nextLabel}
         {nextIcon}

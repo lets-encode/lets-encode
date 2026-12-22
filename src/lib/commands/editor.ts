@@ -24,8 +24,14 @@ import {
 } from "../coordinator-policy.ts";
 import { firstElementOfPage } from "../mei-page-splice.ts";
 import { firstElementOfSegment } from "../segment-places.ts";
+import type { PrProcessingResult } from "./change-request.ts";
 import type { CommandDef, Result } from "./core.ts";
-import { seedFromKeptWork, workRepoOf } from "./task-branch.ts";
+import {
+  deleteTaskBranch,
+  seedFromKeptWork,
+  staleBranchError,
+  workRepoOf,
+} from "./task-branch.ts";
 import {
   followInBackground,
   verdictResult,
@@ -137,7 +143,13 @@ const openEditor: CommandDef<
           pr.html_url,
         );
         prUrl = pr.html_url;
-        const verdict = await waitForPrProcessed(ctx, pr);
+        let verdict: PrProcessingResult;
+        try {
+          verdict = await waitForPrProcessed(ctx, pr);
+        } catch (e) {
+          console.warn("[editor] verdict poll failed:", (e as Error).message);
+          verdict = { state: "timeout" };
+        }
         if (verdict.state === "run_failed")
           followInBackground(
             ctx,
@@ -193,7 +205,11 @@ const openEditor: CommandDef<
       // expired claims. The branch is deleted only once the claim is
       // accepted: until then, an expired claim's work on it may still be
       // being kept.
-      if (startsFresh) await f.deleteBranch(workRepo.owner, workRepo.repo, ref);
+      if (startsFresh) {
+        const failure = await deleteTaskBranch(ctx, task_id, workRepo);
+        if (failure)
+          return { error: staleBranchError(task_id, failure), prUrl };
+      }
 
       ctx.progress({ step: "Preparing the score for mei-friend…" });
       // Whether the branch now sits at the head with nothing of its own on it.

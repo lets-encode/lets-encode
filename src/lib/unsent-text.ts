@@ -1,6 +1,7 @@
-// Text typed into a form but not yet sent, kept in this tab's session storage
-// across a reload the app makes itself (the login changed in another tab), so
-// the form opens again with it — for the account it was typed under only.
+// Text typed into a form and not received by the campaign, kept in this tab's
+// session storage across a reload the app makes itself (the login changed in
+// another tab) or after its submission was rejected, so the form opens again
+// with it — for the account it was typed under only.
 
 const PREFIX = "lets-encode:unsent:";
 const sources = new Map<string, () => unknown>();
@@ -16,6 +17,19 @@ export function keepUnsent(key: string, read: () => unknown): () => void {
   };
 }
 
+/** Store a form's content `value` under `key` for `account`. */
+export function storeUnsent(
+  key: string,
+  account: string,
+  value: unknown,
+): void {
+  try {
+    sessionStorage.setItem(PREFIX + key, JSON.stringify({ account, value }));
+  } catch {
+    // Storage refused: the text is not kept.
+  }
+}
+
 /**
  * Store every registered form's unsent content with the `account` it was
  * typed under, then reload the page.
@@ -24,17 +38,13 @@ export function reloadKeepingUnsent(account: string | null): void {
   for (const [key, read] of sources) {
     const value = read();
     if (value == null || !account) continue;
-    try {
-      sessionStorage.setItem(PREFIX + key, JSON.stringify({ account, value }));
-    } catch {
-      // Storage refused: the text is not kept.
-    }
+    storeUnsent(key, account, value);
   }
   location.reload();
 }
 
 /**
- * The content stored under `key` before a reload, when it was typed under
+ * The content stored under `key`, when it was typed under
  * `account`; removed as it is read. Content of another account stays stored.
  */
 export function takeUnsent<T>(key: string, account: string | null): T | null {

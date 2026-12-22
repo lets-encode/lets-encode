@@ -15,14 +15,14 @@
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { wizard, previousStep } from "$lib/wizard.svelte.ts";
+  import { committedNote, wizard, previousStep } from "$lib/wizard.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import {
     CampaignFinisher,
     finishSummary,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
-  import { campaignPieces } from "$lib/pieces.ts";
+  import { campaignPieces, formatRanges } from "$lib/pieces.ts";
   import WizardCard from "./WizardCard.svelte";
   import FacsimilePages from "./FacsimilePages.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
@@ -65,19 +65,27 @@
   ]);
   const choosing = $derived(fromEncoding < pieces.length);
 
+  // A committed campaign keeps its preparation; only its name and its listing
+  // are left to finish.
+  const committed = $derived(committedNote());
+
   const finisher = new CampaignFinisher();
   onDestroy(() => finisher.cancel());
 </script>
 
 {#snippet choice(option: { id: Preparation; name: string; info: string })}
-  <label class="option" class:on={wizard.preparation === option.id}>
+  <label
+    class="option"
+    class:on={wizard.preparation === option.id}
+    title={committed}
+  >
     <input
       type="radio"
       name="preparation"
       value={option.id}
       bind:group={wizard.preparation}
       onchange={() => finisher.reset()}
-      disabled={finisher.busy}
+      disabled={finisher.busy || committed !== undefined}
     />
     <span class="option-text">
       <span class="option-name">{option.name}</span>
@@ -100,7 +108,11 @@
           ? "They mark the movements and sections, and there is one encoding task per segment."
           : "There is one encoding task per page."
       } Page images are sent to the Edirom measure detector (measure-detector.edirom.de).`}
-  status={choosing ? "choosing the preparation" : "measure detection"}
+  status={committed
+    ? "committed"
+    : choosing
+      ? "choosing the preparation"
+      : "measure detection"}
   {material}
   panes={{
     form: "Options",
@@ -115,7 +127,11 @@
     ? "Working…"
     : finisher.error
       ? "Try again"
-      : "Create campaign"}
+      : committed
+        ? "Finish the setup"
+        : finisher.failedPages.length
+          ? "Create campaign anyway"
+          : "Create campaign"}
   nextIcon={finisher.busy ? null : finisher.error ? "arrow-right" : "check"}
   finish={!finisher.error}
 >
@@ -170,6 +186,13 @@
   {#snippet pinned()}
     {#if finisher.error}
       <Notice tone="err" {...splitMessage(finisher.error)} />
+    {:else if finisher.failedPages.length}
+      <Notice
+        tone="warn"
+        title={`Measure detection failed on ${finisher.failedPages.length === 1 ? "page" : "pages"} ${formatRanges(finisher.failedPages)}`}
+        detail={`The campaign is not created yet. Without a result, ${finisher.failedPages.length === 1 ? "this page starts" : "these pages start"} without measure boxes, and volunteers draw them in the measure correction.`}
+        action={{ label: "Detect again", run: () => finisher.detectAgain() }}
+      />
     {:else if !finisher.busy && auth.user}
       <p class="finish-note">{finishSummary(auth.user.login)}</p>
     {/if}

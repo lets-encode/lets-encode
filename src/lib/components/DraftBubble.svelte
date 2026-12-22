@@ -1,7 +1,8 @@
 <!--
   A pre-task editor's draft save state as a bubble at the bottom centre of
   its pages: "Saving draft…" while a draft saves, "Draft saved" for SAVED_MS
-  after, and a failed save until the next save. Placed right after the pages
+  after, and a failed save until the next save, with a button to leave without
+  the draft when the user is leaving. Placed right after the pages
   in their column: the anchor takes no height, and the bubble floats above
   the pages' bottom edge without moving anything. Where the side panel docks
   below the pages (DOCKED_QUERY in side-panels.ts) the bubble sits centred
@@ -23,7 +24,12 @@
     return () => clearTimeout(t);
   });
   const reduceMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
-  const draft = $derived(session.holds ? session.draftState : "");
+  // A failed save shows also once the claim is over: its edits are not saved.
+  const draft = $derived(
+    session.holds || session.draftState === "failed"
+      ? session.draftState
+      : "idle",
+  );
 </script>
 
 <div class="draftanchor">
@@ -35,8 +41,17 @@
       class="chip chip-ok bubble"
       out:fade={{ duration: reduceMotion.current ? 0 : 300 }}>Draft saved</span
     >
-  {:else if draft && draft !== "saved"}
-    <span class="chip chip-fail bubble err" role="alert">{draft}</span>
+  {:else if draft === "failed"}
+    <div class="chip chip-fail bubble err" role="alert">
+      <span>{session.draftError}</span>
+      {#if session.leaveUnsaved}
+        <button
+          type="button"
+          class="btn btn-danger btn-small"
+          onclick={session.leaveUnsaved}>Leave without saving</button
+        >
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -77,6 +92,12 @@
     max-width: min(420px, calc(100% - 32px));
     line-height: 1.35;
     text-align: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .bubble.err button {
+    flex: none;
+    pointer-events: auto;
   }
   @media (orientation: portrait) and (max-width: 1100px) {
     .bubble {

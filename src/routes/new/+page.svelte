@@ -7,7 +7,12 @@
 -->
 <script lang="ts">
   import { auth, login } from "$lib/auth.svelte.ts";
-  import { draftSnapshot, saveDraft, wizard } from "$lib/wizard.svelte.ts";
+  import {
+    currentSetup,
+    draftSnapshot,
+    saveDraft,
+    wizard,
+  } from "$lib/wizard.svelte.ts";
   import CampaignNameStep from "$lib/components/CampaignNameStep.svelte";
   import CampaignLicenseStep from "$lib/components/CampaignLicenseStep.svelte";
   import CampaignTasksStep from "$lib/components/CampaignTasksStep.svelte";
@@ -86,7 +91,11 @@
 {:else if wizard.step === "pieces"}
   <CampaignPiecesStep />
 {:else}
-  <CampaignPreparationStep />
+  <!-- The step keeps the measured pages, the error and the progress of its
+       setup, so another setup gets a step of its own. -->
+  {#key currentSetup()}
+    <CampaignPreparationStep />
+  {/key}
 {/if}
 
 <style>

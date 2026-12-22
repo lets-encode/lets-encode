@@ -120,7 +120,7 @@ export async function ensureCampaignRepo(
     if (claim.expiresAt && Date.parse(claim.expiresAt) <= Date.now()) {
       log({ step: `Renewing the reservation of “${claim.name}”` });
       const setup = currentSetup();
-      const renewed = await claimName(claim.name);
+      const renewed = await claimName(claim.name, claim.token);
       if (setup !== currentSetup())
         throw new Error(
           "another setup was opened while this one was being finished",

@@ -26,6 +26,11 @@ def oauth_callback_url() -> str:
     return getenv("REDIRECT_URL") or request.host_url.rstrip("/") + "/authorize"
 
 
+# Where a login ends without a usable return path. A page of the app, since
+# only the app shows an auth_error; "/" is the static project website.
+DEFAULT_RETURN_PATH = "/campaigns"
+
+
 def safe_return_path(value):
     # Only same-origin absolute paths. Backslashes are rejected because browsers
     # can normalize them as URL separators ("/\\host" → "//host").
@@ -35,11 +40,11 @@ def safe_return_path(value):
         or "\\" in value
         or any(ord(char) < 0x20 for char in value)
     ):
-        return "/"
+        return DEFAULT_RETURN_PATH
     parsed = urlsplit(value)
     if not parsed.scheme and not parsed.netloc and parsed.path.startswith("/"):
         return value
-    return "/"
+    return DEFAULT_RETURN_PATH
 
 
 def with_auth_error(return_to, code):
@@ -55,6 +60,19 @@ def with_auth_error(return_to, code):
 AUTH_ERROR_CODES = {"access_denied": "denied", "mismatching_state": "state"}
 
 
+def session_stored():
+    """
+    Write the session now, and whether the store holds it. The session
+    interface writes it after the view and ignores a failure.
+    """
+    interface = current_app.session_interface
+    key = interface._get_store_id(session.sid)
+    interface._upsert_session(
+        current_app.permanent_session_lifetime, session, key
+    )
+    return interface.cache.get(key) == dict(session)
+
+
 @auth.route("/login")
 # Every visit writes a session file, kept for the OAuth round trip.
 @limiter.limit("30 per minute")
@@ -68,16 +86,20 @@ def login():
     redirect_uri = oauth_callback_url()
     rv = github.create_authorization_url(redirect_uri)
     github.save_authorize_data(redirect_uri=redirect_uri, **rv)
-    session["return_to:" + rv["state"]] = safe_return_path(
-        request.args.get("return_to")
-    )
+    return_to = safe_return_path(request.args.get("return_to"))
+    session["return_to:" + rv["state"]] = return_to
+    if not session_stored():
+        return redirect(with_auth_error(return_to, "storage"))
     return redirect(rv["url"])
 
 
 @auth.route("/authorize")
 def authorize():
     github = app_module().github
-    return_to = session.pop("return_to:" + request.args.get("state", ""), "/")
+    revoke_github_token = app_module().revoke_github_token
+    return_to = session.pop(
+        "return_to:" + request.args.get("state", ""), DEFAULT_RETURN_PATH
+    )
     try:
         token = github.authorize_access_token()
     except Exception as e:
@@ -104,16 +126,28 @@ def authorize():
         login = resp.json().get("login") if resp.ok else None
     except (requests.RequestException, ValueError):
         login = None
+    new_token = token["access_token"]
+    # GitHub may issue the token the session holds already.
+    old_token = session.get("githubToken")
     if not (isinstance(login, str) and login):
+        if new_token != old_token:
+            revoke_github_token(new_token)
         return redirect(with_auth_error(return_to, "user"))
     # What the session recorded for an earlier login does not carry over; the
     # OAuth data of logins still under way in other tabs stays. Replace the
     # pre-login session ID after authentication so an ID fixed by an attacker
     # cannot become an authenticated session.
     session.pop("campaignRepos", None)
-    session["githubToken"] = token["access_token"]
+    session["githubToken"] = new_token
     session["userLogin"] = login
     current_app.session_interface.regenerate(session)
+    stored = session_stored()
+    if old_token != new_token:
+        revoke_github_token(old_token)
+    if not stored:
+        revoke_github_token(new_token)
+        session.clear()
+        return redirect(with_auth_error(return_to, "storage"))
     return redirect(return_to)
 
 

@@ -31,8 +31,10 @@ out; it is dropped on the next write and read as free before that, so no
 sweeper is needed.
 
 Route map (paths relative to the /registry mount):
-    POST   /claim            → { name } → holds it: 201 { claim_token,
-                               expires_at }, 409 if occupied, 422 invalid.
+    POST   /claim            → { name, claim_token? } → holds it: 201
+                               { claim_token, expires_at }, also when the
+                               login holds it under that token already;
+                               409 if occupied, 422 invalid.
     DELETE /claim/<name>     → { claim_token } → gives the name back.
     POST   /register         → { name, repo_id, forge, claim_token } → stores
                                the mapping. 201, 200 (idempotent repeat),
@@ -60,6 +62,7 @@ ADMIN_TOKEN and ADMIN_ROUTES_ENABLED=1 are both set; otherwise they return 503
 (fail closed).
 """
 
+import re
 import secrets
 import sqlite3
 from os import getenv, path
@@ -87,6 +90,9 @@ CLAIM_TTL_MINUTES = 24 * 60
 # cover setups started and not yet given up.
 MAX_PENDING_CLAIMS = 10
 
+# A claim token as the app or this module generates one.
+CLAIM_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,64}")
+
 GITHUB_API = "https://api.github.com"
 
 
@@ -94,6 +100,47 @@ def signed_in():
     """Whether the session belongs to a login: it holds the GitHub token and
     the login it was issued to."""
     return bool(session.get("githubToken")) and bool(session.get("userLogin"))
+
+
+RATE_LIMIT_HEADERS = (
+    "Retry-After",
+    "X-RateLimit-Limit",
+    "X-RateLimit-Remaining",
+    "X-RateLimit-Reset",
+    "X-RateLimit-Resource",
+)
+# The signals the app classifies by (src/lib/forge/github-rest/request.ts).
+RATE_LIMIT_MESSAGE = re.compile(
+    r"secondary rate limit|rate limit exceeded|abuse detection", re.IGNORECASE
+)
+
+
+def github_refusal(upstream):
+    """GitHub's answer to a request of the broker's own, passed on when it is
+    an ended session (401) or a rate limit: with GitHub's status, message and
+    rate-limit headers, and marked as GitHub's, so the app reads it as it
+    reads any GitHub answer. None for any other answer."""
+    status = upstream.status_code
+    if status not in (401, 403, 429):
+        return None
+    try:
+        body = upstream.json()
+    except ValueError:
+        body = None
+    message = str(body.get("message") or "") if isinstance(body, dict) else ""
+    if status == 403 and not (
+        upstream.headers.get("X-RateLimit-Remaining") == "0"
+        or upstream.headers.get("Retry-After", "").strip().isdecimal()
+        or RATE_LIMIT_MESSAGE.search(message)
+    ):
+        return None
+    response = jsonify(message=message or "GitHub refused the request")
+    response.status_code = status
+    for name in RATE_LIMIT_HEADERS:
+        if name in upstream.headers:
+            response.headers[name] = upstream.headers[name]
+    response.headers["X-Lets-Encode-Upstream"] = "github"
+    return response
 
 
 # The slug database sits next to the session files in the (gitignored, never
@@ -120,7 +167,10 @@ def claim():
     """Hold a name for the caller for the length of a campaign's setup, before
     there is a campaign to register it against. The returned token is the right
     to activate the name later (POST /register) or to give it back
-    (DELETE /claim/<name>). Occupied name → 409, invalid name → 422."""
+    (DELETE /claim/<name>). The caller may name the token itself; repeating the
+    request with it then extends the claim, so a claim whose answer was lost
+    can be asked for again. Occupied name → 409, invalid name → 422, malformed
+    token → 400."""
     if not signed_in():
         return jsonify(error="Authentication required"), 401
     body = request.get_json(silent=True) or {}
@@ -128,9 +178,14 @@ def claim():
     error = validation.registration_error(name)
     if error is not None:
         return jsonify(error=error), 422
+    claim_token = body.get("claim_token")
+    if claim_token is None:
+        claim_token = secrets.token_urlsafe(24)
+    elif not (
+        isinstance(claim_token, str) and CLAIM_TOKEN_RE.fullmatch(claim_token)
+    ):
+        return jsonify(error="claim_token is malformed"), 400
     login = session.get("userLogin", "")
-    store.drop_expired_claim(name)
-    claim_token = secrets.token_urlsafe(24)
     expires_at = in_minutes_iso(CLAIM_TTL_MINUTES)
     try:
         held = store.create_pending(
@@ -203,7 +258,7 @@ def _push_permission_error(forge, repo_id, name):
             404,
         )
     if not response.ok:
-        return (
+        return github_refusal(response) or (
             jsonify(
                 error="could not verify the repository: GitHub answered {}".format(
                     response.status_code

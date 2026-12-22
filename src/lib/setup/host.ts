@@ -14,6 +14,8 @@ export interface SetupInput {
   preparation: string;
   /** Whether the score holds notation, or the piece has an uploaded encoding. */
   hasNotation: boolean;
+  /** Where the viewer's saved work was read from; null for the campaign's score. */
+  workSource?: object | null;
 }
 
 /** The work done for the setup over the network. */

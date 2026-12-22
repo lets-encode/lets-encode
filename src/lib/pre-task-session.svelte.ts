@@ -50,6 +50,9 @@ export interface PreTaskHooks {
   afterClaim?(f: ForgeClient, d: FacsimileTaskData): Promise<Result> | null;
 }
 
+/** How long after a failed draft save it is tried again. */
+const DRAFT_RETRY_MS = 15_000;
+
 export class PreTaskSession {
   readonly campaign: CampaignResolution;
   readonly runner = new CommandRunner();
@@ -59,11 +62,17 @@ export class PreTaskSession {
   data = $state<FacsimileTaskData | null>(null);
   /** The campaign tables behind the side panel, refreshed on their own. */
   tables = $state<CampaignTables | null>(null);
-  /** The last draft save: '' before any, "saving", "saved", or its error. */
-  draftState = $state("");
+  /** The last draft save; after "failed" its input waits to be saved again. */
+  draftState = $state<"idle" | "saving" | "saved" | "failed">("idle");
+  /** Why the last draft save failed. */
+  draftError = $state("");
+  /** Leaves the editor without the draft that could not be saved; null
+      unless a navigation waits for that decision. */
+  leaveUnsaved = $state<(() => void) | null>(null);
 
-  // The editor state last saved (or loaded) as a draft, and the save waiting
-  // for a pause in editing.
+  // The editor state loaded or last handed to a save ("" once that save has
+  // failed), and the input waiting to be saved: for a pause in editing, or
+  // after a failed save to be tried again.
   #draftKey: string | null = null;
   #draftTimer: ReturnType<typeof setTimeout> | null = null;
   #draftInput: DraftInput | null = null;
@@ -71,6 +80,10 @@ export class PreTaskSession {
   // as, and the save in progress; saves run one after another, each on top
   // of the one before.
   #draftBase: string | null = null;
+  // The commit of a save whose outcome is unknown (DraftResult).
+  #draftTried: string | null = null;
+  // The editor is gone: a failed save is not tried again.
+  #closed = false;
   #saving: Promise<void> = Promise.resolve();
 
   // Whether a load has been attempted for the current params; a failed load
@@ -171,8 +184,8 @@ export class PreTaskSession {
       return () => clearInterval(timer);
     });
 
-    // Closing the tab asks first while a draft is waiting or being saved: a
-    // save started as the tab closes may not complete.
+    // Closing the tab asks first while a draft is waiting, failed or being
+    // saved: a save started as the tab closes may not complete.
     $effect(() => {
       const ask = (e: BeforeUnloadEvent) => {
         if (this.#draftInput || this.draftState === "saving")
@@ -183,19 +196,27 @@ export class PreTaskSession {
     });
 
     // Leaving the editor within the app waits for a waiting draft to be
-    // saved; a save that fails keeps the editor open with its error.
+    // saved; a save that fails keeps the editor open with its error and
+    // offers to leave without it.
     beforeNavigate((nav) => {
       if (nav.willUnload || !nav.to) return;
       if (!this.#draftInput && this.draftState !== "saving") return;
       nav.cancel();
       const to = nav.to.url;
       const delta = nav.type === "popstate" ? nav.delta : undefined;
+      const leave = () => {
+        if (delta) history.go(delta);
+        else void goto(to);
+      };
       void this.flushDraft()
         .then(() => this.#saving)
         .then(() => {
-          if (this.draftState !== "saved") return;
-          if (delta) history.go(delta);
-          else void goto(to);
+          if (this.draftState === "saved") leave();
+          else
+            this.leaveUnsaved = () => {
+              this.#cancelDraft();
+              leave();
+            };
         });
     });
 
@@ -207,6 +228,7 @@ export class PreTaskSession {
       document.addEventListener("visibilitychange", flush);
       return () => {
         document.removeEventListener("visibilitychange", flush);
+        this.#closed = true;
         void this.flushDraft();
       };
     });
@@ -251,11 +273,16 @@ export class PreTaskSession {
     // A settled background verdict on this campaign changed the tables;
     // reload the read-only view so it shows the recorded state. An edit
     // session only refreshes the tables — a reload would discard the
-    // volunteer's unsubmitted work.
+    // volunteer's unsubmitted work — except when the task's own submission was
+    // accepted: its claim has ended.
     $effect(() =>
       pendingVerdicts.onSettled((entry) => {
         if (entry.repoId !== this.campaign.repoId || this.runner.busy) return;
-        if (!this.canEdit) {
+        const submitted =
+          entry.state === "accepted" &&
+          entry.key.kind === "encode" &&
+          entry.key.task === this.#taskId();
+        if (!this.canEdit || submitted) {
           this.data = null;
           this.#attempted = false;
         } else {
@@ -300,8 +327,8 @@ export class PreTaskSession {
 
   /**
    * Save the editor's state as a draft once editing pauses. The first state
-   * after a load is the loaded one and is not saved; an unchanged state is
-   * not saved again, and a return to it drops a waiting save.
+   * after a load is the loaded one and is not saved; the state last saved or
+   * being saved is not saved again, and a return to it drops a waiting save.
    */
   draft(input: Omit<DraftInput, "task_id">) {
     const key = JSON.stringify(input);
@@ -313,17 +340,24 @@ export class PreTaskSession {
       this.#cancelDraft();
       return;
     }
+    this.#cancelDraft();
     this.#draftInput = { task_id: this.#taskId(), ...input };
-    if (this.#draftTimer) clearTimeout(this.#draftTimer);
     this.#draftTimer = setTimeout(() => void this.flushDraft(), 5000);
   }
 
   /** Save the waiting draft now, if there is one. */
   async flushDraft() {
     const input = this.#draftInput;
+    if (!input) return;
     const f = forge();
+    if (!f) {
+      this.draftState = "failed";
+      this.draftError = "The draft was not saved: you are not logged in.";
+      return;
+    }
     this.#cancelDraft();
-    if (!input || !f) return;
+    const { task_id: _, ...state } = input;
+    this.#draftKey = JSON.stringify(state);
     const save = this.#saving.then(() => this.#saveDraft(f, input));
     this.#saving = save;
     await save;
@@ -334,16 +368,31 @@ export class PreTaskSession {
     this.draftState = "saving";
     const result = await invoke(
       commands.saveDraft,
-      { ...input, base: this.#draftBase },
+      { ...input, base: this.#draftBase, tried: this.#draftTried },
       { ...this.ctx(f), progress: () => {} },
     );
+    if (result.sha) this.#draftBase = result.sha;
     if (result.error) {
-      this.draftState = result.error;
+      this.#draftTried = result.tried ?? this.#draftTried;
+      this.draftState = "failed";
+      this.draftError = result.error;
+      if (this.#closed) return;
+      // A newer state already waiting or handed to a save takes the place of
+      // this one.
+      if (this.#draftKey !== JSON.stringify(state)) return;
+      this.#draftKey = "";
+      if (this.#draftInput) return;
+      this.#draftInput = input;
+      if (!result.refused)
+        this.#draftTimer = setTimeout(
+          () => void this.flushDraft(),
+          DRAFT_RETRY_MS,
+        );
       return;
     }
-    if (result.sha) this.#draftBase = result.sha;
-    this.#draftKey = JSON.stringify(state);
+    this.#draftTried = null;
     this.draftState = "saved";
+    this.leaveUnsaved = null;
   }
 
   #cancelDraft() {
@@ -377,8 +426,11 @@ export class PreTaskSession {
       this.data = d;
       this.tables = t;
       this.#cancelDraft();
+      this.draftState = "idle";
+      this.leaveUnsaved = null;
       this.#draftKey = null;
       this.#draftBase = d.draftBase;
+      this.#draftTried = null;
       this.#hooks.loaded(d);
     } catch (e) {
       this.loadError =

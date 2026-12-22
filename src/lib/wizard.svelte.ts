@@ -22,7 +22,9 @@ import {
   DRAFT_VERSION,
   discardDraft,
   draftDivisionOverride,
+  draftRepo,
   readDraft,
+  resumeStep,
   writeDraft,
   type DraftEntries,
   type WizardDraft,
@@ -74,6 +76,8 @@ export interface WizardRepo {
   full_name: string;
   html_url: string;
   id: number;
+  /** The campaign is committed into it: the setup's entries are fixed. */
+  committed?: boolean;
 }
 
 /**
@@ -235,7 +239,7 @@ export function previousStep(): void {
 // Counts the setups put into the wizard: emptying it or continuing another
 // setup starts a new one. A step's work that ends after that compares the
 // count it started with, and leaves the new setup alone.
-let setupCount = 0;
+let setupCount = $state(0);
 export const currentSetup = (): number => setupCount;
 
 /** Discard everything collected and return to the first step. */
@@ -312,6 +316,16 @@ export async function discardSetup(
     reachable campaign and can only be finished. */
 export const registeredNote = (name: string) =>
   `The campaign already works at /${name}. Finish the setup to add it to the list of campaigns.`;
+
+/** Why the entries of a setup whose campaign is committed can no longer be
+    changed; undefined before the commit. */
+export function committedNote(): string | undefined {
+  const { repo, claim } = wizard;
+  if (!repo?.committed) return undefined;
+  return claim?.registered
+    ? registeredNote(claim.name)
+    : `The campaign is committed to ${repo.full_name}, so its entries can no longer be changed. Finish the setup to register its name and add it to the list of campaigns.`;
+}
 
 // A setup put into the wizard starts with no draft status of its own.
 function resetDraftStatus(): void {
@@ -457,7 +471,7 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   wizard.divisionOverride = draftDivisionOverride(entries);
   wizard.iiifManifestUrl = entries.iiifManifestUrl;
   wizard.copyrightAccepted = entries.copyrightAccepted;
-  wizard.repo = draft.repo;
+  wizard.repo = draftRepo(draft);
   // Fields added to SourceMetadata since a draft was stored default to empty.
   wizard.source = { ...emptySourceMetadata(), ...entries.source };
   wizard.pieces = entries.pieces.map((piece) => ({
@@ -481,12 +495,12 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   resetDraftStatus();
   // Page images the draft records but that could not be read back: every step
   // after the upload works on them, so there is nothing to continue from until
-  // they are uploaded again.
-  const withoutImages = entries.imagePaths.length > 0 && images.length === 0;
-  // Choosing pages needs the files they come from, so a setup left on that step
-  // is continued from the upload step, where they are picked again.
-  const step =
-    entries.step === "pages" || withoutImages ? "upload" : entries.step;
+  // they are uploaded again. A committed campaign holds them already.
+  const withoutImages =
+    !wizard.repo?.committed &&
+    entries.imagePaths.length > 0 &&
+    images.length === 0;
+  const step = resumeStep(draft, withoutImages);
   goToStep(stepIndex(step) < 0 ? "name" : step);
   // Opening a step clears the notice, so it is set once the step is open.
   draftStatus.resumeNotice = withoutImages

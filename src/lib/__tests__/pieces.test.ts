@@ -297,6 +297,7 @@ test("campaignPieces leaves out a piece that covers no regions on purpose", () =
     campaignPieces([none, marked, both]).map((p) => p.id),
     ["piece-02", "piece-03"],
   );
+  assert.deepEqual(campaignPieces([none]), []);
 });
 
 test("suggestEncoding pairs by title, else by order of the file names", () => {

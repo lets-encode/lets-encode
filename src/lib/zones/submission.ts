@@ -14,6 +14,7 @@ import { serializeOmrRecord } from "../omr-record.ts";
 import type { PieceRecognition } from "../omr-piece-recognition.ts";
 import {
   layerItems,
+  outsideRegions,
   STEP_LAYERS,
   toPageModels,
   type EditPage,
@@ -66,17 +67,26 @@ export function submitBlock(s: SubmitState): string | null {
     s.pages.flatMap((pg, p) =>
       s.seen[layer].includes(p) || !layerItems(pg, layer).length ? [] : [p],
     );
+  // The score holds the piece's own boxes only.
+  const outside = (layer: Layer, where = "") => {
+    const pages = outsideRegions(s.pages, layer);
+    return pages.length
+      ? `Remove the boxes outside this piece on ${pagesWord(pages)}${where} before submitting. "Show the whole page" shows them.`
+      : null;
+  };
   if (!s.omr) {
     const pending = unseen("measures");
     return pending.length
       ? `Show ${pagesWord(pending)} before submitting.`
-      : null;
+      : outside("measures");
   }
   for (const [i, layer] of STEP_LAYERS.entries()) {
     const pending = unseen(layer);
     if (pending.length) {
       return `Show ${pagesWord(pending)} in step ${i + 1} before submitting.`;
     }
+    const block = outside(layer, ` in step ${i + 1}`);
+    if (block) return block;
   }
   const noMeasures = s.pages.flatMap((pg, p) =>
     pg.staves.length && !pg.zones.length ? [p] : [],

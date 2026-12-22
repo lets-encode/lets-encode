@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -30,6 +31,7 @@ def github_repo_response(status=200, push=True, name=""):
     return SimpleNamespace(
         ok=200 <= status < 300,
         status_code=status,
+        headers={},
         json=lambda: {"name": name, "permissions": {"push": push}},
     )
 
@@ -84,9 +86,9 @@ class RegistryTest(unittest.TestCase):
             },
         )
 
-    def claim(self, name):
+    def claim(self, name, **body):
         """The SPA holds a name before the repo it will belong to exists."""
-        return self.client.post("/registry/claim", json={"name": name})
+        return self.client.post("/registry/claim", json={"name": name, **body})
 
     def lookup(self, name):
         return self.client.get("/registry/api/slug/" + name)
@@ -202,6 +204,68 @@ class RegistryTest(unittest.TestCase):
         )
         self.assertEqual(self.claim("second-thoughts").status_code, 201)
 
+    def test_a_claim_repeated_with_its_token_is_extended(self):
+        token = "a" * 48
+        first = self.claim("lost-answer", claim_token=token)
+        self.assertEqual(first.get_json()["claim_token"], token)
+        with patch.object(registry, "CLAIM_TTL_MINUTES", 48 * 60):
+            again = self.claim("lost-answer", claim_token=token)
+        self.assertEqual(again.status_code, 201)
+        expires_at = again.get_json()["expires_at"]
+        self.assertGreater(expires_at, first.get_json()["expires_at"])
+        self.assertEqual(
+            registry.store.get("lost-answer")["expires_at"], expires_at
+        )
+
+        # Under another token or for another login the name is taken.
+        self.assertEqual(self.claim("lost-answer").status_code, 409)
+        self.authenticate("mallory")
+        self.assertEqual(
+            self.claim("lost-answer", claim_token=token).status_code, 409
+        )
+        # So is a campaign's name under the token it was registered with.
+        self.authenticate("alice")
+        self.register("lost-answer", repo_id=4, claim_token=token)
+        self.assertEqual(
+            self.claim("lost-answer", claim_token=token).status_code, 409
+        )
+
+    def test_repeating_a_claim_does_not_count_against_the_limit(self):
+        token = "a" * 48
+        self.claim("repeated", claim_token=token)
+        for i in range(registry.MAX_PENDING_CLAIMS - 1):
+            self.claim(f"held-{i:02d}")
+        self.assertEqual(self.claim("one-too-many").status_code, 429)
+        self.assertEqual(
+            self.claim("repeated", claim_token=token).status_code, 201
+        )
+        # Nor once it has run out and another claim has taken its place.
+        self.expire_claim("repeated")
+        self.assertEqual(self.claim("held-more").status_code, 201)
+        self.assertEqual(
+            self.claim("repeated", claim_token=token).status_code, 201
+        )
+
+    def test_simultaneous_claims_under_one_token_all_hold_the_name(self):
+        expires_at = registry.in_minutes_iso(60)
+        with ThreadPoolExecutor(8) as pool:
+            held = list(
+                pool.map(
+                    lambda _: registry.store.create_pending(
+                        "twice-sent", "a" * 48, expires_at, "alice", 1
+                    ),
+                    range(8),
+                )
+            )
+        self.assertEqual(held, [True] * 8)
+
+    def test_claim_refuses_a_malformed_token(self):
+        for token in ("", "short", "a" * 65, "a" * 40 + "\n", 7, ["a" * 40]):
+            with self.subTest(token=token):
+                r = self.claim("fine-name", claim_token=token)
+                self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.lookup("fine-name").get_json()["status"], "free")
+
     def test_expired_claim_occupies_nothing(self):
         self.claim("abandoned")
         self.expire_claim("abandoned")
@@ -305,6 +369,28 @@ class RegistryTest(unittest.TestCase):
                 )
                 if forge != "github":
                     self.github_get.assert_not_called()
+
+    def test_register_passes_on_an_ended_session_and_a_rate_limit(self):
+        for status, headers, expected in (
+            (401, {}, 401),
+            (403, {"Retry-After": "60"}, 403),
+            (429, {"X-RateLimit-Remaining": "0"}, 429),
+            (403, {}, 502),
+            (500, {}, 502),
+        ):
+            with self.subTest(status=status, headers=headers):
+                github = github_repo_response(status=status)
+                github.headers = headers
+                github.json = lambda: {"message": "GitHub says no"}
+                r = self.register("not-yet", github=github)
+                self.assertEqual(r.status_code, expected)
+                if expected == 502:
+                    self.assertIn(str(status), r.get_json()["error"])
+                    continue
+                self.assertEqual(r.get_json(), {"message": "GitHub says no"})
+                self.assertEqual(r.headers["X-Lets-Encode-Upstream"], "github")
+                for name, value in headers.items():
+                    self.assertEqual(r.headers[name], value)
 
     # ----------------------------------------------------- validation at HTTP
 

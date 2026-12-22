@@ -31,7 +31,9 @@ import {
 } from "./mei-provenance.ts";
 import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
 import {
+  isDivided,
   isPreTask,
+  knownLocator,
   pageOfLocator,
   repeatsSegmentOfLocator,
   scoreDefSegmentOfLocator,
@@ -153,8 +155,9 @@ export const joinsParts = (locator: string): boolean =>
  * are recorded in the header, in order, and the score is tidied (tidyMei).
  * Throws when the campaign has no score at the task's fragment, when the
  * part cannot be joined (a BaseScoreError when the campaign's score is at
- * fault), and for a measure or layout correction of a piece that has tasks
- * of its segments.
+ * fault), for a measure or layout correction of a piece that has tasks of
+ * its segments, for a locator that addresses nothing, and for a task of the
+ * whole file beside tasks of its pages or segments.
  */
 export function assembleSubmission({
   task,
@@ -191,6 +194,20 @@ export function assembleSubmission({
   } else if (segmentOfLocator(task.locator) !== null) {
     mei = spliceTaskPart(baseMei, forkMei, task.locator)!;
   } else {
+    // The fork's file replaces the campaign's score.
+    if (!knownLocator(task.locator))
+      throw new Error(
+        `The locator "${task.locator}" of ${task.task_id} addresses no part of the score.`,
+      );
+    if (
+      task.locator === "" &&
+      isDivided(
+        tasks.filter((t) => t.fragment === task.fragment).map((t) => t.locator),
+      )
+    )
+      throw new Error(
+        `${task.task_id} covers the whole of ${task.fragment}, which has tasks of its pages or segments, and would replace their work.`,
+      );
     // The measures of a piece divided into segments stay as its segment
     // tasks were planned for.
     if (
@@ -522,7 +539,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 1;
+export const AUTOMATION_CONTRACT = 2;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

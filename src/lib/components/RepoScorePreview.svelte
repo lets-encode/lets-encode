@@ -16,6 +16,7 @@
     repo,
     fragment,
     mei = null,
+    revision = "",
     startPage = 0,
     ...rest
   }: Omit<ComponentProps<typeof ScorePreview>, "score" | "loadError"> & {
@@ -28,6 +29,8 @@
      * facsimile images are still resolved relative to `fragment`.
      */
     mei?: string | null;
+    /** The version of the score shown: another one reads the file again. */
+    revision?: string;
   } = $props();
 
   let score = $state.raw<UnitScore | null>(null);
@@ -40,8 +43,8 @@
   async function load(path: string, text: string | null, page: number) {
     const f = readForge();
     const n = ++loads;
-    // New text for the score already shown replaces it once it is ready.
-    if (text === null || score?.name !== path) {
+    // Another version of the score already shown replaces it once it is ready.
+    if (score?.name !== path) {
       score = null;
       loadError = null;
       from = page;
@@ -71,6 +74,7 @@
   $effect(() => {
     const path = fragment;
     const text = mei;
+    void revision;
     untrack(() => load(path, text, startPage));
   });
 

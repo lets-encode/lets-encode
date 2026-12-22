@@ -4,9 +4,11 @@ import {
   DRAFT_VERSION,
   discardDraft,
   draftDivisionOverride,
+  draftRepo,
   parseDraft,
   readDraft,
   resumableDrafts,
+  resumeStep,
   writeDraft,
   type DraftEntries,
   type WizardDraft,
@@ -177,4 +179,46 @@ test("a draft carries the division override 'page' or none", () => {
     assert.ok(read?.entries);
     assert.equal(draftDivisionOverride(read.entries), null);
   }
+});
+
+const repo = {
+  owner: "ada",
+  name: "symphony-9",
+  full_name: "ada/symphony-9",
+  html_url: "https://github.com/ada/symphony-9",
+  id: 9,
+};
+
+test("a draft keeps whether its campaign is committed, and reads a registered name as committed", () => {
+  writeDraft(draft({ repo: { ...repo, committed: true } }));
+  const read = readDraft("ada", "symphony-9");
+  assert.ok(read);
+  assert.equal(draftRepo(read)?.committed, true);
+  // Drafts stored without the field.
+  assert.equal(draftRepo(draft()), null);
+  assert.deepEqual(draftRepo(draft({ repo })), repo);
+  const claim = { name: "symphony-9", token: "t" };
+  assert.deepEqual(draftRepo(draft({ repo, claim })), repo);
+  assert.equal(
+    draftRepo(draft({ repo, claim: { ...claim, registered: true } }))
+      ?.committed,
+    true,
+  );
+});
+
+test("a committed setup is continued on the last step, with or without its images", () => {
+  const committed = draft({
+    repo: { ...repo, committed: true },
+    entries: entries({ step: "pieces" }),
+  });
+  assert.equal(resumeStep(committed, false), "preparation");
+  assert.equal(resumeStep(committed, true), "preparation");
+});
+
+test("an uncommitted setup is continued where it was left, or on the upload step without its pages", () => {
+  const left = (step: DraftEntries["step"]) =>
+    draft({ repo, entries: entries({ step }) });
+  assert.equal(resumeStep(left("pieces"), false), "pieces");
+  assert.equal(resumeStep(left("pages"), false), "upload");
+  assert.equal(resumeStep(left("pieces"), true), "upload");
 });

@@ -61,7 +61,9 @@ setup must never be published as one. A claim is a short lease: one that
 nobody promotes occupies nothing once it has run out (reads report the name
 free and the next write drops the row), so there is no sweeper. A claim's
 token works only in the session of the login that made it, and one login
-holds at most `MAX_PENDING_CLAIMS` (10) claims at a time. A repository is the
+holds at most `MAX_PENDING_CLAIMS` (10) claims at a time. The app generates the
+token and sends it with the claim; the same login repeating the claim with the
+same token extends it. A repository is the
 campaign of one active name, the one it is named after.
 
 The admin surface is three routes: `GET /registry/admin/slugs` (list
@@ -84,9 +86,13 @@ between gunicorn workers on the same host; set `SESSION_DIR` to override. The
 session ID is rotated after OAuth login and server-side sessions expire 12
 hours after their last request. The GitHub token is stored encrypted with a
 key derived from `FLASK_SECRET`, so a changed `FLASK_SECRET` logs everyone
-out. There is no limit on the number of session files: expired ones are
-removed on a write, at most every ten minutes per worker, and their tokens
-are revoked at GitHub. `/login` writes a session file and is limited to 30 requests a minute
+out. There is no limit on the number of session files: a write starts the
+removal of expired ones in the background, at most every ten minutes per
+worker. The token of an expired file is revoked at GitHub first; when that
+fails the file stays for the next removal, for up to 7 days. An ended session
+leaves a file without its data for 10 minutes, so that a request still running
+cannot restore it. The broker does not start when it cannot write to the
+directory. `/login` writes a session file and is limited to 30 requests a minute
 per client address.
 
 ## Relay use

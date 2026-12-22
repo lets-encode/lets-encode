@@ -108,6 +108,7 @@ function claimForge(
       owner: "volunteer",
       repo: "campaign",
     }),
+    deleteBranch: async () => {},
     openChangePr: async () => ({
       number,
       html_url: `https://example.test/pr/${number}`,
@@ -1537,6 +1538,14 @@ test("savePlan refuses a plan edited from a task table that has changed since", 
 
   assert.match(result.error ?? "", /changed while you were editing/);
   assert.ok(!commits.includes("Edit the task plan"));
+
+  const whole = await invoke(
+    commands.savePlan,
+    { tasks: [...current, row("T0004", "")], base: current },
+    context(forge),
+  );
+  assert.match(whole.error ?? "", /^T0004: It would replace the work/);
+  assert.ok(!commits.includes("Edit the task plan"));
 });
 
 test("saveDraft refuses to overwrite a draft saved from another tab", async () => {
@@ -1569,4 +1578,152 @@ test("saveDraft refuses to overwrite a draft saved from another tab", async () =
 
   assert.match(result.error ?? "", /changed in another tab/);
   assert.equal(wrote, false);
+});
+
+// A first draft save on a task whose kept work holds a score and a side
+// file. `commit` stands for the forge's commitFiles.
+async function firstDraft(
+  commit: ForgeClient["commitFiles"],
+  {
+    head = null,
+    tried = null,
+  }: { head?: string | null; tried?: string | null } = {},
+) {
+  const files: Record<string, string> = {
+    ...editorFiles(
+      lockHeader +
+        "P0001,,9001,2026-09-01T00:00:00Z,encoding,2999-01-01T00:00:00Z\n",
+    ),
+    "tracking/task.csv":
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nP0001,,sources/piece-01/score.mei,measure-zones,,,\n",
+    "tracking/history.csv":
+      `${HISTORY_COLUMNS.join(",")}\n` +
+      "2026-08-01T00:00:00Z,P0001,,4242,reap,released_with_work,,,,,\n",
+    "sources/piece-01/score.mei": buildFacsimileMei(
+      {
+        ...initialFacsimileModel([
+          { image: "../img/01.jpg", width: 400, height: 200, measures: [] },
+        ]),
+        headXml: buildPieceHead(
+          { title: "Lied", composer: "" },
+          emptySourceMetadata(),
+          { date: "2026-08-01" },
+        ),
+      },
+      {},
+    ),
+  };
+  const forge = fakeForge({
+    getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getRepoHead: async () => ({
+      sha: "head1",
+      treeSha: "tree1",
+      branch: "main",
+      canPush: true,
+    }),
+    getBranchHead: async () => head,
+    commitFiles: commit,
+  });
+  return invoke(
+    commands.saveDraft,
+    { task_id: "P0001", pages: [], base: null, tried },
+    context(forge),
+  );
+}
+
+test("the first draft save creates the branch together with its commit", async () => {
+  let opts: Parameters<ForgeClient["commitFiles"]>[4];
+  let paths: string[] = [];
+  const result = await firstDraft(async (_o, _r, files, _message, given) => {
+    opts = given;
+    paths = files.map((file) => file.path);
+    return "draft1";
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.sha, "draft1");
+  assert.equal(opts?.newBranch, "encode-P0001");
+  assert.equal(opts?.baseSha, "head1");
+  // The draft's own score takes the place of the kept one.
+  assert.deepEqual(paths, ["sources/piece-01/score.mei"]);
+});
+
+test("a draft save after one whose answer was lost continues from that commit", async () => {
+  const lost = await firstDraft(async (_o, _r, _files, _message, opts) => {
+    opts?.onCommit?.("draft1");
+    throw new Error("Failed to fetch");
+  });
+  assert.match(lost.error ?? "", /Failed to fetch/);
+  assert.equal(lost.refused, undefined);
+  assert.equal(lost.tried, "draft1");
+
+  let base: string | undefined;
+  const commit: ForgeClient["commitFiles"] = async (_o, _r, _f, _m, opts) => {
+    base = opts?.baseSha;
+    return "draft2";
+  };
+  const next = await firstDraft(commit, { head: "draft1", tried: lost.tried });
+  assert.equal(next.sha, "draft2");
+  assert.equal(base, "draft1");
+
+  const foreign = await firstDraft(commit, {
+    head: "other",
+    tried: lost.tried,
+  });
+  assert.match(foreign.error ?? "", /changed in another tab/);
+  assert.equal(foreign.refused, true);
+});
+
+test("an accepted claim whose old task branch stays reports it", async () => {
+  let tries = 0;
+  const forge = withDecision(
+    claimForge(21, {
+      getPullRequestState: async () => "closed",
+      getLastIssueComment: async () => bot("✅ Claim accepted."),
+      deleteBranch: async (_owner, _repo, branch) => {
+        if (branch !== "encode-P0001") return;
+        tries++;
+        throw new Error("Failed to delete branch (500 DELETE)");
+      },
+    }),
+    21,
+  );
+  const result = await withImmediateTimeouts(() =>
+    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+  );
+  assert.match(result.error ?? "", /^You hold P0001, but your unsubmitted/);
+  assert.equal(tries, 3);
+});
+
+test("a poll failure leaves a claim made for the editor as still being processed", async () => {
+  const files = editorFiles(lockHeader);
+  const forge = fakeForge({
+    getRepoSubscription: async () => ({ subscribed: false, ignored: true }),
+    getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getRepoHead: async () => ({
+      sha: "head1",
+      treeSha: "tree1",
+      branch: "main",
+      canPush: false,
+    }),
+    openChangePr: async () => ({
+      number: 22,
+      html_url: "https://example.test/pr/22",
+      headSha: "",
+      head: { owner: "volunteer", repo: "campaign", branch: "claim-x" },
+    }),
+    getPullRequestState: async () => {
+      throw new Error("network down");
+    },
+    deleteBranch: async () => {},
+  });
+  const result = await withImmediateTimeouts(() =>
+    invoke(
+      commands.openEditor,
+      { task_id: "T0001", campaign: "my-campaign", base: "https://le.test" },
+      context(forge),
+    ),
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.outcome, "pending");
+  assert.equal(result.prUrl, "https://example.test/pr/22");
 });

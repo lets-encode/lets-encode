@@ -64,11 +64,12 @@ function clear(): void {
   auth.status = "anonymous";
 }
 
-// What a failed login's ?auth_error code means (broker/app.py authorize).
+// What a failed login's ?auth_error code means (broker/auth.py; busy: broker/app.py).
 const AUTH_ERRORS: Record<string, string> = {
   denied: "the login was cancelled on GitHub.",
   state: "the login could not be matched to this browser. Try again.",
   user: "GitHub did not say which account logged in. Try again.",
+  storage: "the server could not store the login. Try again later.",
   busy: "too many logins were started from your network just now. Try again in a minute.",
 };
 

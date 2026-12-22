@@ -431,6 +431,24 @@ export const taskSegmentOf = (locator: string): string | null =>
 /** A segment's name from its xml:id (mei-segments.ts). */
 export { segmentName };
 
+/** Whether a locator addresses something: the whole file (empty), a page, a
+    segment or a pre-task. */
+export const knownLocator = (locator: string): boolean =>
+  locator === "" ||
+  pageOfLocator(locator) !== null ||
+  segmentOfLocator(locator) !== null ||
+  isPreTask(locator);
+
+/** Whether a piece whose tasks have these locators is encoded in parts: by
+    page, or by segment, also before its segment tasks are planned. */
+export const isDivided = (locators: string[]): boolean =>
+  locators.some(
+    (locator) =>
+      pageOfLocator(locator) !== null ||
+      taskSegmentOf(locator) !== null ||
+      locator === "segmentation",
+  );
+
 /** What the task asks for, from its locator. An encoding task is called
     "Encode" whether it starts from scratch or from a recognised draft. */
 export function taskDescription(locator: string): string {

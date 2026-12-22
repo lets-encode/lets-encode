@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -30,6 +31,7 @@ os.environ.setdefault(
 )
 
 from broker import app as broker  # noqa: E402
+from broker.registry import github_refusal  # noqa: E402
 from flask.testing import FlaskClient  # noqa: E402
 
 
@@ -100,7 +102,7 @@ class BrokerTest(unittest.TestCase):
             "/\\evil.test/",
             "javascript:alert(1)",
         ):
-            self.assertEqual(broker.safe_return_path(unsafe), "/")
+            self.assertEqual(broker.safe_return_path(unsafe), "/campaigns")
 
         # A failed login comes back as a code, never as the error's text.
         declined = RuntimeError("the user declined <b>")
@@ -121,6 +123,18 @@ class BrokerTest(unittest.TestCase):
                 parse_qs(location.query),
                 {"view": ["table"], "auth_error": [code]},
             )
+
+    def test_a_login_the_session_no_longer_knows_ends_in_the_app(self):
+        # The session file is gone, as after PRELOGIN_S.
+        response = self.client.get("/authorize?state=gone&code=x")
+        location = urlsplit(response.headers["Location"])
+        self.assertEqual(
+            (location.path, parse_qs(location.query)),
+            ("/campaigns", {"auth_error": ["state"]}),
+        )
+        self.assertGreaterEqual(
+            broker.SessionFiles.PRELOGIN_S, broker.github.framework.expires_in
+        )
 
     def test_login_uses_state_pkce_and_the_required_scopes(self):
         response = self.client.get("/login?return_to=/campaign")
@@ -194,8 +208,7 @@ class BrokerTest(unittest.TestCase):
             # More live files than a FileSystemCache threshold of 1000 keeps.
             for n in range(1001):
                 files.set(f"live-{n}", {"userLogin": "b"}, timeout=3600)
-            files._next_sweep = 0
-            files.set("next", {"userLogin": "c"}, timeout=3600)
+            self.sweep(files)
 
             self.assertFalse(os.path.exists(files._get_filename("expired")))
             for n in range(1001):
@@ -216,25 +229,229 @@ class BrokerTest(unittest.TestCase):
             other = broker.SessionFiles(directory, "other-secret")
             self.assertEqual(other.get("in"), {})
 
+    def sweep(self, files):
+        """Remove expired files as the next due write does, to the end."""
+        if files._sweep:
+            files._sweep.join()
+        files._next_sweep = 0
+        files.set("next", {"userLogin": "c"}, timeout=3600)
+        files._sweep.join()
+
+    def session_files(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return broker.SessionFiles(directory.name, "test-secret")
+
     def test_expired_sessions_have_their_tokens_revoked(self):
-        def run_now(target, args, daemon):
-            return SimpleNamespace(start=lambda: target(*args))
-
-        with tempfile.TemporaryDirectory() as directory:
-            files = broker.SessionFiles(directory, "test-secret")
-            with patch("cachelib.file.time", return_value=time.time() - 86400):
-                files.set("expired", {"githubToken": "old"}, timeout=3600)
-                files.set("no-token", {"userLogin": "a"}, timeout=3600)
-            files.set("live", {"githubToken": "current"}, timeout=3600)
-            files._next_sweep = 0
-            with patch.object(
-                broker.threading, "Thread", run_now
-            ), patch.object(broker, "revoke_github_token") as revoke:
-                files.set("next", {"userLogin": "c"}, timeout=3600)
-
+        files = self.session_files()
+        with patch("cachelib.file.time", return_value=time.time() - 86400):
+            files.set("expired", {"githubToken": "old"}, timeout=3600)
+            files.set("no-token", {"userLogin": "a"}, timeout=3600)
+        files.set("live", {"githubToken": "current"}, timeout=3600)
+        # A file whose token GitHub did not revoke is tried again.
+        with patch.object(
+            broker, "revoke_github_token", return_value=False
+        ) as revoke:
+            self.sweep(files)
             revoke.assert_called_once_with("old")
+            self.assertTrue(os.path.exists(files._get_filename("expired")))
+            self.assertFalse(os.path.exists(files._get_filename("no-token")))
+            revoke.return_value = True
+            self.sweep(files)
+            self.assertEqual(revoke.call_count, 2)
             self.assertFalse(os.path.exists(files._get_filename("expired")))
-            self.assertTrue(os.path.exists(files._get_filename("live")))
+            self.sweep(files)
+            self.assertEqual(revoke.call_count, 2)
+        self.assertTrue(os.path.exists(files._get_filename("live")))
+
+    def test_a_token_that_cannot_be_revoked_is_given_up_after_a_while(self):
+        files = self.session_files()
+        long_ago = time.time() - files.REVOKE_RETRY_S - 7200
+        with patch("cachelib.file.time", return_value=long_ago):
+            files.set("expired", {"githubToken": "old"}, timeout=3600)
+        with patch.object(
+            broker, "revoke_github_token", return_value=False
+        ) as revoke:
+            self.sweep(files)
+        revoke.assert_called_once_with("old")
+        self.assertFalse(os.path.exists(files._get_filename("expired")))
+
+    def test_a_sweep_neither_blocks_a_write_nor_overlaps_another(self):
+        files = self.session_files()
+        with patch("cachelib.file.time", return_value=time.time() - 86400):
+            files.set("expired", {"githubToken": "old"}, timeout=3600)
+        files._sweep.join()
+        started, go_on = threading.Event(), threading.Event()
+
+        def slow_revoke(_token):
+            started.set()
+            return go_on.wait(10)
+
+        with patch.object(
+            broker, "revoke_github_token", side_effect=slow_revoke
+        ) as revoke:
+            files._next_sweep = 0
+            files.set("one", {"userLogin": "a"})
+            self.assertTrue(started.wait(10))
+            running = files._sweep
+            files._next_sweep = 0
+            self.assertTrue(files.set("two", {"userLogin": "a"}))
+            self.assertIs(files._sweep, running)
+            go_on.set()
+            running.join()
+        revoke.assert_called_once_with("old")
+
+    def test_a_session_written_during_the_sweep_is_kept(self):
+        files = self.session_files()
+        with patch("cachelib.file.time", return_value=time.time() - 86400):
+            files.set("busy", {"githubToken": "old"}, timeout=3600)
+
+        def written_meanwhile(_token):
+            files.set("busy", {"githubToken": "new"}, timeout=3600)
+            return True
+
+        with patch.object(
+            broker, "revoke_github_token", side_effect=written_meanwhile
+        ):
+            self.sweep(files)
+        self.assertEqual(files.get("busy"), {"githubToken": "new"})
+
+    def test_an_ended_session_is_not_written_back(self):
+        files = self.session_files()
+        files.set("s", {"githubToken": "t"}, timeout=3600)
+        self.assertTrue(files.delete("s"))
+        self.assertFalse(files.set("s", {"githubToken": "t"}, timeout=3600))
+        self.assertIsNone(files.get("s"))
+        # The mark is removed like any expired file, and revokes nothing.
+        with patch.object(files, "ENDED_S", 1), patch(
+            "cachelib.file.time", return_value=time.time() - 3600
+        ):
+            files.delete("s")
+        with patch.object(broker, "revoke_github_token") as revoke:
+            self.sweep(files)
+        revoke.assert_not_called()
+        self.assertFalse(os.path.exists(files._get_filename("s")))
+        # A key without a session leaves no file.
+        self.assertTrue(files.delete("never"))
+        self.assertFalse(os.path.exists(files._get_filename("never")))
+
+    def test_an_ended_session_stays_ended_under_concurrent_writes(self):
+        files = self.session_files()
+        for n in range(50):
+            key = f"s{n}"
+            files.set(key, {"githubToken": "t"}, timeout=3600)
+            barrier = threading.Barrier(8)
+
+            def write():
+                barrier.wait()
+                for _ in range(3):
+                    files.set(key, {"githubToken": "t"}, timeout=3600)
+
+            def end():
+                barrier.wait()
+                files.delete(key)
+
+            threads = [threading.Thread(target=write) for _ in range(7)]
+            threads.append(threading.Thread(target=end))
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertIsNone(files.get(key))
+
+    def test_a_request_running_at_logout_does_not_restore_the_session(self):
+        self.without_rate_limits()
+        self.authenticate()
+        before = self.client.get_cookie("lets_encode_session").value
+        late = broker.app.test_client()
+        late.set_cookie("lets_encode_session", before)
+
+        def log_out_meanwhile(_full_name):
+            with patch.object(broker, "revoke_github_token"):
+                self.client.post("/logout")
+            return {
+                "template_repository": {"full_name": broker.CAMPAIGN_TEMPLATE}
+            }
+
+        with patch.object(
+            broker, "fetch_repository", side_effect=log_out_meanwhile
+        ), patch.object(
+            broker.requests,
+            "request",
+            return_value=SimpleNamespace(
+                content=b"{}", status_code=201, raw=SimpleNamespace(headers={})
+            ),
+        ):
+            response = late.post(
+                "/proxy/api.github.com/repos/o/r/git/blobs", json={}
+            )
+        self.assertEqual(response.status_code, 201)
+        # The answer sets no cookie: the browser may hold a new session's.
+        self.assertNotIn("Set-Cookie", response.headers)
+        self.assertEqual(
+            late.get("/proxy/api.github.com/user").status_code, 401
+        )
+
+        # A login right after, in the browser that logged out and in one that
+        # still sends the ended session's cookie.
+        for client in (self.client, late):
+            client.get("/login?return_to=/a")
+            sid = client.get_cookie("lets_encode_session").value
+            self.assertNotEqual(sid, before)
+            self.log_in(client)
+            with client.session_transaction() as current:
+                self.assertEqual(current["githubToken"], "fresh-token")
+
+    def log_in(self, client, login="alice"):
+        user = SimpleNamespace(ok=True, json=lambda: {"login": login})
+        with patch.object(
+            broker.github,
+            "authorize_access_token",
+            return_value={"access_token": "fresh-token"},
+        ), patch.object(broker.github, "get", return_value=user):
+            return client.get("/authorize")
+
+    def test_a_login_the_server_cannot_store_is_an_error(self):
+        self.without_rate_limits()
+
+        def failing(*_args, **_options):
+            raise OSError("disk full")
+
+        def error_of(response):
+            return parse_qs(urlsplit(response.headers["Location"]).query)
+
+        with patch("cachelib.file.tempfile.mkstemp", failing):
+            response = self.client.get("/login?return_to=/a")
+        self.assertEqual(urlsplit(response.headers["Location"]).path, "/a")
+        self.assertEqual(error_of(response), {"auth_error": ["storage"]})
+
+        # Also when the browser has a session already.
+        self.authenticate()
+        with patch("cachelib.file.tempfile.mkstemp", failing):
+            response = self.client.get("/login?return_to=/a")
+            self.assertEqual(error_of(response), {"auth_error": ["storage"]})
+            with patch.object(broker, "revoke_github_token") as revoke:
+                response = self.log_in(self.client)
+        self.assertEqual(error_of(response), {"auth_error": ["storage"]})
+        self.assertEqual(
+            [call.args for call in revoke.call_args_list],
+            [("server-side-token",), ("fresh-token",)],
+        )
+        self.assertIsNone(self.client.get_cookie("lets_encode_session"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes to any directory")
+    def test_the_broker_does_not_start_without_writable_session_storage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o500)
+            started = subprocess.run(
+                [sys.executable, "-c", "import broker.app"],
+                env={**os.environ, "SESSION_DIR": directory},
+                cwd=os.path.dirname(os.path.dirname(__file__)),
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(started.returncode, 1)
+        self.assertIn("Cannot write to session directory", started.stderr)
 
     def test_proxy_requires_authentication_and_rejects_other_hosts(self):
         self.assertEqual(
@@ -673,6 +890,7 @@ class BrokerTest(unittest.TestCase):
         request_upstream.assert_not_called()
 
     def test_proxy_passes_on_github_failures_of_the_campaign_lookup(self):
+        self.without_rate_limits()
         self.authenticate()
         for status, headers, expected in (
             (401, {}, 401),
@@ -681,6 +899,10 @@ class BrokerTest(unittest.TestCase):
                 {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99"},
                 403,
             ),
+            # A secondary rate limit leaves the hourly quota.
+            (403, {"X-RateLimit-Remaining": "9", "Retry-After": "60"}, 403),
+            (429, {}, 429),
+            (403, {"X-RateLimit-Remaining": "9"}, 502),
             (500, {}, 502),
         ):
             failed = SimpleNamespace(
@@ -700,8 +922,9 @@ class BrokerTest(unittest.TestCase):
                 (response.get_json() or {}).get("error"),
                 "Writes go to campaign repositories only",
             )
-            if status == 403:
-                self.assertEqual(response.headers["X-RateLimit-Reset"], "99")
+            if expected != 502:
+                for name, value in headers.items():
+                    self.assertEqual(response.headers[name], value)
             if expected != 502:
                 self.assertEqual(
                     response.headers.get("X-Lets-Encode-Upstream"),
@@ -709,6 +932,23 @@ class BrokerTest(unittest.TestCase):
                     status,
                 )
             request_upstream.assert_not_called()
+
+    def test_a_rate_limit_is_recognised_by_its_message(self):
+        for message, passed_on in (
+            ("You have exceeded a secondary rate limit.", True),
+            ("API rate limit exceeded for user ID 1.", True),
+            ("You have triggered an abuse detection mechanism.", True),
+            ("Resource not accessible by integration", False),
+        ):
+            with broker.app.test_request_context():
+                response = github_refusal(
+                    SimpleNamespace(
+                        status_code=403,
+                        headers={},
+                        json=lambda: {"message": message},
+                    )
+                )
+                self.assertEqual(response is not None, passed_on, message)
 
     def test_proxy_refuses_dot_segments(self):
         self.authenticate()
@@ -1597,15 +1837,23 @@ class BrokerTest(unittest.TestCase):
                 response = self.client.get(f"/authorize?state={second}")
         self.assertEqual(urlsplit(response.headers["Location"]).path, "/b")
 
+    def test_a_login_revokes_the_token_it_replaces(self):
+        self.without_rate_limits()
+        self.authenticate()
+        with patch.object(broker, "revoke_github_token") as revoke:
+            self.log_in(self.client)
+            revoke.assert_called_once_with("server-side-token")
+            # GitHub issued the token the session holds already.
+            self.log_in(self.client)
+            revoke.assert_called_once()
+            self.log_in(self.client, login="")
+            revoke.assert_called_once()
+
     def test_a_login_github_does_not_name_is_refused(self):
         self.client.get("/login?return_to=/a")
-        token = {"access_token": "fresh-token"}
-        user = SimpleNamespace(ok=True, json=lambda: {"login": ""})
-        with patch.object(
-            broker.github, "authorize_access_token", return_value=token
-        ):
-            with patch.object(broker.github, "get", return_value=user):
-                response = self.client.get("/authorize")
+        with patch.object(broker, "revoke_github_token") as revoke:
+            response = self.log_in(self.client, login="")
+        revoke.assert_called_once_with("fresh-token")
         location = urlsplit(response.headers["Location"])
         self.assertEqual(parse_qs(location.query), {"auth_error": ["user"]})
         with self.client.session_transaction() as current:
@@ -1621,8 +1869,9 @@ class BrokerTest(unittest.TestCase):
                 broker.github,
                 "get",
                 side_effect=broker.requests.ConnectionError("down"),
-            ):
+            ), patch.object(broker, "revoke_github_token") as revoke:
                 response = self.client.get("/authorize")
+        revoke.assert_called_once_with("fresh-token")
         location = urlsplit(response.headers["Location"])
         self.assertEqual(parse_qs(location.query), {"auth_error": ["user"]})
 
@@ -1659,9 +1908,20 @@ class BrokerTest(unittest.TestCase):
                 return_value=SimpleNamespace(status_code=status),
             ), self.assertLogs(broker.app.logger, "WARNING") as logs:
                 broker.app.logger.warning("marker")
-                broker.revoke_github_token("token")
+                self.assertEqual(
+                    broker.revoke_github_token("token"), not logged
+                )
             revoke_lines = [r for r in logs.output if "revoke_failed" in r]
             self.assertEqual(bool(revoke_lines), logged, status)
+        with patch.object(
+            broker.requests,
+            "delete",
+            side_effect=broker.requests.ConnectionError("down"),
+        ):
+            self.assertFalse(broker.revoke_github_token("token"))
+        # Without a client to revoke with, a later attempt changes nothing.
+        with patch.dict(os.environ, {"GITHUB_CLIENT_SECRET": ""}):
+            self.assertTrue(broker.revoke_github_token("token"))
 
 
 if __name__ == "__main__":

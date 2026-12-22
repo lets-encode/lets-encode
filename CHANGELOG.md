@@ -16,6 +16,12 @@ parentheses.
 - A new claim after requested changes continues from the submitted encoding.
 - An accepted submission names the measures outside its segment that were not taken over.
 - Open change requests are shown in the side panel of the task.
+- A draft that could not be saved is tried again, and leaving the editor without it asks first.
+- The task plan refuses tasks that would replace other tasks' work, and segment tasks always wait for their setup tasks.
+- A correction with boxes outside the piece's regions is not submitted.
+- A change request that is rejected opens again with its text.
+- A committed campaign setup can no longer be changed or replaced from another tab.
+- A login that fails or takes too long returns to the app with the reason.
 
 ## 2026-12-21
 

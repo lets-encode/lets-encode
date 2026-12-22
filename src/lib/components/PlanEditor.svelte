@@ -18,7 +18,11 @@
     taskSegmentOf,
   } from "$lib/campaign-graph.ts";
   import type { Logins } from "$lib/campaign-graph.ts";
-  import { nextTaskId, taskStarted } from "$lib/campaign-plan.ts";
+  import {
+    nextTaskId,
+    taskStarted,
+    withSegmentDependencies,
+  } from "$lib/campaign-plan.ts";
   import { dependenciesOf } from "$lib/campaign-tables.ts";
   import type {
     HistoryRow,
@@ -178,19 +182,34 @@
   }
 
   function removeTask(index: number) {
-    const removed = groups[index].task.task_id;
+    const { task_id: removed, depends_on } = groups[index].task;
+    const inherited = dependenciesOf(depends_on);
     groups = groups.filter((_, i) => i !== index);
-    // A dependency on the removed task would be dangling — clear it.
+    // What depended on the removed task depends on what it depended on.
     for (const g of groups) {
       const deps = dependenciesOf(g.task.depends_on);
       if (deps.includes(removed))
-        g.task.depends_on = deps.filter((id) => id !== removed).join(" ");
+        g.task.depends_on = [
+          ...new Set(deps.flatMap((id) => (id === removed ? inherited : [id]))),
+        ].join(" ");
     }
   }
 
+  // The dependencies of segment tasks follow from the plan's tasks; saving
+  // the plan sets them (savePlan).
+  const dependsOn = $derived(
+    new Map(
+      withSegmentDependencies(
+        flatRows(groups),
+        (task) => !groups.find((g) => g.task.task_id === task)?.editable,
+      )
+        .filter((r) => r.subtask_id === "")
+        .map((r) => [r.task_id, r.depends_on]),
+    ),
+  );
   /** The titles of the tasks a task depends on; an id without a task as it is. */
   const dependsOnTitles = (g: Group): string =>
-    dependenciesOf(g.task.depends_on)
+    dependenciesOf(dependsOn.get(g.task.task_id))
       .map((id) => {
         const other = groups.find((o) => o.task.task_id === id);
         return other ? titleOf(other) : id;
@@ -310,7 +329,7 @@
                 oninput={() => syncSubs(g)}
                 placeholder="whole file"
                 aria-label="Locator (empty = whole file, surface-N, or setup/segment locator)"
-                title="Which part of the file the task addresses: empty for the whole file, surface-N for one page, or a setup/segment locator such as segmentation, repeats-id, scoredef-id or segment-id."
+                title="Which part of the file the task addresses: empty for the whole file, which a piece with page or segment tasks does not take, surface-N for one page, or a setup/segment locator such as segmentation, repeats-id, scoredef-id or segment-id."
               />
             </div>
           {:else}
@@ -332,7 +351,13 @@
             >{/if}</span
         >
         <div class="pdep">
-          {#if g.editable}
+          {#if g.editable && taskSegmentOf(g.task.locator) !== null}
+            <span
+              class="muted"
+              title="The tasks of a segment always wait for the tasks set up before them."
+              >{dependsOnTitles(g)}</span
+            >
+          {:else if g.editable}
             <select
               class="pselect"
               bind:value={g.task.depends_on}

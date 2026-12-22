@@ -20,7 +20,7 @@ import {
 } from "../coordinator-policy.ts";
 import { WorkflowRunWatch } from "../run-watch.ts";
 import type { CommandContext, Result } from "./core.ts";
-import { deleteTaskBranch } from "./task-branch.ts";
+import { deleteTaskBranch, staleBranchError } from "./task-branch.ts";
 
 // Mute the repo's notifications for this user before they author their first PR
 // against it. GitHub auto-subscribes a PR's author, so the automation's
@@ -667,7 +667,7 @@ async function settleWhenProcessed(
       `${label} processed.`,
     );
   }
-  const state = res.error
+  let state: "accepted" | "rejected" | "timeout" = res.error
     ? "rejected"
     : res.outcome === "pending"
       ? "timeout"
@@ -681,8 +681,13 @@ async function settleWhenProcessed(
     state === "accepted" &&
     pr.taskBranch &&
     !(await claimedSince(ctx, pr.taskBranch, decidedAt))
-  )
-    await deleteTaskBranch(ctx, pr.taskBranch);
+  ) {
+    const failure = await deleteTaskBranch(ctx, pr.taskBranch);
+    if (failure && key.kind === "claim") {
+      state = "rejected";
+      res = { error: staleBranchError(pr.taskBranch, failure) };
+    }
+  }
   verdictSink.settle(
     id,
     state,

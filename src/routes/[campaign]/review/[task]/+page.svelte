@@ -148,19 +148,25 @@
     const p = pageOfLocator(taskDef?.locator ?? "");
     return p ? p - 1 : null;
   });
+  /** When the task's encoding was accepted: a new time means a new score. */
+  const encodedAt = $derived(findRow(rows, taskId, "")?.encoded_at ?? "");
   /** The larger segment a segment task covers; null for any other task. */
   const segmentId = $derived(segmentOfLocator(taskDef?.locator ?? ""));
   // A segment task's score, read here for the segment's pages and measures
   // and handed to the viewer, which then reads it no more: null while it is
   // read, "" when it could not be (the viewer then reads it and reports why).
+  // A score read again keeps the one shown until it is there.
   let segmentMei = $state<string | null>(null);
   let segmentRead = "";
+  let segmentPath = "";
   $effect(() => {
     if (segmentId === null || !fragment || !owner || !repo) return;
-    const key = `${owner}/${repo}/${fragment}`;
+    const path = `${owner}/${repo}/${fragment}`;
+    const key = `${path}@${encodedAt}`;
     if (segmentRead === key) return;
     segmentRead = key;
-    segmentMei = null;
+    if (segmentPath !== path) segmentMei = null;
+    segmentPath = path;
     readForge()
       .getRepoFile(owner, repo, fragment)
       .then((mei) => {
@@ -469,6 +475,7 @@
             {repo}
             {fragment}
             mei={segmentMei || null}
+            revision={encodedAt}
             {startPage}
             {anchor}
             {focus}

@@ -15,7 +15,12 @@ import {
   TASK_PATH,
 } from "../campaign-tables.ts";
 import type { TaskRow } from "../campaign-tables.ts";
-import { checkPlan } from "../campaign-plan.ts";
+import {
+  checkPlan,
+  locatorProblem,
+  taskStarted,
+  withSegmentDependencies,
+} from "../campaign-plan.ts";
 import { WorkflowRunWatch } from "../run-watch.ts";
 import type { CommandDef, Result } from "./core.ts";
 
@@ -26,6 +31,7 @@ import type { CommandDef, Result } from "./core.ts";
 // `base` is the task table the editor opened with: a task.csv changed since
 // (a replan of page tasks, a save from another tab) refuses the save, since
 // the edited table would undo those changes for every task not yet started.
+// The dependencies of segment tasks are set from the plan's tasks.
 const PLAN_REJECTIONS: Record<string, string> = {
   empty_plan: "The plan has no tasks — a campaign needs at least one.",
   duplicate_row: "The plan lists the same task twice.",
@@ -37,6 +43,11 @@ const PLAN_REJECTIONS: Record<string, string> = {
     "The dependencies run in a circle — no task could ever be claimed.",
   task_in_progress:
     "A task someone has already worked on or claimed was changed or removed — refresh and edit again.",
+  unknown_locator:
+    "Its locator addresses no page, segment or setup task of the piece.",
+  duplicate_locator: "Another task covers the same part of the score.",
+  overlapping_locator:
+    "It would replace the work of the piece's other tasks: a task of the whole file cannot stand beside page or segment tasks.",
   plan_changed:
     "The plan was changed while you were editing it. Cancel, open the plan editor again and repeat your edits.",
 };
@@ -65,14 +76,17 @@ const savePlan: CommandDef<{ tasks: TaskRow[]; base: TaskRow[] }, Result> = {
         return { error: "Could not read the tracking tables." };
       if (serializeTaskCsv(parseTaskCsv(taskCsv)) !== serializeTaskCsv(base))
         return { error: PLAN_REJECTIONS.plan_changed };
+      const current = parseTaskCsv(taskCsv);
       const state = parseStateCsv(stateCsv);
-      const verdict = checkPlan(
-        parseTaskCsv(taskCsv),
-        state,
-        parseLockCsv(lockCsv ?? ""),
-        parseHistoryCsv(historyCsv ?? ""),
-        tasks,
+      const locks = parseLockCsv(lockCsv ?? "");
+      const history = parseHistoryCsv(historyCsv ?? "");
+      const problem = locatorProblem(current, tasks);
+      if (problem)
+        return { error: `${problem.task}: ${PLAN_REJECTIONS[problem.reason]}` };
+      const plan = withSegmentDependencies(tasks, (task) =>
+        taskStarted(state, locks, history, task),
       );
+      const verdict = checkPlan(current, state, locks, history, plan);
       if (!verdict.ok) {
         return {
           error:
@@ -85,7 +99,7 @@ const savePlan: CommandDef<{ tasks: TaskRow[]; base: TaskRow[] }, Result> = {
         owner,
         repo,
         [
-          { path: TASK_PATH, content: serializeTaskCsv(tasks) },
+          { path: TASK_PATH, content: serializeTaskCsv(plan) },
           {
             path: STATE_PATH,
             content: serializeStateCsv({

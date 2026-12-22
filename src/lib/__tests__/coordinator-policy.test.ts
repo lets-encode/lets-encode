@@ -889,6 +889,25 @@ test("assembleSubmission keeps the campaign's header for a whole-file task", () 
     () => assembleSubmission({ ...input, baseMei: null }),
     /missing from the campaign/,
   );
+  // The whole file would replace the work of the piece's page tasks.
+  assert.throws(
+    () =>
+      assembleSubmission({
+        ...input,
+        tasks: [task, { ...task, task_id: "T0002", locator: "surface-1" }],
+        baseMei: base,
+      }),
+    /would replace their work/,
+  );
+  assert.throws(
+    () =>
+      assembleSubmission({
+        ...input,
+        task: { ...task, locator: "suface-1" },
+        baseMei: base,
+      }),
+    /addresses no part of the score/,
+  );
 });
 
 test("a verdict comment's contract line is split off", () => {

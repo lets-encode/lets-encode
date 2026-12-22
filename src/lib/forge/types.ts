@@ -98,7 +98,9 @@ export interface ForgeClient {
   ): Promise<string>;
   /**
    * Commit several files in one commit, removing `opts.deletePaths` in the same
-   * one; `opts.baseSha` enables optimistic concurrency. `opts.onUpload` reports
+   * one; `opts.baseSha` enables optimistic concurrency. `opts.newBranch`
+   * creates that branch at the commit, on `baseSha`. `opts.onCommit` is given
+   * the commit's SHA before the branch moves to it. `opts.onUpload` reports
    * how many of the binary files have been uploaded.
    */
   commitFiles(
@@ -108,9 +110,12 @@ export interface ForgeClient {
     message: string,
     opts?: {
       baseSha?: string;
+      baseTreeSha?: string;
       branch?: string;
+      newBranch?: string;
       deletePaths?: string[];
       onUpload?: (uploaded: number, total: number) => void;
+      onCommit?: (sha: string) => void;
     },
   ): Promise<string>;
   /** A repo file's UTF-8 content, or null if absent or, with `maxBytes`,

@@ -11,6 +11,7 @@
   import { onDestroy } from "svelte";
   import { classifyUpload, imageSize } from "$lib/prepare-images.ts";
   import {
+    campaignPieces,
     copyMetadata,
     coverPages,
     createPiece,
@@ -230,6 +231,10 @@
     return p.noRegions ? "no regions, on purpose" : "no regions";
   };
 
+  // Pieces marked as having no regions are left out of the campaign, which
+  // needs at least one.
+  const noPiece = $derived(!campaignPieces(wizard.pieces).length);
+
   // Where the pages are, for the hints that send the user to them.
   const wherePages = $derived(
     {
@@ -281,14 +286,14 @@
   onBack={previousStep}
   navBlocked={xmlBlock}
   onNext={nextStep}
-  nextDisabled={!wizard.pieces.length ||
-    unmarked.length > 0 ||
-    unusedEncodings.length > 0}
+  nextDisabled={noPiece || unmarked.length > 0 || unusedEncodings.length > 0}
   nextReason={unmarked.length && pages.length
     ? `${unmarked.map(labelOf).join(", ")} ${unmarked.length === 1 ? "has" : "have"} no regions marked, so ${unmarked.length === 1 ? "it" : "they"} would produce no tasks. Mark regions, or mark the piece as having no regions on purpose, to continue.`
     : unusedEncodings.length
       ? `${unusedEncodings.map((e) => e.name).join(", ")} ${unusedEncodings.length === 1 ? "belongs" : "belong"} to no piece. Use ${unusedEncodings.length === 1 ? "it" : "each"} for a piece or remove ${unusedEncodings.length === 1 ? "it" : "them"} to continue.`
-      : undefined}
+      : noPiece
+        ? "Every piece is marked as having no regions on purpose, so the campaign would have no tasks. Mark regions for at least one piece to continue."
+        : undefined}
 >
   <div class="pieces-head">
     <span class="grouplabel pieces-count"

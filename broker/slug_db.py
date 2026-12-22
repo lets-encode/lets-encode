@@ -80,14 +80,17 @@ class Store(SqliteStore):
 
     def drop_expired_claim(self, name: str) -> bool:
         """Remove the name's claim if it has run out, so the write that follows
-        sees a free name. Call before anything that needs to occupy a name."""
+        sees a free name. create_pending does this itself."""
         with self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM slugs WHERE name = ? AND status = 'pending'"
-                " AND expires_at < ?",
-                (name, self._now()),
-            )
-            return cur.rowcount > 0
+            return self._drop_expired(conn, name)
+
+    def _drop_expired(self, conn: sqlite3.Connection, name: str) -> bool:
+        cur = conn.execute(
+            "DELETE FROM slugs WHERE name = ? AND status = 'pending'"
+            " AND expires_at < ?",
+            (name, self._now()),
+        )
+        return cur.rowcount > 0
 
     def create_pending(
         self,
@@ -98,14 +101,25 @@ class Store(SqliteStore):
         limit: int,
     ) -> bool:
         """Hold a name for `owner_login` presenting `claim_token`, until
-        `expires_at`, unless the login holds `limit` claims that have not run
-        out; returns False then. Raises SlugExists if the name is occupied —
-        the PRIMARY KEY is the arbiter, so two simultaneous claims cannot both
-        succeed. The count and the insert are one write transaction, so
-        simultaneous claims of one login cannot pass the limit together."""
+        `expires_at`. A claim the login holds under that token already, run
+        out or not, is extended. Any other counts against `limit`, the claims
+        of the login that have not run out; returns False past it. Raises
+        SlugExists if the name is occupied — the PRIMARY KEY is the arbiter,
+        so two simultaneous claims cannot both succeed. All of it is one write
+        transaction, so simultaneous claims of one login cannot pass the limit
+        together, and a repeated claim finds the first one."""
         try:
             with self._connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
+                renewed = conn.execute(
+                    "UPDATE slugs SET expires_at = ? WHERE name = ?"
+                    " AND status = 'pending' AND claim_token = ?"
+                    " AND owner_login = ?",
+                    (expires_at, name, claim_token, owner_login),
+                )
+                if renewed.rowcount > 0:
+                    return True
+                self._drop_expired(conn, name)
                 held = conn.execute(
                     "SELECT COUNT(*) FROM slugs WHERE status = 'pending'"
                     " AND owner_login = ? AND expires_at >= ?",

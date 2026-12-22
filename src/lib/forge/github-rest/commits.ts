@@ -168,6 +168,7 @@ export async function commitFiles(
     replaceBranch = false,
     deletePaths = [],
     onUpload,
+    onCommit,
   }: {
     baseSha?: string;
     /** The tree of `baseSha`, when already known; saves reading the commit. */
@@ -182,6 +183,11 @@ export async function commitFiles(
     replaceBranch?: boolean;
     deletePaths?: string[];
     onUpload?: (uploaded: number, total: number) => void;
+    /**
+     * Called with the new commit's SHA before the branch is moved to it: when
+     * the answer to that move is lost, a branch at this SHA shows it was made.
+     */
+    onCommit?: (sha: string) => void;
   } = {},
 ): Promise<string> {
   if (newBranch && !baseSha)
@@ -282,6 +288,7 @@ export async function commitFiles(
       parents: [headSha],
     },
   );
+  onCommit?.(commit.sha);
 
   if (newBranch && replaceBranch) {
     try {

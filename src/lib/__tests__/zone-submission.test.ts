@@ -87,6 +87,23 @@ test("a measure correction waits for every page with measures to be shown", () =
   );
 });
 
+test("a correction with a box outside the piece's regions is not submitted", () => {
+  const pages = [page("a", { zones: 2, staves: 1 })];
+  // The second measure (10-20) lies outside.
+  pages[0].regions = [{ ulx: 0, uly: 0, lrx: 9, lry: 100 }];
+  const all = seen({ staves: [0], grandstaves: [0], measures: [0] });
+  assert.match(
+    submitBlock(state({ pages, seen: all })) ?? "",
+    /^Remove the boxes outside this piece on page 1 before/,
+  );
+  assert.match(
+    submitBlock(state({ omr: true, pages, seen: all })) ?? "",
+    /outside this piece on page 1 in step 1 before/,
+  );
+  pages[0].regions = [{ ulx: 0, uly: 0, lrx: 100, lry: 100 }];
+  assert.equal(submitBlock(state({ pages, seen: all })), null);
+});
+
 test("a layout task waits for each step's pages, then for measures on every page with staves", () => {
   const pages = [page("a", { staves: 2 }), page("b", { staves: 1, zones: 1 })];
   assert.equal(

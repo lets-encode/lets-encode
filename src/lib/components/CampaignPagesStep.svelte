@@ -365,7 +365,8 @@
   }
 
   // The pages whose source did not deliver a preview. They cannot be kept
-  // until a new attempt loads them.
+  // until a new attempt loads them. A page that loads is kept, so Continue
+  // waits for the attempts under way.
   const unloaded = $derived(wizard.candidates.filter((page) => !page.preview));
   let retrying = $state<string[]>([]);
 
@@ -433,7 +434,7 @@
       // the images it already holds.
       if (wizard.candidates.length) {
         // Regions marked on the pieces stay on their pages.
-        const ids = chosen.map((page) => page.id);
+        const ids = pages.map((page) => page.id);
         wizard.pieces = followPages(wizard.pieces, wizard.imageCandidates, ids);
         wizard.images = images;
         wizard.imageCandidates = ids;
@@ -676,8 +677,14 @@
   onBack={previousStep}
   backDisabled={busy}
   onNext={prepareAndContinue}
-  nextDisabled={busy || noMaterial}
-  nextReason={!busy && noMaterial ? "Keep at least one page." : undefined}
+  nextDisabled={busy || noMaterial || retrying.length > 0}
+  nextReason={busy
+    ? undefined
+    : retrying.length
+      ? "Wait until the pages being tried again are loaded."
+      : noMaterial
+        ? "Keep at least one page."
+        : undefined}
   nextLabel={continueLabel}
   material={wizard.candidates.length ? material : undefined}
   info={hints}

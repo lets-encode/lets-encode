@@ -45,12 +45,14 @@ import {
 import {
   wizard,
   clearFinishedSetup,
+  committedNote,
   currentSetup,
   draftSnapshot,
   saveDraft,
   COPYRIGHT_ACKNOWLEDGEMENT,
+  type WizardRepo,
 } from "./wizard.svelte.ts";
-import { discardDraft } from "./wizard-draft.ts";
+import { discardDraft, readDraft, writeDraft } from "./wizard-draft.ts";
 import { ProgressLog } from "./progress-log.svelte.ts";
 import type { FileChange } from "./forge/types.ts";
 import {
@@ -65,9 +67,12 @@ import {
 
 /**
  * What finishing does, in one line, for the step that offers it: the public
- * repository it creates and where the campaign will be reached.
+ * repository it creates or commits to and where the campaign will be reached,
+ * or what is left once the campaign is committed.
  */
 export function finishSummary(owner: string): string {
+  const committed = committedNote();
+  if (committed) return committed;
   const name = wizard.handle.trim();
   const pieces = campaignPieces(wizard.pieces).length;
   const pages = wizard.images.length;
@@ -76,7 +81,10 @@ export function finishSummary(owner: string): string {
     `${pages} page${pages === 1 ? "" : "s"}`,
   ].join(" and ");
   const licence = licenseById(wizard.license).name.split(" — ")[0];
-  return `Creates the public repository ${owner}/${name} with ${content} under ${licence}, and publishes the campaign at ${location.host}/${name}.`;
+  const action = wizard.repo
+    ? `Commits ${content} to the public repository ${wizard.repo.full_name}`
+    : `Creates the public repository ${owner}/${name} with ${content}`;
+  return `${action} under ${licence}, and publishes the campaign at ${location.host}/${name}.`;
 }
 
 /** The template's text of a selectable licence, named by its SPDX id. */
@@ -99,6 +107,12 @@ const TEMPLATE_ONLY_PATHS = [
 export class CampaignFinisher {
   busy = $state(false);
   error = $state<string | null>(null);
+  /**
+   * The pages (from 1) the measure detector failed on, while the owner is
+   * asked whether to create the campaign without their measures: `run` does,
+   * `detectAgain` tries these pages again. Empty otherwise.
+   */
+  failedPages = $state<number[]>([]);
   readonly log = new ProgressLog();
   // Detection is the slow, failure-prone half of finishing. Its result is
   // kept so a retry after a commit failure does not re-run the detector.
@@ -113,6 +127,14 @@ export class CampaignFinisher {
   /** Forget a kept detection result, for when the preparation changed. */
   reset(): void {
     this.detected = null;
+    this.failedPages = [];
+  }
+
+  /** Detect the failed pages again, then finish; the results of the other
+      pages are cached (measure-detection.ts). */
+  detectAgain(): Promise<void> {
+    this.reset();
+    return this.run();
   }
 
   /**
@@ -123,10 +145,10 @@ export class CampaignFinisher {
    * page of text belongs to no piece and needs no mark
    * (definitions-and-upload-rules.md), and with OMR the measures are found
    * later, in each piece's layout task. A page the detector fails on is tried
-   * once more; a second failure leaves it without measures, as a page without
-   * music inside a region, and its measures can be drawn in the measure
-   * correction. Only a detector that fails on every page it is asked about
-   * stops the finish, before anything is created.
+   * once more; a second failure leaves it without measures, which can be
+   * drawn in the measure correction, and names it in `failedPages`. A
+   * detector that fails on every page it is asked about stops the finish,
+   * before anything is created.
    */
   private async measurePages(): Promise<DetectedPage[]> {
     const pagesOut: DetectedPage[] = [];
@@ -184,9 +206,7 @@ export class CampaignFinisher {
       const { width, height, boxes, tookMs } = result;
       if (result.detectorFailed) {
         failed.push(i);
-        this.log.detail(
-          `${name(i)}: the measure detector failed again; the page is taken without measures, which can be drawn in the measure correction`,
-        );
+        this.log.detail(`${name(i)}: the measure detector failed again`);
       } else
         this.log.detail(
           boxes.length
@@ -203,6 +223,7 @@ export class CampaignFinisher {
       throw new Error(
         `the measure detector failed on every page it was asked about (${failed.map((i) => i + 1).join(", ")}). Check that the marked regions contain music pages, or try again in a few minutes`,
       );
+    this.failedPages = failed.map((i) => i + 1);
     return pagesOut;
   }
 
@@ -226,6 +247,7 @@ export class CampaignFinisher {
       return;
     }
     this.busy = true;
+    this.failedPages = [];
     this.log.clear();
     // The run reads this setup from the wizard as it goes; once another setup
     // is opened it stops before reading the other one's entries.
@@ -236,6 +258,20 @@ export class CampaignFinisher {
           "another setup was opened while this one was being finished",
         );
     };
+    // Recorded at once, so that a setup left or continued before its name is
+    // registered keeps the entries the campaign was committed with. The setup
+    // may have been continued again meanwhile, so it is told by its name.
+    const { name } = claim;
+    const markCommitted = (target: WizardRepo) => {
+      const repo = { ...target, committed: true };
+      if (wizard.claim?.name === name) {
+        wizard.repo = repo;
+        saveDraft(user.login, draftSnapshot());
+        return;
+      }
+      const draft = readDraft(user.login, name);
+      if (draft) writeDraft({ ...draft, repo });
+    };
     const logRepo = ({ step, detail }: ProgressUpdate) => {
       if (step) this.log.step(step);
       if (detail) this.log.detail(detail);
@@ -244,26 +280,46 @@ export class CampaignFinisher {
       // A campaign whose config.yaml is committed already has its tables and
       // scores, and volunteers may be working in it; a retry after a failed
       // registration or topic goes straight to those steps.
-      const committed =
-        wizard.repo !== null &&
-        (await f.getRepoFile(
-          wizard.repo.owner,
-          wizard.repo.name,
-          CONFIG_PATH,
-        )) != null;
+      const existing = wizard.repo;
+      let committed =
+        existing !== null &&
+        (existing.committed === true ||
+          (await f.getRepoFile(existing.owner, existing.name, CONFIG_PATH)) !=
+            null);
+      if (existing && committed) markCommitted(existing);
+      sameSetup();
+      if (!committed && !campaignPieces(wizard.pieces).length)
+        throw new Error(
+          "every piece is marked as having no regions on purpose, so the campaign would have no tasks. Go back to the pieces and mark regions for at least one of them",
+        );
       // The pages are measured before the repository exists, so a detection
       // that fails leaves nothing behind.
       if (!committed && !this.detected)
         this.detected = await this.measurePages();
       sameSetup();
+      // The owner decides about pages without a result before anything is
+      // created; the next run goes on with the kept detection.
+      if (this.failedPages.length) {
+        this.busy = false;
+        return;
+      }
       const repo = await ensureCampaignRepo(f, user.login, logRepo);
       // Creating the repository may have renewed the reservation.
       sameSetup();
       claim = wizard.claim ?? claim;
+      let base = "";
       if (!committed) {
-        // The commit goes on this head only: the same setup finished from
-        // another tab in the meantime refuses it instead of being replaced.
-        const { sha: base } = await f.getRepoHead(repo.owner, repo.name);
+        // The commit goes on this head only. A campaign finished from another
+        // tab up to here is found on it; one finished later moves the branch,
+        // and GitHub refuses the commit.
+        ({ sha: base } = await f.getRepoHead(repo.owner, repo.name));
+        committed =
+          (await f.getRepoFile(repo.owner, repo.name, CONFIG_PATH, base)) !=
+          null;
+        if (committed)
+          this.log.step("The campaign was committed from another tab");
+      }
+      if (!committed) {
         const detected = this.detected ?? [];
 
         // Every piece is published under the campaign's licence, so it is stated
@@ -452,6 +508,7 @@ export class CampaignFinisher {
           this.log.step("The campaign was committed from another tab");
         }
       }
+      if (!repo.committed) markCommitted(repo);
 
       // There is a campaign now, so the name it was reserved under becomes its
       // address. This is the reservation being cashed in, not a race: the name

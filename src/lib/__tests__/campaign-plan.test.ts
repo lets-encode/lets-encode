@@ -9,10 +9,12 @@ import {
 import type { HistoryRow, TaskRow } from "../campaign-tables.ts";
 import {
   checkPlan,
+  locatorProblem,
   nextTaskId,
   planSegmentTasks,
   replanPageTasks,
   taskStarted,
+  withSegmentDependencies,
 } from "../campaign-plan.ts";
 
 const STATE_HEADER =
@@ -660,4 +662,58 @@ test("planSegmentTasks refuses a started page task, no segments, a segment twice
   });
   // The other piece's started page task does not stand in the way.
   assert.equal(plan(segs(["A", true]), ["T0003"]).ok, true);
+});
+
+test("locatorProblem: a task that would replace other tasks' work is refused", () => {
+  const problem = (tasks: TaskRow[], locator: string) =>
+    locatorProblem(tasks, [...tasks, row("T0099", "", locator, "")])?.reason;
+  // Beside page tasks.
+  assert.equal(problem(twoTasks, ""), "overlapping_locator");
+  assert.equal(problem(twoTasks, "score-setup"), "overlapping_locator");
+  assert.equal(problem(twoTasks, "suface-3"), "unknown_locator");
+  assert.equal(problem(twoTasks, "segment-mdiv-1"), "unknown_locator");
+  assert.equal(problem(twoTasks, "surface-2"), "duplicate_locator");
+  assert.equal(problem(twoTasks, "surface-3"), undefined);
+  // Beside a task of the whole file.
+  const whole = [row("T0001", "", "", "")];
+  assert.equal(problem(whole, ""), "duplicate_locator");
+  assert.equal(problem(whole, "surface-1"), "overlapping_locator");
+  // A piece to be divided by segment.
+  const segmentation = [row("P0001", "", "segmentation", "")];
+  assert.equal(problem(segmentation, ""), "overlapping_locator");
+  assert.equal(problem(segmentation, "surface-1"), "overlapping_locator");
+});
+
+test("locatorProblem reads only the tasks the edit adds or readdresses", () => {
+  const odd = [...copy(twoTasks), row("T0003", "", "", "")];
+  assert.equal(locatorProblem(odd, odd), null);
+  const moved = copy(odd);
+  moved[0].locator = "surface-x";
+  assert.deepEqual(locatorProblem(odd, moved), {
+    task: "T0001",
+    reason: "unknown_locator",
+  });
+});
+
+test("withSegmentDependencies: with a score definition task removed, the encodings after it wait for the one before", () => {
+  const divided = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
+  assert.ok(divided.ok);
+  const none = () => false;
+  // The planned dependencies are the computed ones.
+  assert.deepEqual(withSegmentDependencies(divided.tasks, none), divided.tasks);
+  const without = divided.tasks
+    .filter((r) => r.task_id !== "P0009")
+    .map((r) => ({ ...r, depends_on: "" }));
+  const encodings = (rows: TaskRow[]) =>
+    planned(rows).filter((r) => r.includes(":segment-"));
+  assert.deepEqual(encodings(withSegmentDependencies(without, none)), [
+    `T0004:segment-${S1}:P0005 P0008`,
+    `T0005:segment-${S2}:P0006 P0008`,
+    `T0006:segment-${S3}:P0007 P0008`,
+  ]);
+  // A started task stays as it is.
+  assert.deepEqual(
+    encodings(withSegmentDependencies(without, (task) => task === "T0005"))[1],
+    `T0005:segment-${S2}:`,
+  );
 });

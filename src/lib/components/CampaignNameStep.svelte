@@ -16,6 +16,7 @@
   import {
     claimName,
     lookupSlug,
+    newClaimToken,
     releaseClaim,
     releaseFailedNote,
   } from "$lib/campaign-resolve.ts";
@@ -61,6 +62,11 @@
     replaceState(url, page.state);
   });
 
+  // A name the registry may hold for this browser without the setup holding it:
+  // the answer to its claim never arrived, or giving it back failed. Claiming
+  // it again under the same token succeeds.
+  let unsettled = $state.raw<{ name: string; token: string } | null>(null);
+
   // Live availability check: against the campaign repos already fetched (public
   // ones of every user, plus the user's own private matches), and against the
   // user's own account for any other repo of the same name. Debounced; a
@@ -84,6 +90,7 @@
     const user = auth.user;
     const token = auth.token ?? undefined;
     const repos = campaignRepos;
+    const ownClaim = unsettled?.name === h;
     const seq = ++handleCheckSeq;
     if (!h) {
       handleCheck = { state: "idle" };
@@ -126,7 +133,11 @@
         if (seq !== handleCheckSeq) return;
         if (slug?.status === "reserved") {
           handleCheck = { state: "reserved" };
-        } else if (slug && slug.status !== "free") {
+        } else if (
+          slug &&
+          slug.status !== "free" &&
+          !(slug.status === "pending" && ownClaim)
+        ) {
           // A pending hold may be this browser's own: an unfinished setup of
           // the same name keeps its claim token in its draft record.
           const draft =
@@ -202,8 +213,13 @@
     claimError = null;
     releaseNote = null;
     const setup = currentSetup();
-    const result = await claimName(name);
+    const token = unsettled?.name === name ? unsettled.token : newClaimToken();
+    const result = await claimName(name, token);
     claiming = false;
+    unsettled =
+      "error" in result && result.error === "unreachable"
+        ? { name, token }
+        : null;
     // A name reserved after another setup was opened belongs to none: it is
     // given back.
     if (setup !== currentSetup()) {
@@ -255,6 +271,7 @@
     saveDraft(auth.user?.login ?? "", draftSnapshot());
     const released = await releaseClaim(claim.name, claim.token);
     releaseNote = released ? null : releaseFailedNote(claim.name);
+    if (!released) unsettled = { name: claim.name, token: claim.token };
   }
 </script>
 

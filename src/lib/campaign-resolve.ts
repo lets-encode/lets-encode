@@ -96,27 +96,41 @@ export type ClaimResult =
   /** `detail` is the registry's answer when it gave one. */
   | { error: "unreachable"; detail?: string };
 
-/** The registry's answer to a failed request: its error text and status. */
+/**
+ * The registry's answer to a failed request: its error text, or the message of
+ * a GitHub answer it passed on, and the status.
+ */
 async function registryRefusal(res: Response): Promise<string> {
-  const { error } = (await res.json().catch(() => ({}))) as {
+  const { error, message } = (await res.json().catch(() => ({}))) as {
     error?: string;
+    message?: string;
   };
-  return `${error || "no reason given"} (${res.status})`;
+  return `${error || message || "no reason given"} (${res.status})`;
 }
+
+/** A new token to claim a name under. */
+export const newClaimToken = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 
 /**
  * Hold a name in the registry before the repo it will belong to exists, so the
  * rest of a campaign's setup cannot lose it. The token is the right to register
- * the name later, or to give it back; the hold itself runs out (see the
- * registry's CLAIM_TTL_MINUTES), which only means someone else may take the name
- * from then on — the token keeps working until they do.
+ * the name later, or to give it back. Claiming again with the same token
+ * extends the hold, also when the first answer never arrived. The hold itself
+ * runs out (see the registry's CLAIM_TTL_MINUTES), which only means someone else
+ * may take the name from then on — the token keeps working until they do.
  */
-export async function claimName(name: string): Promise<ClaimResult> {
+export async function claimName(
+  name: string,
+  token: string,
+): Promise<ClaimResult> {
   try {
     const res = await brokerFetch(`${registryUrl}/claim`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, claim_token: token }),
     });
     if (res.ok) {
       const held = (await res.json()) as {

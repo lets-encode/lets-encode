@@ -8,10 +8,15 @@
 
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
 import {
+  isDivided,
+  knownLocator,
   pageOfLocator,
   repeatsLocator,
+  repeatsSegmentOfLocator,
   scoreDefLocator,
+  scoreDefSegmentOfLocator,
   segmentLocator,
+  segmentOfLocator,
   taskSegmentOf,
 } from "./campaign-graph.ts";
 import type {
@@ -251,6 +256,108 @@ export function replanPageTasks(
   const tasks = [...kept.slice(0, at), ...rebuilt, ...kept.slice(at)];
   const result = checkPlan(current, state, locks, history, tasks);
   return result.ok ? { tasks, stateRows: result.stateRows } : null;
+}
+
+/**
+ * The first task of an edited plan whose locator would have it replace other
+ * tasks' work, or null. Read for every task that is new or whose locator or
+ * score file differs from `current`: `unknown_locator` when the locator
+ * addresses nothing, or a segment the piece has no tasks of;
+ * `duplicate_locator` when another task of the piece has the same one;
+ * `overlapping_locator` for a task of the whole file, whose submission
+ * replaces the score, beside tasks of pages or segments, and for a page task
+ * beside a task of the whole file or of segments.
+ */
+export function locatorProblem(
+  current: TaskRow[],
+  plan: TaskRow[],
+): { task: string; reason: string } | null {
+  const tasksOf = (rows: TaskRow[]) => rows.filter((r) => r.subtask_id === "");
+  for (const row of tasksOf(plan)) {
+    const { task_id: task, fragment, locator } = row;
+    const before = findRow(current, task, "");
+    if (before?.locator === locator && before.fragment === fragment) continue;
+    const segment = taskSegmentOf(locator);
+    if (
+      !knownLocator(locator) ||
+      (segment !== null &&
+        !tasksOf(current).some(
+          (r) =>
+            r.fragment === fragment && taskSegmentOf(r.locator) === segment,
+        ))
+    )
+      return { task, reason: "unknown_locator" };
+    const others = tasksOf(plan)
+      .filter((r) => r.fragment === fragment && r.task_id !== task)
+      .map((r) => r.locator);
+    if (others.includes(locator)) return { task, reason: "duplicate_locator" };
+    if (segment !== null || locator === "segmentation") continue;
+    const beside =
+      pageOfLocator(locator) === null
+        ? others
+        : others.filter((other) => pageOfLocator(other) === null);
+    if (
+      isDivided(beside) ||
+      (pageOfLocator(locator) !== null && others.includes(""))
+    )
+      return { task, reason: "overlapping_locator" };
+  }
+  return null;
+}
+
+/** A segment's place in its score from its xml:id (`mdiv-K`,
+    `section-K-J`), comparable between the segments of a piece; null for an id
+    of another form. */
+function segmentPlace(id: string): number | null {
+  const m = /^(?:mdiv-(\d+)|section-(\d+)-(\d+))$/.exec(id);
+  return m ? Number(m[1] ?? m[2]) * 1e6 + Number(m[3] ?? 0) : null;
+}
+
+/**
+ * An edited plan with the dependencies its segment tasks need, as
+ * planSegmentTasks gives them, computed from the tasks the plan holds: with a
+ * score definition task removed, the tasks after it wait for the one before
+ * it. A submission of a setup task is refused once a segment it covers holds
+ * notation, so an encoding must not start before them. Tasks for which
+ * `started` holds, and those of a piece without a segmentation task, are left
+ * as they are.
+ */
+export function withSegmentDependencies(
+  plan: TaskRow[],
+  started: (task: string) => boolean,
+): TaskRow[] {
+  return plan.map((row) => {
+    const place = segmentPlace(taskSegmentOf(row.locator) ?? "");
+    if (row.subtask_id !== "" || place === null || started(row.task_id))
+      return row;
+    const piece = plan.filter(
+      (r) => r.subtask_id === "" && r.fragment === row.fragment,
+    );
+    const segmentation = piece.find((r) => r.locator === "segmentation");
+    if (!segmentation) return row;
+    if (repeatsSegmentOfLocator(row.locator) !== null)
+      return { ...row, depends_on: segmentation.task_id };
+    const encodes = segmentOfLocator(row.locator);
+    const definition = piece
+      .flatMap((r) => {
+        const at = segmentPlace(scoreDefSegmentOfLocator(r.locator) ?? "");
+        return at !== null && (encodes === null ? at < place : at <= place)
+          ? [{ id: r.task_id, at }]
+          : [];
+      })
+      .sort((a, b) => b.at - a.at)[0];
+    const repeats =
+      encodes === null
+        ? undefined
+        : piece.find((r) => r.locator === repeatsLocator(encodes));
+    return {
+      ...row,
+      depends_on: [
+        ...(repeats ? [repeats.task_id] : []),
+        definition?.id ?? segmentation.task_id,
+      ].join(" "),
+    };
+  });
 }
 
 /** One larger segment of a piece as planSegmentTasks reads it. */

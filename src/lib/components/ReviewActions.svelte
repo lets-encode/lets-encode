@@ -16,7 +16,7 @@
     MAX_COMMENT_LENGTH,
   } from "$lib/campaign-submit.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
-  import { keepUnsent, takeUnsent } from "$lib/unsent-text.ts";
+  import { keepUnsent, storeUnsent, takeUnsent } from "$lib/unsent-text.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import AbandonButton from "./AbandonButton.svelte";
 
@@ -87,8 +87,9 @@
   });
   // An open form is kept across a reload the app makes (unsent-text.ts) and
   // opens again with what was entered.
+  const unsentKey = $derived(`fail:${repoId}/${task}/${sub}`);
   $effect(() => {
-    const key = `fail:${repoId}/${task}/${sub}`;
+    const key = unsentKey;
     const kept = takeUnsent<NonNullable<typeof failForm>>(
       key,
       auth.user?.login ?? null,
@@ -137,38 +138,49 @@
       measure_start: form.m1.trim(),
       measure_end: form.m2.trim(),
     };
+    const stop = reopenWhenRejected(form, edit ? "review-edit" : "validate");
     const result = edit
       ? await onreviewedit(sub, comment)
       : await onvalidate(sub, "fail", comment);
-    if (result?.ok) {
-      if (result.background || result.outcome === "pending")
-        sentForm = { form, kind: edit ? "review-edit" : "validate" };
-      failForm = null;
-    }
+    if (result?.ok) failForm = null;
+    if (!result?.ok || !(result.background || result.outcome === "pending"))
+      stop();
   }
 
+  let mounted = true;
+  $effect(() => () => {
+    mounted = false;
+  });
   // A change request still being processed: its form opens again with what
-  // was entered when the submission is rejected, so it can be sent again. A
-  // failed run is not a verdict: the submission is followed on until decided.
-  let sentForm: {
-    form: NonNullable<typeof failForm>;
-    kind: "validate" | "review-edit";
-  } | null = null;
-  $effect(() =>
-    pendingVerdicts.onSettled((entry) => {
+  // was entered when the submission is rejected, so it can be sent again. The
+  // view can be left by then (a verdict leads to the campaign), so this goes
+  // on without the component and stores the form for the next one. A failed
+  // run is not a verdict: the submission is followed on until decided.
+  // Returns the function that ends it.
+  function reopenWhenRejected(
+    form: NonNullable<typeof failForm>,
+    kind: "validate" | "review-edit",
+  ): () => void {
+    const sent = { repoId, task, sub, key: unsentKey };
+    const content = $state.snapshot(form);
+    const account = auth.user?.login;
+    const stop = pendingVerdicts.onSettled((entry) => {
       if (
-        !sentForm ||
         entry.runFailed ||
-        entry.repoId !== repoId ||
-        entry.key.kind !== sentForm.kind ||
-        entry.key.task !== task ||
-        (entry.key.sub ?? "") !== sub
+        entry.repoId !== sent.repoId ||
+        entry.key.kind !== kind ||
+        entry.key.task !== sent.task ||
+        (entry.key.sub ?? "") !== sent.sub
       )
         return;
-      if (entry.state === "rejected" && !failForm) failForm = sentForm.form;
-      if (entry.state !== "timeout") sentForm = null;
-    }),
-  );
+      if (entry.state === "rejected") {
+        if (mounted && !failForm) failForm = content;
+        else if (!mounted && account) storeUnsent(sent.key, account, content);
+      }
+      if (entry.state !== "timeout") stop();
+    });
+    return stop;
+  }
 </script>
 
 <div class="ractions">

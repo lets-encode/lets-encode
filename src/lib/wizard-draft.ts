@@ -12,8 +12,8 @@
 // holds them until the final step commits them.
 //
 // A record exists only while a setup is unfinished: once the last step has
-// committed the campaign, the record is removed. So every record here describes
-// something that can be continued.
+// committed, registered and listed the campaign, the record is removed. So
+// every record here describes something that can be continued.
 
 import type { Preparation } from "./campaign-init.ts";
 import type { EncodingSource } from "./prepare-images.ts";
@@ -134,6 +134,31 @@ export function parseDraft(text: string | null): WizardDraft | null {
  */
 export const draftDivisionOverride = (entries: DraftEntries): "page" | null =>
   entries.divisionOverride === "page" ? "page" : null;
+
+/**
+ * The repository a draft carries. A name is registered only after the campaign
+ * is committed, so a registered name marks the repository as committed in a
+ * draft stored without that field.
+ */
+export const draftRepo = (draft: WizardDraft): WizardRepo | null =>
+  draft.repo && draft.claim?.registered
+    ? { ...draft.repo, committed: true }
+    : draft.repo;
+
+/**
+ * The step a draft is continued on. A committed campaign has only the last
+ * step left. Choosing pages needs the files they come from, so a setup left on
+ * that step is continued from the upload step, where they are picked again, as
+ * is one whose page images are gone.
+ */
+export function resumeStep(
+  draft: WizardDraft,
+  withoutImages: boolean,
+): WizardStepId {
+  if (draftRepo(draft)?.committed) return "preparation";
+  const { step } = draft.entries;
+  return step === "pages" || withoutImages ? "upload" : step;
+}
 
 /** The record `owner` stored for the setup named `handle`. */
 export function readDraft(owner: string, handle: string): WizardDraft | null {

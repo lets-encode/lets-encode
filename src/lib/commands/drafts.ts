@@ -19,7 +19,7 @@ import { alignmentPath } from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import type { DefinitionValue } from "../setup/segment-definitions.ts";
 import type { CommandDef, Result } from "./core.ts";
-import { seedFromKeptWork, workRepoOf } from "./task-branch.ts";
+import { keptWorkFiles, workRepoOf } from "./task-branch.ts";
 import { alignmentScore, facsimileScore, setupScore } from "./pre-task.ts";
 import { scoreDefinitionScore } from "./score-definition.ts";
 
@@ -52,24 +52,44 @@ export type DraftInput = {
    * branch has moved since, from another tab or device.
    */
   base?: string | null;
+  /** The commit of an earlier save of this editor whose outcome is unknown. */
+  tried?: string | null;
 };
 
-const DRAFT_CHANGED_ELSEWHERE =
-  "The draft was not saved: it was changed in another tab or on another device. Reload the page to continue from that version.";
+/**
+ * The outcome of saveDraft. `sha` is the task branch's commit that holds this
+ * editor's state as last saved, also beside an `error`; `tried`, beside an
+ * `error`, the commit the branch may have been moved to all the same.
+ * `refused`: saving the same state again fails the same way.
+ */
+export type DraftResult = Result & {
+  sha?: string;
+  tried?: string;
+  refused?: boolean;
+};
+
+const REFUSED_ELSEWHERE: DraftResult = {
+  error:
+    "The draft was not saved: it was changed in another tab or on another device. Reload the page to continue from that version.",
+  refused: true,
+};
 
 // Save a pre-task editor's state to the viewer's task branch
 // `encode-<task_id>` as the files its submission would carry, so the work
 // survives leaving the editor and is kept when the claim expires. A missing
-// branch is created from the campaign's head and first given the work kept
-// from expired claims, whose side files the state may not repeat. A draft is
+// branch is created from the campaign's head together with its first draft,
+// which includes the work kept from expired claims, whose side files the state
+// may not repeat: a save that fails leaves no branch behind. A draft is
 // saved only while the viewer holds the task's encoding claim: the end of a
 // claim deletes the branch, and a later save would bring it back.
-const saveDraft: CommandDef<DraftInput, Result & { sha?: string }> = {
+const saveDraft: CommandDef<DraftInput, DraftResult> = {
   id: "campaign.saveDraft",
   version: 1,
   log: "none",
   async run(input, ctx) {
     const { forge: f, owner, repo, viewer } = ctx;
+    let sha: string | undefined;
+    let tried: string | undefined;
     try {
       const [taskCsv, lockCsv] = await Promise.all([
         f.getRepoFile(owner, repo, TASK_PATH),
@@ -86,12 +106,15 @@ const saveDraft: CommandDef<DraftInput, Result & { sha?: string }> = {
       if (!holdsLock)
         return {
           error: `The draft was not saved: you hold no claim on ${task.task_id}.`,
+          refused: true,
         };
       const workRepo = await workRepoOf(ctx, task.task_id);
       const ref = `encode-${task.task_id}`;
       const current = await f.getBranchHead(workRepo.owner, workRepo.repo, ref);
-      if (current !== (input.base ?? null))
-        return { error: DRAFT_CHANGED_ELSEWHERE };
+      if (current !== (input.base ?? null) && current !== input.tried)
+        return REFUSED_ELSEWHERE;
+      sha = current ?? undefined;
+      tried = input.tried ?? undefined;
       const files: FileChange[] = [];
       if (input.definitions) {
         const built = await scoreDefinitionScore(
@@ -144,30 +167,31 @@ const saveDraft: CommandDef<DraftInput, Result & { sha?: string }> = {
           });
       } else return { error: "Nothing to save." };
       if (current === null) {
-        const { sha } = await f.getRepoHead(owner, repo);
-        try {
-          await f.createBranch(workRepo.owner, workRepo.repo, ref, sha);
-        } catch (e) {
-          if (/already exists/i.test((e as Error).message))
-            return { error: DRAFT_CHANGED_ELSEWHERE };
-          throw e;
-        }
-        await seedFromKeptWork(ctx, task, workRepo, ref);
+        const saved = new Set(files.map((file) => file.path));
+        for (const file of await keptWorkFiles(ctx, task))
+          if (!saved.has(file.path)) files.push(file);
       }
+      const head = current === null ? await f.getRepoHead(owner, repo) : null;
       // On the branch as it was read: a save from elsewhere in between
       // refuses the update rather than being overwritten.
-      const sha = await f.commitFiles(
+      sha = await f.commitFiles(
         workRepo.owner,
         workRepo.repo,
         files,
         `Draft of ${task.task_id}`,
-        current === null ? { branch: ref } : { branch: ref, baseSha: current },
+        {
+          ...(head
+            ? { newBranch: ref, baseSha: head.sha, baseTreeSha: head.treeSha }
+            : { branch: ref, baseSha: current! }),
+          onCommit: (commit) => (tried = commit),
+        },
       );
       return { ok: true, message: "Draft saved.", sha };
     } catch (e) {
-      if (/\(422 PATCH /.test((e as Error).message))
-        return { error: DRAFT_CHANGED_ELSEWHERE };
-      return { error: `The draft was not saved: ${(e as Error).message}` };
+      const { message } = e as Error;
+      if (/\(422 PATCH |already exists/i.test(message))
+        return REFUSED_ELSEWHERE;
+      return { error: `The draft was not saved: ${message}`, sha, tried };
     }
   },
 };

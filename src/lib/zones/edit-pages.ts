@@ -11,7 +11,7 @@ import {
 import type { MeasureBox, PageModel } from "../mei-facsimile.ts";
 import { centreInRegions } from "../box-geometry.ts";
 import type { CorrectorInput } from "./host.ts";
-import { numbering, renumber, rowStarts } from "./measures.ts";
+import { numbering, rowStarts } from "./measures.ts";
 
 // Editor-side zone: the box, the label override (null = automatic), the
 // computed label, the break flags and the pickup flag. The page break is
@@ -84,24 +84,21 @@ export const layerItems = (
 
 /**
  * The working copy of a loaded task's pages. Boxes outside the piece's
- * regions on a page are dropped.
+ * regions on a page are kept: the tasks after a correction are matched with
+ * the score's measures by position, and a correction is not submitted with
+ * them (outsideRegions).
  */
 export function editPagesFrom(
   d: Pick<CorrectorInput, "model" | "regions" | "imageUrls">,
 ): EditPage[] {
-  let droppedMeasures = false;
   const pages: EditPage[] = d.model.pages.map((pg, i) => {
-    const regions = d.regions[i] ?? [];
-    const inPiece = (box: MeasureBox) => centreInRegions(box, regions);
-    const zones = pg.zones.filter((z) => inPiece(z.box));
-    if (zones.length < pg.zones.length) droppedMeasures = true;
     return {
       image: pg.image,
       width: pg.width,
       height: pg.height,
       url: d.imageUrls[i],
       failed: !d.imageUrls[i],
-      zones: zones.map((z) => ({
+      zones: pg.zones.map((z) => ({
         box: { ...z.box },
         override: null,
         label: z.label,
@@ -118,28 +115,22 @@ export function editPagesFrom(
         ending: z.ending,
         signs: z.signs ? [...z.signs] : undefined,
       })),
-      staves: (pg.staves ?? [])
-        .filter(inPiece)
-        .map(({ staff, ...box }) => (staff ? { box, staff } : { box })),
-      grandstaves: (pg.grandstaves ?? [])
-        .filter(inPiece)
-        .map((box) => ({ box: { ...box } })),
-      regions,
+      staves: (pg.staves ?? []).map(({ staff, ...box }) =>
+        staff ? { box, staff } : { box },
+      ),
+      grandstaves: (pg.grandstaves ?? []).map((box) => ({ box: { ...box } })),
+      regions: d.regions[i] ?? [],
     };
   });
   // A label that differs from what automatic numbering would produce is
   // an override (e.g. 10a/10b) — keep it through renumbering
-  // (labelOverrides). With measures dropped, the labels left are numbered
-  // automatically.
-  if (droppedMeasures) renumber(pages);
-  else {
-    const measures = numbering(pages);
-    const overrides = labelOverrides(
-      measures,
-      measures.map((m) => m.zone.label),
-    );
-    measures.forEach((m, i) => (m.zone.override = overrides[i]));
-  }
+  // (labelOverrides).
+  const measures = numbering(pages);
+  const overrides = labelOverrides(
+    measures,
+    measures.map((m) => m.zone.label),
+  );
+  measures.forEach((m, i) => (m.zone.override = overrides[i]));
   // Likewise a system beginning that differs from what the rows give.
   pages.forEach((pg, p) => {
     const starts = rowStarts(pages, p);
@@ -149,6 +140,14 @@ export function editPagesFrom(
   });
   return pages;
 }
+
+/** The pages with a box, in a layer, whose centre lies outside the piece's regions. */
+export const outsideRegions = (pages: EditPage[], layer: Layer): number[] =>
+  pages.flatMap((pg, p) =>
+    layerItems(pg, layer).some(({ box }) => !centreInRegions(box, pg.regions))
+      ? [p]
+      : [],
+  );
 
 // The editor's history holds full copies of the pages.
 export function clonePages(src: EditPage[]): EditPage[] {

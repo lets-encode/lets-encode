@@ -17,7 +17,11 @@ import { claimRanOut, liveLocks, reapLocks } from "../campaign-reaper.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
-import { deleteTaskBranch, rememberClaimRepo } from "./task-branch.ts";
+import {
+  deleteTaskBranch,
+  rememberClaimRepo,
+  staleBranchError,
+} from "./task-branch.ts";
 import {
   followInBackground,
   muteOnce,
@@ -173,7 +177,12 @@ async function claimAndWait(
       );
     if (freshBranch && verdict.state === "decided" && verdict.accepted) {
       rememberClaimRepo(ctx, pr.number, pr.head);
-      await deleteTaskBranch(ctx, task_id, pr.head);
+      const failure = await deleteTaskBranch(ctx, task_id, pr.head);
+      if (failure)
+        return {
+          error: staleBranchError(task_id, failure),
+          prUrl: pr.html_url,
+        };
     }
     return verdictResult(
       verdict,

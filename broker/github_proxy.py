@@ -17,11 +17,11 @@ from requests.adapters import HTTPAdapter
 from flask import Blueprint, current_app, jsonify, request, session
 
 try:
-    from .registry import GITHUB_API, signed_in
+    from .registry import GITHUB_API, github_refusal, signed_in
     from .shared import app_module, client_network, json_field, limiter
 except ImportError:
     # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from registry import GITHUB_API, signed_in
+    from registry import GITHUB_API, github_refusal, signed_in
     from shared import app_module, client_network, json_field, limiter
 
 github_proxy = Blueprint("github_proxy", __name__)
@@ -298,41 +298,16 @@ def campaign_repository(full_name):
     return True
 
 
-# GitHub's answer to the write check's repository lookup, when it is neither
-# the repository nor 404: an ended session (401) and a rate limit keep GitHub's
-# status and rate-limit headers and are marked as GitHub's, so the app reads
-# them as it reads any GitHub answer; any other failure is a 502.
-RATE_LIMIT_HEADERS = (
-    "Retry-After",
-    "X-RateLimit-Limit",
-    "X-RateLimit-Remaining",
-    "X-RateLimit-Reset",
-    "X-RateLimit-Resource",
-)
-
-
 def repository_lookup_failure(upstream):
-    status = upstream.status_code
-    rate_limited = status == 429 or (
-        status == 403 and upstream.headers.get("X-RateLimit-Remaining") == "0"
-    )
-    if status == 401 or rate_limited:
-        try:
-            body = upstream.json()
-        except ValueError:
-            body = None
-        message = body.get("message", "") if isinstance(body, dict) else ""
-        response = jsonify(message=message or "GitHub refused the request")
-        response.status_code = status
-        for name in RATE_LIMIT_HEADERS:
-            if name in upstream.headers:
-                response.headers[name] = upstream.headers[name]
-        response.headers["X-Lets-Encode-Upstream"] = "github"
-        return response
-    return (
+    """
+    The answer when GitHub's to the write check's repository lookup is neither
+    the repository nor 404: an ended session or a rate limit as GitHub's own
+    (github_refusal), any other failure as a 502.
+    """
+    return github_refusal(upstream) or (
         jsonify(
             error="GitHub could not be asked whether this is a campaign repository ({})".format(
-                status
+                upstream.status_code
             )
         ),
         502,
