@@ -5,6 +5,9 @@
 
 import DOMPurify from "dompurify";
 import type { VerovioToolkit } from "verovio/esm";
+import { createToolkit } from "./verovio-toolkit.ts";
+
+export { createToolkit };
 
 // Verovio references every SMuFL glyph (noteheads, clefs, rests, meter
 // signatures) as <use> pointing into the SVG's own <defs>. DOMPurify's svg
@@ -56,16 +59,6 @@ export function getVerovio(): Promise<VerovioToolkit> {
     throw err;
   });
   return loading;
-}
-
-/**
- * A toolkit of its own, for work that loads documents while the shared one
- * may hold a score preview's: a toolkit holds one loaded document.
- */
-export async function createToolkit(): Promise<VerovioToolkit> {
-  const [{ default: createVerovioModule }, { VerovioToolkit }] =
-    await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
-  return new VerovioToolkit(await createVerovioModule());
 }
 
 async function loadVerovio(): Promise<VerovioToolkit> {

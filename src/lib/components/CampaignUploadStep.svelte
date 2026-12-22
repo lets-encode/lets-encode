@@ -41,6 +41,13 @@
   const refused = $derived(
     lastRefused.filter(({ name }) => wizard.files.some((f) => f.name === name)),
   );
+  // The encodings that were converted from an older MEI version.
+  const converted = $derived(
+    wizard.encodings.filter(
+      ({ name, warning }) =>
+        warning && wizard.files.some((f) => f.name === name),
+    ),
+  );
   const log = new ProgressLog();
 
   const manifestUrl = $derived(wizard.iiifManifestUrl.trim());
@@ -149,7 +156,8 @@
       }
 
       log.done();
-      nextStep();
+      // A warning is shown before the wizard goes on; Continue again does.
+      if (!prepared.encodings.some(({ warning }) => warning)) nextStep();
     } catch (err) {
       console.error("Upload step failed:", (err as Error).message);
       if (err instanceof EncodingsRefused) {
@@ -252,6 +260,23 @@
           <span><b>{name}</b>: {reason}</span>
         {/each}
         <span>Repair the file and add it again, or remove it.</span>
+      </Notice>
+    {/if}
+    {#if converted.length}
+      <Notice
+        tone="warn"
+        title={converted.length === 1
+          ? "An encoding was converted"
+          : `${converted.length} encodings were converted`}
+      >
+        {#each converted as { name, warning }, i (i)}
+          <span><b>{name}</b>: {warning}</span>
+        {/each}
+        <span>
+          {converted.length === 1
+            ? "Continue to use the converted file, or remove it."
+            : "Continue to use the converted files, or remove them."}
+        </span>
       </Notice>
     {/if}
     <ProgressSteps {log} />

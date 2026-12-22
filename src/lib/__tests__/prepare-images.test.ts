@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
 import {
   blobToBase64,
   classifyUpload,
@@ -19,6 +20,7 @@ import {
   type PageCandidate,
   type PdfRenderOptions,
 } from "../prepare-images.ts";
+import { measure, upload } from "./encoding-fixture.ts";
 
 /** A stand-in for an uploaded File: only name/type and the bytes are read. */
 function fakeFile(
@@ -407,6 +409,121 @@ test("refuses a MusicXML file that is cut off, before it is converted", async ()
       ),
     /cut\.musicxml: The file is cut off in measure 7/,
   );
+});
+
+/** A zip archive of `files`, deflated, as a MusicXML exporter writes .mxl. */
+function zip(files: Record<string, string>): Buffer {
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = deflateRawSync(text);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    locals.push(local, Buffer.from(name), data);
+    central.push(entry, Buffer.from(name));
+    offset += 30 + name.length + data.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+const MUSICXML =
+  '<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Viola</part-name></score-part></part-list><part id="P1">' +
+  [1, 2]
+    .map(
+      (n) =>
+        `<measure number="${n}">${n === 1 ? "<attributes><divisions>1</divisions><clef><sign>C</sign><line>3</line></clef></attributes>" : ""}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure>`,
+    )
+    .join("") +
+  "</part></score-partwise>";
+const container = (path: string) =>
+  `<container><rootfiles><rootfile full-path="${path}"/></rootfiles></container>`;
+
+/** What becomes of an encoding file, read and checked as in the app. */
+async function readEncoding(name: string, content: string | Buffer) {
+  const { encodings } = await prepareCandidates(
+    [new File([new Uint8Array(Buffer.from(content))], name)],
+    [],
+    undefined,
+    { ...stubs, toMei: undefined, checkEncoding: undefined },
+  );
+  return encodings[0];
+}
+
+test("reads the score its container names out of a compressed MusicXML file", async () => {
+  const { mei } = await readEncoding(
+    "viola.mxl",
+    zip({
+      "META-INF/container.xml": container("scores/viola.xml"),
+      "other.xml": "<other/>",
+      "scores/viola.xml": MUSICXML,
+    }),
+  );
+  assert.equal(mei.match(/<measure /g)!.length, 2);
+  assert.match(mei, /Viola/);
+});
+
+test("refuses a compressed MusicXML file whose score or archive is cut off", async () => {
+  const cut = MUSICXML.slice(0, MUSICXML.lastIndexOf("<pitch>"));
+  await assert.rejects(
+    readEncoding(
+      "cut.mxl",
+      zip({
+        "META-INF/container.xml": container("score.xml"),
+        "score.xml": cut,
+      }),
+    ),
+    /cut\.mxl: The file is cut off in measure 2/,
+  );
+  const whole = zip({ "score.xml": MUSICXML });
+  await assert.rejects(
+    readEncoding("half.mxl", whole.subarray(0, whole.length / 2)),
+    /half\.mxl: The compressed file is damaged or holds no score/,
+  );
+});
+
+test("accepts MusicXML whose pedal lines are discontinued and resumed", async () => {
+  const withPedals = (line: string) =>
+    ["start", "discontinue", "resume", "stop"].reduce(
+      (xml, type) =>
+        xml.replace(
+          "</measure></part>",
+          `<direction><direction-type><pedal type="${type}" line="${line}"/></direction-type></direction><note><rest/><duration>1</duration><type>quarter</type></note></measure></part>`,
+        ),
+      `<!DOCTYPE score-partwise>${MUSICXML}`,
+    );
+  const directions = async (line: string) =>
+    [
+      ...(await readEncoding("pedal.musicxml", withPedals(line))).mei.matchAll(
+        /<pedal[^>]*\sdir="(\w+)"/g,
+      ),
+    ].map((m) => m[1]);
+  assert.deepEqual(await directions("yes"), ["down", "up", "down", "up"]);
+  assert.deepEqual(await directions("no"), ["down", "up"]);
+});
+
+test("converts MEI before version 5 with a warning, whatever its file is called", async () => {
+  const old = upload(measure(1)).replace('"5.1"', '"4.0.1"');
+  for (const name of ["old.mei", "old.xml"]) {
+    const { mei, warning } = await readEncoding(name, old);
+    assert.doesNotMatch(mei, /meiversion="4/);
+    assert.match(warning ?? "", /^Converted from MEI 4\.0\.1/);
+  }
+  const { warning } = await readEncoding("new.mei", upload(measure(1)));
+  assert.equal(warning, undefined);
 });
 
 test("rejects an unsupported upload by name", async () => {

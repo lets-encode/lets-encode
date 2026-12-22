@@ -9,7 +9,9 @@ import type {
   RelaxNGValidator,
 } from "../../scripts/vendor/libxml2-wasm/index.mjs";
 import { readMeasures } from "./encoding-align.ts";
+import { encodingProblem, inMeasure } from "./encoding-check.ts";
 import { mergeEncoding } from "./encoding-merge.ts";
+import { oldMeiVersion } from "./mei-convert.ts";
 import { buildFacsimileMei, parseScoreDef } from "./mei-facsimile.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import {
@@ -19,7 +21,14 @@ import {
   meiValidatorLoader,
 } from "./mei-schema.ts";
 import { buildPieceHead, emptySourceMetadata } from "./source-metadata.ts";
-import { escapeRegex, startTags, tagAttribute, tagsIn } from "./mei-xml.ts";
+import {
+  elementsNamed,
+  escapeRegex,
+  startTags,
+  tagAttribute,
+  tagsIn,
+} from "./mei-xml.ts";
+import { createToolkit } from "./verovio-toolkit.ts";
 
 const importLib = () => import("../../scripts/vendor/libxml2-wasm/index.mjs");
 const loadMeiValidator = meiValidatorLoader(importLib);
@@ -99,20 +108,30 @@ export async function checkWellFormed(text: string): Promise<string | null> {
 /**
  * Why an uploaded encoding, as MEI, cannot be used, as a sentence that names
  * the measure where it is known; null when it can. The file has to be
- * well-formed XML (checkWellFormed), and valid against the MEI schema as it is
- * or in the form the encoding alignment gives its measures in the score
- * (asAligned), where its own header and layout do not count. An MEI file
- * without measures passes. A file that declares an MEI version before 5 is
- * checked for well-formedness only, as the schema is that of MEI 5.1. A schema
- * that cannot be loaded leaves the check to the alignment's submission.
+ * well-formed XML (checkWellFormed) without a DOCTYPE, hold what the later tasks need
+ * (encodingProblem), be valid against the MEI schema (schemaProblem) and be
+ * displayed by Verovio (displayProblem). The last two are left out for a file
+ * of an MEI version before 5: they apply once it is converted
+ * (convertOldMei).
  */
 export async function checkEncoding(mei: string): Promise<string | null> {
   const broken = await checkWellFormed(mei);
   if (broken) return broken;
+  if (![...startTags(mei, "mei")].length) return "The file is not MEI.";
+  if (hasDoctype(mei))
+    return "The file has a DOCTYPE declaration, which is not accepted.";
+  const problem = encodingProblem(mei);
+  if (problem || oldMeiVersion(mei)) return problem;
+  return (await schemaProblem(mei)) ?? (await displayProblem(mei));
+}
 
-  const root = [...startTags(mei, "mei")][0]?.tag ?? "";
-  if (parseInt(tagAttribute(root, "meiversion") ?? "", 10) < 5) return null;
-
+/**
+ * The first schema error of an encoding that is valid neither as it is nor in
+ * the form the encoding alignment gives its measures in the score (asAligned),
+ * where its own header and layout do not count. A schema that cannot be loaded
+ * leaves the check to the alignment's submission.
+ */
+async function schemaProblem(mei: string): Promise<string | null> {
   let validator;
   try {
     ({ validator } = await loadMeiValidator());
@@ -124,22 +143,71 @@ export async function checkEncoding(mei: string): Promise<string | null> {
     return null;
   }
   if (!(await errorsOf(mei, validator)).length) return null;
-  const aligned = asAligned(mei);
-  if (aligned === null) return root ? null : "The file is not MEI.";
   // One tag per line, so that an error's line names its element.
-  const text = aligned.replace(/></g, ">\n<");
+  const text = asAligned(mei).replace(/></g, ">\n<");
   const [error] = await errorsOf(text, validator);
-  return error ? invalid(text, error) : null;
+  if (!error) return null;
+  const incomplete = INCOMPLETE.exec(error.message.trim())?.[1];
+  return incomplete
+    ? inMeasure(
+        readMeasures(text),
+        await firstIncomplete(text, incomplete, validator),
+        `<${incomplete}> lacks an attribute it needs.`,
+      )
+    : invalid(text, error);
+}
+
+/** The validator's message for a missing attribute; it comes without a line. */
+const INCOMPLETE = /^Element (\S+) failed to validate attributes$/;
+
+/**
+ * Where the first element called `name` that lacks an attribute is, found by
+ * halving: the text is checked with only the first elements of that name.
+ */
+async function firstIncomplete(
+  text: string,
+  name: string,
+  validator: RelaxNGValidator,
+): Promise<number> {
+  const all = [...elementsNamed(text, name, true)];
+  let [low, high] = [0, all.length - 1];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    let cut = text.slice(0, all[middle].end);
+    for (let i = middle + 1; i < all.length; i++)
+      cut += text.slice(all[i - 1].end, all[i].start);
+    cut += text.slice(all[all.length - 1].end);
+    const fails = (await errorsOf(cut, validator)).some(
+      (e) => INCOMPLETE.exec(e.message.trim())?.[1] === name,
+    );
+    if (fails) high = middle;
+    else low = middle + 1;
+  }
+  return all[low].start;
+}
+
+/** An encoding of which Verovio cannot draw every page. */
+async function displayProblem(mei: string): Promise<string | null> {
+  const toolkit = await createToolkit();
+  try {
+    toolkit.setOptions({ mdivAll: true });
+    let drawn = Boolean(toolkit.loadData(mei));
+    for (let page = 1; drawn && page <= toolkit.getPageCount(); page++)
+      drawn = toolkit.renderToSVG(page) !== "";
+    if (drawn) return null;
+  } catch (e) {
+    console.warn("[mei-check] Verovio failed:", String(e));
+  }
+  return "Verovio, the program that draws the scores in the app, cannot display the file.";
 }
 
 /**
  * The file's measures in a score of as many measures, merged as the encoding
- * alignment merges them; null for a file without measures.
+ * alignment merges them.
  */
-function asAligned(mei: string): string | null {
+function asAligned(mei: string): string {
   const upload = addXmlIds(mei, "u-");
   const file = readMeasures(upload);
-  if (!file.length) return null;
   const staves = parseScoreDef(upload).staves.map((_, s) => s + 1);
   const box = { ulx: 0, uly: 0, lrx: 1, lry: 1 };
   const skeleton = buildFacsimileMei(
@@ -188,9 +256,8 @@ function lineStart(text: string, line: number): number {
 
 function invalid(text: string, error: ErrorDetail): string {
   const at = lineStart(text, error.line);
-  const measure = readMeasures(text).find((m) => m.start <= at && at < m.end);
-  const where = measure ? `Measure ${measure.label}: ` : "";
-  return `${where}${reasonOf(error.message.trim(), text.slice(at))}.`;
+  const reason = reasonOf(error.message.trim(), text.slice(at));
+  return inMeasure(readMeasures(text), at, `${reason}.`);
 }
 
 /** The validator's message in words; `from` is the text from its line on. */
@@ -209,7 +276,5 @@ function reasonOf(message: string, from: string): string {
   const misplaced = /^Did not expect element (\S+) there$/.exec(message)?.[1];
   if (misplaced)
     return `${misplaced === "text" ? "text" : `<${misplaced}>`} is not allowed at this place`;
-  const id = /^ID (\S+) already defined$/.exec(message)?.[1];
-  if (id) return `the xml:id "${id}" is used more than once`;
   return message;
 }

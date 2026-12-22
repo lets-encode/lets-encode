@@ -10,7 +10,7 @@ parentheses.
 - Staff names, staff groups and transpositions of an uploaded encoding open unchanged in the score definition.
 - Page images over the OMR service's upload limit of 1 MiB are reduced before they are sent.
 - The daily check reports when the OMR service accepts larger uploads again.
-- The Upload step refuses a faulty encoding and names the measure.
+- The Upload step refuses an encoding that is damaged or that later tasks cannot use, and converts MEI before version 5 with a warning.
 - The encoding alignment keeps earlier placements when file measures change and names a passage written out twice.
 - The encoding alignment can divide a measure of the encoding at a beat and merge it with the next one.
 - The measure correction shows the measure boxes of an uploaded encoding dashed on the pages and can take them over.

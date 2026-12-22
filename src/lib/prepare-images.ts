@@ -25,8 +25,12 @@ import {
   RELAY_RETRY_WAITS_MS,
 } from "./forge/github-rest.ts";
 import { checkEncoding, checkWellFormed } from "./mei-check.ts";
+import { convertOldMei, oldMeiVersion } from "./mei-convert.ts";
+import { startTags, tagAttribute } from "./mei-xml.ts";
+import { scoreOfMxl } from "./mxl.ts";
 import { pad2 } from "./pieces.ts";
 import { sleep } from "./util.ts";
+import { createToolkit } from "./verovio-toolkit.ts";
 
 /** A page image ready to commit: repo-relative path and its bytes. */
 export interface PageImage {
@@ -41,6 +45,8 @@ export interface EncodingSource {
   /** The uploaded file's name, for labelling the piece it becomes. */
   name: string;
   mei: string;
+  /** What the organiser is told about the conversion of an older MEI file. */
+  warning?: string;
 }
 
 /** Where a page's committing-size bytes come from, once it is chosen. */
@@ -476,26 +482,48 @@ export function exifOrientation(bytes: Uint8Array): number {
 export class EncodingUnusable extends Error {}
 
 /**
+ * The MusicXML with its pedal types "discontinue" and "resume" replaced.
+ * Verovio writes both as a `<pedal>` without a direction, which MEI does not
+ * allow. Where the pedal is drawn as a line they end and start it, as "stop"
+ * and "start" do; elsewhere they print nothing, as "continue", which Verovio
+ * leaves out.
+ */
+const withPlainPedals = (musicXml: string): string =>
+  musicXml.replace(/<pedal\b[^>]*>/g, (tag) => {
+    const line = tagAttribute(tag, "line") === "yes";
+    return tag.replace(
+      /(\stype\s*=\s*["'])(discontinue|resume)\b/,
+      (_, before: string, type: string) =>
+        before +
+        (!line ? "continue" : type === "discontinue" ? "stop" : "start"),
+    );
+  });
+
+/**
  * Convert an uploaded encoding to MEI. MEI files pass through as text; MusicXML
- * is converted by verovio, which takes compressed .mxl as a zip buffer. Verovio
+ * is converted by verovio, compressed .mxl once its score is read out. Verovio
  * converts what it can read of a file that is not well-formed, so that is
- * checked first, except in a compressed one.
+ * checked first.
  */
 async function encodingToMei(file: File): Promise<string> {
   if (/\.mei$/i.test(file.name)) return file.text();
-  const zipped = /\.mxl$/i.test(file.name);
-  const broken = zipped ? null : await checkWellFormed(await file.text());
+  const text = /\.mxl$/i.test(file.name)
+    ? await scoreOfMxl(new Uint8Array(await file.arrayBuffer()))
+    : await file.text();
+  if (text === null)
+    throw new EncodingUnusable(
+      "The compressed file is damaged or holds no score.",
+    );
+  const broken = await checkWellFormed(text);
   if (broken) throw new EncodingUnusable(broken);
-  const [{ default: createVerovioModule }, { VerovioToolkit }] =
-    await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
-  const toolkit = new VerovioToolkit(await createVerovioModule());
-  const loaded = zipped
-    ? toolkit.loadZipDataBuffer(await file.arrayBuffer())
-    : toolkit.loadData(await file.text());
-  if (!loaded) {
-    throw new EncodingUnusable("The file cannot be read as MusicXML.");
+  if ([...startTags(text, "mei")].length) return text;
+  const toolkit = await createToolkit();
+  try {
+    if (toolkit.loadData(withPlainPedals(text))) return toolkit.getMEI();
+  } catch (e) {
+    console.warn("[prepare-images] Verovio failed:", String(e));
   }
-  return toolkit.getMEI();
+  throw new EncodingUnusable("The file cannot be read as MusicXML.");
 }
 
 /**
@@ -646,7 +674,8 @@ export class EncodingsRefused extends Error {
  * page and every canvas is a candidate, in the order the inputs were given —
  * uploaded files first, then the IIIF canvases. Encodings are not pages and are
  * returned converted, as they are. They are checked before any page is read;
- * one that cannot be used stops the upload (EncodingsRefused).
+ * one that cannot be used stops the upload (EncodingsRefused). MEI before
+ * version 5 is converted and carries a warning that says so.
  */
 export async function prepareCandidates(
   files: File[],
@@ -687,7 +716,18 @@ export async function prepareCandidates(
       const mei = await toMei(file);
       const reason = await check(mei);
       if (reason) throw new EncodingUnusable(reason);
-      encodings.push({ name: file.name, mei });
+      if (!oldMeiVersion(mei)) {
+        encodings.push({ name: file.name, mei });
+        continue;
+      }
+      const converted = await convertOldMei(mei);
+      if (!converted)
+        throw new EncodingUnusable(
+          `The file is MEI ${oldMeiVersion(mei)} and cannot be converted.`,
+        );
+      const invalid = await check(converted.mei);
+      if (invalid) throw new EncodingUnusable(invalid);
+      encodings.push({ name: file.name, ...converted });
     } catch (err) {
       if (!(err instanceof EncodingUnusable)) throw err;
       refused.push({ name: file.name, reason: err.message });
