@@ -57,8 +57,13 @@ interface StoredVerdict {
   viewer: string;
 }
 
-/** How long an accepted entry stays visible before it removes itself. */
+/** How long an accepted entry stays visible before it removes itself, and one with a note. */
 const ACCEPTED_LINGER_MS = 6_000;
+const NOTE_LINGER_MS = 60_000;
+
+/** What an acceptance says besides that the submission is accepted; "" for nothing. */
+export const acceptedNote = (message: string): string =>
+  /^\S*\s*Submission accepted \([^)]*\)\.\s+(.+)$/s.exec(message)?.[1] ?? "";
 
 /** How long a task stays highlighted on the board after an accepted submission. */
 const FINISHED_HIGHLIGHT_MS = 60_000;
@@ -232,7 +237,10 @@ class PendingVerdictStore {
     }
     if (entry) for (const listener of this.settledListeners) listener(entry);
     if (state === "accepted")
-      setTimeout(() => this.dismiss(id), ACCEPTED_LINGER_MS);
+      setTimeout(
+        () => this.dismiss(id),
+        acceptedNote(message) ? NOTE_LINGER_MS : ACCEPTED_LINGER_MS,
+      );
   }
 
   dismiss(id: string): void {

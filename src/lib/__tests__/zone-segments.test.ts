@@ -120,8 +120,8 @@ test("a piece without divisions is one segment, and its texts are singular", () 
     o.segments.map((s) => [s.id, s.label, s.measures]),
     [["mdiv-1", "Movement 1", 1]],
   );
-  assert.equal(taskCount(o.segments.length), "1 segment = 1 encoding task");
-  assert.equal(taskCount(7), "7 segments = 7 encoding tasks");
+  assert.equal(taskCount(o.segments.length, 3), "1 segment = 3 tasks");
+  assert.equal(taskCount(7, null), "7 segments");
   assert.equal(
     extentTitle(o.segments[0]),
     "1 measure in 1 system on page 1. Click to go to its first measure.",
@@ -182,8 +182,20 @@ test("the outline's segments are the ones scoreSegments reads from the built fil
   const read = scoreSegments(mei);
   assert.ok(read.ok, read.ok ? "" : read.message);
   assert.deepEqual(
-    read.segments.map((s) => [s.id, s.kind, s.measures, s.label]),
-    outline(pages).segments.map((s) => [s.id, s.level, s.measures, s.name]),
+    read.segments.map((s) => [
+      s.id,
+      s.kind,
+      s.measures,
+      s.label,
+      s.definitions.length > 0,
+    ]),
+    outline(pages).segments.map((s) => [
+      s.id,
+      s.level,
+      s.measures,
+      s.name,
+      s.definition,
+    ]),
   );
 });
 

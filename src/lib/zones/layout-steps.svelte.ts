@@ -7,6 +7,10 @@ import { STEP_LAYERS, STEP_NAMES, type Layer } from "./edit-pages.ts";
 
 export type LayoutStep = 1 | 2 | 3 | 4;
 
+/** Why the later steps are closed while the pages carry no boxes. */
+export const UNBOXED =
+  "The pages have no boxes yet. Detect the layout with Try again, or draw the staff boxes in step 1.";
+
 export interface LayoutStepsHost {
   /** The task corrects an OMR layout. */
   omr(): boolean;

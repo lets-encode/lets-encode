@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { insertPageDraft, type UnprintedStaff } from "../omr-draft.ts";
+import {
+  holdsEncoding,
+  insertPageDraft,
+  type UnprintedStaff,
+} from "../omr-draft.ts";
 import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
@@ -474,4 +478,19 @@ test("the opening clefs go to the first system with transcribed measures", () =>
     measures.map((m) => /<clef\b[^>]*shape="F"/.test(m)),
     [false, true, false, false],
   );
+});
+
+test("holdsEncoding: only measures with content in a layer hold an encoding", () => {
+  const empty = skeleton([2, 2]);
+  assert.equal(holdsEncoding(empty, 0, 5), false);
+  const { mei } = insertPageDraft(
+    empty,
+    "surface-1",
+    converted(4),
+    [2, 2],
+    allPrinted(2),
+  );
+  assert.equal(holdsEncoding(mei, 0, 4), true);
+  assert.equal(holdsEncoding(mei, 3, 5), true);
+  assert.equal(holdsEncoding(mei, 4, 5), false, "page 2 is not drafted");
 });

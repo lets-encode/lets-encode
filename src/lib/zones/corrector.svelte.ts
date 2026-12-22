@@ -308,7 +308,7 @@ export class Corrector {
     this.view.step4Pages = false;
     this.view.step4Top.names = this.view.step4Top.pages = 0;
     this.ed.setDrawMode(false);
-    this.view.showPage(0);
+    void this.view.showTop();
   };
 
   // Page p's boxes changed: re-sort the active layer and record the step.

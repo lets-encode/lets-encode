@@ -308,6 +308,16 @@ export function staffKeysig(scoreKeysig: string, staff: StaffModel): string {
   );
 }
 
+/** `staves` with the keys of single staves a change set (DefChangeModel.staffKeys). */
+export const withStaffKeys = (
+  staves: StaffModel[],
+  staffKeys: Record<number, string> = {},
+): StaffModel[] =>
+  staves.map((staff, i) => {
+    const keysig = staffKeys[i + 1];
+    return keysig === undefined ? staff : { ...staff, keysig };
+  });
+
 /** A run of staves joined by one symbol: a brace (a piano; a pair of horns)
  * or a bracket (a section, like the strings). Staff numbers are 1-based and
  * inclusive. A group within another's staves nests inside it (staff-groups.ts). */
@@ -360,10 +370,21 @@ export interface DefChangeModel {
   meterUnit?: string;
   /** 'common' or 'cut'; when set, meterCount and meterUnit are not written. */
   meterSym?: string;
+  /**
+   * The key signature single staves are written in from here, by staff number
+   * from 1, where it is not the one the change's key gives them (staffKeysig);
+   * it holds until the next change of key.
+   */
+  staffKeys?: Record<number, string>;
+  /** Stated that nothing changes here (`@type="unchanged"`); no other field
+      is set. */
+  unchanged?: true;
 }
 
 /** The xml:id prefix of the `<scoreDef>` that marks a change (ZoneModel.defChange). */
 export const DEF_CHANGE_PREFIX = "scoredef-change-";
+/** Its `@type` where nothing changes (DefChangeModel.unchanged). */
+const UNCHANGED = "unchanged";
 
 /** The score definition a piece carries until its setup task replaces it. */
 export const DEFAULT_SCORE_DEF: ScoreDefModel = {
@@ -849,17 +870,21 @@ export function buildFacsimileMei(
         const open = `               <scoreDef xml:id="${DEF_CHANGE_PREFIX}${++defChangeNo}"${defChangeAttributes(change)}`;
         // A staff written in another key than the score's (a transposing
         // instrument, a staff with a key of its own) restates its key at a
-        // change of key; a renderer otherwise draws the score's key on it.
-        const keys = change.keysig
-          ? movements[movements.length - 1].def.staves.flatMap((staff, i) => {
-              const key = staffKeysig(change.keysig!, staff);
-              return key === change.keysig
-                ? []
-                : [
-                    `                     <staffDef n="${i + 1}" keysig="${xmlEscape(key)}"/>`,
-                  ];
-            })
-          : [];
+        // change of key; a renderer otherwise draws the score's key on it. A
+        // key the change sets for a staff is always written.
+        const keys = movements[movements.length - 1].def.staves.flatMap(
+          (staff, i) => {
+            const own = change.staffKeys?.[i + 1];
+            const key =
+              own ??
+              (change.keysig ? staffKeysig(change.keysig, staff) : undefined);
+            return key === undefined || (!own && key === change.keysig)
+              ? []
+              : [
+                  `                     <staffDef n="${i + 1}" keysig="${xmlEscape(key)}"/>`,
+                ];
+          },
+        );
         parts.push(
           keys.length
             ? `${open}>\n                  <staffGrp>\n${keys.join("\n")}\n                  </staffGrp>\n               </scoreDef>`
@@ -952,6 +977,7 @@ function defChangeAttributes(change: DefChangeModel): string {
   const attribute = (name: string, value: string | undefined) =>
     value ? ` ${name}="${xmlEscape(value)}"` : "";
   return (
+    attribute("type", change.unchanged && UNCHANGED) +
     attribute("keysig", change.keysig) +
     (change.meterSym
       ? attribute("meter.sym", change.meterSym)
@@ -1572,7 +1598,8 @@ export type ScoreDefinitionStart = {
  * `<mdiv>`, the first `<scoreDef>` in it before its first measure whose
  * xml:id lacks DEF_CHANGE_PREFIX (kind "movement", read by parseScoreDef),
  * and each `<scoreDef>` whose xml:id has DEF_CHANGE_PREFIX before a measure
- * that starts no movement (kind "change", its key and meter attributes). A
+ * that starts no movement (kind "change", its key and meter attributes, and
+ * the keys of its staves that its key does not give them). A
  * definition is listed at the measure after it; one with no measure after
  * it in its `<mdiv>` is not listed, nor is any other `<scoreDef>`. The
  * content of `<parts>` is not read.
@@ -1587,6 +1614,8 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
   const starts: ScoreDefinitionStart[] = [];
   let opening: { id: string; scoreDef: ScoreDefModel } | null = null;
   let change: { id: string; change: DefChangeModel } | null = null;
+  // The staves of the current <mdiv>'s opening.
+  let staves: StaffModel[] = [];
   // Whether the current <mdiv> holds a measure, and an opening, so far.
   let measured = false;
   let opened = false;
@@ -1606,6 +1635,7 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
     if (tag.name === "mdiv") {
       measured = opened = false;
       opening = change = null;
+      staves = [];
     } else if (tag.name === "scoreDef") {
       const id = attribute("xml:id") ?? "";
       if (id.startsWith(DEF_CHANGE_PREFIX)) {
@@ -1619,6 +1649,19 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
           const value = attribute(name);
           if (value !== undefined) values[field] = value;
         }
+        if (attribute("type") === UNCHANGED) values.unchanged = true;
+        const el = elementAt.get(tag.start);
+        for (const def of elementsNamed(el?.inner ?? "", "staffDef", true)) {
+          const n = Number(tagAttribute(def.tag, "n"));
+          const key = tagAttribute(def.tag, "keysig");
+          const staff = staves[n - 1];
+          if (
+            key !== null &&
+            staff &&
+            (!values.keysig || key !== staffKeysig(values.keysig, staff))
+          )
+            values.staffKeys = { ...values.staffKeys, [n]: key };
+        }
         change = { id, change: values };
       } else if (!measured && !opened) {
         const el = elementAt.get(tag.start);
@@ -1627,6 +1670,7 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
           scoreDef: parseScoreDef(el ? text.slice(el.start, el.end) : ""),
         };
         opened = true;
+        staves = opening.scoreDef.staves;
       }
     } else if (tag.name === "measure") {
       const at = {

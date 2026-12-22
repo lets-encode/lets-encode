@@ -123,6 +123,13 @@ export function createOmrClient(
   const executionTimeoutMs =
     options.executionTimeoutMs ?? DEFAULTS.executionTimeoutMs;
 
+  // The error of a failed call. The address goes to the console without its
+  // query, which holds the signature of a presigned URL.
+  function failed(method: string, url: string, message: string, status = 0) {
+    console.error(`[omr] ${method} ${url.split("?")[0]}: ${message}`);
+    return new OmrError(message, status);
+  }
+
   // One relay call. Network failures and timeouts become OmrErrors with
   // status 0; a failing status carries the relay's or the service's message.
   // A 429 from the broker's own rate limit is retried after a back-off, one
@@ -148,11 +155,12 @@ export function createOmrClient(
           throw new OmrError("The recognition was stopped.", 0);
         const timedOut =
           err instanceof DOMException && err.name === "TimeoutError";
-        throw new OmrError(
+        throw failed(
+          method,
+          url,
           timedOut
-            ? `The OMR service did not answer within ${requestTimeoutMs / 1000}s (${method} ${url}).`
-            : `Could not reach the OMR relay (${method} ${url}).`,
-          0,
+            ? `The OMR service did not answer within ${requestTimeoutMs / 1000}s.`
+            : "The connection to Let's Encode failed.",
         );
       }
       const brokerLimited =
@@ -171,11 +179,13 @@ export function createOmrClient(
     } catch {
       // Not JSON: the status alone names the failure.
     }
-    const refusedBy = fromUpstream(res, "musibot")
-      ? `The OMR service returned ${res.status} for`
-      : `The OMR relay answered ${res.status} for`;
-    throw new OmrError(
-      `${refusedBy} ${method} ${url}${detail ? `: ${detail}` : "."}`,
+    const refusal = fromUpstream(res, "musibot")
+      ? "The OMR service returned an error"
+      : "Let's Encode could not pass the request on to the OMR service";
+    throw failed(
+      method,
+      url,
+      `${refusal} (status ${res.status})${detail ? `: ${detail}` : "."}`,
       res.status,
     );
   }

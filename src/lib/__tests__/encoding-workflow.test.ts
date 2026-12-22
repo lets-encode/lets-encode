@@ -18,6 +18,7 @@ import {
   buildFacsimileMei,
   parseFacsimileMei,
   staffKeysig,
+  type DefChangeModel,
 } from "../mei-facsimile.ts";
 import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
@@ -218,4 +219,64 @@ test("a score definition cannot change the number of staves of an uploaded encod
       ),
     /holds notation for 2 staves, the submission defines 1/,
   );
+});
+
+test("the approved keys of single staves take the place of the encoding's, its clef changes stay", async () => {
+  // At the change of key the clarinet gets a key that is not the score's
+  // transposed, and staff 1 another clef.
+  const file = FILE.replace(
+    '<staffDef n="1"><keySig sig="1f"/></staffDef><staffDef n="2"><keySig sig="1s"/></staffDef>',
+    () =>
+      '<staffDef n="1" clef.shape="F" clef.line="4"><keySig sig="1f"/></staffDef><staffDef n="2"><keySig sig="3f"/></staffDef>',
+  );
+  const head = buildPieceHead(
+    { title: "Workflow", composer: "" },
+    emptySourceMetadata(),
+  );
+  const aligned = alignEncoding({
+    current: tidyMei(skeleton([4, 4], 1).replace(HEAD, () => head)),
+    corrected: null,
+    upload: file,
+    preparation: "measure-detection",
+    pins: [],
+    division: "segment",
+  });
+  const model = parseFacsimileMei(aligned.merged.mei);
+  model.pages[0].zones[2].defChange = true;
+  model.pages[0].zones[2].division = "section";
+  const score = accepted(
+    aligned.merged.mei,
+    buildFacsimileMei(model, { withBreaks: true }),
+    "segmentation",
+  );
+  const parsed = parseFacsimileMei(score);
+  const found = segmentDefinitionStarts(
+    score,
+    parsed.pages,
+    "section-1-2",
+    "section 2",
+  );
+  assert.ok(!("error" in found));
+  const [start] = withProposedValues(
+    found.starts,
+    parsed,
+    encodingProposal(score, file, aligned.record),
+  );
+  assert.ok(start.kind === "change");
+  assert.deepEqual(start.change, { keysig: "1f", staffKeys: { 2: "3f" } });
+
+  const submitted = (change: DefChangeModel) => {
+    const fork = buildFacsimileMei(
+      { ...parsed, defChanges: { [start.measure]: change } },
+      { withBreaks: true },
+    );
+    const mei = accepted(score, fork, "scoredef-section-1-2");
+    const { def } = definitionStates(mei)[2];
+    assert.equal(def.staves[0].clefShape, "F");
+    return { mei, keys: def.staves.map((s) => staffKeysig(def.keysig, s)) };
+  };
+  assert.deepEqual(submitted(start.change).keys, ["1f", "3f"]);
+  const corrected = submitted({ keysig: "1f" });
+  assert.deepEqual(corrected.keys, ["1f", "1s"]);
+  await assertScore(corrected.mei, notesIn(file), "corrected");
 });

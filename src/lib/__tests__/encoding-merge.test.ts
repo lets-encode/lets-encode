@@ -750,3 +750,25 @@ test("the record keeps the file measure edits and the pins on the edited file", 
   assert.throws(() => scoreStavesOf(`{"scoreStaves":["1"]}`), /cannot be read/);
   assert.throws(() => fileEditsOf("not json"), /could not be read/);
 });
+
+test("removing a file measure does not turn on the comparison of measure numbers", () => {
+  // The pages count from 1, the file from 0.
+  const input = {
+    current: skeleton([6]),
+    corrected: null,
+    upload: upload(Array.from({ length: 7 }, (_, n) => measure(n)).join("")),
+    preparation: "measure-detection",
+    pins: [],
+  };
+  const { fileIds } = alignEncoding(input);
+  const edited = alignEncoding({
+    ...input,
+    fileEdits: { removed: [fileIds[4]], added: [] },
+  });
+  assert.deepEqual(
+    edited.alignment.matches.map(
+      (slot) => slot && edited.file[slot.measure].label,
+    ),
+    ["0", "1", "2", "3", "5", "6"],
+  );
+});

@@ -241,7 +241,8 @@ const openEditor: CommandDef<
       // from the piece's recognition record, committed to the fresh branch
       // before mei-friend opens: of its page for a page task, of its segment
       // for a segment task, of every page for a whole-file task. A branch
-      // with work in progress keeps it.
+      // with work in progress keeps it, and a task whose encoding was sent
+      // back for changes continues from that encoding.
       let draft: { note: string; warnings: string[] } | null = null;
       const pageNo = pageOfLocator(taskDef.locator);
       const segmentId = segmentOfLocator(taskDef.locator);

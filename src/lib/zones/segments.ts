@@ -31,7 +31,7 @@ interface Extent {
   systems: number;
 }
 
-/** One larger segment: one encoding task. */
+/** One larger segment. */
 export interface Segment extends Extent {
   /** The xml:id of its `<mdiv>` or `<section>` in the built file. */
   id: string;
@@ -45,6 +45,9 @@ export interface Segment extends Extent {
   name: string;
   /** Its name, or "Movement K" or "Section J" without one. */
   label: string;
+  /** A score definition starts in it: with its movement, or where the key
+      or time signature changes. */
+  definition: boolean;
 }
 
 /** A movement with its segments: itself alone, or its sections. */
@@ -111,12 +114,14 @@ export function outline(pages: EditPage[]): Outline {
           section,
           name,
           label: name || `Section ${section}`,
+          definition: section === 1,
         };
         mv.segments.push(segment);
         segments.push(segment);
       }
       add(mv, p, z);
       add(mv.segments.at(-1)!, p, z);
+      if (zone.defChange) mv.segments.at(-1)!.definition = true;
       segmentOf[p][z] = segments.length - 1;
     }),
   );
@@ -181,9 +186,11 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const extentTitle = (e: Extent) =>
   `${count(e.measures, "measure")} in ${count(e.systems, "system")} on ${pageRange(e.pages)}. Click to go to its first measure.`;
 
-/** "7 segments = 7 encoding tasks". */
-export const taskCount = (n: number) =>
-  `${count(n, "segment")} = ${count(n, "encoding task")}`;
+/** "3 segments = 9 tasks"; without `tasks`, "3 segments". */
+export const taskCount = (segments: number, tasks: number | null) =>
+  tasks === null
+    ? count(segments, "segment")
+    : `${count(segments, "segment")} = ${count(tasks, "task")}`;
 
 /**
  * The division measure p, z starts, as its label on the page and its title

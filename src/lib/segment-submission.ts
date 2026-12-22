@@ -33,6 +33,7 @@
 // into the built score (withNotation), and no segment is refused.
 
 import { readMeasures } from "./encoding-align.ts";
+import { withoutStaffKeys } from "./encoding-structure.ts";
 import { children, UPLOAD_APPLICATION, withAttr } from "./encoding-merge.ts";
 import {
   buildFacsimileMei,
@@ -276,6 +277,12 @@ const build = (model: ParsedFacsimile, seed: Seed = {}): string =>
 export const holdsUpload = (mei: string): boolean =>
   applicationsIn(mei).some(({ name }) => name === UPLOAD_APPLICATION);
 
+/** The measures (by ordinal) a score definition task sets a movement's definition or a change at. */
+interface DefinedAt {
+  redefined: ReadonlySet<number>;
+  rekeyed: ReadonlySet<number>;
+}
+
 /**
  * The built score `built` with the notation of the campaign's score `base`,
  * measure by measure in order: the measure's staves and control events in
@@ -283,14 +290,16 @@ export const holdsUpload = (mei: string): boolean =>
  * measure has none, and the definitions of clefs, transpositions and staves
  * before it (`<scoreDef>` and `<staffDef>` elements that neither open a
  * movement nor mark a change of key or meter). The number, the pickup, the
- * repeats, the box and the signs are the built score's. At the measures of
- * `redefined` (by ordinal) the definitions before the measure are left out:
- * a score definition set there takes their place.
+ * repeats, the box and the signs are the built score's. A score definition
+ * set at a measure takes the place of the definitions before it: at the
+ * measures of `redefined` (by ordinal), where a movement's is set, they are
+ * left out, and at those of `rekeyed`, where a change of key or meter is
+ * set, the keys of single staves are taken out of them.
  */
 function withNotation(
   built: string,
   base: string,
-  redefined: ReadonlySet<number>,
+  { redefined, rekeyed }: DefinedAt,
 ): string {
   const from = readMeasures(base);
   const to = readMeasures(built);
@@ -307,12 +316,13 @@ function withNotation(
   let last = 0;
   to.forEach((measure, i) => {
     const source = from[i];
-    const leading = redefined.has(i)
+    const kept = redefined.has(i)
       ? []
       : source.leading.filter((definition) => {
           const id = tagAttribute(definition, "xml:id") ?? "";
           return !openings.has(id) && !id.startsWith(DEF_CHANGE_PREFIX);
         });
+    const leading = rekeyed.has(i) ? kept.map(withoutStaffKeys) : kept;
     const sourceTag = /^<[^>]*>/.exec(base.slice(source.start))![0];
     let open = /^<[^>]*>/.exec(built.slice(measure.start))![0];
     for (const side of ["left", "right"]) {
@@ -431,10 +441,14 @@ export function fromBuilt(
  * uploaded encoding (withNotation).
  */
 const writerFor =
-  (baseMei: string, seed: Seed, redefined: ReadonlySet<number> = new Set()) =>
+  (
+    baseMei: string,
+    seed: Seed,
+    defined: DefinedAt = { redefined: new Set(), rekeyed: new Set() },
+  ) =>
   (model: ParsedFacsimile): string =>
     holdsUpload(baseMei)
-      ? withNotation(build(model, seed), baseMei, redefined)
+      ? withNotation(build(model, seed), baseMei, defined)
       : build(model, seed);
 
 /**
@@ -537,7 +551,8 @@ function definitionAt(model: ParsedFacsimile, ordinal: number): ScoreDefModel {
  * by the position of their measure: the movement's opening definition when
  * the segment is the first of its movement (the score's `scoreDef` for the
  * first movement, `movementDefs` otherwise), and the values of each change
- * of key or meter in the segment (`defChanges`). From the score built with
+ * of key or meter in the segment (`defChanges`), which take the place of the
+ * keys of single staves an uploaded encoding has there. From the score built with
  * them, the campaign's score takes, when the segment starts a movement, the
  * movement's opening `<scoreDef>` and the content of every segment of that
  * movement, whose staves follow the definition, and the same of each
@@ -617,8 +632,10 @@ export function mergeScoreDefinition(
   }
   const zones = zonesOf(merged);
   const changes = { ...merged.defChanges };
+  const rekeyed = new Set<number>();
   for (let i = segment.from; i < segment.to; i++) {
     if (!zones[i].defChange || (opens && i === segment.from)) continue;
+    rekeyed.add(i);
     const values = fork.defChanges?.[i];
     if (values) changes[i] = structuredClone(values);
     else delete changes[i];
@@ -634,7 +651,10 @@ export function mergeScoreDefinition(
         range.map((s) => s.id),
         opens ? [segment.mdiv, ...copies] : [],
       ),
-    writerFor(baseMei, seed, new Set(opens ? [segment.from] : [])),
+    writerFor(baseMei, seed, {
+      redefined: new Set(opens ? [segment.from] : []),
+      rekeyed,
+    }),
   );
 }
 

@@ -1,6 +1,6 @@
 <!--
   The segmentation's task tools in the side panel: the segments and the
-  encoding tasks they give, a row per movement with its numbered disc and,
+  number of tasks they give, a row per movement with its numbered disc and,
   in a movement with sections, a row per section with a dot; each segment
   with its pages, a bar of its size against the largest and its measures.
   The segment of the selected measure is tinted and, but for the first,
@@ -10,8 +10,9 @@
   the list. In a segment's repeats and endings (`repeats`) the list "Marks"
   instead: each measure of the segment that carries a mark, with its marks;
   a row selects the measure. Where the piece starts from an uploaded
-  encoding, a line above the list gives what the encoding holds, with a
-  button that takes it over, until the pages carry it.
+  encoding, a line above the list, or above the closed sheet's line, gives
+  what the encoding holds, with a button that takes it over, until the
+  pages carry it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -33,6 +34,7 @@
     summary,
     onlist,
     repeats = false,
+    tasks = null,
   }: {
     model: ZonePages;
     sel: BoxSelection;
@@ -43,6 +45,8 @@
     onlist: () => void;
     /** The list of the marks of the task's segment. */
     repeats?: boolean;
+    /** How many tasks the segments get; null when that is not known. */
+    tasks?: number | null;
   } = $props();
 
   let list = $state<HTMLDivElement>();
@@ -122,7 +126,7 @@
 {/snippet}
 
 <div class="outline" bind:this={list}>
-  {#if canEdit && !summary && model.proposed}
+  {#if canEdit && model.proposed}
     <div class="olenc">
       <span>In the uploaded encoding: {model.proposed}</span>
       <button
@@ -161,15 +165,15 @@
     {/each}
   {:else if summary}
     <div class="olsum">
-      <b>{n} segment{n === 1 ? "" : "s"}</b>
+      <b>{taskCount(n, tasks)}</b>
       {#if largest}<span>largest {measures(largest.measures)}</span>{/if}
       <button type="button" class="btn btn-small" onclick={onlist}>List</button>
     </div>
   {:else}
     <div class="olhead">
       <b>Segments</b><span
-        title="Each segment gets one repeats and endings task and one encoding task."
-        >{taskCount(n)}</span
+        title="Each segment gets a repeats and endings task and an encoding task. A segment that starts a movement, or in which the key or time signature changes, also gets a score definition task."
+        >{taskCount(n, tasks)}</span
       >
     </div>
     {#each outline.movements as mv (mv.n)}

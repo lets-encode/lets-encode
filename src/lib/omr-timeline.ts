@@ -10,7 +10,7 @@
 // the pages before it, so a page draft continues where the piece stands. Pure
 // functions, no DOM.
 
-import { staffKeysig } from "./mei-facsimile.ts";
+import { staffKeysig, withStaffKeys } from "./mei-facsimile.ts";
 import type {
   MeasureBox,
   ParsedFacsimile,
@@ -231,7 +231,11 @@ export function scoreMeasures(
         inForce = keyMeterOf(scoreDef);
       } else if (zone.defChange && change)
         inForce = appliedChange(inForce, change);
-      const { fifths, keys, time } = scoreStart({ ...scoreDef, ...inForce });
+      const { fifths, keys, time } = scoreStart({
+        ...scoreDef,
+        ...inForce,
+        staves: withStaffKeys(scoreDef.staves, inForce.staffKeys),
+      });
       return { movement, scoreDef, signatures: { fifths, keys, time } };
     });
 }

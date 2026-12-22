@@ -12,6 +12,7 @@
 <script lang="ts">
   import { provider } from "$lib/forge/config.ts";
   import {
+    EncodingsRefused,
     classifyUpload,
     prepareCandidates,
     fetchIiifCanvases,
@@ -34,6 +35,12 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
+  // The encodings the last read refused, each with the reason, until they are
+  // removed from the upload.
+  let lastRefused = $state<EncodingsRefused["files"]>([]);
+  const refused = $derived(
+    lastRefused.filter(({ name }) => wizard.files.some((f) => f.name === name)),
+  );
   const log = new ProgressLog();
 
   const manifestUrl = $derived(wizard.iiifManifestUrl.trim());
@@ -73,6 +80,7 @@
 
   async function continueToNextStep() {
     error = null;
+    lastRefused = [];
     if (!hasUpload) {
       wizard.candidates = [];
       wizard.uploadKey = "";
@@ -144,8 +152,13 @@
       nextStep();
     } catch (err) {
       console.error("Upload step failed:", (err as Error).message);
-      error = `Could not read the upload: ${(err as Error).message}`;
-      log.fail();
+      if (err instanceof EncodingsRefused) {
+        lastRefused = err.files;
+        log.clear();
+      } else {
+        error = `Could not read the upload: ${(err as Error).message}`;
+        log.fail();
+      }
       busy = false;
     }
   }
@@ -227,6 +240,19 @@
   {#snippet pinned()}
     {#if error}
       <Notice tone="err" {...splitMessage(error)} />
+    {/if}
+    {#if refused.length}
+      <Notice
+        tone="err"
+        title={refused.length === 1
+          ? "An encoding cannot be used"
+          : `${refused.length} encodings cannot be used`}
+      >
+        {#each refused as { name, reason }, i (i)}
+          <span><b>{name}</b>: {reason}</span>
+        {/each}
+        <span>Repair the file and add it again, or remove it.</span>
+      </Notice>
     {/if}
     <ProgressSteps {log} />
   {/snippet}

@@ -701,13 +701,21 @@ export function submitCommit({
   return { files, message, history };
 }
 
-/** The comment that closes a submission's pull request. */
+/** What the acceptance says of changes outside the task's part (editsOutside). */
+export const outsideNote = (measures: string, locator: string): string =>
+  `Not taken over: your changes in ${/[–,]/.test(measures) ? "measures" : "measure"} ${measures}, outside this task's ${pageOfLocator(locator) === null ? "segment" : "page"}.`;
+
+/**
+ * The comment that closes a submission's pull request. The app shows what
+ * follows the first sentence of an acceptance as its note.
+ */
 export function submitComment(
   kind: "encoding" | "validation",
   verdict: Verdict,
 ): string {
   return verdict.ok
-    ? `✅ Submission accepted (${kind === "validation" ? "review" : kind}).`
+    ? `✅ Submission accepted (${kind === "validation" ? "review" : kind}).` +
+        (verdict.detail ? ` ${verdict.detail}` : "")
     : `❌ Submission rejected: ${explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, kind === "encoding")}` +
         (verdict.detail ? ` ${rejectionDetail(verdict.detail)}` : "");
 }

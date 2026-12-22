@@ -131,8 +131,8 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
  * score `mei` it was aligned with, `record` being the alignment record
  * (`alignment.json`). A mark at a measure of the file that has no place in
  * the score goes to the next measure that has one (a repeat end to the one
- * before), a division not past the division after it. Throws when the record
- * cannot be read.
+ * before), a division not past the division after it; a repeat start or a
+ * sign there is left out. Throws when the record cannot be read.
  */
 export function encodingProposal(
   mei: string,
@@ -202,10 +202,7 @@ export function encodingProposal(
         out[i].defChange = true;
       }
     }
-    if (mark.rptStart) {
-      const i = nextPlaced(m);
-      if (i !== null) out[i].rptStart = true;
-    }
+    if (mark.rptStart && first.has(m)) out[first.get(m)!].rptStart = true;
     if (mark.rptEnd || mark.rptBoth) {
       let k = m;
       while (k >= 0 && !last.has(k)) k--;

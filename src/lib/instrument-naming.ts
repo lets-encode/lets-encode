@@ -1190,7 +1190,8 @@ export function suggestFirstSystem(
  * system, each read with the system before it. A combination of parts of
  * an instrument is a slot: the staves of a grand-staff instrument that carry
  * it, or one score staff of another instrument, labelled with the
- * instrument's name and parts. A unit whose printed label reads as one slot's full or short name
+ * instrument's name and parts; the slots follow the score order
+ * (pruneInstruments). A unit whose printed label reads as one slot's full or short name
  * takes it (of equal readings the slot carrying more parts); in a system
  * with no more units than the piece has slots the others are placed by
  * suggestStaffAssignment (labels, the slots of the system before, staff
@@ -1214,7 +1215,8 @@ export function suggestFromList(
     short: string;
   };
   // A slot per combination of parts: one staff, or a grand staff's staves.
-  const slots: Slot[] = named.instruments.flatMap((instrument): Slot[] => {
+  const listed = pruneInstruments(named, pages).instruments;
+  const slots: Slot[] = listed.flatMap((instrument): Slot[] => {
     const combinations = new Map<string, InstrumentStaff[]>();
     for (const staff of instrument.staves) {
       const key = staff.parts.join(",");

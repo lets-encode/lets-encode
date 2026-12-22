@@ -142,8 +142,8 @@ const PRE_TASKS: Record<
     stage: "measure correction",
     name: "Measure correction",
     brief:
-      "Check the staff boxes, then the grand staves, then the measures on each page and correct the wrong ones.",
-    full: "Check the staff boxes, then the grand staves, then the measures on each page and correct the wrong ones.",
+      "Check the staff boxes, the grand staves and the measures on each page, then name the instrument of each staff.",
+    full: "Check the staff boxes, the grand staves and the measures on each page and correct the wrong ones. In step 4, name the instrument of each staff.",
   },
   "measure-zones": {
     route: "zones",
@@ -165,7 +165,7 @@ const PRE_TASKS: Record<
     stage: "segmentation",
     name: "Segmentation",
     brief: "Mark where the movements and sections of the piece start.",
-    full: "Mark where the movements and sections of the piece start, name them, and mark where the key or time signature changes. Each segment becomes one encoding task.",
+    full: "Mark where the movements and sections of the piece start, name them, and mark where the key or time signature changes. Each segment is encoded as a separate task.",
   },
   repeats: {
     route: "zones",
@@ -208,6 +208,9 @@ const preTaskOf = (locator: string) => {
 
 /** What a pre-task asks for, briefly or in full; '' for any other locator. */
 export function preTaskInstruction(locator: string, full = false): string {
+  // A section after a movement's first has no definition of its own staves.
+  if (/^section-\d+-(?!1$)\d+$/.test(scoreDefSegmentOfLocator(locator) ?? ""))
+    return "Enter the key signature or time signature that changes in this segment.";
   const pre = preTaskOf(locator);
   if (!pre) return "";
   return full ? pre.full : pre.brief;

@@ -12,7 +12,8 @@
   left empty. The width persists per browser (side-panels.ts).
 
   A score workspace (a task's own view) adds its task tools below the task
-  box, the selected item's controls in place of the comments, and the task's
+  box, the selected item's controls in place of the comments (with the open
+  change requests above them), and the task's
   action in a footer pinned to the panel's bottom; a Comments button at the
   task box heading's right end switches between the two. Docked as a sheet
   it shows only the view's bar, the tools (while something is selected, its
@@ -242,6 +243,16 @@
     hideResolved
       ? allThreads.filter((t) => t.root.resolved !== "true")
       : allThreads,
+  );
+
+  // The unresolved change requests of a task in work: they stand below the
+  // task box while the comments, which hold them too, are not shown.
+  const requests = $derived(
+    done || (listShown && commentsShown)
+      ? []
+      : allThreads
+          .map((t) => t.root)
+          .filter((c) => c.kind === "fail" && c.resolved !== "true"),
   );
 
   // A docked sheet asked to show the comments (the host switching the tab,
@@ -503,6 +514,27 @@
   {#if toggleInHead && (open || !selection)}{@render dockToggle()}{/if}
 {/snippet}
 
+<!-- The open change requests. -->
+{#snippet openRequests()}
+  {#if requests.length}
+    <div class="requests on-tint">
+      {#each requests as request (request.comment_id)}
+        <CommentCard
+          comment={request}
+          {repoId}
+          {logins}
+          {viewer}
+          {canPush}
+          {runner}
+          {inScore}
+          {onanchor}
+          {onresolve}
+        />
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet composer()}
   {#if writeShown}
     <div class="composerwrap on-tint">
@@ -564,6 +596,7 @@
     {dockText}
     dockUp={!open && hasMore}
     dockDown={open || sheet}
+    barBelow={!!bar && sheet}
     ondockend={dockEnd}
     ondockstep={dockStep}
     ondocktap={dockTap}
@@ -608,11 +641,26 @@
       <div class="pinhead" class:hidden={!taskBoxShown}>
         {@render taskBox(selection || toggleInHead ? headActions : undefined)}
       </div>
+      {#if taskBoxShown}{@render openRequests()}{/if}
     {:else if emptyLine && listShown}
       <p class="empty on-tint">{emptyLine}</p>
     {/if}
     {#if tools}
       <div class="sptools" bind:this={toolsEl}>{@render tools()}</div>
+    {/if}
+    {#if requests.length && !taskBoxShown && !lowest}
+      <!-- A closed sheet has room for one line; opened, it shows them. -->
+      <button
+        type="button"
+        class="requestline"
+        title="Open the panel to read what was requested"
+        onclick={() => (open = true)}
+        ><b
+          >{requests.length === 1
+            ? "Change request"
+            : `${requests.length} change requests`}</b
+        ><span>{requests[0].body}</span></button
+      >
     {/if}
     {#if peek && !lowest && selection && selectionActive}
       <div class="spsel on-tint">{@render selection()}</div>
@@ -851,6 +899,43 @@
     padding: 12px 16px;
     background: var(--card);
     border-top: 1px solid var(--line);
+  }
+  /* A task without tools for the selected item takes no band. */
+  .sptools:not(:has(> *)) {
+    display: none;
+  }
+  .requests {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 16px;
+    background: var(--band);
+    border-top: 1px solid var(--line);
+  }
+  .requestline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: var(--danger-wash);
+    color: var(--ink);
+    font: 12.5px var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .requestline b {
+    flex: none;
+    font-weight: 600;
+    color: var(--danger);
+  }
+  .requestline span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* The Comments button, small: 26px with a mouse, 32px on a coarse
      pointer, with a 44px press (.press); its word gives way to the icon

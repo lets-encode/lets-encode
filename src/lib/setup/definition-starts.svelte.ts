@@ -3,12 +3,14 @@
 // selected in the step list, and the values of each change of key and time
 // signature. A movement's definition is the form's (SetupModel); a change
 // keeps the values the score or the volunteer states, and writes those that
-// differ from the key and meter in force before it.
+// differ from the key and meter in force before it, or that nothing changes.
 
 import {
   buildFacsimileMei,
+  withStaffKeys,
   type DefChangeModel,
   type ScoreDefModel,
+  type StaffModel,
 } from "../mei-facsimile.ts";
 import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { ScoreSegment } from "../mei-segments.ts";
@@ -23,8 +25,10 @@ import {
   appliedChange,
   changeValues,
   emptyChangeProblem,
+  followedStaffKey,
   keyMeterOf,
   segmentDefinitionStarts,
+  settledChange,
   withProposedValues,
   type DefinitionStart,
   type DefinitionValue,
@@ -32,18 +36,65 @@ import {
 } from "./segment-definitions.ts";
 import type { SetupModel } from "./setup-model.svelte.ts";
 
-/** A change's key and time signature as KeyTimeFields binds them: the
-    values in force after the change; setting one states it. */
+/** The change at a start as DefinitionStarts holds it: the values stated,
+    and the key and meter in force before and after it. */
+interface ChangeState {
+  own: DefChangeModel;
+  before: KeyMeter;
+  after: KeyMeter;
+  staves: StaffModel[];
+}
+
+/** A change's key and time signature as KeyTimeFields binds them, and the
+    keys of single staves: the values in force after the change; setting one
+    states it. */
 export class ChangeFields {
   /** The number of the measure the change is at. */
   readonly label: string;
-  #own: () => DefChangeModel;
-  #shown: () => KeyMeter;
+  #state: () => ChangeState;
 
-  constructor(label: string, own: () => DefChangeModel, shown: () => KeyMeter) {
+  constructor(label: string, state: () => ChangeState) {
     this.label = label;
-    this.#own = own;
-    this.#shown = shown;
+    this.#state = state;
+  }
+
+  #shown = () => this.#state().after;
+  // The stated values, to set one; that nothing changes no longer holds.
+  #own = () => {
+    const { own } = this.#state();
+    delete own.unchanged;
+    return own;
+  };
+
+  /** Whether it is stated that nothing changes here, which drops the values. */
+  get none() {
+    return this.#state().own.unchanged === true;
+  }
+  set none(value: boolean) {
+    const own = this.#own();
+    if (value)
+      for (const field of Object.keys(own) as (keyof DefChangeModel)[])
+        delete own[field];
+    if (value) own.unchanged = true;
+  }
+
+  /** The movement's staves. */
+  get staves() {
+    return this.#state().staves;
+  }
+  /** The key staff `n` (from 1) has without one of its own here. */
+  followedKey(n: number): string {
+    const { before, after, staves } = this.#state();
+    return followedStaffKey(before, after.keysig, staves[n - 1], n);
+  }
+  /** The key set for staff `n` here; undefined for none. */
+  staffKey(n: number): string | undefined {
+    return this.#state().own.staffKeys?.[n];
+  }
+  setStaffKey(n: number, key: string | undefined) {
+    const own = this.#own();
+    const { [n]: _, ...others } = own.staffKeys ?? {};
+    own.staffKeys = key === undefined ? others : { ...others, [n]: key };
   }
 
   get keysig() {
@@ -125,9 +176,15 @@ export class DefinitionStarts {
     return this.starts.map((start, i) => {
       if (start.kind === "movement") return null;
       const before = inForce ?? start.before;
-      const after = appliedChange(before, this.own[i] ?? {});
+      const staves = this.holdsMovement
+        ? this.#model.staves
+        : start.movementDef.staves;
+      const after = appliedChange(
+        before,
+        settledChange(before, this.own[i] ?? {}, staves),
+      );
       inForce = after;
-      return { before, after };
+      return { before, after, staves };
     });
   });
 
@@ -150,8 +207,10 @@ export class DefinitionStarts {
     if (!fields || !after || start?.kind !== "change") return undefined;
     if (!fields.meterValid) return null;
     if (this.holdsMovement && !this.#model.groupsValid) return null;
+    const def = this.holdsMovement ? this.#model.scoreDef : start.movementDef;
     return {
-      ...(this.holdsMovement ? this.#model.scoreDef : start.movementDef),
+      ...def,
+      staves: withStaffKeys(def.staves, after.staffKeys),
       keysig: after.keysig,
       ...meterFields(
         meterTypeOf(after.meterSym),
@@ -173,12 +232,15 @@ export class DefinitionStarts {
         : {
             kind: "change",
             measure: start.measure,
-            change: changeValues(this.chain[i]!.before, this.chain[i]!.after),
+            change: this.own[i].unchanged
+              ? { unchanged: true }
+              : changeValues(this.chain[i]!.before, this.chain[i]!.after),
           },
     ),
   );
 
-  /** Why the submission is refused: the first change that changes nothing. */
+  /** Why the submission is refused: the first change that changes nothing
+      without stating so. */
   problem = $derived.by(() => {
     const i = this.values.findIndex(
       (v) => v.kind === "change" && !Object.keys(v.change).length,
@@ -221,11 +283,10 @@ export class DefinitionStarts {
     this.own = starts.map((s) => (s.kind === "change" ? { ...s.change } : {}));
     this.fields = starts.map((s, i) =>
       s.kind === "change"
-        ? new ChangeFields(
-            s.label,
-            () => this.own[i],
-            () => this.chain[i]!.after,
-          )
+        ? new ChangeFields(s.label, () => ({
+            own: this.own[i],
+            ...this.chain[i]!,
+          }))
         : null,
     );
     if (this.selected >= found.starts.length) this.selected = 0;

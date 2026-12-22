@@ -2,16 +2,18 @@
   The score setup form in the side panel: in step 1 the key and time
   signature and the staves, in step 2 the groups; for a change of key and
   time signature (a segment's score definition task) its key and time
-  signature alone. Docked below the score as a sheet, the steps head the
+  signature, or that nothing changes, and the key of each staff. Docked below the score as a sheet, the steps head the
   form.
 -->
 <script lang="ts">
   import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
+  import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
   import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import type { StaffListEditor } from "$lib/setup/staff-list.svelte.ts";
+  import { transposes, unpitched } from "$lib/staff-edit.ts";
   import GroupsStep from "./GroupsStep.svelte";
   import SetupSteps from "./SetupSteps.svelte";
   import StaffList from "./StaffList.svelte";
@@ -59,6 +61,9 @@
     selected?: number;
     onpick?: (i: number) => void;
   } = $props();
+
+  // Whether it is stated that nothing changes at the selected change.
+  const nothing = $derived(change?.none === true);
 </script>
 
 <form
@@ -87,6 +92,46 @@
         bind:meterUnit={change.meterUnit}
         meterValid={change.meterValid}
       />
+      <button
+        type="button"
+        class="chip-switch nochange"
+        class:on={nothing}
+        aria-pressed={nothing}
+        onclick={() => (change.none = !change.none)}
+        title="The key signature and the time signature stay the same at this measure: it was marked as a change by mistake."
+        >No change here</button
+      >
+    </fieldset>
+    <fieldset disabled={!canEdit}>
+      <p
+        class="setup-grouphead"
+        title="A staff whose key signature is printed differently from the score's has its own here."
+      >
+        Key signature of each staff
+      </p>
+      <ol class="staffkeys">
+        {#each change.staves as staff, i (i)}
+          {@const n = i + 1}
+          {#if !unpitched(staff) || change.staffKey(n) !== undefined}
+            <li
+              class:pointed={preview.pointedStaff === i}
+              {...preview.pointAt(i)}
+            >
+              <span class="setup-staffno">{n}</span>
+              <span class="keyname" class:unnamed={!staff.label}
+                >{staff.label || "No instrument name"}</span
+              >
+              <StaffKeySelect
+                value={change.staffKey(n)}
+                followed={change.followedKey(n)}
+                transposing={transposes(staff)}
+                name={`Staff ${n}`}
+                onchange={(key) => change.setStaffKey(n, key)}
+              />
+            </li>
+          {/if}
+        {/each}
+      </ol>
     </fieldset>
   {:else if step === 1}
     <fieldset disabled={!canEdit} class="sec-meter">
@@ -142,6 +187,41 @@
   /* The staff blocks take the section's width up to a narrow margin. */
   .setup fieldset.sec-staves {
     padding-inline: 8px;
+  }
+  .nochange {
+    margin-top: 10px;
+  }
+  /* The staves of a change, a line each: number, instrument, key. */
+  .staffkeys {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .staffkeys li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    margin-inline: -6px;
+    border-radius: 8px;
+  }
+  .staffkeys li.pointed {
+    background: var(--bg-tint);
+  }
+  .keyname {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .keyname.unnamed {
+    color: var(--ink-faint);
+  }
+  .staffkeys :global(.ctl.key) {
+    flex: 0 0 96px;
+    min-height: 32px;
   }
   /* The glyph select takes the look of the shared compact control (.ctl). */
   .setup :global(.gsel) {

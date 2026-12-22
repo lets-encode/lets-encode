@@ -14,6 +14,7 @@ import { plainStaff } from "../setup/score-def.ts";
 import {
   appliedChange,
   changeValues,
+  settledChange,
   segmentDefinitionStarts,
   startName,
   withSegmentDefinitions,
@@ -256,9 +257,22 @@ test("a submission without a start's values, or with a change that changes nothi
     ]),
     {
       error:
-        "Measure 4: enter the key signature or time signature that changes here, or ask for the mark to be removed in a comment.",
+        'Measure 4: enter the key signature or time signature that changes here, or choose "No change here".',
     },
   );
+  // That nothing changes is kept with the change, and read back.
+  const none = withSegmentDefinitions(
+    { ...parsed, defChanges: { ...parsed.defChanges, 7: { keysig: "2f" } } },
+    starts,
+    [{ kind: "change", measure: 7, change: { unchanged: true } }],
+  );
+  assert.ok(!("error" in none));
+  const answered = scoreDefinitions(
+    buildFacsimileMei(none, { withBreaks: true }),
+  ).find((s) => s.measure === 7);
+  assert.deepEqual(answered?.kind === "change" && answered.change, {
+    unchanged: true,
+  });
   // A draft leaves a change that changes nothing without values.
   const draft = withSegmentDefinitions(
     { ...parsed, defChanges: { ...parsed.defChanges, 7: { keysig: "2f" } } },
@@ -285,4 +299,56 @@ test("the coordinator's merge takes the submitted definitions into the campaign'
   assert.deepEqual(change?.kind === "change" && change.change, {
     meterSym: "cut",
   });
+});
+
+test("the keys of single staves hold until the next change of key, and those a staff has anyway are left out", () => {
+  const before = {
+    keysig: "0",
+    meterCount: "3",
+    meterUnit: "4",
+    meterSym: "",
+  };
+  // Staff 2 is a clarinet in B flat, two sharps above the score's key.
+  const staves = [
+    plainStaff(),
+    { ...plainStaff(), transDiat: -1, transSemi: -2 },
+  ];
+  const stated = { keysig: "2f", staffKeys: { 1: "1s", 2: "0" } };
+  const change = settledChange(before, stated, staves);
+  assert.deepEqual(change, { keysig: "2f", staffKeys: { 1: "1s" } });
+  const after = appliedChange(before, change);
+  assert.deepEqual(changeValues(before, after), change);
+  // A change of meter keeps them, a change of key does not.
+  assert.deepEqual(
+    appliedChange(after, { meterCount: "2", meterUnit: "4" }).staffKeys,
+    { 1: "1s" },
+  );
+  assert.equal(appliedChange(after, { keysig: "3f" }).staffKeys, undefined);
+  assert.deepEqual(
+    settledChange(after, { staffKeys: { 1: "1s" } }, staves),
+    {},
+  );
+});
+
+test("a change's keys of single staves are written into the score and read back", () => {
+  const change = { keysig: "2f", staffKeys: { 1: "0", 2: "2f" } };
+  const built = buildFacsimileMei(
+    {
+      ...model,
+      movementDefs: {
+        4: {
+          ...second,
+          staves: [
+            plainStaff(),
+            { ...plainStaff(), transDiat: -1, transSemi: -2 },
+          ],
+        },
+      },
+      defChanges: { 7: change },
+    },
+    { withBreaks: true },
+  );
+  assert.match(built, /<staffDef [^>]*n="1" keysig="0"\/>/);
+  assert.match(built, /<staffDef [^>]*n="2" keysig="2f"\/>/);
+  assert.deepEqual(parseFacsimileMei(built).defChanges, { 7: change });
 });

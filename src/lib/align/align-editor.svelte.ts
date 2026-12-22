@@ -3,6 +3,7 @@
 // measure selected on the score, and the changes to the file's measures.
 
 import {
+  addFileMeasure,
   fileEditsOf,
   pinsOf,
   scoreStavesOf,
@@ -208,9 +209,32 @@ export class AlignEditor {
   // Whether the selected measure's file measure was chosen in the select.
   chosen = $derived(this.pins.some((pin) => pin.box === this.selectedBox));
 
-  /** Fix the selected measure to `slot`, dropping the fixed links out of order with it. */
-  fix = (slot: FileSlot | null) => {
-    const box = this.selectedBox;
+  /**
+   * Add an empty file measure before or after the one the selected measure
+   * holds, fixed to the layout measure at that place.
+   */
+  addMeasure = (side: "before" | "after") => {
+    const { aligned, selectedBox, selectedMatch } = this;
+    if (!aligned || selectedBox === null || !selectedMatch) return;
+    this.editFile(
+      addFileMeasure(
+        this.fileEdits,
+        aligned.file.map((f) => f.id),
+        selectedMatch.measure,
+        side,
+      ),
+    );
+    // A multi-measure rest takes one layout measure per part.
+    const { measure, part } = selectedMatch;
+    const before = side === "before";
+    const box = selectedBox - part + (before ? 0 : aligned.file[measure].span);
+    if (box < aligned.layout.length)
+      this.fix({ measure: before ? measure : measure + 1, part: 0 }, box);
+  };
+
+  /** Fix the measure `box`, the selected one by default, to `slot`, dropping
+      the fixed links out of order with it. */
+  fix = (slot: FileSlot | null, box = this.selectedBox) => {
     if (box === null) return;
     this.pins = [
       ...this.pins.filter(

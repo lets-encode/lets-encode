@@ -6,20 +6,24 @@
 
 import {
   scoreDefinitions,
+  staffKeysig,
   type DefChangeModel,
   type FacsimileModel,
   type PageModel,
   type ParsedFacsimile,
   type ScoreDefModel,
+  type StaffModel,
 } from "../mei-facsimile.ts";
 import type { ProposedMeasure } from "../encoding-proposal.ts";
 import { scoreSegments, type ScoreSegment } from "../mei-segments.ts";
 
-/** The key signature and time signature, with the value conventions of ScoreDefModel. */
+/** The key signature and time signature, with the value conventions of
+    ScoreDefModel, and the keys of single staves a change set. */
 export type KeyMeter = Pick<
   ScoreDefModel,
   "keysig" | "meterCount" | "meterUnit" | "meterSym"
->;
+> &
+  Pick<DefChangeModel, "staffKeys">;
 
 /** A score definition that starts in the segment. */
 export type DefinitionStart = {
@@ -62,11 +66,58 @@ export const keyMeterOf = (def: KeyMeter): KeyMeter => ({
   meterSym: def.meterSym,
 });
 
+/** The key staff `n` (from 1) is written in where the score's key is `keysig`
+    after `before`, without a key set for it there. */
+export const followedStaffKey = (
+  before: KeyMeter,
+  keysig: string,
+  staff: StaffModel,
+  n: number,
+): string =>
+  (keysig === before.keysig ? before.staffKeys?.[n] : undefined) ??
+  staffKeysig(keysig, staff);
+
+/** `change` without the keys of `staves` that they have there anyway. */
+export function settledChange(
+  before: KeyMeter,
+  change: DefChangeModel,
+  staves: StaffModel[],
+): DefChangeModel {
+  const { staffKeys = {}, ...rest } = change;
+  const own = Object.entries(staffKeys).filter(([n, key]) => {
+    const staff = staves[Number(n) - 1];
+    return (
+      staff &&
+      key !==
+        followedStaffKey(
+          before,
+          change.keysig ?? before.keysig,
+          staff,
+          Number(n),
+        )
+    );
+  });
+  return own.length ? { ...rest, staffKeys: Object.fromEntries(own) } : rest;
+}
+
 /** The key and meter in force after a change with `change`'s values. */
 export function appliedChange(
   before: KeyMeter,
   change: DefChangeModel,
 ): KeyMeter {
+  const staffKeys = {
+    ...((change.keysig ?? before.keysig) === before.keysig
+      ? before.staffKeys
+      : {}),
+    ...change.staffKeys,
+  };
+  return {
+    ...appliedKeyMeter(before, change),
+    ...(Object.keys(staffKeys).length ? { staffKeys } : {}),
+  };
+}
+
+function appliedKeyMeter(before: KeyMeter, change: DefChangeModel): KeyMeter {
   const keysig = change.keysig ?? before.keysig;
   if (change.meterSym)
     return {
@@ -87,8 +138,9 @@ export function appliedChange(
 
 /**
  * The values a change writes to go from `before` to `after`: the key where
- * it differs, and the time signature where it differs, whole (a symbol, or
- * the beats with the beat unit). Empty when nothing differs.
+ * it differs, the time signature where it differs, whole (a symbol, or
+ * the beats with the beat unit), and the keys of single staves that differ,
+ * at a change of key all of them. Empty when nothing differs.
  */
 export function changeValues(
   before: KeyMeter,
@@ -106,6 +158,11 @@ export function changeValues(
     change.meterCount = count;
     change.meterUnit = after.meterUnit;
   }
+  const staffKeys = Object.entries(after.staffKeys ?? {}).filter(
+    ([n, key]) =>
+      change.keysig !== undefined || key !== before.staffKeys?.[Number(n)],
+  );
+  if (staffKeys.length) change.staffKeys = Object.fromEntries(staffKeys);
   return change;
 }
 
@@ -180,21 +237,48 @@ export function segmentDefinitionStarts(
  * measure) where the score `model` has none of its own: a movement after the
  * first without a definition of its own opens with the definition in force
  * there in the encoding, its staves keeping their ids, and a change without
- * values with the change at its measure. A definition for another number of
- * staves is not taken.
+ * values with the change at its measure and the keys the encoding writes
+ * other staves in there. A definition for another number of staves is not
+ * taken.
  */
 export function withProposedValues(
   starts: DefinitionStart[],
   model: FacsimileModel,
   proposal: ProposedMeasure[],
 ): DefinitionStart[] {
-  return starts.map((start) => {
+  // The staves of the movement a change lies in, where the segment opens it.
+  let opening: StaffModel[] | null = null;
+  const written = (measure: number, i: number) => {
+    const { keysig, staves } = proposal[measure].scoreDef;
+    return staffKeysig(keysig, staves[i]);
+  };
+  const proposedStart = (start: DefinitionStart): DefinitionStart => {
     const proposed = proposal[start.measure];
     if (!proposed) return start;
-    if (start.kind === "change")
-      return Object.keys(start.change).length
-        ? start
-        : { ...start, change: { ...proposed.change } };
+    if (start.kind === "change") {
+      if (Object.keys(start.change).length) return start;
+      const { change } = proposed;
+      const staves = opening ?? start.movementDef.staves;
+      const staffKeys =
+        staves.length === proposed.scoreDef.staves.length
+          ? staves.flatMap((staff, i) => {
+              const key = written(start.measure, i);
+              const expected = change.keysig
+                ? staffKeysig(change.keysig, staff)
+                : written(start.measure - 1, i);
+              return key === expected ? [] : [[i + 1, key]];
+            })
+          : [];
+      return {
+        ...start,
+        change: {
+          ...change,
+          ...(staffKeys.length
+            ? { staffKeys: Object.fromEntries(staffKeys) }
+            : {}),
+        },
+      };
+    }
     const { staves } = start.scoreDef;
     if (
       start.measure === 0 ||
@@ -211,6 +295,11 @@ export function withProposedValues(
         ),
       },
     };
+  };
+  return starts.map((start) => {
+    const taken = proposedStart(start);
+    if (taken.kind === "movement") opening = taken.scoreDef.staves;
+    return taken;
   });
 }
 
@@ -221,15 +310,15 @@ export const startName = (start: DefinitionStart): string =>
 
 /** The refusal of a change that changes nothing. */
 export const emptyChangeProblem = (label: string): string =>
-  `Measure ${label}: enter the key signature or time signature that changes here, or ask for the mark to be removed in a comment.`;
+  `Measure ${label}: enter the key signature or time signature that changes here, or choose "No change here".`;
 
 /**
  * The model of `parsed` with the definitions of `starts` set from `values`:
  * a movement's definition as `scoreDef` for the first movement and in
  * `movementDefs` for a later one, a change in `defChanges`. Every other
  * field is the parsed one. An error when a start has no value, or a change
- * changes nothing; with `allowEmpty`, a change that changes nothing is
- * left without values instead.
+ * changes nothing without stating so (`unchanged`); with `allowEmpty`, such a
+ * change is left without values instead.
  */
 export function withSegmentDefinitions(
   parsed: ParsedFacsimile,

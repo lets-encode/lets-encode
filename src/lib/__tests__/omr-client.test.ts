@@ -314,7 +314,7 @@ test("a failing relay status carries the relay's message and the status", async 
     assert.equal(err.status, 503);
     assert.match(
       err.message,
-      /answered 503 .*: OMR is not configured on this instance/,
+      /\(status 503\): OMR is not configured on this instance$/,
     );
     return true;
   });
@@ -328,8 +328,49 @@ test("an unmarked gateway error is the relay's, not the OMR service's", async ()
   const client = createOmrClient("/auth", { fetch, ...noSleep });
   await assert.rejects(
     client.createPage(),
-    /^Error: The OMR relay answered 504 for POST .*: Upstream request timed out/,
+    /^Error: Let's Encode could not pass the request on to the OMR service \(status 504\): Upstream request timed out$/,
   );
+});
+
+test("a refused file transfer names the status and no address; the console gets the address without its query", async () => {
+  const { fetch } = fakeFetch({
+    [`POST ${BASE}/api/musicorpus-pages/p1/file-urls`]: () =>
+      Response.json({
+        put: { "image.jpg": "https://quest.example/b/image.jpg?sig=secret" },
+      }),
+    [`PUT ${BASE}/blob`]: () =>
+      Response.json(
+        { ok: false },
+        { status: 403, headers: { "X-Lets-Encode-Upstream": "musibot" } },
+      ),
+  });
+  const client = createOmrClient("/auth", { fetch, ...noSleep });
+  const logged: string[] = [];
+  const error = console.error;
+  console.error = (line: string) => void logged.push(line);
+  try {
+    await assert.rejects(
+      client.upload("p1", { "image.jpg": new Blob(["a"]) }),
+      {
+        message: "The OMR service returned an error (status 403).",
+        status: 403,
+      },
+    );
+    const offline = createOmrClient("/auth", {
+      fetch: () => Promise.reject(new TypeError("Failed to fetch")),
+      ...noSleep,
+    });
+    await assert.rejects(offline.pipelines(), {
+      message: "The connection to Let's Encode failed.",
+      status: 0,
+    });
+  } finally {
+    console.error = error;
+  }
+  assert.deepEqual(logged, [
+    "[omr] PUT /auth/omr/blob: The OMR service returned an error (status 403).",
+    "[omr] GET /auth/omr/api/pipelines: The connection to Let's Encode failed.",
+  ]);
 });
 
 test("a call past the login's daily allowance fails at once with the relay's reason", async () => {
@@ -356,7 +397,7 @@ test("a call past the login's daily allowance fails at once with the relay's rea
   const client = createOmrClient("/auth", { fetch, ...noSleep });
   await assert.rejects(
     client.run("p1", { name: "mzk-staff", version: "1" }, ["a.jpg"]),
-    /^Error: The OMR relay answered 429 for POST .*: This account has reached today's limit for OMR runs/,
+    /^Error: Let's Encode could not pass the request on to the OMR service \(status 429\): This account has reached today's limit for OMR runs/,
   );
   assert.equal(calls, 1);
 });

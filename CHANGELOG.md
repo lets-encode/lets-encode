@@ -10,6 +10,12 @@ parentheses.
 - Staff names, staff groups and transpositions of an uploaded encoding open unchanged in the score definition.
 - Page images over the OMR service's upload limit of 1 MiB are reduced before they are sent.
 - The daily check reports when the OMR service accepts larger uploads again.
+- The Upload step refuses a faulty encoding and names the measure.
+- The encoding alignment keeps earlier placements when file measures change and names a passage written out twice.
+- The score definition of a change sets the key signature of single staves and accepts that nothing changes.
+- A new claim after requested changes continues from the submitted encoding.
+- An accepted submission names the measures outside its segment that were not taken over.
+- Open change requests are shown in the side panel of the task.
 
 ## 2026-12-21
 

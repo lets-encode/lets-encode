@@ -79,6 +79,20 @@ const METER_ELEMENT = elementPattern("meterSigGrp|meterSig");
 const withoutAttributes = (xml: string, pattern: RegExp): string =>
   xml.replace(/^<[^>]*>/, (tag) => tag.replace(pattern, ""));
 
+/**
+ * A definition an encoding keeps before a measure (DefinitionState.kept)
+ * without the keys of its staves; "" where it says nothing else.
+ */
+export function withoutStaffKeys(definition: string): string {
+  const text = definition
+    .replace(/<staffDef\b[^>]*>/g, (tag) => tag.replace(KEY_ATTRIBUTE, ""))
+    .replace(/<staffDef(?:\s+(?:n|xml:id)="[^"]*")*\s*\/>/g, "")
+    .replace(/<staffGrp(?:\s+xml:id="[^"]*")?>\s*<\/staffGrp>/g, "");
+  return /^<scoreDef(?:\s+xml:id="[^"]*")?>\s*<\/scoreDef>$/.test(text)
+    ? ""
+    : text;
+}
+
 /** The start tag of the first `name` element of `xml`; "" without one. */
 const firstTagOf = (xml: string, name: string): string =>
   firstElementNamed(xml, name, true)?.tag ?? "";

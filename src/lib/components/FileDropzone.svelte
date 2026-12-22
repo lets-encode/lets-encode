@@ -3,8 +3,8 @@
   PDFs, and existing encodings. With a mouse or trackpad at hand it is a drop
   target with a picker button; on touch-only devices a "Choose files" button,
   and files dragged in from another app (split view on a tablet) are taken by
-  an overlay over the whole card. The queued files are listed under it, in a
-  list of cards that grows to four and then scrolls on its own. The empty drop
+  an overlay over the whole card. The queued files are all listed under it, and
+  the card's body scrolls where they need more height. The empty drop
   target or button is as tall as its one-row form and the first file
   together, so the card keeps its height when the first file is added.
   Unsupported files are rejected with a note rather than silently dropped. The
@@ -203,8 +203,6 @@
 {/if}
 
 <style>
-  /* In a window too short for the card, the file list gives up height
-     before the card's body scrolls. */
   .upload {
     /* The flat drop zone's and the Choose files button's heights, the list's
        heading and one file card: an empty drop zone or button takes the
@@ -215,22 +213,11 @@
     --head-h: 16px;
     --row-h: 50px;
     --first-file: calc(14px + var(--head-h) + 6px + var(--row-h));
-    flex: 0 1 auto;
-    min-height: 0;
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 14px;
     margin-top: 20px;
-  }
-  /* In a card that is too short it shrinks to the drop zone or button with
-     one file below it and no further; the card's content scrolls then. */
-  @media (min-height: 501px) {
-    .upload:has(.dropzone) {
-      min-height: calc(var(--flat-h) + var(--first-file));
-    }
-    .upload:has(.choose) {
-      min-height: calc(var(--choose-h) + var(--first-file));
-    }
   }
   .dropzone {
     display: flex;
@@ -343,26 +330,17 @@
     font-size: 12.5px;
   }
   .files {
-    flex: 0 1 auto;
-    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
   .files-head {
-    flex: none;
     line-height: var(--head-h);
     font-size: 12px;
     font-weight: 600;
     color: var(--ink-soft);
   }
-  /* Four rows and part of a fifth show; more scroll inside the list. */
   .file-list {
-    flex: 0 1 auto;
-    min-height: var(--row-h);
-    max-height: 242px;
-    overflow: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 6px;

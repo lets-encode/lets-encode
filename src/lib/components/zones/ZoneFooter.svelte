@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
+  import { UNBOXED, type LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
   import type { StaffTranscription } from "$lib/zones/staff-transcription.svelte.ts";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
@@ -29,6 +29,7 @@
     segmentation = false,
     repeats = false,
     sections = true,
+    unboxed = false,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
@@ -59,6 +60,8 @@
     repeats?: boolean;
     /** The measure correction sets movement starts. */
     sections?: boolean;
+    /** The pages of the layout task carry no boxes yet. */
+    unboxed?: boolean;
   } = $props();
 
   // What a measure correction corrects, last: the measures and breaks, and
@@ -83,7 +86,10 @@
       type="button"
       class="btn"
       onclick={() => onstep(2)}
-      title={`Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? ` Submission is in step ${lastStep}.` : ""}`}
+      disabled={unboxed}
+      title={unboxed
+        ? UNBOXED
+        : `Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? ` Submission is in step ${lastStep}.` : ""}`}
     >
       Next: grand staves
     </button>

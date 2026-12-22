@@ -30,6 +30,7 @@
     dockText = "",
     dockUp = true,
     dockDown = true,
+    barBelow = false,
     ondockend,
     ondockstep,
     ondocktap,
@@ -54,6 +55,9 @@
         height to move to. */
     dockUp?: boolean;
     dockDown?: boolean;
+    /** Docked: a toolbar follows directly below, so the press area extends
+        over the content above instead of downwards. */
+    barBelow?: boolean;
     /** Docked: the drag that started at startHeight ended at height. */
     ondockend?: (height: number, startHeight: number) => void;
     /** Docked: a key press asks for the next height up (1) or down (-1). */
@@ -161,6 +165,7 @@
 <div
   class="handle"
   class:docked
+  class:up={barBelow}
   class:active={resizing}
   role="separator"
   tabindex="0"
@@ -197,7 +202,8 @@
     position: relative;
   }
   /* Docked: a grip centred on the panel's top edge; its ::after extends the
-     hit area to 44px tall. */
+     hit area to 44px tall, downwards over the panel's heading, whose buttons
+     are positioned and so stay above it. */
   .handle.docked {
     align-self: center;
     margin: 0;
@@ -256,11 +262,14 @@
     background: var(--line-input);
   }
   .handle.docked::after {
-    inset: -24px -40px -4px;
+    inset: 0 -40px -28px;
     width: auto;
     height: auto;
     transform: none;
     background: none;
+  }
+  .handle.docked.up::after {
+    inset: -24px -40px -4px;
   }
   .handle.docked.active::before {
     background: var(--accent);

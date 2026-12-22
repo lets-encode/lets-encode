@@ -158,7 +158,7 @@ export class PageView {
         const row = this.spreads.findIndex((s) =>
           s.pages.includes(this.anchor.page),
         );
-        if (!this.desk || row < 0) return;
+        if (!this.desk || this.#host.step4() || row < 0) return;
         applyAnchor(this.desk, this.rowEls.slice(0, this.spreads.length), {
           ...this.anchor,
           row,
@@ -273,8 +273,9 @@ export class PageView {
         this.deskScrolled();
       });
   };
+  // The instruments step hides the rows, which then have no size to read.
   deskScrolled() {
-    if (!this.desk) return;
+    if (!this.desk || this.#host.step4()) return;
     const rows = this.rowEls.slice(0, this.spreads.length);
     const v = rowView(this.desk, rows);
     this.rowIndex = v.current;
@@ -298,6 +299,15 @@ export class PageView {
     if (!this.desk || row < 0) return;
     this.anchor = { page: this.spreads[row].pages[0], frac: 0 };
     scrollToRow(this.desk, this.rowEls.slice(0, this.spreads.length), row);
+    this.deskScrolled();
+  }
+  /** Back to the top of the first page once the step's view is drawn; until
+      then no page counts as shown in the step. */
+  async showTop() {
+    this.anchor = { page: 0, frac: 0 };
+    this.shownRows = [];
+    await tick();
+    this.desk?.scrollTo({ top: 0 });
     this.deskScrolled();
   }
   // The whole-page fit also scrolls the row being read to the top, so its

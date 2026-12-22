@@ -25,6 +25,7 @@ import {
   encodingInputGap,
   encodingPrecheck,
   encodingVerdict,
+  outsideNote,
   submitComment,
   submitCommit,
   submittedSideFiles,
@@ -728,6 +729,13 @@ test("a submission's comment says what was accepted or why not, with its detail"
   assert.equal(
     submitComment("encoding", { ok: true }),
     "✅ Submission accepted (encoding).",
+  );
+  assert.equal(
+    submitComment("encoding", {
+      ok: true,
+      detail: outsideNote("7–9", "segment-mdiv-1"),
+    }),
+    "✅ Submission accepted (encoding). Not taken over: your changes in measures 7–9, outside this task's segment.",
   );
   assert.equal(
     submitComment("encoding", {

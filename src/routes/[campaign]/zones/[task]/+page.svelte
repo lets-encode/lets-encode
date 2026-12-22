@@ -11,7 +11,8 @@
   import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import type { CommandContext, Result } from "$lib/commands.ts";
-  import { taskDescription } from "$lib/campaign-graph.ts";
+  import { taskDescription, taskSegmentOf } from "$lib/campaign-graph.ts";
+  import { planSegmentTasks } from "$lib/campaign-plan.ts";
   import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
@@ -143,6 +144,30 @@
         }
       : null,
   );
+  // How many tasks the segments get once the segmentation is accepted, from
+  // the plan the coordinator makes then; null without the tables or a plan.
+  const segmentTasks = $derived.by(() => {
+    if (!segmentation || !tables || !data) return null;
+    const { fragment } = data;
+    const { rows, validationColumns } = tables;
+    const plan = planSegmentTasks(
+      tables.taskDefs,
+      { header: [], validationColumns, rows },
+      tables.locks,
+      tables.history,
+      fragment,
+      model.outline.segments,
+      taskId,
+    );
+    return plan.ok
+      ? plan.tasks.filter(
+          (r) =>
+            r.fragment === fragment &&
+            r.subtask_id === "" &&
+            taskSegmentOf(r.locator) !== null,
+        ).length
+      : null;
+  });
   const boxName = $derived(c.boxName);
   const setLayoutStep = c.setLayoutStep;
   // The side panel's tab; selecting a box shows its controls.
@@ -328,6 +353,7 @@
           summary={view.docked && !sheetOpen}
           onlist={() => (sheetOpen = true)}
           {repeats}
+          tasks={segmentTasks}
         />
       {:else}<ZoneSteps
           {model}
@@ -338,6 +364,7 @@
           onstep={setLayoutStep}
           {systems}
           {sections}
+          unboxed={detection.needsDetection()}
         />{/if}
     {/snippet}
 
@@ -383,6 +410,7 @@
         {segmentation}
         {repeats}
         {sections}
+        unboxed={detection.needsDetection()}
       />
     {/snippet}
 

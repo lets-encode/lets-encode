@@ -185,10 +185,6 @@
 
   // The score viewer, bound for the anchor jump and the fail-form prefill.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
-  // The score column's width, padding included: where the preview inside it
-  // is narrower than 560px (the preview's narrow width, a phone) the review
-  // opens on the facsimile alone instead of side by side.
-  let scoreW = $state(0);
   // The measure selected in the viewer, reported back for the fail form.
   let selectedMeasure = $state<string | null>(null);
   // The measure range a fail comment refers to, highlighted in both panes.
@@ -452,7 +448,7 @@
         onabandon={abandon}
       />
     {/snippet}
-    <div class="scorecol" bind:clientWidth={scoreW}>
+    <div class="scorecol">
       <h1 class="vh">{card.title}</h1>
       {#if !auth.user}
         <Notice
@@ -466,7 +462,7 @@
       {#if fragment}
         {#if segmentId !== null && segmentMei === null}
           <p class="msg muted">Loading the score…</p>
-        {:else if scoreW > 0}
+        {:else}
           <RepoScorePreview
             bind:this={preview}
             {owner}
@@ -476,7 +472,7 @@
             {startPage}
             {anchor}
             {focus}
-            initialPane={scoreW - 32 < 560 ? "facs" : "both"}
+            initialPane="both"
             onmeasureselect={(label) => (selectedMeasure = label)}
           />
         {/if}

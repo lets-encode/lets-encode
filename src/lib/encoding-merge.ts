@@ -13,6 +13,7 @@ import {
   alignmentRecord,
   applyFileEdits,
   labelRanges,
+  labelsHaveJumps,
   mapStaves,
   readMeasures,
   staffKey,
@@ -886,6 +887,7 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
   const bySegment = input.division === "segment";
   const alignment = alignMeasures(layout, file, input.pins, {
     repeats: !bySegment,
+    labels: labelsHaveJumps(unedited),
   });
   const merged = mergeEncoding(
     skeleton,

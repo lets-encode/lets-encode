@@ -94,12 +94,14 @@ import {
   encodingInputGap,
   encodingPrecheck,
   encodingVerdict,
+  outsideNote,
   submitComment,
   submitCommit,
   submittedSideFiles,
   validationIntent,
 } from "../src/lib/coordinator-submission.ts";
 import type { SubmitDecision } from "../src/lib/coordinator-submission.ts";
+import { editsOutside } from "../src/lib/edits-outside.ts";
 import {
   CATCHUP_MAX_PRS,
   catchUpDue,
@@ -690,6 +692,7 @@ async function decideEncoding(
   tasks: TaskRow[],
   state: ParsedState,
   locks: LockRow[],
+  prFiles: PullRequestFile[],
   changedPaths: string[],
   envelope: CommandEnvelope | null,
   now: string,
@@ -817,7 +820,12 @@ async function decideEncoding(
       getRepoFile(token, headOwner, headRepo, path, headSha),
     ),
   );
-  return acceptedEncoding({
+  const outside = editsOutside(
+    forkMei!,
+    prFiles.find((file) => file.filename === task.fragment)?.patch,
+    task.locator,
+  );
+  const decision = acceptedEncoding({
     pr: boundPr(),
     task,
     tasks,
@@ -827,6 +835,9 @@ async function decideEncoding(
     held,
     pastHistory,
   });
+  return decision.ok && outside
+    ? { ...decision, detail: outsideNote(outside, task.locator) }
+    : decision;
 }
 
 async function decideValidation(
@@ -916,6 +927,7 @@ async function attemptSubmit(
           tasks,
           state,
           opening.decide,
+          prFiles,
           changedPaths,
           envelope,
           now,

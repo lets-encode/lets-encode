@@ -22,7 +22,9 @@
 // the draft, so the draft starts from it and commits it. A segment's draft
 // takes the key and meter of every measure from the score, where the
 // segmentation and the score definition tasks set them, and names the
-// measures the transcription reads otherwise. No recognition runs here.
+// measures the transcription reads otherwise. A task whose measures already
+// hold an encoding, a submission sent back for changes, gets no draft. No
+// recognition runs here.
 // Browser only: the verovio WASM module.
 
 import type { ForgeClient } from "./forge/types.ts";
@@ -49,7 +51,7 @@ import {
   type StavesPart,
 } from "./omr-timeline.ts";
 import { segmentRanges, segmentTitle } from "./mei-segments.ts";
-import { insertPageDraft } from "./omr-draft.ts";
+import { holdsEncoding, insertPageDraft } from "./omr-draft.ts";
 import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
 import {
   correctedLayoutPath,
@@ -193,6 +195,19 @@ async function draftPages(
     : only
       ? `page ${only}`
       : "the piece";
+  const measuresBefore = (page: number) =>
+    parsed.pages.slice(0, page).reduce((n, pg) => n + pg.zones.length, 0);
+  const [from, to] = range
+    ? [range.from, range.to]
+    : only
+      ? [measuresBefore(only - 1), measuresBefore(only)]
+      : [0, measuresBefore(parsed.pages.length)];
+  if (holdsEncoding(score, from, to)) {
+    // The checked opening definition is the only change to commit.
+    if (score !== scoreAtHead)
+      await commitScore(o, score, `Score definition for ${subject}`);
+    return { note: "Continuing from the submitted encoding.", warnings: [] };
+  }
   const record = parseOmrRecord(recordXml);
   if (!record) {
     return {
@@ -414,18 +429,10 @@ async function draftPages(
       warnings,
     };
 
-  const content = tidyMei(score);
-  const meiError = await checkMei(content);
-  if (meiError)
-    throw new Error(`The draft fails the MEI schema check (${meiError}).`);
-
-  o.progress("Committing the draft to the task branch");
-  await forge.commitFiles(
-    o.workRepo.owner,
-    o.workRepo.repo,
-    [{ path: fragment, content }],
+  await commitScore(
+    o,
+    score,
     `Transcription draft of ${range || only ? subject : `${drafted} page(s)`} (${record.staffPipeline.name} ${record.staffPipeline.version})`,
-    { branch: o.branch },
   );
 
   return {
@@ -440,6 +447,26 @@ async function draftPages(
         : ""),
     warnings,
   };
+}
+
+// Check the score and commit it to the task branch.
+async function commitScore(
+  o: Omit<PageDraftOptions, "page">,
+  score: string,
+  message: string,
+): Promise<void> {
+  const content = tidyMei(score);
+  const meiError = await checkMei(content);
+  if (meiError)
+    throw new Error(`The draft fails the MEI schema check (${meiError}).`);
+  o.progress("Committing the draft to the task branch");
+  await o.forge.commitFiles(
+    o.workRepo.owner,
+    o.workRepo.repo,
+    [{ path: o.fragment, content }],
+    message,
+    { branch: o.branch },
+  );
 }
 
 /**

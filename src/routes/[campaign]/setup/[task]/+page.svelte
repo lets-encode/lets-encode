@@ -409,6 +409,8 @@
         ongo={goStep}
         onsubmit={segmentId === null ? submission.submit : submitDefinitions}
         change={defs.change}
+        next={defs.starts[defs.selected + 1]?.label ?? null}
+        onnext={() => pickStart(defs.selected + 1)}
         problem={defs.problem}
         ready={defs.ready}
       />

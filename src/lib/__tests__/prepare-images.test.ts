@@ -9,6 +9,7 @@ import {
   parseIiifManifest,
   prepareCandidates,
   fetchCanvasPreview,
+  EncodingsRefused,
   resolvePages,
   fetchIiifCanvases,
   IIIF_PREVIEW_REQUESTS,
@@ -108,6 +109,7 @@ const stubs = {
     ),
   downscale: async (b: Blob) => b,
   toMei: async (f: File) => `<mei><!-- ${f.name} --></mei>`,
+  checkEncoding: async () => null,
   wait: async () => {},
 };
 
@@ -351,6 +353,60 @@ test("converts uploaded encodings to MEI and keeps them out of the pages", async
   assert.deepEqual(encodings, [
     { name: "piece.musicxml", mei: "<mei><!-- piece.musicxml --></mei>" },
   ]);
+});
+
+test("refuses unusable encodings together, before any page is read", async () => {
+  const steps: string[] = [];
+  await assert.rejects(
+    () =>
+      prepareCandidates(
+        [
+          fakeFile("page.jpg", "image/jpeg"),
+          fakeFile("a.mei"),
+          fakeFile("b.mei"),
+          fakeFile("c.mei"),
+        ],
+        [],
+        ({ step }) => step && steps.push(step),
+        {
+          ...stubs,
+          checkEncoding: async (mei) =>
+            mei.includes("b.mei") ? null : "Measure 2: not allowed.",
+        },
+      ),
+    (err) => {
+      assert.ok(err instanceof EncodingsRefused);
+      assert.deepEqual(err.files, [
+        { name: "a.mei", reason: "Measure 2: not allowed." },
+        { name: "c.mei", reason: "Measure 2: not allowed." },
+      ]);
+      return true;
+    },
+  );
+  assert.deepEqual(steps, [
+    "Checking a.mei (1 of 4)",
+    "Checking b.mei (2 of 4)",
+    "Checking c.mei (3 of 4)",
+  ]);
+});
+
+test("refuses a MusicXML file that is cut off, before it is converted", async () => {
+  await assert.rejects(
+    () =>
+      prepareCandidates(
+        [
+          fakeFile(
+            "cut.musicxml",
+            "",
+            '<score-partwise><part id="P1"><measure number="7"><note>',
+          ),
+        ],
+        [],
+        undefined,
+        { ...stubs, toMei: undefined },
+      ),
+    /cut\.musicxml: The file is cut off in measure 7/,
+  );
 });
 
 test("rejects an unsupported upload by name", async () => {

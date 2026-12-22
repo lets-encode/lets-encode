@@ -24,6 +24,7 @@ import {
   fromUpstream,
   RELAY_RETRY_WAITS_MS,
 } from "./forge/github-rest.ts";
+import { checkEncoding, checkWellFormed } from "./mei-check.ts";
 import { pad2 } from "./pieces.ts";
 import { sleep } from "./util.ts";
 
@@ -276,6 +277,8 @@ export interface PrepareImagesOptions {
   upright?: (blob: Blob) => Promise<Blob>;
   /** MusicXML/MEI → MEI conversion; injectable for non-browser tests. */
   toMei?: (file: File) => Promise<string>;
+  /** Why an encoding, as MEI, cannot be used; null when it can. */
+  checkEncoding?: (mei: string) => Promise<string | null>;
   /** Network access, for IIIF manifests and canvases. */
   fetchFn?: typeof fetch;
   /** Sleep, for pacing relay requests; injectable so tests cost no real time. */
@@ -463,20 +466,28 @@ export function exifOrientation(bytes: Uint8Array): number {
   return 1;
 }
 
+/** An encoding that cannot be used; the message is the reason. */
+export class EncodingUnusable extends Error {}
+
 /**
  * Convert an uploaded encoding to MEI. MEI files pass through as text; MusicXML
- * is converted by verovio, which takes compressed .mxl as a zip buffer.
+ * is converted by verovio, which takes compressed .mxl as a zip buffer. Verovio
+ * converts what it can read of a file that is not well-formed, so that is
+ * checked first, except in a compressed one.
  */
 async function encodingToMei(file: File): Promise<string> {
   if (/\.mei$/i.test(file.name)) return file.text();
+  const zipped = /\.mxl$/i.test(file.name);
+  const broken = zipped ? null : await checkWellFormed(await file.text());
+  if (broken) throw new EncodingUnusable(broken);
   const [{ default: createVerovioModule }, { VerovioToolkit }] =
     await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
   const toolkit = new VerovioToolkit(await createVerovioModule());
-  const loaded = /\.mxl$/i.test(file.name)
+  const loaded = zipped
     ? toolkit.loadZipDataBuffer(await file.arrayBuffer())
     : toolkit.loadData(await file.text());
   if (!loaded) {
-    throw new Error(`Could not read ${file.name} as MusicXML.`);
+    throw new EncodingUnusable("The file cannot be read as MusicXML.");
   }
   return toolkit.getMEI();
 }
@@ -617,11 +628,19 @@ async function fetchInParallel<T, R>(
   return results;
 }
 
+/** The upload has encodings the campaign cannot use, each with the reason. */
+export class EncodingsRefused extends Error {
+  constructor(readonly files: { name: string; reason: string }[]) {
+    super(files.map((f) => `${f.name}: ${f.reason}`).join(" "));
+  }
+}
+
 /**
  * List the pages the upload step's inputs offer, each with a preview. Every PDF
  * page and every canvas is a candidate, in the order the inputs were given —
  * uploaded files first, then the IIIF canvases. Encodings are not pages and are
- * returned converted, as they are.
+ * returned converted, as they are. They are checked before any page is read;
+ * one that cannot be used stops the upload (EncodingsRefused).
  */
 export async function prepareCandidates(
   files: File[],
@@ -632,6 +651,7 @@ export async function prepareCandidates(
   const renderPdf = options.renderPdf ?? pdfToImages;
   const downscale = options.downscale ?? downscaleImage;
   const toMei = options.toMei ?? encodingToMei;
+  const check = options.checkEncoding ?? checkEncoding;
   const doFetch = options.fetchFn ?? brokerFetch;
   const previewEdge = options.previewEdge ?? PREVIEW_IMAGE_EDGE;
 
@@ -652,16 +672,32 @@ export async function prepareCandidates(
     });
   };
 
-  for (const file of files) {
+  const nth = () => `(${++done} of ${files.length})`;
+  const isEncoding = (file: File) => classifyUpload(file) === "encoding";
+  const refused: { name: string; reason: string }[] = [];
+  for (const file of files.filter(isEncoding)) {
+    onProgress?.({ step: `Checking ${file.name} ${nth()}` });
+    try {
+      const mei = await toMei(file);
+      const reason = await check(mei);
+      if (reason) throw new EncodingUnusable(reason);
+      encodings.push({ name: file.name, mei });
+    } catch (err) {
+      if (!(err instanceof EncodingUnusable)) throw err;
+      refused.push({ name: file.name, reason: err.message });
+    }
+  }
+  if (refused.length) throw new EncodingsRefused(refused);
+
+  for (const file of files.filter((f) => !isEncoding(f))) {
     const kind = classifyUpload(file);
     if (!kind) {
       throw new Error(
         `Unsupported file: ${file.name}. Upload JPG, PNG, PDF, MEI or MusicXML.`,
       );
     }
-    const nth = `(${++done} of ${files.length})`;
+    onProgress?.({ step: `Reading ${file.name} ${nth()}` });
     if (kind === "pdf") {
-      onProgress?.({ step: `Reading ${file.name} ${nth}` });
       const rendered = await renderPdf(file, {
         scale: PDF_PREVIEW_SCALE,
         onPage: (page, pages) =>
@@ -674,13 +710,7 @@ export async function prepareCandidates(
           page: i + 1,
         });
       }
-    } else if (kind === "image") {
-      onProgress?.({ step: `Reading ${file.name} ${nth}` });
-      await addCandidate(file, file.name, { kind: "file", file });
-    } else {
-      onProgress?.({ step: `Converting ${file.name} ${nth}` });
-      encodings.push({ name: file.name, mei: await toMei(file) });
-    }
+    } else await addCandidate(file, file.name, { kind: "file", file });
   }
 
   if (iiifCanvases.length) {

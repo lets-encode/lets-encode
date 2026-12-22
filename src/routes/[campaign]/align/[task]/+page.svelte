@@ -180,7 +180,7 @@
           fragment={data.fragment}
           mei={aligned.merged.mei}
           {anchor}
-          initialPane={scoreW - 32 < 560 ? "facs" : "both"}
+          initialPane={session.canEdit && scoreW - 32 < 560 ? "facs" : "both"}
           onmeasureselect={(label, index) => {
             editor.selectedMeasure = label;
             editor.selectedAt = index;

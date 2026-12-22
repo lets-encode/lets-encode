@@ -7,7 +7,10 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
+  import {
+    acceptedNote,
+    pendingVerdicts,
+  } from "$lib/pending-verdicts.svelte.ts";
 
   let {
     repoId,
@@ -29,6 +32,10 @@
   } = $props();
 
   const entry = $derived(pendingVerdicts.forTask(task, repoId));
+  // What the acceptance says besides: as text in a pill, else as the tooltip.
+  const note = $derived(
+    entry?.state === "accepted" ? acceptedNote(entry.message) : "",
+  );
   const sub = $derived(short ? "" : "submission ");
 </script>
 
@@ -40,9 +47,11 @@
       class="runstate {entry.state}"
       class:pill
       class:large
-      title={short && entry.prNumber
-        ? `submission #${entry.prNumber}`
-        : undefined}
+      title={note && !pill
+        ? note
+        : short && entry.prNumber
+          ? `submission #${entry.prNumber}`
+          : undefined}
     >
       {#if entry.state === "opening"}
         <span class="spinner" aria-hidden="true"></span>
@@ -62,7 +71,10 @@
         <span class="mark" aria-hidden="true"
           ><Icon name="check" size={12} /></span
         >
-        <span>{sub}#{entry.prNumber} accepted</span>
+        <span
+          >{sub}#{entry.prNumber} accepted{#if note && pill}.
+            <span class="outside">{note}</span>{/if}</span
+        >
       {:else if entry.state === "timeout"}
         <span class="mark" aria-hidden="true">…</span>
         <span
@@ -144,6 +156,9 @@
   .runstate.rejected.pill {
     background: var(--danger-bg);
     border-color: var(--danger-line);
+  }
+  .outside {
+    color: var(--ink);
   }
   .mark {
     flex: none;

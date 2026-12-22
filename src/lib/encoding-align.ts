@@ -226,7 +226,7 @@ function slotsOf(file: MeasureInfo[]): FileSlot[] {
  * further than one from the previous. A plain 1, 2, 3 … run says nothing
  * about where missing measures were.
  */
-function labelsHaveJumps(file: MeasureInfo[]): boolean {
+export function labelsHaveJumps(file: MeasureInfo[]): boolean {
   return file.some((measure, i) => {
     if (i === 0) return false;
     const previous = parseInt(file[i - 1].label, 10);
@@ -574,13 +574,19 @@ function alignStretch(
  * `pins` fix links: a pinned pair is kept and the stretches between pinned
  * pairs are aligned on their own; a box pinned empty takes no slot. A pin
  * out of order with an earlier one is ignored. With `repeats` false the
- * repeats and endings are not compared: the layout has none yet.
+ * repeats and endings are not compared: the layout has none yet. `labels`
+ * says whether the measures' numbers are compared; for an edited file it
+ * comes from the file before the edits, as a removed measure leaves a gap in
+ * the numbers that says nothing about the pages.
  */
 export function alignMeasures(
   layout: MeasureInfo[],
   file: MeasureInfo[],
   pins: Pin[] = [],
-  { repeats = true }: { repeats?: boolean } = {},
+  {
+    repeats = true,
+    labels = labelsHaveJumps(file),
+  }: { repeats?: boolean; labels?: boolean } = {},
 ): Alignment {
   const slots = slotsOf(file);
   const features: Features = {
@@ -588,7 +594,7 @@ export function alignMeasures(
     // break after it carries no layout information.
     breaks: file.slice(1).some((measure) => measure.systemStart),
     pages: file.slice(1).some((measure) => measure.pageStart),
-    labels: labelsHaveJumps(file),
+    labels,
     repeats,
   };
   const n = layout.length;
@@ -827,11 +833,16 @@ export function fileEditsOf(record: string | null): FileEdits {
  * and the submission alike.
  */
 export function differentReason(summary: AlignmentSummary): string {
+  const { unplaced, conflicts } = summary;
+  const reasons = [
+    unplaced &&
+      `${unplaced} of its measures ${unplaced === 1 ? "has" : "have"} no place`,
+    conflicts &&
+      `${conflicts} ${conflicts === 1 ? "placement contradicts" : "placements contradict"} the marks of the pages`,
+  ].filter(Boolean);
   return (
     `The uploaded encoding does not fit this piece's measures: ` +
-    `${summary.unplaced} of its measures have no place and ` +
-    `${summary.conflicts} placements contradict the marks of the pages. ` +
-    `The campaign organiser decides how to go on.`
+    `${reasons.join(" and ")}. The campaign organiser decides how to go on.`
   );
 }
 

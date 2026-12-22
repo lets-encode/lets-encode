@@ -153,7 +153,7 @@ export class LayoutDetection {
       };
     } catch (e) {
       return {
-        error: `Layout detection failed: ${(e as Error).message}`,
+        error: `Layout detection failed: ${(e as Error).message.replace(/\.?$/, ".")} You still hold the task.`,
         retry: this.detectLayout,
       };
     }

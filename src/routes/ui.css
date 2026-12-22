@@ -1641,9 +1641,10 @@ select.ctl:disabled {
     inset: -6px -3px;
   }
   /* A narrow sheet (a phone): the short labels, so each group fits a row,
-     and no group names; a group's aria-label still names it. */
+     and no group names, which a group's aria-label still gives; a text
+     field keeps its label. */
   @container spsel (max-width: 559px) {
-    .selprops .selgroup {
+    .selprops .selgroup:not(label) {
       display: none;
     }
     .sellong {

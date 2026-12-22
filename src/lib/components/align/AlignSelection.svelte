@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
-  import { addFileMeasure, differentReason } from "$lib/encoding-align.ts";
+  import { differentReason } from "$lib/encoding-align.ts";
   import Icon from "$lib/components/Icon.svelte";
   import MeasureSelection from "$lib/components/MeasureSelection.svelte";
   import Notice, { splitMessage } from "$lib/components/Notice.svelte";
@@ -115,31 +115,15 @@
           <button
             type="button"
             class="btn btn-small"
-            onclick={() =>
-              editor.editFile(
-                addFileMeasure(
-                  editor.fileEdits,
-                  aligned.file.map((f) => f.id),
-                  m,
-                  "before",
-                ),
-              )}
-            title="Insert an empty measure into the file before the file measure this measure holds"
+            onclick={() => editor.addMeasure("before")}
+            title="Insert an empty measure into the file before the file measure this measure holds, and place it here"
             ><Icon name="plus" />Add file measure before</button
           >
           <button
             type="button"
             class="btn btn-small"
-            onclick={() =>
-              editor.editFile(
-                addFileMeasure(
-                  editor.fileEdits,
-                  aligned.file.map((f) => f.id),
-                  m,
-                  "after",
-                ),
-              )}
-            title="Insert an empty measure into the file after the file measure this measure holds"
+            onclick={() => editor.addMeasure("after")}
+            title="Insert an empty measure into the file after the file measure this measure holds, and place it in the next measure"
             ><Icon name="plus" />Add file measure after</button
           >
           <button
@@ -188,7 +172,8 @@
       live={false}
     />
   </div>
-{:else if editor.problems.length}
+{/if}
+{#if editor.problems.length}
   <ul class="problems">
     {#each editor.problems as problem, i (i)}
       <li>

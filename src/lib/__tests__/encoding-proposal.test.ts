@@ -280,7 +280,12 @@ test("withProposedValues: only definitions the score has no values for start fro
   assert.ok(m2.kind === "movement" && c.kind === "change");
   assert.equal(m2.scoreDef.keysig, "2s");
   assert.equal(m2.scoreDef.staves[2].id, "own-2");
-  assert.deepEqual(c.change, { meterCount: "3", meterUnit: "4" });
+  // The clarinet's key comes with its new transposition.
+  assert.deepEqual(c.change, {
+    meterCount: "3",
+    meterUnit: "4",
+    staffKeys: { 2: "1f" },
+  });
   // A value the score holds stays.
   const [own, set] = withProposedValues(
     [movement, { ...change, change: { keysig: "4f" } }],
@@ -289,4 +294,21 @@ test("withProposedValues: only definitions the score has no values for start fro
   );
   assert.equal(own, movement);
   assert.ok(set.kind === "change" && set.change.keysig === "4f");
+});
+
+test("encodingProposal leaves out a repeat start whose measure has no place", () => {
+  const file = upload(
+    m(1) + m(2) + m(3, ' left="rptstart"') + m(4) + m(5),
+    DEF,
+  );
+  const pins = [
+    { box: 1, slot: { measure: 1, part: 0 } },
+    { box: 2, slot: { measure: 3, part: 0 } },
+  ];
+  const { proposal } = align(file, 4, pins as never[]);
+  assert.equal(
+    proposal.some((measure) => measure.rptStart),
+    false,
+  );
+  assert.equal(align(file, 5).proposal[2].rptStart, true);
 });

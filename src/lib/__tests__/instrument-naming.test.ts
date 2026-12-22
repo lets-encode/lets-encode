@@ -569,6 +569,50 @@ test("suggestFromList: the first page's later systems follow the first system", 
   );
 });
 
+test("suggestFromList: an instrument named later above the first one leaves the systems below in score order", () => {
+  // The piano alone, then two systems of a voice above the piano.
+  const system = (y: number) => [
+    box(y, y + 60),
+    box(y + 100, y + 160),
+    box(y + 200, y + 260),
+  ];
+  const pages: NamingPage[] = [
+    {
+      zones: [
+        zone(100, 300, true, false),
+        zone(400, 700, false, true),
+        zone(800, 1100, false, true),
+      ],
+      staves: [box(110, 170), box(210, 270), ...system(410), ...system(810)],
+      grandstaves: [110, 510, 910].map((y) => ({
+        ulx: 90,
+        uly: y - 10,
+        lrx: 900,
+        lry: y + 170,
+      })),
+    },
+  ];
+  const named = {
+    ...nameAll(pages, [
+      [0, "Piano", ""],
+      [1, "Voice", ""],
+      [2, "Piano", ""],
+    ]),
+    fixed: true,
+  };
+  assert.deepEqual(
+    named.instruments.map((i) => i.name),
+    ["Piano", "Voice"],
+  );
+  assert.deepEqual(
+    suggestFromList(pages, named, []).map((x) => [x.unit.staves, x.instrument]),
+    [
+      [[5], "i2"],
+      [[6, 7], "i1"],
+    ],
+  );
+});
+
 test("instrumentScoreDef with opening transcriptions: clefs where each staff first appears, key and meter from the first system", () => {
   const pages = [pageA()];
   const named = nameAll(pages, [

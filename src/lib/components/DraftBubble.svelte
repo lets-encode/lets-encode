@@ -58,6 +58,18 @@
     box-shadow: var(--shadow-sm);
     pointer-events: none;
   }
+  /* The chips' fills are translucent in the dark theme: over the pages they
+     lie on the card colour. */
+  .bubble.chip-question {
+    background: linear-gradient(var(--info-bg), var(--info-bg)), var(--card);
+  }
+  .bubble.chip-ok {
+    background: linear-gradient(var(--ok-bg), var(--ok-bg)), var(--card);
+  }
+  .bubble.chip-fail {
+    background:
+      linear-gradient(var(--danger-bg), var(--danger-bg)), var(--card);
+  }
   /* A failed save's message can be long: it wraps within the pages. */
   .bubble.err {
     white-space: normal;

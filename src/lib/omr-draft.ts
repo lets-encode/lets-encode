@@ -22,9 +22,11 @@
 // Regex over the document text, no DOM.
 
 import { pageOfLocator } from "./campaign-graph.ts";
+import { readMeasures } from "./encoding-align.ts";
 import { parseScoreDef } from "./mei-facsimile.ts";
 import { keysigFor } from "./omr-musicxml.ts";
 import { segmentSpan } from "./mei-page-splice.ts";
+import { elementsNamed } from "./mei-xml.ts";
 import type { PageOpening } from "./omr-stitch.ts";
 
 /**
@@ -355,3 +357,17 @@ export function insertPageDraft(
     warnings,
   };
 }
+
+/**
+ * Whether one of the measures `from` up to, not including, `to` of `mei` (by
+ * ordinal) has content in a layer. The measures of a piece prepared by OMR
+ * have empty layers until an encoding of them is accepted.
+ */
+export const holdsEncoding = (mei: string, from: number, to: number): boolean =>
+  readMeasures(mei)
+    .slice(from, to)
+    .some(({ start, end }) =>
+      [...elementsNamed(mei.slice(start, end), "layer", true)].some(
+        (layer) => layer.inner.trim() !== "",
+      ),
+    );

@@ -1,9 +1,10 @@
 <!--
   The score setup's action at the side panel's bottom: the setup's summary
-  line, the draft's state, and "Next: groups" in step 1 or "Submit score definition" in
-  step 2 or while a change of key and time signature is selected (a
-  segment's score definition task), with the reason the submission is
-  refused.
+  line, the draft's state, and "Next: groups" in step 1 or "Submit score
+  definition" in step 2 or while a change of key and time signature is
+  selected (a segment's score definition task), with the reason the
+  submission is refused. Where a further change starts in the segment, a
+  button that goes to it takes the place of Submit.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -23,6 +24,8 @@
     ongo,
     onsubmit,
     change = null,
+    next = null,
+    onnext,
     problem = null,
     ready = true,
   }: {
@@ -41,6 +44,10 @@
     /** The selected change of key and time signature; null for the
         form's definition. */
     change?: ChangeFields | null;
+    /** The number of the measure the segment's next score definition starts
+        at; null after the last. */
+    next?: string | null;
+    onnext?: () => void;
     /** Why the submission is refused; null when it is not. */
     problem?: string | null;
     /** Every other value the submission carries is valid. */
@@ -57,7 +64,8 @@
       : m.meterType === "common"
         ? "common time"
         : "cut time";
-  const showSubmit = $derived(!(step === 1 && !change));
+  const showGroups = $derived(step === 1 && !change);
+  const showSubmit = $derived(!showGroups && next === null);
   const activeProblem = $derived(
     !showSubmit
       ? null
@@ -83,7 +91,7 @@
       · {meterText(model)}
     {/if}
   {/snippet}
-  {#if !showSubmit}
+  {#if showGroups}
     <button
       type="button"
       class="btn"
@@ -91,6 +99,15 @@
       title="Go on to step 2: the braces and brackets that join staves. Submission is in step 2."
     >
       Next: groups
+    </button>
+  {:else if next !== null}
+    <button
+      type="button"
+      class="btn"
+      onclick={onnext}
+      title="Go on to the change of key or time signature at measure {next}. Submission is at the last score definition of this segment."
+    >
+      Next: measure {next}
     </button>
   {:else}
     <button
