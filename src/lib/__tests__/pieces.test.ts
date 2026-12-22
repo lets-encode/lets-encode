@@ -10,6 +10,7 @@ import {
   nextPieceId,
   overlappingPiece,
   pagesCovered,
+  pagesToDetect,
   pieceColour,
   pieceForBox,
   partitionPages,
@@ -84,6 +85,31 @@ test("lists the pages a piece covers, deduplicated and in order", () => {
     { surface: 2, ...box(20, 20, 30, 30) },
   ]);
   assert.deepEqual(pagesCovered(piece), [0, 2]);
+});
+
+test("sends only the pages inside a detected piece's region to the detector", () => {
+  // Page 0 is a title page in no region, page 4 a page left between pieces.
+  const song = facsimilePiece("piece-01", [
+    { surface: 2, ...box(0, 0, 10, 10) },
+    { surface: 1, ...box(0, 0, 10, 10) },
+  ]);
+  const omr = facsimilePiece("piece-02", [
+    { surface: 3, ...box(0, 0, 10, 10) },
+  ]);
+  const later = facsimilePiece("piece-03", [
+    { surface: 5, ...box(0, 0, 10, 10) },
+    { surface: 2, ...box(20, 20, 30, 30) },
+  ]);
+  const pieces = [song, omr, later];
+  assert.deepEqual(
+    pagesToDetect(pieces, (p) => p.id !== "piece-02"),
+    [1, 2, 5],
+    "ascending, a shared page once, the OMR piece's page and the pages in no region left out",
+  );
+  assert.deepEqual(
+    pagesToDetect(pieces, () => false),
+    [],
+  );
 });
 
 test("writes page numbers as ranges", () => {

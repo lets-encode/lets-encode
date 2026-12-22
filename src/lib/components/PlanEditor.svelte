@@ -309,8 +309,8 @@
                 bind:value={g.task.locator}
                 oninput={() => syncSubs(g)}
                 placeholder="whole file"
-                aria-label="Locator (empty = whole file, or surface-N)"
-                title="Which part of the file the task addresses: empty for the whole file, surface-N for one page."
+                aria-label="Locator (empty = whole file, surface-N, or setup/segment locator)"
+                title="Which part of the file the task addresses: empty for the whole file, surface-N for one page, or a setup/segment locator such as segmentation, repeats-id, scoredef-id or segment-id."
               />
             </div>
           {:else}
@@ -327,8 +327,8 @@
         </div>
         <span class="ptype">{taskDescription(g.task.locator)}</span>
         <span class="psize"
-          >{sizeOf(g)}{#if !g.editable}<span class="lockmark">
-              · locked</span
+          >{sizeOf(g)}{#if !g.editable}<span class="lockmark"
+              >{" · locked"}</span
             >{/if}</span
         >
         <div class="pdep">
@@ -472,7 +472,8 @@
     max-width: 210px;
   }
   .pinput {
-    width: 90px;
+    width: 165px;
+    max-width: 100%;
   }
   .ptype,
   .psize {

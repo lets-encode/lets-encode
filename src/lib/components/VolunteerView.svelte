@@ -652,6 +652,12 @@
                         <span class="chev"><Icon name="chevron-right" /></span>
                       </div>
                     {:else}
+                      {@const showsBadge =
+                        card.task === completedCard?.task ||
+                        (card.nextUp &&
+                          !completedCard &&
+                          !lone &&
+                          !pendingVerdicts.taskProcessing(card.task, repoId))}
                       <div class="taskrow" data-stage={stageOf(card)}>
                         <button
                           type="button"
@@ -659,7 +665,9 @@
                           onclick={() => onopen(card.task)}
                           title="Open this task">{cardName(card)}</button
                         >
-                        <span class="ttype">{typeOf(card)}</span>
+                        {#if typeOf(card) && (showsBadge || card.column !== "validation")}
+                          <span class="ttype">{typeOf(card)}</span>
+                        {/if}
                         <TaskRunState task={card.task} {repoId} pill short />
                         <span class="vspacer"></span>
                         {@render chips(card)}

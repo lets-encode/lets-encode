@@ -95,8 +95,11 @@
   // segmentation, which sets the movements and sections on the measures, or
   // the repeats and endings of one segment, named after it.
   const segment = $derived(data?.segment ?? null);
+  const locator = $derived(data?.locator ?? session.card?.locator ?? null);
   const taskTitle = $derived(
-    `${taskDescription(data?.locator ?? "measure-zones")}${segment ? ` · ${segment.label}` : ""}`,
+    locator
+      ? `${taskDescription(locator)}${segment ? ` · ${segment.label}` : ""}`
+      : "",
   );
   const omr = $derived(data?.locator === "omr-layout");
   const segmentation = $derived(data?.locator === "segmentation");
@@ -201,7 +204,9 @@
 </script>
 
 <svelte:head>
-  <title>{taskTitle} · {session.pieceName || campaign} · Let's Encode!</title>
+  <title
+    >{taskTitle ? `${taskTitle} · ` : ""}{session.pieceName || campaign} · Let's Encode!</title
+  >
 </svelte:head>
 
 <svelte:window onpointerdown={c.closeViewOutside} onkeydown={c.keydown} />

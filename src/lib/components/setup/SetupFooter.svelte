@@ -57,22 +57,33 @@
       : m.meterType === "common"
         ? "common time"
         : "cut time";
+  const showSubmit = $derived(!(step === 1 && !change));
+  const activeProblem = $derived(
+    !showSubmit
+      ? null
+      : !model.meterValid || !ready
+        ? "Enter a valid time signature (at least 1 beat per measure)."
+        : !model.groupsValid
+          ? "Fix the staff groups before submitting."
+          : problem,
+  );
 </script>
 
 <WorkspaceFooter
   class="presses-docked"
   {status}
-  problem={canEdit ? problem : null}
+  problem={canEdit ? activeProblem : null}
 >
   {#snippet summary()}
     {#if change}
       measure {change.label} · {meterText(change)}
     {:else}
-      {model.staves.length} stave{model.staves.length === 1 ? "" : "s"}
+      {model.staves.length}
+      {model.staves.length === 1 ? "staff" : "staves"}
       · {meterText(model)}
     {/if}
   {/snippet}
-  {#if step === 1 && !change}
+  {#if !showSubmit}
     <button
       type="button"
       class="btn"
@@ -88,12 +99,9 @@
       onclick={onsubmit}
       disabled={busy ||
         !canEdit ||
-        !model.meterValid ||
-        !model.groupsValid ||
-        !ready ||
-        !!problem ||
+        !!activeProblem ||
         (recognition.omr && !recognition.result)}
-      title={problem ??
+      title={activeProblem ??
         (recognition.omr && canEdit && !recognition.result
           ? "The staves have to be transcribed before the score definition can be submitted"
           : "Submit the staves, clefs, key signature and time signature for review")}

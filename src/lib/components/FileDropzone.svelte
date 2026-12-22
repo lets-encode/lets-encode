@@ -142,7 +142,9 @@
         <Icon name="upload" size={40} />
       </div>
       <div class="drop-text">
-        <div class="prompt">Drop page images, PDFs or MEI encodings here</div>
+        <div class="prompt">
+          Drop page images, PDFs or MEI / MusicXML encodings here
+        </div>
         <div class="types">You can combine them.</div>
       </div>
       <label class="picker">
@@ -156,7 +158,7 @@
       <Icon name="upload" size={22} />
       <span class="choose-text">
         <span class="choose-label">Choose files</span>
-        <span class="types">Page images, PDFs or MEI</span>
+        <span class="types">Page images, PDFs, MEI or MusicXML</span>
       </span>
     </label>
   {/if}

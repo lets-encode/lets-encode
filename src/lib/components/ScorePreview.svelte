@@ -785,32 +785,54 @@
                               {/if}
                               {#if showZones && near}
                                 {#each pg.zones as z, zi (zi)}
-                                  <rect
-                                    class="pv-zone"
-                                    vector-effect="non-scaling-stroke"
-                                    class:flagged={anchor &&
-                                      p + 1 === anchor.page &&
-                                      zoneFlagged(z.label)}
-                                    class:sel={zoneSelected(p, zi, z.label)}
-                                    role="button"
-                                    tabindex={zoneVeiled(p, zi) ? -1 : 0}
-                                    aria-label={`Measure ${z.label}: highlight in both panes`}
-                                    x={z.box.ulx}
-                                    y={z.box.uly}
-                                    width={z.box.lrx - z.box.ulx}
-                                    height={z.box.lry - z.box.uly}
-                                    onclick={() =>
-                                      selectMeasure(z.label, zoneStart[p] + zi)}
-                                    onkeydown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
+                                  {@const veiled = zoneVeiled(p, zi)}
+                                  {#if veiled}
+                                    <rect
+                                      class="pv-zone veiled"
+                                      class:flagged={anchor &&
+                                        p + 1 === anchor.page &&
+                                        zoneFlagged(z.label)}
+                                      vector-effect="non-scaling-stroke"
+                                      aria-hidden="true"
+                                      x={z.box.ulx}
+                                      y={z.box.uly}
+                                      width={z.box.lrx - z.box.ulx}
+                                      height={z.box.lry - z.box.uly}
+                                    />
+                                  {:else}
+                                    <rect
+                                      class="pv-zone"
+                                      vector-effect="non-scaling-stroke"
+                                      class:flagged={anchor &&
+                                        p + 1 === anchor.page &&
+                                        zoneFlagged(z.label)}
+                                      class:sel={zoneSelected(p, zi, z.label)}
+                                      role="button"
+                                      tabindex={0}
+                                      aria-label={`Measure ${z.label}: highlight in both panes`}
+                                      x={z.box.ulx}
+                                      y={z.box.uly}
+                                      width={z.box.lrx - z.box.ulx}
+                                      height={z.box.lry - z.box.uly}
+                                      onclick={() =>
                                         selectMeasure(
                                           z.label,
                                           zoneStart[p] + zi,
-                                        );
-                                      }
-                                    }}
-                                  />
+                                        )}
+                                      onkeydown={(e) => {
+                                        if (
+                                          e.key === "Enter" ||
+                                          e.key === " "
+                                        ) {
+                                          e.preventDefault();
+                                          selectMeasure(
+                                            z.label,
+                                            zoneStart[p] + zi,
+                                          );
+                                        }
+                                      }}
+                                    />
+                                  {/if}
                                   <text
                                     class="pv-zonelabel"
                                     class:flagged={anchor &&
@@ -1076,6 +1098,9 @@
     stroke-width: 1.5;
     cursor: pointer;
   }
+  .pv-zone.veiled {
+    cursor: default;
+  }
   .pv-zone.flagged {
     fill: rgba(var(--paper-flag), 0.1);
     stroke: rgb(var(--paper-flag));
@@ -1087,8 +1112,7 @@
     stroke-width: 2.5;
   }
   /* A measure outside the task: a white veil with a dashed edge over its
-     zone and label, the scan under it still readable. Clicks pass through
-     to the zone, which does not select it. */
+     zone and label, the scan under it still readable; not selectable. */
   .pv-veil {
     fill: rgba(255, 255, 255, 0.62);
     stroke: var(--line-input);
@@ -1122,6 +1146,7 @@
   }
   .pv-sheet :global(g.measure.m-veil) {
     opacity: 0.38;
+    cursor: default;
   }
   /* The selection wins over a fail flag where both mark the same measure. */
   .pv-sheet :global(g.measure.m-sel *) {

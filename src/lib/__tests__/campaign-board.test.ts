@@ -370,3 +370,47 @@ test("timeAgo says how long ago, and nothing for an unreadable time", () => {
   assert.equal(timeAgo("2026-10-04T12:00:00Z", now), "2 d ago");
   assert.equal(timeAgo("", now), "");
 });
+
+test("blocked card waitsFor lists all unmet dependencies and drops completed ones", () => {
+  const taskDefs = parseTaskCsv(
+    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+      "P0003,,sources/a.mei,repeats-section-1-2,,,\n" +
+      "P0003,S0001,sources/a.mei,repeats-section-1-2,,,\n" +
+      "P0006,,sources/a.mei,scoredef-section-1-2,,,\n" +
+      "P0006,S0001,sources/a.mei,scoredef-section-1-2,,,\n" +
+      "T0002,,sources/a.mei,segment-section-1-2,,,P0003 P0006\n" +
+      "T0002,S0001,sources/a.mei,segment-section-1-2,,,\n",
+  );
+  const boardWith = (p3: string, p6: string) =>
+    buildBoard(
+      {
+        taskDefs,
+        rows: parseStateCsv(
+          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+            `P0003,,${p3},,,\n` +
+            "P0003,S0001,pending,,,\n" +
+            `P0006,,${p6},,,\n` +
+            "P0006,S0001,pending,,,\n" +
+            "T0002,,encoding_required,,,\n" +
+            "T0002,S0001,pending,,,\n",
+        ).rows,
+        validationColumns: ["validate_status_1"],
+        locks: [],
+        passThreshold: 1,
+      },
+      [],
+      [],
+      "7",
+    );
+  const both = boardWith("encoding_required", "validation_required")
+    .columns.flatMap((c) => c.cards)
+    .find((c) => c.task === "T0002")!;
+  assert.equal(
+    both.waitsFor,
+    `${taskName("repeats-section-1-2")}, ${taskName("scoredef-section-1-2")}`,
+  );
+  const one = boardWith("completed", "validation_required")
+    .columns.flatMap((c) => c.cards)
+    .find((c) => c.task === "T0002")!;
+  assert.equal(one.waitsFor, taskName("scoredef-section-1-2"));
+});

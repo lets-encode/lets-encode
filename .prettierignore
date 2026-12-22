@@ -6,3 +6,5 @@ package-lock.json
 scripts/vendor/
 # The project website is copied verbatim from lets-encode.github.io
 static/
+# Local Python virtual environment
+broker/.venv/

@@ -12,6 +12,7 @@ import {
   checkClaim,
   checkRelease,
   encodingClaimOf,
+  waitsForAll,
 } from "../campaign-claim.ts";
 import type { CheckClaimArgs } from "../campaign-claim.ts";
 
@@ -369,4 +370,24 @@ test("encodingClaimOf finds only the viewer's encoding claim on the task row", (
   assert.equal(encodingClaimOf(locks, "T0001", "bob"), undefined);
   assert.equal(encodingClaimOf(locks, "T0001", "carol"), locks[1]);
   assert.equal(encodingClaimOf(locks, "T0001", ""), undefined);
+});
+
+test("waitsForAll returns every incomplete dependency in order", () => {
+  const statuses: Record<string, string> = {
+    P0003: "encoding_required",
+    P0006: "validation_required",
+    P0001: "completed",
+  };
+  assert.deepEqual(
+    waitsForAll("P0001 P0003 P0006", (id) => statuses[id]),
+    ["P0003", "P0006"],
+  );
+  assert.deepEqual(
+    waitsForAll("P0001", (id) => statuses[id]),
+    [],
+  );
+  assert.deepEqual(
+    waitsForAll(undefined, (id) => statuses[id]),
+    [],
+  );
 });

@@ -5,7 +5,7 @@
 // table refresh. No Svelte, no GitHub.
 
 import { isPassVerdict } from "./campaign-tables.ts";
-import { claimRefusal, waitsFor } from "./campaign-claim.ts";
+import { claimRefusal, waitsFor, waitsForAll } from "./campaign-claim.ts";
 import type { TaskRow, StateRow, LockRow } from "./campaign-tables.ts";
 import { segmentName } from "./mei-segments.ts";
 
@@ -552,6 +552,10 @@ export function canClaim(
 /** The incomplete task this task waits for (task.csv depends_on), or ''. */
 export const blockedBy = (d: GraphData, task: string): string =>
   waitsFor(taskDef(d, task)?.depends_on, (t) => taskState(d, t)?.status);
+
+/** All incomplete tasks this task waits for (task.csv depends_on), in order. */
+export const blockedByAll = (d: GraphData, task: string): string[] =>
+  waitsForAll(taskDef(d, task)?.depends_on, (t) => taskState(d, t)?.status);
 
 const isEncoded = (status: string) =>
   status === "validation_required" || status === "completed";

@@ -81,8 +81,8 @@
     padding: 10px 12px;
     border-radius: 8px;
     background: var(--bg-inset);
-    white-space: pre-wrap;
-    word-break: break-all;
+    white-space: pre;
+    overflow-x: auto;
   }
   .branch-actions {
     display: flex;

@@ -95,6 +95,21 @@ export function pagesCovered(piece: Piece): number[] {
 }
 
 /**
+ * The pages the measure detector is asked about: those inside a region of a
+ * piece that `detects`, ascending. A page in no such region needs no
+ * measures: a title page, a preface or a page of text belongs to no piece and
+ * needs no mark from anyone, so only its size is read.
+ */
+export function pagesToDetect(
+  pieces: Piece[],
+  detects: (piece: Piece) => boolean,
+): number[] {
+  return [
+    ...new Set(pieces.filter(detects).flatMap((piece) => pagesCovered(piece))),
+  ].sort((a, b) => a - b);
+}
+
+/**
  * Ascending numbers without repeats, written as ranges: [1, 2, 3, 7, 8] becomes
  * "1–3, 7–8". A run of one number stays a single number.
  */

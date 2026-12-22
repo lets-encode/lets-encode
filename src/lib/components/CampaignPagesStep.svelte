@@ -16,7 +16,11 @@
   import { onDestroy } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
   import { provider } from "$lib/forge/config.ts";
-  import { fetchCanvasPreview, resolvePages } from "$lib/prepare-images.ts";
+  import {
+    classifyUpload,
+    fetchCanvasPreview,
+    resolvePages,
+  } from "$lib/prepare-images.ts";
   import { followPages } from "$lib/pieces.ts";
   import {
     wizard,
@@ -330,11 +334,14 @@
   );
 
   // The material toolbar names what the pages came from.
+  const pageFiles = $derived(
+    wizard.files.filter((f) => classifyUpload(f) !== "encoding"),
+  );
   const sourceName = $derived(
-    wizard.files.length === 1
-      ? wizard.files[0].name
-      : wizard.files.length
-        ? `${wizard.files.length} files`
+    pageFiles.length === 1
+      ? pageFiles[0].name
+      : pageFiles.length
+        ? `${pageFiles.length} files`
         : wizard.iiifManifestUrl.trim() || "",
   );
 

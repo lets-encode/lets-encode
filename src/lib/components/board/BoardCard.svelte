@@ -50,6 +50,17 @@
     reviewExpiry: (task: string, sub: string, user: string) => string;
     onopen: (task: string) => void;
   } = $props();
+
+  const showNext = $derived(
+    card.nextUp &&
+      !completedTask &&
+      !pendingVerdicts.taskProcessing(card.task, repoId),
+  );
+  const showSubmitted = $derived(
+    recentlyFinished &&
+      card.task !== completedTask &&
+      !(card.counts.fails > 0 && card.column !== "done"),
+  );
 </script>
 
 <!-- A focusable div, not a <button>: the run state inside
@@ -57,7 +68,7 @@
      nested in a button. -->
 <div
   class="card face-tile col-{card.column}"
-  class:justmoved={recentlyFinished || card.task === completedTask}
+  class:justmoved={showSubmitted || card.task === completedTask}
   class:paneled={selected}
   aria-current={selected ? "true" : undefined}
   class:failtint={card.counts.fails > 0 && card.column !== "done"}
@@ -74,13 +85,17 @@
   title="Open this task"
   data-stage={stageOf(card)}
 >
-  {#if card.nextUp && !completedTask && !pendingVerdicts.taskProcessing(card.task, repoId)}
-    <span class="taskbadge edge">your next task</span>
-  {/if}
-  {#if card.task === completedTask}
-    <span class="taskbadge done edge right">just completed</span>
-  {:else if recentlyFinished}
-    <span class="taskbadge done edge right">just submitted</span>
+  {#if showNext || card.task === completedTask || showSubmitted}
+    <div class="edges">
+      {#if showNext}
+        <span class="taskbadge">your next task</span>
+      {/if}
+      {#if card.task === completedTask}
+        <span class="taskbadge done right">just completed</span>
+      {:else if showSubmitted}
+        <span class="taskbadge done right">just submitted</span>
+      {/if}
+    </div>
   {/if}
   <div class="card-title">
     {card.description}{#if card.scope}<span class="card-scope"
@@ -224,17 +239,21 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  /* The next task is marked by its badge (.taskbadge, ui.css) only, on
-     the card's top edge: the next task on the left, a finished one on the
-     right. */
-  .edge {
+  /* The next task and finished badges sit in a flex row on the card's top
+     edge so they never overlap each other. */
+  .edges {
     position: absolute;
     top: -9px;
     left: 12px;
-  }
-  .edge.right {
-    left: auto;
     right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    pointer-events: none;
+  }
+  .edges .right {
+    margin-left: auto;
   }
   .card-title {
     font-size: 14px;

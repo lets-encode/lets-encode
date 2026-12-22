@@ -1,6 +1,7 @@
 // Finishing a campaign setup: the wizard's last step runs this from its
-// button. The pages are measured first — the measure detector for the
-// measure-detection preparation, the page sizes alone for OMR — then the
+// button. The pages are measured first — the measure detector for pages inside
+// regions of pieces prepared by measure detection, the page sizes alone for
+// other pages — then the
 // campaign repository is created, every piece's score, the configuration and
 // the tracking tables are built from the wizard store and committed with the
 // page images in one commit, the campaign's name is registered and the listing
@@ -37,6 +38,7 @@ import { buildFacsimileMei, initialFacsimileModel } from "./mei-facsimile.ts";
 import { tidyMei } from "./mei-format.ts";
 import {
   campaignPieces,
+  pagesToDetect,
   partitionPages,
   type DetectedPage,
   type Piece,
@@ -115,58 +117,93 @@ export class CampaignFinisher {
   }
 
   /**
-   * Every page with its size and, when a piece is prepared by measure
-   * detection, its detected measure boxes. One result per page image, not per
-   * piece: two pieces sharing a page share its measures. A page the detector
-   * fails on is tried once more; a second failure stops the finish before
-   * anything is created. With OMR the measures are found later, in each
-   * piece's layout task, so with every piece prepared by OMR only the sizes
-   * are read.
+   * Every page with its size and, when it lies in a region of a piece
+   * prepared by measure detection, its detected measure boxes. One result per
+   * page image, not per piece: two pieces sharing a page share its measures.
+   * A page in no such region is not sent to the detector: a title page or a
+   * page of text belongs to no piece and needs no mark
+   * (definitions-and-upload-rules.md), and with OMR the measures are found
+   * later, in each piece's layout task. A page the detector fails on is tried
+   * once more; a second failure leaves it without measures, as a page without
+   * music inside a region, and its measures can be drawn in the measure
+   * correction. Only a detector that fails on every page it is asked about
+   * stops the finish, before anything is created.
    */
   private async measurePages(): Promise<DetectedPage[]> {
     const pagesOut: DetectedPage[] = [];
     const name = (i: number) =>
       wizard.images[i].path.split("/").pop() ?? `${i + 1}.jpg`;
-    if (campaignPieces(wizard.pieces).every((p) => usesOmr(preparationOf(p)))) {
-      this.log.step("Reading the page sizes", { timed: false });
-      for (const [i, image] of wizard.images.entries()) {
-        const { width, height } = await imageSize(image.blob);
-        pagesOut.push({ image: `../img/${name(i)}`, width, height, boxes: [] });
-      }
-      return pagesOut;
+    // graphic @target is resolved relative to the score file, which sits in
+    // the piece's own directory (sources/<piece>/score.mei); the images are
+    // shared by every piece and committed at sources/img/.
+    const target = (i: number) => `../img/${name(i)}`;
+    const detect = pagesToDetect(
+      campaignPieces(wizard.pieces),
+      (piece) => !usesOmr(preparationOf(piece)),
+    );
+    const skipped = wizard.images.length - detect.length;
+    if (skipped) {
+      this.log.step(
+        detect.length
+          ? "Reading the sizes of the pages outside the pieces"
+          : "Reading the page sizes",
+        {
+          timed: false,
+        },
+      );
+      this.log.detail(
+        detect.length
+          ? `${skipped} page(s) lie in no region of a piece prepared by measure detection and are not sent to the detector`
+          : `No page is sent to the measure detector`,
+      );
     }
-    this.detection = startDetection(wizard.images, measureDetectorUrl);
-    for (const i of wizard.images.keys()) {
+    this.detection = detect.length
+      ? startDetection(
+          detect.map((i) => wizard.images[i]),
+          measureDetectorUrl,
+        )
+      : null;
+    const failed: number[] = [];
+    for (const [i, image] of wizard.images.entries()) {
+      const k = detect.indexOf(i);
+      if (k < 0 || !this.detection) {
+        const { width, height } = await imageSize(image.blob);
+        pagesOut.push({ image: target(i), width, height, boxes: [] });
+        continue;
+      }
       this.log.step(
         `Detecting measures on page ${i + 1} of ${wizard.images.length}`,
       );
       this.log.detail(name(i));
-      let result = await this.detection.page(i);
+      let result = await this.detection.page(k);
       if (result.detectorFailed) {
         this.log.detail(
           `${name(i)}: the measure detector failed, trying again`,
         );
-        result = await this.detection.page(i);
+        result = await this.detection.page(k);
       }
-      if (result.detectorFailed)
-        throw new Error(
-          `the measure detector failed on page ${i + 1} (${name(i)}). Try again in a few minutes`,
-        );
       const { width, height, boxes, tookMs } = result;
-      this.log.detail(
-        boxes.length
-          ? `${name(i)}: ${boxes.length} measure(s) found`
-          : `${name(i)}: no measures found`,
-      );
+      if (result.detectorFailed) {
+        failed.push(i);
+        this.log.detail(
+          `${name(i)}: the measure detector failed again; the page is taken without measures, which can be drawn in the measure correction`,
+        );
+      } else
+        this.log.detail(
+          boxes.length
+            ? `${name(i)}: ${boxes.length} measure(s) found`
+            : `${name(i)}: no measures found`,
+        );
       // Detection runs two pages at a time, so how long this await took says
       // nothing; the job reports its own duration.
       this.log.done(tookMs);
-      // graphic @target is resolved relative to the score file, which sits in
-      // the piece's own directory (sources/<piece>/score.mei); the images are
-      // shared by every piece and committed at sources/img/.
-      pagesOut.push({ image: `../img/${name(i)}`, width, height, boxes });
+      pagesOut.push({ image: target(i), width, height, boxes });
     }
     this.detection = null;
+    if (detect.length && failed.length === detect.length)
+      throw new Error(
+        `the measure detector failed on every page it was asked about (${failed.map((i) => i + 1).join(", ")}). Check that the marked regions contain music pages, or try again in a few minutes`,
+      );
     return pagesOut;
   }
 

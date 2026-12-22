@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { imageSize } from "$lib/prepare-images.ts";
+  import { classifyUpload, imageSize } from "$lib/prepare-images.ts";
   import {
     copyMetadata,
     coverPages,
@@ -27,6 +27,7 @@
     nextStep,
     piecesSummary,
     previousStep,
+    uploadKeyOf,
   } from "$lib/wizard.svelte.ts";
   import WizardCard from "./WizardCard.svelte";
   import ConfirmInline from "./ConfirmInline.svelte";
@@ -125,7 +126,16 @@
   );
 
   function removeEncoding(name: string) {
+    const oldKey = wizard.uploadKey;
     wizard.encodings = wizard.encodings.filter((e) => e.name !== name);
+    wizard.files = wizard.files.filter(
+      (f) => !(classifyUpload(f) === "encoding" && f.name === name),
+    );
+    if (oldKey) {
+      const nextKey = uploadKeyOf(wizard.files, wizard.iiifManifestUrl.trim());
+      wizard.uploadKey = nextKey;
+      if (wizard.piecesUpload === oldKey) wizard.piecesUpload = nextKey;
+    }
   }
 
   // The unused encoding the selected piece most likely starts from.

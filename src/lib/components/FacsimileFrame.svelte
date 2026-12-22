@@ -105,27 +105,31 @@
   let zoom = $state(1);
   let framed = $state(true);
   const fw = $derived(Math.max(1, frame.lrx - frame.ulx));
-  // CSS pixels per image pixel.
-  const k = $derived(
-    !vw || !vh
-      ? 0
-      : (align && align.bottom > align.top && align.lry > align.uly
-          ? (align.bottom - align.top) / (align.lry - align.uly)
-          : fitScale(frame, vw, vh)) * zoom,
+  // CSS pixels per image pixel. Fall back to fitting the frame when lining up
+  // with the preview would shrink the facsimile below half its fitted size.
+  const fitK = $derived(!vw || !vh ? 0 : fitScale(frame, vw, vh));
+  const alignK = $derived(
+    align && align.bottom > align.top && align.lry > align.uly
+      ? (align.bottom - align.top) / (align.lry - align.uly)
+      : 0,
   );
+  const aligned = $derived(
+    align && fitK > 0 && alignK >= fitK * 0.5 ? align : null,
+  );
+  const k = $derived(!vw || !vh ? 0 : (aligned ? alignK : fitK) * zoom);
   // The drawing holds a page's height of room above and below the page, so
   // any part of it can be scrolled to any height in the view; the room
   // scales with the page, which keeps a pinch on the point under it.
   const top = (y: number) => (y + height) * k;
 
-  // Scrolls the frame into place: lined up with `align`, or centred below
+  // Scrolls the frame into place: lined up with `aligned`, or centred below
   // the controls, at a page edge as near as the page allows.
   function centre() {
     if (!view || !k) return;
-    if (align) {
+    if (aligned) {
       view.scrollLeft = frame.ulx * k - MARGIN;
       view.scrollTop =
-        top(align.uly) - (align.top - view.getBoundingClientRect().top);
+        top(aligned.uly) - (aligned.top - view.getBoundingClientRect().top);
     } else {
       view.scrollLeft = (frame.ulx + fw / 2) * k - vw / 2;
       view.scrollTop = top(frame.uly) - fitTop(frame, vh, k);
@@ -333,6 +337,7 @@
     min-width: 32px;
     min-height: 32px;
     justify-content: center;
-    box-shadow: var(--shadow-sm);
+    --btn-bg: var(--card);
+    --btn-shadow: var(--shadow-sm);
   }
 </style>

@@ -33,6 +33,8 @@
     /** The staff's name for the controls' accessible names. */
     name: string;
   } = $props();
+
+  const followed = $derived(followedKey(scoreKey, staff));
 </script>
 
 <select
@@ -52,7 +54,9 @@
 </select>
 <select
   class="ctl key"
-  value={staff.keysig ?? ""}
+  value={staff.keysig === undefined || staff.keysig === followed
+    ? ""
+    : staff.keysig}
   onchange={(e) => {
     const v = (e.target as HTMLSelectElement).value;
     if (v === "") delete staff.keysig;
@@ -67,10 +71,10 @@
     : "The key signature of this staff, chosen for it alone."}
 >
   <optgroup label={transposes(staff) ? "Score key, transposed" : "Score key"}>
-    <option value="">{keysigText(followedKey(scoreKey, staff))}</option>
+    <option value="">{keysigText(followed)}</option>
   </optgroup>
   <optgroup label="This staff only">
-    {#each KEY_SIGNATURES as k (k.value)}
+    {#each KEY_SIGNATURES.filter((k) => k.value !== followed) as k (k.value)}
       <option value={k.value}>{k.label}</option>
     {/each}
   </optgroup>

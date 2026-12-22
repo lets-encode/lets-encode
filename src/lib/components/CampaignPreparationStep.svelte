@@ -2,7 +2,8 @@
   Wizard step 8: whether the pieces go through optical music recognition,
   which decides how they get their measures and whether encoding starts from a
   draft, and the button that finishes the setup. Measure detection contacts the
-  edirom detector for every page when Create campaign is pressed; optical music
+  edirom detector for the pages of each piece prepared by measure detection
+  when Create campaign is pressed; optical music
   recognition leaves the pages as they are — their staves and measures are
   found in each piece's measure correction task.
 
@@ -44,7 +45,7 @@
       id: "measure-detection",
       name: "Measure detection",
       info:
-        "Measure boxes are detected on every page when you create the campaign and corrected by " +
+        "Measure boxes are detected on the pages of each piece when you create the campaign and corrected by " +
         "volunteers in a measure-correction task. " +
         (bySegment
           ? "Volunteers then mark the movements and sections, and there is one encoding task per " +
@@ -93,7 +94,7 @@
   heading="Prepare the scores"
   intro={choosing
     ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
-    : "The pieces start from your uploaded encodings. Measure boxes are detected on every page when you create the campaign. There is one encoding task per page. Page images are sent to the Edirom measure detector (measure-detector.edirom.de)."}
+    : "The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign. There is one encoding task per page. Page images are sent to the Edirom measure detector (measure-detector.edirom.de)."}
   status={choosing ? "choosing the preparation" : "measure detection"}
   {material}
   panes={{

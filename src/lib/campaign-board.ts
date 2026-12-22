@@ -5,7 +5,7 @@
 
 import {
   buildGraph,
-  blockedBy,
+  blockedByAll,
   canClaim,
   handle,
   preTaskInstruction,
@@ -206,8 +206,8 @@ export interface BoardCard {
   /** The task's locator, for routing a pre-task to its own editor. */
   locator: string;
   statusKey: StatusKey;
-  /** Blocked column: the name of the task this one waits for, without its
-      piece (cardName). */
+  /** Blocked column: the names of the incomplete tasks this one waits for,
+      joined with ", ". */
   waitsFor: string;
   /** Ready column: the viewer may claim it right now. */
   claimable: boolean;
@@ -396,8 +396,7 @@ export function buildBoard(
       (l) =>
         l.task_id === n.task && l.subtask_id === "" && l.kind === "encoding",
     );
-    const dep = blockedBy(d, n.task);
-    const depDef = dep ? findRow(d.taskDefs, dep, "") : undefined;
+    const deps = blockedByAll(d, n.task);
     const counts = taskCounts(comments, n.task);
     const rejected = d.locks
       .filter(
@@ -418,7 +417,12 @@ export function buildBoard(
       checksOpening: checksOpening(def, d.taskDefs, preparations[def.fragment]),
       locator: def.locator,
       statusKey: n.statusKey,
-      waitsFor: depDef ? taskName(depDef.locator) : dep,
+      waitsFor: deps
+        .map((dep) => {
+          const depDef = findRow(d.taskDefs, dep, "");
+          return depDef ? taskName(depDef.locator) : dep;
+        })
+        .join(", "),
       claimable: canClaim(d, viewer, n.task),
       submittedByViewer:
         viewer !== "" && findRow(d.rows, n.task, "")?.encoder === viewer,

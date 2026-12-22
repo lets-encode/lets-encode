@@ -529,6 +529,20 @@ export async function resumeDraft(
  * next one. Emptying it is also what stops a later save from storing the finished
  * setup again — saveDraft keeps nothing without a name.
  */
+/**
+ * Identifies the material a set of candidate pages was read from. Each file is
+ * keyed by name, size and modification time so a replaced file is read again.
+ */
+export function uploadKeyOf(
+  files: readonly { name: string; size: number; lastModified: number }[],
+  manifestUrl: string,
+): string {
+  return [
+    ...files.map((f) => `${f.name}:${f.size}:${f.lastModified}`),
+    manifestUrl,
+  ].join("|");
+}
+
 export function clearFinishedSetup(owner: string): void {
   discardDraft(owner, wizard.handle.trim());
   resetWizard();

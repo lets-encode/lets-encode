@@ -123,14 +123,23 @@ export const encodingClaimOf = (
       );
 
 /**
+ * All tasks a task depends on (its task.csv `depends_on`) that are not
+ * completed, in dependency order. `statusOf` gives a task row's status.
+ */
+export const waitsForAll = (
+  dependsOn: string | undefined,
+  statusOf: (task_id: string) => string | undefined,
+): string[] =>
+  dependenciesOf(dependsOn).filter((id) => statusOf(id) !== "completed");
+
+/**
  * The first of the tasks a task depends on (its task.csv `depends_on`) that
  * is not completed; '' when all are. `statusOf` gives a task row's status.
  */
 export const waitsFor = (
   dependsOn: string | undefined,
   statusOf: (task_id: string) => string | undefined,
-): string =>
-  dependenciesOf(dependsOn).find((id) => statusOf(id) !== "completed") ?? "";
+): string => waitsForAll(dependsOn, statusOf)[0] ?? "";
 
 /**
  * Why `author` may not claim `intent` with the tables as they are, as the

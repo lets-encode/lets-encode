@@ -12,6 +12,7 @@
 <script lang="ts">
   import { provider } from "$lib/forge/config.ts";
   import {
+    classifyUpload,
     prepareCandidates,
     fetchIiifCanvases,
     type IiifCanvas,
@@ -21,6 +22,7 @@
     currentSetup,
     nextStep,
     previousStep,
+    uploadKeyOf,
     COPYRIGHT_ACKNOWLEDGEMENT,
   } from "$lib/wizard.svelte.ts";
   import { ProgressLog } from "$lib/progress-log.svelte.ts";
@@ -67,12 +69,7 @@
   // What the pages already read were read from. A file is identified by name,
   // size and modification time, so a changed file of the same name and size
   // is read again.
-  const uploadKey = $derived(
-    [
-      ...wizard.files.map((f) => `${f.name}:${f.size}:${f.lastModified}`),
-      manifestUrl,
-    ].join("|"),
-  );
+  const uploadKey = $derived(uploadKeyOf(wizard.files, manifestUrl));
 
   async function continueToNextStep() {
     error = null;
@@ -86,6 +83,16 @@
     // The same upload as last time: its pages are still held, previews and all.
     if (wizard.uploadKey === uploadKey && uploadKey !== "") {
       nextStep();
+      return;
+    }
+
+    if (
+      !manifestUrl &&
+      !kept &&
+      wizard.files.every((f) => classifyUpload(f) === "encoding")
+    ) {
+      error = "The upload contains no page images.";
+      log.clear();
       return;
     }
 

@@ -26,7 +26,12 @@
   } = $props();
   const result = $derived(runner.result);
   const text = $derived(
-    splitMessage(result ? (result.error ?? result.message ?? "") : ""),
+    splitMessage(
+      (result ? (result.error ?? result.message ?? "") : "").replace(
+        /`([^`]+)`/g,
+        "$1",
+      ),
+    ),
   );
 
   const copy = (text: string) =>

@@ -64,12 +64,14 @@
         <Icon name="warning" size={22} />
       </div>
       <p class="overlay-title failed" id={titleId}>Failed</p>
-      <p class="overlay-error">{error}</p>
+      <p class="overlay-error">{error.replace(/`([^`]+)`/g, "$1")}</p>
     {:else if finished && (outcome === "pending" || outcome === "partial")}
       <p class="overlay-title warned" id={titleId}>
         {outcome === "pending" ? "Still being processed" : "Partly done"}
       </p>
-      {#if message}<p class="overlay-sub">{message}</p>{/if}
+      {#if message}<p class="overlay-sub">
+          {message.replace(/`([^`]+)`/g, "$1")}
+        </p>{/if}
     {:else if finished}
       <p class="overlay-title" id={titleId}>Finished</p>
     {:else}

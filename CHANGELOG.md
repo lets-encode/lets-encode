@@ -16,6 +16,8 @@ parentheses.
 - In a campaign divided by segment, each segment gets a repeats and endings task, a score definition task where one starts, and one encoding task.
 - The task Score setup is called Score definition.
 - With the side panel docked below the board, the list of pieces stays beside the lanes instead of above them.
+- Measure detection runs only on pages inside a piece's regions and leaves failed pages without measures unless every page fails.
+- Segment review keeps veiled measures unselectable, blocked cards list all unmet dependencies and the score definition editor fixes premature refusal lines and single-staff framing.
 
 ## 2026-12-15
 
