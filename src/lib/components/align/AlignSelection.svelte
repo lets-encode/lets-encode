@@ -1,11 +1,12 @@
 <!--
   The encoding alignment's panel: the staves of step 1 (AlignStaves) or, in
-  step 2, the selected measure with the file measure it holds and the edits
-  of the file's measures; below either, the problems worth a look.
+  step 2, the selected measure with the file measure it holds, the fixed
+  measures and the edits of the file's measures; below either, the problems worth a look.
 -->
 <script lang="ts">
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
-  import { differentReason } from "$lib/encoding-align.ts";
+  import { differentReason, labelRanges } from "$lib/encoding-align.ts";
+  import ConfirmInline from "$lib/components/ConfirmInline.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import MeasureSelection from "$lib/components/MeasureSelection.svelte";
   import Notice, { splitMessage } from "$lib/components/Notice.svelte";
@@ -38,6 +39,7 @@
   } = $props();
 
   const aligned = $derived(editor.aligned!);
+  let askingRelease = $state(false);
 </script>
 
 {#if editor.step === 1}
@@ -71,7 +73,9 @@
           ? "Holds no file measure"
           : editor.addedIds.has(aligned.file[editor.selectedMatch.measure].id)
             ? "Holds an added empty measure"
-            : `Holds file measure ${editor.fileLabel(editor.selectedMatch)}`}
+            : `Holds file measure ${editor.fileLabel(editor.selectedMatch)}`}{editor.selectedFixed
+          ? " · fixed"
+          : ""}
       </p>
     {/if}
     {#snippet actions()}
@@ -86,7 +90,7 @@
             editor.fix(v === "" ? null : { measure: Number(v), part: 0 });
           }}
           aria-label="File measure for this measure"
-          title="Choose the file measure this measure holds, or none. The measures around it are placed again to fit."
+          title="Choose the file measure this measure holds, or none. The measures around it are placed again to fit; fixed ones move only where they would be out of order with it."
         >
           <option value="">No file measure</option>
           {#each aligned.file as m, i (i)}
@@ -101,13 +105,30 @@
             >
           {/each}
         </select>
-        {#if editor.chosen}
+        {#if editor.selectedFixed}
           <button
             type="button"
             class="btn btn-small"
-            onclick={editor.placeAutomatically}
-            title="Let the alignment choose the file measure for this measure again"
-            ><Icon name="wand" />Place automatically</button
+            onclick={editor.release}
+            title="Place this measure automatically again; later changes can move it"
+            ><Icon name="wand" />Release</button
+          >
+        {:else}
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={() => editor.fixPlaced()}
+            title="Keep this measure as it is: later changes do not move it"
+            ><Icon name="lock" />Fix</button
+          >
+        {/if}
+        {#if editor.looseBefore}
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={() => editor.fixPlaced(true)}
+            title="Keep this measure and all measures before it as they are: later changes do not move them"
+            ><Icon name="lock" />Fix up to here</button
           >
         {/if}
         {#if editor.selectedMatch}
@@ -137,6 +158,37 @@
       {/if}
     {/snippet}
   </MeasureSelection>
+  {#if editor.fixedBoxes.length}
+    <div class="filechanges">
+      <p class="selgroup">Fixed measures</p>
+      <div class="fixedline">
+        <span class="ptext"
+          >{labelRanges(aligned.layout, editor.fixedBoxes)}</span
+        >
+        {#if canEdit && !askingRelease}
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={() => (askingRelease = true)}
+            title="Place all measures automatically again, also those whose file measure was chosen by hand"
+            ><Icon name="wand" />Release all</button
+          >
+        {/if}
+      </div>
+      {#if canEdit && askingRelease}
+        <ConfirmInline
+          question="Place all measures automatically again?"
+          confirm="Release all"
+          onconfirm={() => {
+            askingRelease = false;
+            editor.releaseAll();
+          }}
+          oncancel={() => (askingRelease = false)}
+          small
+        />
+      {/if}
+    </div>
+  {/if}
   {#if editor.fileChanges.length}
     <div class="filechanges">
       <p class="selgroup">Changes to the file's measures</p>
@@ -205,7 +257,15 @@
     font-size: 12.5px;
     color: var(--ink-soft);
   }
-  /* The changes to the file's measures, under their group name. */
+  .fixedline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+  /* The fixed measures and the changes to the file's measures, each under
+     its group name. */
   .filechanges {
     margin-top: 12px;
     display: flex;

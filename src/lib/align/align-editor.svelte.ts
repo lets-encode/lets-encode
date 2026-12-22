@@ -5,7 +5,9 @@
 import {
   addFileMeasure,
   fileEditsOf,
+  pinPlaced,
   pinsOf,
+  pinTo,
   scoreStavesOf,
   shiftPins,
   withoutAddedMeasure,
@@ -206,8 +208,16 @@ export class AlignEditor {
     this.aligned ? alignmentProblems(this.aligned, this.held) : [],
   );
 
-  // Whether the selected measure's file measure was chosen in the select.
-  chosen = $derived(this.pins.some((pin) => pin.box === this.selectedBox));
+  // The fixed layout measures, and whether the selected one is fixed and
+  // whether one before it is not.
+  fixedBoxes = $derived(this.pins.map((pin) => pin.box));
+  selectedFixed = $derived(
+    this.selectedBox !== null && this.fixedBoxes.includes(this.selectedBox),
+  );
+  looseBefore = $derived(
+    this.fixedBoxes.filter((box) => box < (this.selectedBox ?? 0)).length <
+      (this.selectedBox ?? 0),
+  );
 
   /**
    * Add an empty file measure before or after the one the selected measure
@@ -235,25 +245,25 @@ export class AlignEditor {
   /** Fix the measure `box`, the selected one by default, to `slot`, dropping
       the fixed links out of order with it. */
   fix = (slot: FileSlot | null, box = this.selectedBox) => {
-    if (box === null) return;
-    this.pins = [
-      ...this.pins.filter(
-        (pin) =>
-          pin.box !== box &&
-          !(
-            slot &&
-            pin.slot &&
-            (pin.box < box
-              ? pin.slot.measure >= slot.measure
-              : pin.slot.measure <= slot.measure)
-          ),
-      ),
-      { box, slot },
-    ];
+    if (box !== null) this.pins = pinTo(this.pins, box, slot);
   };
 
-  /** Let the alignment choose the selected measure's file measure again. */
-  placeAutomatically = () => {
+  /** Fix the selected measure, or with `before` it and every measure before
+      it, to the file measures they hold: later changes do not move them. */
+  fixPlaced = (before = false) => {
+    const { aligned, selectedBox: box } = this;
+    if (!aligned || box === null) return;
+    const boxes = before ? Array.from({ length: box + 1 }, (_, i) => i) : [box];
+    this.pins = pinPlaced(this.pins, aligned.alignment.matches, boxes);
+  };
+
+  /** Let the alignment place the selected measure again. */
+  release = () => {
     this.pins = this.pins.filter((pin) => pin.box !== this.selectedBox);
+  };
+
+  /** Let the alignment place every measure again. */
+  releaseAll = () => {
+    this.pins = [];
   };
 }

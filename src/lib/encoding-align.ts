@@ -314,6 +314,34 @@ export interface Pin {
   slot: FileSlot | null;
 }
 
+/** The pins with the layout measures `boxes` fixed to what they hold in
+    `matches`, or to no file measure where they hold none. */
+export function pinPlaced(
+  pins: Pin[],
+  matches: Alignment["matches"],
+  boxes: number[],
+): Pin[] {
+  const fixed = new Set(boxes);
+  return [
+    ...pins.filter((pin) => !fixed.has(pin.box)),
+    ...boxes.map((box) => ({ box, slot: matches[box] })),
+  ];
+}
+
+/** The pins with the layout measure `box` fixed to `slot`, or to no file
+    measure (null), without the pins out of order with it. */
+export function pinTo(pins: Pin[], box: number, slot: FileSlot | null): Pin[] {
+  const inOrder = (pin: Pin): boolean => {
+    if (!slot || !pin.slot) return true;
+    const ahead = pin.slot.measure - slot.measure || pin.slot.part - slot.part;
+    return pin.box < box ? ahead < 0 : ahead > 0;
+  };
+  return [
+    ...pins.filter((pin) => pin.box !== box && inOrder(pin)),
+    { box, slot },
+  ];
+}
+
 /**
  * Changes to the uploaded file's measure sequence before alignment, keyed by
  * the xml:ids the file's measures carry once every element has one

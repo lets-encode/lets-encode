@@ -190,13 +190,17 @@
       <Notice
         tone="warn"
         title={`Measure detection failed on ${finisher.failedPages.length === 1 ? "page" : "pages"} ${formatRanges(finisher.failedPages)}`}
-        detail={`The campaign is not created yet. Without a result, ${finisher.failedPages.length === 1 ? "this page starts" : "these pages start"} without measure boxes, and volunteers draw them in the measure correction.`}
+        detail="The campaign is not created yet. A page without music can fail and needs no measures. On a page with music, volunteers draw the measure boxes themselves."
         action={{ label: "Detect again", run: () => finisher.detectAgain() }}
       />
     {:else if !finisher.busy && auth.user}
       <p class="finish-note">{finishSummary(auth.user.login)}</p>
     {/if}
-    <ProgressSteps log={finisher.log} />
+    <!-- The question names the pages; the list beside it would push the
+         buttons out of a low window. -->
+    {#if !finisher.failedPages.length}
+      <ProgressSteps log={finisher.log} />
+    {/if}
   {/snippet}
 </WizardCard>
 

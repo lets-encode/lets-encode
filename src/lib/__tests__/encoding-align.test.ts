@@ -7,7 +7,9 @@ import {
   alignmentRecord,
   chooseScoreStaff,
   editedFileIds,
+  pinPlaced,
   pinsOf,
+  pinTo,
   placeFileStaff,
   unusedFileStaves,
   withoutAddedMeasure,
@@ -476,4 +478,51 @@ test("chooseScoreStaff, placeFileStaff and unusedFileStaves edit the score stave
   assert.deepEqual(placeFileStaff([1, null, null], 3, false), [1, 3, null]);
   assert.deepEqual(placeFileStaff([1, 2], 3, true), [1, 2, 3]);
   assert.equal(placeFileStaff([1, 2], 3, false), null);
+});
+
+test("placements fixed as they stand hold when the measures after them are placed anew", () => {
+  // Four boxes, three file measures: the gap goes to the end.
+  const layout = readMeasures(skeleton([4]));
+  const file = readMeasures(
+    upload(
+      range(1, 3)
+        .map((n) => measure(n))
+        .join(""),
+    ),
+  );
+  const { matches } = alignMeasures(layout, file);
+  const at = (pins: ReturnType<typeof pinPlaced>) =>
+    alignMeasures(layout, file, pins).matches.map((s) => s?.measure ?? null);
+  assert.deepEqual(at([]), [0, 1, 2, null]);
+  // Putting the last file measure into the last box moves the gap before it.
+  const fixed = pinPlaced([], matches, [0, 1]);
+  assert.deepEqual(at(pinTo(fixed, 3, { measure: 2, part: 0 })), [
+    0,
+    1,
+    null,
+    2,
+  ]);
+  // A box without a file measure is fixed empty.
+  assert.deepEqual(pinPlaced(fixed, matches, [3]).at(-1), {
+    box: 3,
+    slot: null,
+  });
+  // Fixing a measure again replaces its link.
+  assert.equal(pinPlaced(fixed, matches, [0, 1]).length, 2);
+});
+
+test("pinTo drops only the links out of order, the parts of one rest being in order", () => {
+  const part = (box: number, p: number) => ({
+    box,
+    slot: { measure: 2, part: p },
+  });
+  const pins = [
+    part(2, 0),
+    part(4, 2),
+    { box: 6, slot: { measure: 1, part: 0 } },
+  ];
+  assert.deepEqual(
+    pinTo(pins, 3, { measure: 2, part: 1 }).map((pin) => pin.box),
+    [2, 4, 3],
+  );
 });

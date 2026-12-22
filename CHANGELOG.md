@@ -22,6 +22,8 @@ parentheses.
 - A change request that is rejected opens again with its text.
 - A committed campaign setup can no longer be changed or replaced from another tab.
 - A login that fails or takes too long returns to the app with the reason.
+- The wizard asks before it creates a campaign when measure detection failed on some pages.
+- In the encoding alignment, placed measures can be fixed so that later changes do not move them.
 
 ## 2026-12-21
 
