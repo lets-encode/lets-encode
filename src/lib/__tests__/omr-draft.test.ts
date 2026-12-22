@@ -413,3 +413,65 @@ test("a printed staff's layers are numbered by its parts, and a system opens wit
     /<staff n="2"><layer n="1"><mSpace\/><\/layer><\/staff>/,
   );
 });
+
+test("a segment's draft fills its own measures of the page only", () => {
+  const whole = skeleton([2, 2]);
+  const at = whole.indexOf('<measure xml:id="measure-2"');
+  const end = whole.indexOf("</section>", at);
+  // The second measure of the first system starts another section.
+  const divided =
+    whole.slice(0, at) +
+    '</section><section xml:id="section-1-2" type="section">' +
+    whole.slice(at, end) +
+    whole.slice(end);
+  const { mei, filled, warnings } = insertPageDraft(
+    divided,
+    "surface-1",
+    converted(3),
+    [1, 2],
+    allPrinted(2),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { id: "section-1-2", staffCount: 2 },
+  );
+  assert.equal(filled, 3);
+  assert.deepEqual(warnings, []);
+  const notes = [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(
+    ([m]) => /xml:id="n(\d)-1"/.exec(m)?.[1] ?? null,
+  );
+  assert.deepEqual(notes, [null, "1", "2", "3", null]);
+  assert.throws(
+    () =>
+      insertPageDraft(
+        divided,
+        "surface-1",
+        converted(1),
+        [1],
+        allPrinted(1),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { id: "section-9", staffCount: 2 },
+      ),
+    /no segment section-9/,
+  );
+});
+
+test("the opening clefs go to the first system with transcribed measures", () => {
+  const { mei } = insertPageDraft(
+    skeleton([1, 2]),
+    "surface-1",
+    converted(2),
+    [0, 2],
+    allPrinted(2),
+    { clefs: ["F4", null], fifths: null, time: null },
+  );
+  const measures = mei.match(/<measure\b[\s\S]*?<\/measure>/g)!;
+  assert.deepEqual(
+    measures.map((m) => /<clef\b[^>]*shape="F"/.test(m)),
+    [false, true, false, false],
+  );
+});

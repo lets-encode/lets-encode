@@ -166,6 +166,19 @@ test("pageChecks: an instrument first named, one on other staves, a clef and a k
       ["The clef changes on Flöte.", "The key changes in system 1."],
     ],
   );
+  // Limited to a segment's systems: page 1 too, with the segment's changes.
+  assert.deepEqual(
+    pageChecks(
+      parsed,
+      namedPieceStaves(parsed, record, plan),
+      plan,
+      new Map([
+        [1, { systems: [0], changes: [{ system: 0, kind: "clef", part: 0 }] }],
+        [2, { systems: [], changes: [] }],
+      ]),
+    ),
+    [["The clef changes on Flöte."], [], []],
+  );
 });
 
 test("a staff read in another clef than the score definition's is read in the definition's", () => {

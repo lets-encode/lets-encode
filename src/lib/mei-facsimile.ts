@@ -714,7 +714,9 @@ function grownBox(
  * `emptyMeasures` gives each measure its staves with empty layers instead of
  * rests: the piece's notation arrives later, from transcription, and nothing
  * is seeded in its place. `padZones` writes each measure zone grown by
- * MEASURE_ZONE_MARGIN; the model's boxes are the tight ones.
+ * MEASURE_ZONE_MARGIN; the model's boxes are the tight ones. `optimize`
+ * writes @optimize on the score definitions, as staff boxes that leave out
+ * staves do.
  * Every element carries a deterministic xml:id (surface-1, zone-1-2,
  * measure-3, staff-4, …) so rebuilds are stable and diffable.
  */
@@ -724,6 +726,7 @@ export function buildFacsimileMei(
     withBreaks?: boolean;
     emptyMeasures?: boolean;
     padZones?: boolean;
+    optimize?: boolean;
   } = {},
 ): string {
   const withBreaks = Boolean(opts.withBreaks);
@@ -731,13 +734,16 @@ export function buildFacsimileMei(
   const scoreDef = model.scoreDef ?? DEFAULT_SCORE_DEF;
   // Some system shows fewer staff boxes than the opening definition has
   // staves.
-  const omits = model.pages.some(
-    (page) =>
-      page.staves?.length &&
-      pageSystems(page).systems.some(
-        (system) => system.length > 0 && system.length < scoreDef.staves.length,
-      ),
-  );
+  const omits =
+    Boolean(opts.optimize) ||
+    model.pages.some(
+      (page) =>
+        page.staves?.length &&
+        pageSystems(page).systems.some(
+          (system) =>
+            system.length > 0 && system.length < scoreDef.staves.length,
+        ),
+    );
   const surfaces: string[] = [];
   // The movements with their sections, each section with its name and lines,
   // each movement with its score definition, whether that is its own (not a

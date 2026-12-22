@@ -22,6 +22,7 @@ import {
   scoreStaves,
   type PageStaves,
 } from "./omr-timeline.ts";
+import type { StitchChange } from "./omr-stitch.ts";
 import {
   plannedBoxes,
   staffPlan,
@@ -64,12 +65,15 @@ const list = (names: string[]): string => [...new Set(names)].join(", ");
  * Per page (index 0 for page 1), the reasons to check it: sentences naming
  * the instruments first named there, those on other staves than before, the
  * staves whose clef changes at a system start, and the key and meter
- * changes with their systems. Page 1 has none.
+ * changes with their systems. Page 1 has none. With `parts`, only the pages
+ * it has are reported, page 1 included, each limited to the named systems and
+ * to its `changes` in place of the page's own (pageChanges).
  */
 export function pageChecks(
   parsed: Pick<ParsedFacsimile, "scoreDef">,
   pages: PageStaves[],
   plan: StaffPlan,
+  parts?: Map<number, { systems: number[]; changes: StitchChange[] }>,
 ): string[][] {
   const byStaff = new Map(
     plan.staves.map((staff, i) => {
@@ -87,13 +91,19 @@ export function pageChecks(
   const nameOf = new Map(
     plan.staves.map((s) => [s.instrument.id, s.instrument.name]),
   );
-  const changes = pageChanges(parsed, pages);
+  const changes = parts
+    ? pages.map((_, p) => parts.get(p + 1)?.changes ?? [])
+    : pageChanges(parsed, pages);
   // Per instrument, the staves it was last printed on, as "n,n".
   const last = new Map<string, string>();
   return pages.map((staves, p) => {
     const first: string[] = [];
     const moved: string[] = [];
-    for (const assigned of staves.assigned) {
+    for (const [s, assigned] of staves.assigned.entries()) {
+      // The piece's first system names its instruments for the first time.
+      const reported =
+        (p > 0 || s > 0) &&
+        (!parts || Boolean(parts.get(p + 1)?.systems.includes(s)));
       const shown = new Map<string, number[]>();
       for (const n of assigned) {
         const at = byStaff.get(n);
@@ -103,12 +113,14 @@ export function pageChecks(
       for (const [instrument, ns] of shown) {
         const key = [...ns].sort((a, b) => a - b).join(",");
         const before = last.get(instrument);
-        if (before === undefined) first.push(nameOf.get(instrument)!);
-        else if (before !== key) moved.push(nameOf.get(instrument)!);
+        if (reported && before === undefined)
+          first.push(nameOf.get(instrument)!);
+        else if (reported && before !== key)
+          moved.push(nameOf.get(instrument)!);
         last.set(instrument, key);
       }
     }
-    if (p === 0) return [];
+    if (p === 0 && !parts) return [];
     const reasons: string[] = [];
     if (first.length) reasons.push(`First named on this page: ${list(first)}.`);
     if (moved.length)

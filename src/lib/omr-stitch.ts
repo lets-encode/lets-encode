@@ -29,6 +29,11 @@
 // system; later systems hold them only where they change. A change in the
 // opening system is reported in `opening` for the same reason as its clefs.
 //
+// In a score divided by segment the score sets the key and the meter
+// (`given`, per measure): they are written as given, and a system or measure
+// where more than half of the transcribed staves read another value alike is
+// only reported in `changes`.
+//
 // Pitches: the staff model spells a note without a printed accidental by
 // the key it read on that staff. Each such note is spelled again by the key
 // in force on its part (a key the staff reads after its opening included),
@@ -77,10 +82,16 @@ export interface PageOpening {
   time: Meter | null;
 }
 
-/** A change the stitching keeps: a key or meter change, or a clef differing from the one in force at a system start. */
+/**
+ * A change the stitching keeps: a key or meter change, or a clef differing
+ * from the one in force at a system start. With the key and meter given, a
+ * key or meter read other than given, which is not kept.
+ */
 export interface StitchChange {
   /** System index on the page. */
   system: number;
+  /** With the key and meter given, the measure's index in the system. */
+  measure?: number;
   kind: "clef" | "key" | "meter";
   /** For a clef, the part (0-based). */
   part?: number;
@@ -136,6 +147,38 @@ function measuresOf(musicxml: string): string[] {
   return (
     part.match(/<measure\b[^>]*>[\s\S]*?<\/measure>|<measure\b[^>]*\/>/g) ?? []
   );
+}
+
+/** How many measures a staff's transcription holds; 0 for none. */
+export const measureCount = (musicxml: string | null): number =>
+  musicxml ? measuresOf(musicxml).length : 0;
+
+/**
+ * A staff's transcription limited to its measures from index `from` up to but
+ * excluding `to`, the first of them with the divisions in force there; null
+ * when it holds none of them.
+ */
+export function measureSlice(
+  musicxml: string | null,
+  from: number,
+  to: number,
+): string | null {
+  const measures = musicxml ? measuresOf(musicxml) : [];
+  const kept = measures.slice(from, to);
+  if (!kept.length) return null;
+  const opening = openingAttributes(kept[0]);
+  const divisions = measures
+    .slice(0, from)
+    .join("")
+    .match(/<divisions>[^<]*<\/divisions>/g)
+    ?.pop();
+  if (divisions && !(opening && element(opening, "divisions"))) {
+    const attributes = `<attributes>${divisions}${opening ? opening.replace(/^<attributes\b[^>]*>|<\/attributes>$/g, "") : ""}</attributes>`;
+    const body = inner(kept[0]);
+    const open = /^<measure\b[^>]*>/.exec(kept[0])![0].replace(/\/>$/, ">");
+    kept[0] = `${open}${opening ? body.replace(opening, () => attributes) : attributes + body}</measure>`;
+  }
+  return `<score-partwise version="3.1"><part id="P1">${kept.join("")}</part></score-partwise>`;
 }
 
 const inner = (measure: string): string =>
@@ -210,6 +253,83 @@ function editAttributes(
   return newBody ? `${open}${newBody}</measure>` : `${open.slice(0, -1)}/>`;
 }
 
+/** The key of part `k`, in fifths. */
+const keyOf = (at: PageSignatures, k: number): number =>
+  at.keys?.[k] ?? at.fifths;
+
+/**
+ * Part `k`'s measures of a system with the keys and meters they hold replaced
+ * by the given ones (`given`, per measure): written at each measure after the
+ * first where they change, as the first measure's are the system's.
+ */
+const withGiven = (
+  measures: string[],
+  given: PageSignatures[],
+  k: number,
+): string[] =>
+  measures.map((measure, m) => {
+    const bare = measure.replace(
+      /<attributes\b[^>]*>[\s\S]*?<\/attributes>/g,
+      (attributes) =>
+        attributes.replace(
+          /<(key|time)(?=[\s>])[^>]*>[\s\S]*?<\/\1>|<(?:key|time)(?=[\s/])[^>]*\/>/g,
+          "",
+        ),
+    );
+    const [before, now] = [given[m - 1], given[m]];
+    if (!before || !now) return bare;
+    const key = keyOf(now, k);
+    return editAttributes(bare, {
+      ...(key !== keyOf(before, k) ? { key: keyXml(key) } : {}),
+      ...(now.time && !sameMeter(now.time, before.time)
+        ? { time: timeXml(now.time) }
+        : {}),
+    });
+  });
+
+/**
+ * What more than half of a system's `transcribed` staves read alike in the
+ * opening attributes of measure `m`, against the keys (per part) and the
+ * meter in force there: the shift of the key in fifths with the keys read,
+ * and the meter; null for each that stays.
+ */
+function readAt(
+  staffMeasures: string[][],
+  transcribed: number,
+  m: number,
+  keys: number[],
+  time: Meter | null,
+): {
+  key: { by: number; read: Map<number, number> } | null;
+  time: Meter | null;
+} {
+  const openings = staffMeasures.map((measures) =>
+    measures[m] ? openingAttributes(measures[m]) : null,
+  );
+  const shifts = openings.flatMap((a, k) => {
+    const read = a ? fifthsOf(element(a, "key") ?? "") : null;
+    return read === null ? [] : [{ k, read, by: wrapFifths(read - keys[k]) }];
+  });
+  const times = openings
+    .map((a) => (a ? element(a, "time") : null))
+    .filter((t): t is string => !!t)
+    .map(meterOf);
+  return {
+    key:
+      shifts.length * 2 > transcribed &&
+      shifts.every((x) => x.by === shifts[0].by) &&
+      shifts[0].by !== 0
+        ? { by: shifts[0].by, read: new Map(shifts.map((x) => [x.k, x.read])) }
+        : null,
+    time:
+      times.length * 2 > transcribed &&
+      times.every((t) => sameMeter(t, times[0])) &&
+      !sameMeter(times[0], time)
+        ? times[0]
+        : null,
+  };
+}
+
 // The order sharps and flats enter a key signature.
 const SHARP_STEPS = "FCGDAEB";
 const FLAT_STEPS = "BEADGCF";
@@ -230,6 +350,9 @@ function withAlter(pitch: string, alter: number): string {
     : without;
 }
 
+/** Notes whose ties run into a measure: step and octave to alteration. */
+export type Ties = Map<string, number>;
+
 /** A note with its `<accidental>` marked cautionary, or unmarked. */
 const withCautionary = (note: string, cautionary: boolean): string =>
   note.replace(/<accidental\b[^>]*>/, (tag) =>
@@ -247,12 +370,17 @@ const withCautionary = (note: string, cautionary: boolean): string =>
  * first measure's opening attributes), an accidental printed earlier in its
  * measure on the same step and octave, or the note its tie continues; a
  * printed accidental marked cautionary where it changes nothing by those.
+ * `ties` are the notes tied into the first measure and, in the result, those
+ * tied out of the last one.
  */
-function respelled(measures: string[], fifths: number): string[] {
+function respelled(
+  measures: string[],
+  fifths: number,
+  ties: Ties = new Map(),
+): { measures: string[]; ties: Ties } {
   let key = fifths;
-  // Step and octave to alteration of the notes whose ties run into the next measure.
-  let tied = new Map<string, number>();
-  return measures.map((measure, m) => {
+  let tied = ties;
+  const spelled = measures.map((measure, m) => {
     const opening = m === 0 ? openingAttributes(measure) : null;
     const printed = new Map<string, number>();
     const nextTied = new Map<string, number>();
@@ -294,6 +422,22 @@ function respelled(measures: string[], fifths: number): string[] {
     tied = nextTied;
     return out;
   });
+  return { measures: spelled, ties: tied };
+}
+
+/**
+ * The notes of a staff's transcription tied into its measure `at`, as spelled
+ * on part `k` by the keys the score sets at the measures before it (`given`).
+ */
+export function tiesInto(
+  musicxml: string | null,
+  at: number,
+  given: PageSignatures[],
+  k: number,
+): Ties {
+  if (!musicxml || !given[0]) return new Map();
+  const measures = withGiven(measuresOf(musicxml).slice(0, at), given, k);
+  return respelled(measures, keyOf(given[0], k)).ties;
 }
 
 /**
@@ -302,23 +446,27 @@ function respelled(measures: string[], fifths: number): string[] {
  * definition at the page start, top to bottom, as clef tokens).
  * `placements[s][i]` is the part (0-based) staff i of system s goes to; -1,
  * or a part beyond the definition, leaves the staff out. `start` is the key
- * and meter in force at the page start.
+ * and meter in force at the page start. `given[s][m]` is the key and meter
+ * the score sets at measure m of system s; absent, they follow the
+ * transcriptions. `ties[s][i]` are the notes tied into staff i of system s
+ * where its transcription starts within the system (tiesInto).
  */
 export function stitchPage(
   systems: SystemTranscriptions[],
   partClefs: string[],
   placements: number[][],
   start: PageSignatures = { fifths: 0, time: null },
+  given?: PageSignatures[][],
+  ties: Ties[][] = [],
 ): StitchedPage {
   const parts = partClefs.length;
   const perPart: string[][] = Array.from({ length: parts }, () => []);
   const measuresPerSystem: number[] = [];
   const clefs = [...partClefs];
   let fifths = start.fifths;
-  const keys = Array.from(
-    { length: parts },
-    (_, k) => start.keys?.[k] ?? start.fifths,
-  );
+  const keysOf = (at: PageSignatures) =>
+    Array.from({ length: parts }, (_, k) => keyOf(at, k));
+  let keys = keysOf(start);
   let time = start.time;
   const opening: PageOpening = {
     clefs: Array.from({ length: parts }, () => null),
@@ -331,10 +479,12 @@ export function stitchPage(
   let opened = false;
   for (const [s, system] of systems.entries()) {
     const byPart: (string | null)[] = Array.from({ length: parts }, () => null);
+    const tiesOf = new Map<number, Ties>();
     (placements[s] ?? []).forEach((p, i) => {
       if (p >= 0 && p < parts) byPart[p] = system[i] ?? null;
+      if (ties[s]?.[i]) tiesOf.set(p, ties[s][i]);
     });
-    const staffMeasures = byPart.map((xml) => (xml ? measuresOf(xml) : []));
+    let staffMeasures = byPart.map((xml) => (xml ? measuresOf(xml) : []));
     const count = Math.max(0, ...staffMeasures.map((m) => m.length));
     measuresPerSystem.push(count);
     const opens: boolean = !opened && count > 0;
@@ -345,36 +495,31 @@ export function stitchPage(
     // of fifths (a transposing staff keeps its distance from the others);
     // enharmonic spellings, twelve fifths apart, count as the same.
     const transcribed = byPart.filter((xml) => xml !== null).length;
-    const openings = staffMeasures.map((m) =>
-      m[0] ? openingAttributes(m[0]) : null,
-    );
-    const firsts = openings.filter((a): a is string => a !== null);
-    const shifts = openings.flatMap((a, k) => {
-      const read = a ? fifthsOf(element(a, "key") ?? "") : null;
-      return read === null ? [] : [{ k, read, by: wrapFifths(read - keys[k]) }];
-    });
-    const shift =
-      shifts.length * 2 > transcribed &&
-      shifts.every((x) => x.by === shifts[0].by) &&
-      shifts[0].by !== 0
-        ? shifts[0].by
-        : null;
-    if (shift !== null) {
-      for (let k = 0; k < parts; k++)
-        keys[k] =
-          shifts.find((x) => x.k === k)?.read ?? inKeyRange(keys[k] + shift);
+    const ofSystem = given?.[s];
+    const before = { keys, time };
+    if (ofSystem) {
+      for (const [m, at] of ofSystem.entries()) {
+        const read = readAt(staffMeasures, transcribed, m, keysOf(at), at.time);
+        if (read.key) changes.push({ system: s, measure: m, kind: "key" });
+        if (read.time) changes.push({ system: s, measure: m, kind: "meter" });
+      }
+      staffMeasures = staffMeasures.map((measures, k) =>
+        withGiven(measures, ofSystem, k),
+      );
+      if (ofSystem[0]) {
+        keys = keysOf(ofSystem[0]);
+        ({ fifths, time } = ofSystem[0]);
+      }
     }
-    const newFifths = shift === null ? null : inKeyRange(fifths + shift);
-    const times = firsts
-      .map((a) => element(a, "time"))
-      .filter((t): t is string => !!t)
-      .map(meterOf);
-    const newTime =
-      times.length * 2 > transcribed &&
-      times.every((t) => sameMeter(t, times[0])) &&
-      !sameMeter(times[0], time)
-        ? times[0]
-        : null;
+    const read = ofSystem
+      ? { key: null, time: null }
+      : readAt(staffMeasures, transcribed, 0, keys, time);
+    if (read.key) {
+      const { by, read: own } = read.key;
+      keys = keys.map((key, k) => own.get(k) ?? inKeyRange(key + by));
+    }
+    const newFifths = read.key ? inKeyRange(fifths + read.key.by) : null;
+    const newTime = read.time;
     if (newFifths !== null) {
       fifths = newFifths;
       changes.push({ system: s, kind: "key" });
@@ -388,23 +533,30 @@ export function stitchPage(
       if (newFifths !== null) opening.keys = [...keys];
       opening.time = newTime;
     }
-    const signatures: AttributeEdits = opens
-      ? { time: time ? timeXml(time) : null }
-      : { time: newTime ? timeXml(newTime) : null };
+    const signatures: AttributeEdits = {
+      time:
+        time && (opens || newTime || !sameMeter(time, before.time))
+          ? timeXml(time)
+          : null,
+    };
 
     for (let k = 0; k < parts; k++) {
-      const measures = respelled(staffMeasures[k] ?? [], keys[k]);
+      const { measures } = respelled(
+        staffMeasures[k] ?? [],
+        keys[k],
+        tiesOf.get(k),
+      );
       const inForce = clefs[k];
-      const read = measures[0]
+      const clefRead = measures[0]
         ? element(openingAttributes(measures[0]) ?? "", "clef")
         : null;
-      const token = read ? staffClefToken(read) : null;
+      const token = clefRead ? staffClefToken(clefRead) : null;
       let clef: string | null | undefined;
       if (token && token !== inForce)
         changes.push({ system: s, kind: "clef", part: k });
       if (opens) {
         if (token && token !== inForce) opening.clefs[k] = token;
-        clef = token ? read : clefXml(inForce);
+        clef = token ? clefRead : clefXml(inForce);
       } else {
         clef = token === inForce ? null : undefined;
       }
@@ -415,7 +567,10 @@ export function stitchPage(
         clefs[k] = staffClefToken(c) ?? clefs[k];
       }
       while (measures.length < count) measures.push("<measure/>");
-      const key = opens || newFifths !== null ? keyXml(keys[k]) : null;
+      const key =
+        opens || newFifths !== null || keys[k] !== before.keys[k]
+          ? keyXml(keys[k])
+          : null;
       if (measures.length)
         measures[0] = editAttributes(
           measures[0],
@@ -432,6 +587,11 @@ export function stitchPage(
           .replace(/^(<measure\b[^>]*>)/, '$1<print new-system="yes"/>');
       }
       perPart[k].push(...measures);
+    }
+    const last = ofSystem?.at(-1);
+    if (last) {
+      keys = keysOf(last);
+      ({ fifths, time } = last);
     }
   }
   const partList = perPart

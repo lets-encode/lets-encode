@@ -95,7 +95,7 @@
         {marking}
         {preview}
         canEdit
-        hasNotation={false}
+        stavesFixed={false}
         docked={false}
         step={editor.step}
         ongo={editor.goStep}

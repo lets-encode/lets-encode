@@ -107,6 +107,9 @@ export interface FacsimileTaskData {
       piece starts from an uploaded encoding, whose notation a draft of a
       setup task leaves out. */
   hasNotation: boolean;
+  /** Whether the number of staves is fixed: by notation (hasNotation), or by
+      the layout correction of a piece prepared by OMR. */
+  stavesFixed: boolean;
   status: string;
   /** Whether the viewer holds the task's active encoding lock (may edit/submit). */
   holdsLock: boolean;
@@ -250,6 +253,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       task.depends_on,
       (t) => findRow(state.rows, t, "")?.status,
     );
+    const notated = hasNotation(mei) || !!encodingPath;
     return {
       model,
       imageUrls,
@@ -264,7 +268,8 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
           resolveRepoRelativeTarget(task.fragment, page.image),
         ),
       ),
-      hasNotation: hasNotation(mei) || !!encodingPath,
+      hasNotation: notated,
+      stavesFixed: notated || usesOmr(preparation),
       status: taskState?.status ?? "",
       holdsLock,
       encodingLockUser: encodingLock?.user_id ?? "",

@@ -26,7 +26,6 @@ import {
   buildHistoryCsv,
   buildCommentCsv,
   buildCampaignReadme,
-  campaignDivision,
   piecePath,
   uploadPath,
   usesOmr,
@@ -362,13 +361,7 @@ export class CampaignFinisher {
             required_validations: wizard.reviews,
             pass_threshold: wizard.reviews,
             allow_self_validation: wizard.selfReview,
-            division: campaignDivision(
-              pieces.map((piece) => ({
-                preparation: preparationOf(piece),
-                encoding: piece.encodingName,
-              })),
-              wizard.divisionOverride,
-            ),
+            division: wizard.divisionOverride ?? "segment",
             sourceHeader: {
               title: wizard.source.title,
               composer: wizard.source.composer,

@@ -48,7 +48,6 @@ import {
   buildLockCsv,
   buildStateCsv,
   buildTaskCsv,
-  divisibleBySegment,
   type ConfigPiece,
   type Division,
   type PieceSurfaces,
@@ -353,12 +352,6 @@ const plan = {
     pass_threshold: Number(configString(configYaml, "pass_threshold")),
   },
 };
-if (division === "segment")
-  for (const piece of plan.pieces)
-    if (!divisibleBySegment(piece))
-      throw new Error(
-        `Piece ${piece.id}: division by segment needs measure detection.`,
-      );
 files.push(
   { path: TASK_PATH, content: buildTaskCsv(plan, surfaces) },
   { path: STATE_PATH, content: buildStateCsv(plan, surfaces) },

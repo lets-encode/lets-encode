@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { stitchPage } from "../omr-stitch.ts";
+import {
+  measureCount,
+  measureSlice,
+  stitchPage,
+  tiesInto,
+} from "../omr-stitch.ts";
 
 // A staff transcription as the staff model writes it: one part, attributes on
 // the first measure, no measure numbers.
@@ -458,4 +463,103 @@ test("a printed accidental is cautionary exactly when the key in force and earli
     '<accidental cautionary="yes" parentheses="no">natural', // B is not in the key
     '<accidental cautionary="yes" parentheses="no">natural', // the F natural earlier in the measure
   ]);
+});
+
+test("a given key and meter are written in place of those read, which are reported", () => {
+  const change =
+    "<attributes><key><fifths>4</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time></attributes>";
+  const triplet =
+    "<note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification></note>";
+  const own = { fifths: 1, time: { beats: "4", beatType: "4", symbol: "" } };
+  const next = { fifths: 2, time: { beats: "3", beatType: "4", symbol: "" } };
+  const { musicxml, changes, opening, end } = stitchPage(
+    [[staff(G + KEY_TIME, [triplet, change + triplet, triplet])]],
+    ["G2"],
+    [[0]],
+    { fifths: 0, time: null },
+    [[own, next, next]],
+  );
+  const measures = partOf(musicxml, 1).match(/<measure\b[\s\S]*?<\/measure>/g)!;
+  assert.match(measures[0], /<fifths>1<\/fifths>/);
+  assert.match(measures[0], /<beats>4<\/beats>/);
+  assert.match(measures[1], /<fifths>2<\/fifths>/);
+  assert.match(measures[1], /<beats>3<\/beats>/);
+  assert.doesNotMatch(measures[2], /<key>|<time>/);
+  assert.doesNotMatch(musicxml, /<fifths>-1<|<fifths>4</);
+  // Only the attributes are replaced, not a tuplet's ratio.
+  assert.equal((musicxml.match(/<time-modification>/g) ?? []).length, 3);
+  assert.deepEqual(
+    changes.map((c) => [c.kind, c.measure]),
+    [
+      ["key", 0],
+      ["meter", 0],
+      ["key", 1],
+      ["meter", 1],
+    ],
+  );
+  assert.equal(opening.fifths, null);
+  assert.equal(opening.time, null);
+  assert.equal(end.fifths, 2);
+});
+
+test("a slice of a transcription keeps the divisions in force", () => {
+  const xml = staff(G, [
+    rest,
+    `<attributes><divisions>6</divisions></attributes>${rest}`,
+    rest,
+    `<attributes>${F}</attributes>${rest}`,
+  ]);
+  assert.equal(measureCount(xml), 4);
+  assert.equal(measureCount(null), 0);
+  const divisions = (from: number, to: number) =>
+    measureSlice(xml, from, to)!.match(/<divisions>\d+<\/divisions>/g);
+  assert.deepEqual(divisions(0, 1), ["<divisions>1</divisions>"]);
+  assert.deepEqual(divisions(2, 3), ["<divisions>6</divisions>"]);
+  const last = measureSlice(xml, 3, 9)!;
+  assert.equal(measureCount(last), 1);
+  assert.match(
+    last,
+    /<attributes><divisions>6<\/divisions><clef><sign>F<\/sign>/,
+  );
+  assert.equal(measureSlice(xml, 4, 9), null);
+  assert.equal(measureSlice(null, 0, 1), null);
+});
+
+test("a given key or meter that changes at a system start is written there", () => {
+  const from = { fifths: 0, time: { beats: "4", beatType: "4", symbol: "" } };
+  const to = { fifths: 2, time: { beats: "3", beatType: "8", symbol: "" } };
+  const { musicxml, opening } = stitchPage(
+    [[staff(G, [rest])], [staff(G, [rest])], [staff(G, [rest])]],
+    ["G2"],
+    [[0], [0], [0]],
+    from,
+    [[from], [to], [to]],
+  );
+  const measures = partOf(musicxml, 1).match(/<measure\b[\s\S]*?<\/measure>/g)!;
+  assert.match(measures[1], /<fifths>2<\/fifths>/);
+  assert.match(measures[1], /<beats>3<\/beats><beat-type>8<\/beat-type>/);
+  assert.doesNotMatch(measures[2], /<key>|<time>/);
+  assert.equal(opening.time, null);
+});
+
+test("a note tied into a slice keeps the alteration it is tied from", () => {
+  const fSharp = (accidental: string, tie: string) =>
+    `<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>4</duration><tie type="${tie}"/>${accidental}</note>`;
+  const xml = staff(G, [
+    fSharp("<accidental>sharp</accidental>", "start"),
+    fSharp("", "stop"),
+  ]);
+  const own = { fifths: 0, time: null };
+  const ties = tiesInto(xml, 1, [own], 0);
+  assert.deepEqual([...ties], [["F4", 1]]);
+  assert.equal(tiesInto(xml, 0, [], 0).size, 0);
+  const { musicxml } = stitchPage(
+    [[measureSlice(xml, 1, 2)]],
+    ["G2"],
+    [[0]],
+    own,
+    [[own]],
+    [[ties]],
+  );
+  assert.match(musicxml, /<step>F<\/step><alter>1<\/alter>/);
 });

@@ -6,6 +6,7 @@ parentheses.
 ## 2026-12-22
 
 - A campaign whose pieces start from uploaded encodings is divided by segment, and its setup tasks can take over the encoding's sections, repeats and score definitions.
+- A campaign with pieces prepared by OMR is divided by segment, and each segment's encoding starts from a transcription draft.
 
 ## 2026-12-21
 

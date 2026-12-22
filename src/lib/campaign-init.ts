@@ -83,19 +83,6 @@ export type Preparation = (typeof PREPARATIONS)[number];
 export const usesOmr = (preparation?: string | null): boolean =>
   preparation === "omr-instruments";
 
-/** Whether a piece can be divided by segment: prepared by measure detection. */
-export const divisibleBySegment = (
-  piece: Pick<ConfigPiece, "preparation">,
-): boolean => !usesOmr(piece.preparation);
-
-/** How a new campaign's encoding is divided: by segment when every piece can
-    be, by page otherwise or when `override` is 'page'. */
-export const campaignDivision = (
-  pieces: Pick<ConfigPiece, "preparation">[],
-  override?: "page" | null,
-): Division =>
-  override !== "page" && pieces.every(divisibleBySegment) ? "segment" : "page";
-
 /**
  * How a piece's encoding is divided into tasks: 'page', one encoding task per
  * page; 'segment', one per larger segment, set in the segmentation pre-task.
@@ -224,12 +211,6 @@ export function assertSupported(config: CampaignConfig): void {
     throw new Error(
       `Unsupported division: ${config.fragmentation.division} (only ${DIVISIONS.map((d) => `'${d}'`).join(", ")} are implemented).`,
     );
-  if (config.fragmentation.division === "segment")
-    for (const piece of config.pieces)
-      if (!divisibleBySegment(piece))
-        throw new Error(
-          `Piece ${piece.id}: division by segment needs measure detection.`,
-        );
   // Two pieces sharing a path would make a submission ambiguous: the
   // coordinator resolves a task by its fragment path alone.
   const paths = config.pieces.map((piece) => piece.path);
@@ -455,8 +436,9 @@ export interface PlannedTask {
  * layout pre-task and every later page task on the first page task.
  *
  * In a campaign divided by segment (`fragmentation.division` 'segment') a
- * piece gets its measure-correction pre-task, its encoding-alignment
- * pre-task where it starts from an encoding, and a segmentation pre-task
+ * piece gets its measure-correction or layout pre-task, its
+ * encoding-alignment pre-task where it starts from an encoding, and a
+ * segmentation pre-task
  * (locator `segmentation`) that depends on the last of them, and nothing
  * else: the score
  * definition, repeats and endings, and encoding tasks of its segments are
