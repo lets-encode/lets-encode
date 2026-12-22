@@ -86,7 +86,9 @@ export interface TaskNode {
  * staves, clefs, key signature and meter, filled in the setup editor; per
  * segment `scoredef-<xml:id>`), measure correction (`measure-zones`, or
  * `omr-layout` for an OMR-prepared piece, which also corrects the staff
- * boxes; both in the zone editor), encoding alignment (`encoding-align`: an
+ * boxes; both in the zone editor), staff layout (`staff-layout`) and staff
+ * naming (`staff-naming`) of an OMR-prepared piece divided by segment, also in
+ * the zone editor, encoding alignment (`encoding-align`: an
  * uploaded encoding's measures placed in the corrected ones, in the
  * alignment editor), segmentation (`segmentation`) or repeats and endings
  * (`repeats-<xml:id>`), both in the zone editor. Encoding tasks — whole-file
@@ -101,6 +103,8 @@ export function isPreTask(locator: string): boolean {
 export type WorkStage =
   | "score definition"
   | "measure correction"
+  | "staff layout"
+  | "staff naming"
   | "encoding alignment"
   | "segmentation"
   | "repeats and endings"
@@ -111,6 +115,8 @@ export type PreTaskKind =
   | "score-setup"
   | "measure-zones"
   | "omr-layout"
+  | "staff-layout"
+  | "staff-naming"
   | "encoding-align"
   | "segmentation"
   | "repeats"
@@ -144,6 +150,20 @@ const PRE_TASKS: Record<
     brief:
       "Check the staff boxes, the grand staves and the measures on each page, then name the instrument of each staff.",
     full: "Check the staff boxes, the grand staves and the measures on each page and correct the wrong ones. In step 4, name the instrument of each staff.",
+  },
+  "staff-layout": {
+    route: "zones",
+    stage: "staff layout",
+    name: "Staff layout",
+    brief: "Check the staff boxes and the grand staves on each page.",
+    full: "Check the staff boxes on each page, then the grand staves, and correct the wrong ones.",
+  },
+  "staff-naming": {
+    route: "zones",
+    stage: "staff naming",
+    name: "Staff naming",
+    brief: "Name the instrument of each staff.",
+    full: "Name the instruments of the first system, then choose the instrument of every staff in the other systems.",
   },
   "measure-zones": {
     route: "zones",

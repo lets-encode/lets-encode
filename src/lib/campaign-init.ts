@@ -436,11 +436,12 @@ export interface PlannedTask {
  * layout pre-task and every later page task on the first page task.
  *
  * In a campaign divided by segment (`fragmentation.division` 'segment') a
- * piece gets its measure-correction or layout pre-task, its
- * encoding-alignment pre-task where it starts from an encoding, and a
- * segmentation pre-task
- * (locator `segmentation`) that depends on the last of them, and nothing
- * else: the score
+ * piece gets its measure-correction pre-task, its encoding-alignment pre-task
+ * where it starts from an encoding, and a segmentation pre-task (locator
+ * `segmentation`) that depends on the last of them. A piece prepared by OMR
+ * then gets a staff layout (`staff-layout`) and a staff naming pre-task
+ * (`staff-naming`), one after the other: its measure correction covers the
+ * measure boxes only. Nothing else is planned: the score
  * definition, repeats and endings, and encoding tasks of its segments are
  * planned when the segmentation is accepted (planSegmentTasks,
  * campaign-plan.ts).
@@ -459,7 +460,8 @@ export function planTasks(
   const bySegment = config.fragmentation?.division === "segment";
   for (const piece of config.pieces) {
     const pre = preTaskId(++preTasks);
-    const locator = usesOmr(piece.preparation) ? "omr-layout" : "measure-zones";
+    const omr = usesOmr(piece.preparation);
+    const locator = omr && !bySegment ? "omr-layout" : "measure-zones";
     planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
     let opening = pre;
     if (piece.encoding) {
@@ -472,12 +474,19 @@ export function planTasks(
       });
     }
     if (bySegment) {
-      planned.push({
-        id: preTaskId(++preTasks),
-        fragment: piece.path,
-        locator: "segmentation",
-        dependsOn: opening,
-      });
+      for (const setup of [
+        "segmentation",
+        ...(omr ? ["staff-layout", "staff-naming"] : []),
+      ]) {
+        const id = preTaskId(++preTasks);
+        planned.push({
+          id,
+          fragment: piece.path,
+          locator: setup,
+          dependsOn: opening,
+        });
+        opening = id;
+      }
       continue;
     }
     if (piece.preparation !== "omr-instruments") {

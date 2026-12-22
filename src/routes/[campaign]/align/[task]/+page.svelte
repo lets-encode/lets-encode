@@ -276,8 +276,7 @@
       {#if boxing}
         <ZoneSteps
           model={c.model}
-          omr={false}
-          naming={false}
+          steps={[]}
           layoutStep={1}
           instrumentCount={0}
           onstep={() => {}}

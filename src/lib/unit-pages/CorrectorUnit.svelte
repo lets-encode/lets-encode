@@ -96,8 +96,7 @@
     <aside class="panel">
       <ZoneSteps
         {model}
-        omr={false}
-        naming={false}
+        steps={[]}
         layoutStep={steps.layoutStep}
         instrumentCount={0}
         onstep={c.setLayoutStep}
@@ -117,10 +116,8 @@
       <ZoneFooter
         {status}
         {transcriber}
-        omr={false}
-        naming={false}
+        steps={[]}
         layoutStep={steps.layoutStep}
-        lastStep={steps.lastStep}
         step4={steps.step4}
         canEdit
         busy={false}

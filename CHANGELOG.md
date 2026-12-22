@@ -27,6 +27,8 @@ parentheses.
 - A measure keeps its identifier in the score when boxes are added, removed or moved.
 - The encoding alignment assigns passages an encoding writes out again to the measures the pages print once.
 - Measure boxes can be corrected in the encoding alignment, and file measures without a place left out in one step.
+- A piece prepared by OMR gets its measure correction, staff layout and staff naming as three tasks.
+- The Preparation step sets measure detection or OMR for each piece.
 
 ## 2026-12-21
 

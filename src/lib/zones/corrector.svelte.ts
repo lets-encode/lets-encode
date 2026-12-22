@@ -51,8 +51,10 @@ export interface CorrectorHost {
   data(): CorrectorInput | null;
   /** The task corrects an OMR layout: staff and grand-staff boxes too. */
   omr(): boolean;
-  /** The layout task also names the instruments, in a fourth step. */
+  /** The task names the instruments. */
   naming(): boolean;
+  /** The task's layout steps (LAYOUT_TASK_STEPS); absent: none. */
+  steps?(): LayoutStep[];
   /** The task is a segmentation: the measures' divisions are set, and no
       box is drawn, moved, resized or deleted. Absent: false. */
   segmentation?(): boolean;
@@ -93,8 +95,7 @@ export class Corrector {
     this.#host = host;
     const canEdit = () => host.canEdit();
     const steps = (this.steps = new LayoutSteps({
-      omr: () => host.omr(),
-      naming: () => host.naming(),
+      steps: () => host.steps?.() ?? [],
     }));
     const model = (this.model = new ZonePages({
       canEdit,
@@ -184,6 +185,9 @@ export class Corrector {
       get naming() {
         return host.naming();
       },
+      get steps() {
+        return steps.steps;
+      },
       get pages() {
         return model.pages;
       },
@@ -219,13 +223,16 @@ export class Corrector {
     this.detection = new LayoutDetection({
       model,
       runner: host.runner,
-      omr: () => host.omr(),
+      // The measure boxes come from the detection; the staff layout and the
+      // staff naming open with boxes.
+      omr: () => host.omr() && steps.steps.includes(3),
+      staves: () => steps.steps.includes(1),
       canEdit,
       data: () => host.data(),
       taskId: () => host.taskId(),
       services: () => host.services(),
       detected: () => {
-        this.setLayoutStep(1);
+        this.setLayoutStep(steps.steps[0] ?? 1);
         ed.resetHistory();
       },
     });

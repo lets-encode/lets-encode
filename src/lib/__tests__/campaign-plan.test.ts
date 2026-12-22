@@ -695,6 +695,36 @@ test("locatorProblem reads only the tasks the edit adds or readdresses", () => {
   });
 });
 
+test("planSegmentTasks: the first score definition of a piece prepared by OMR waits for its staff naming", () => {
+  const omr = parseTaskCsv(
+    TASK_HEADER +
+      `P0001,,${SCORE},measure-zones,,,\n` +
+      `P0002,,${SCORE},segmentation,,,P0001\n` +
+      `P0003,,${SCORE},staff-layout,,,P0002\n` +
+      `P0004,,${SCORE},staff-naming,,,P0003\n`,
+  );
+  const r = planPiece(omr, threeSegments, ["P0001", "P0002"]);
+  assert.ok(r.ok);
+  assert.deepEqual(planned(r.tasks), [
+    "P0001:measure-zones:",
+    "P0002:segmentation:P0001",
+    "P0003:staff-layout:P0002",
+    "P0004:staff-naming:P0003",
+    `P0005:repeats-${S1}:P0002`,
+    `P0006:repeats-${S2}:P0002`,
+    `P0007:repeats-${S3}:P0002`,
+    `P0008:scoredef-${S1}:P0004`,
+    `P0009:scoredef-${S2}:P0008`,
+    `T0001:segment-${S1}:P0005 P0008`,
+    `T0002:segment-${S2}:P0006 P0009`,
+    `T0003:segment-${S3}:P0007 P0009`,
+  ]);
+  assert.deepEqual(
+    withSegmentDependencies(r.tasks, () => false),
+    r.tasks,
+  );
+});
+
 test("withSegmentDependencies: with a score definition task removed, the encodings after it wait for the one before", () => {
   const divided = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
   assert.ok(divided.ok);

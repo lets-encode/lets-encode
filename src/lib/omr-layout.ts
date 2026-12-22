@@ -10,6 +10,7 @@ import type {
   ZoneModel,
 } from "./mei-facsimile.ts";
 import type { OmrPipeline } from "./omr-client.ts";
+import { centreInRegions } from "./box-geometry.ts";
 
 /** The parts of a COCO layout document that are read. */
 export interface CocoLayout {
@@ -273,6 +274,35 @@ export function withCorrectedLayout(
   });
 }
 
+/**
+ * The pages with the staff and grand-staff boxes the layout model found
+ * (`layout.json`, null when the file does not exist), those whose centre lies
+ * in the piece's `regions` of the page, where no page has any yet: what the
+ * staff layout task starts from after the measure correction.
+ */
+export function withDetectedStaves(
+  pages: PageModel[],
+  json: string | null,
+  regions: MeasureBox[][],
+): PageModel[] {
+  if (!json || pages.some((pg) => pg.staves?.length || pg.grandstaves?.length))
+    return pages;
+  const { pages: detected } = JSON.parse(json) as LayoutRecord;
+  const down = (a: MeasureBox, b: MeasureBox) => a.uly - b.uly || a.ulx - b.ulx;
+  return pages.map((pg, i) => {
+    const found = detected.find((entry) => entry.image === pg.image);
+    if (!found) return pg;
+    const boxes = layoutBoxes(found.layout, pg);
+    const own = (list: MeasureBox[]) =>
+      list.filter((box) => centreInRegions(box, regions[i] ?? [])).sort(down);
+    return {
+      ...pg,
+      staves: own(boxes.staves),
+      grandstaves: own(boxes.grandstaves),
+    };
+  });
+}
+
 /** The boxes of one page, in the page image's pixel space, unsorted. */
 export interface PageLayout {
   measures: MeasureBox[];
@@ -352,8 +382,11 @@ export function staffCrops(
  * A page's systems as its layout correction defines them: the measure zones in
  * order, a new system at each zone that starts a page or a system (`pb`/`sb`),
  * each system with the staff boxes that overlap its measures' vertical extent
- * most, top to bottom. A system may hold fewer staves than another, or none.
- * `unplaced` counts the staff boxes that overlap no system.
+ * most, top to bottom. A staff box that overlaps none, as beside measure boxes
+ * drawn too low or too short, belongs to the nearest system no further away
+ * than its own height, where the next one is at least twice as far. A system
+ * may hold fewer staves than another, or none. `unplaced` counts the staff
+ * boxes on no system.
  */
 export function pageSystems<B extends MeasureBox>(page: {
   zones: ZoneModel[];
@@ -375,18 +408,19 @@ export function pageSystems<B extends MeasureBox>(page: {
   const systems: B[][] = rows.map(() => []);
   let unplaced = 0;
   for (const staff of page.staves ?? []) {
-    let best = -1;
-    let bestOverlap = 0;
-    for (const [r, row] of rows.entries()) {
-      const overlap =
-        Math.min(staff.lry, row.lry) - Math.max(staff.uly, row.uly);
-      if (overlap > bestOverlap) {
-        best = r;
-        bestOverlap = overlap;
-      }
-    }
-    if (best < 0) unplaced++;
-    else systems[best].push(staff);
+    // Per system the overlap; negative, the distance to it.
+    const near = rows
+      .map((row, r) => ({
+        r,
+        overlap: Math.min(staff.lry, row.lry) - Math.max(staff.uly, row.uly),
+      }))
+      .sort((a, b) => b.overlap - a.overlap);
+    const [best, next] = near;
+    const beside = () =>
+      -best.overlap <= staff.lry - staff.uly &&
+      (!next || next.overlap <= 2 * best.overlap);
+    if (best && (best.overlap > 0 || beside())) systems[best.r].push(staff);
+    else unplaced++;
   }
   for (const system of systems)
     system.sort((a, b) => a.uly - b.uly || a.ulx - b.ulx);

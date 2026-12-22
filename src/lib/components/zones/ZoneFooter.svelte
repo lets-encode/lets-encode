@@ -15,10 +15,8 @@
   let {
     status,
     transcriber,
-    omr,
-    naming,
+    steps,
     layoutStep,
-    lastStep,
     step4,
     canEdit,
     busy,
@@ -34,12 +32,9 @@
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
     transcriber: StaffTranscription;
-    /** The task corrects an OMR layout, in steps. */
-    omr: boolean;
-    /** The layout task also names the instruments, in a fourth step. */
-    naming: boolean;
+    /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
+    steps: LayoutStep[];
     layoutStep: LayoutStep;
-    lastStep: LayoutStep;
     /** The instruments step is in view. */
     step4: boolean;
     canEdit: boolean;
@@ -71,45 +66,54 @@
   );
 
   const transcription = $derived(transcriber.transcription);
+  // The step after the one in view; null at the last and without steps.
+  const next = $derived(steps[steps.indexOf(layoutStep) + 1] ?? null);
+  const NEXT: Record<number, { label: string; what: string }> = {
+    2: {
+      label: "grand staves",
+      what: "the grand staves, one box around the staves one performer plays together",
+    },
+    3: {
+      label: "measures",
+      what: "the measures, their numbers and breaks",
+    },
+    4: { label: "instruments", what: "the instrument of every staff" },
+  };
+  // What a submission of a task with layout steps holds.
+  const corrected = $derived(
+    [
+      steps.includes(1) ? "staves, grand staves" : "",
+      steps.includes(3)
+        ? steps.includes(4)
+          ? `measures, breaks${sections ? ", sections" : ""}`
+          : breaks
+        : "",
+      steps.includes(4) ? "instruments" : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  );
   // The first system's instruments are open: the step's button opens the
   // other systems.
   const toOthers = $derived(
-    naming && layoutStep === 4 && systems && !systems.fixed ? systems : null,
+    step4 && systems && !systems.fixed ? systems : null,
   );
 </script>
 
 <!-- The button to the next step of a layout task, for the editor and the
      reviewer. -->
 {#snippet nextStep()}
-  {#if layoutStep === 1}
+  {#if next}
     <button
       type="button"
       class="btn"
-      onclick={() => onstep(2)}
+      onclick={() => onstep(next)}
       disabled={unboxed}
       title={unboxed
         ? UNBOXED
-        : `Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? ` Submission is in step ${lastStep}.` : ""}`}
+        : `Go on to step ${steps.indexOf(next) + 1}: ${NEXT[next].what}.${canEdit ? ` Submission is in step ${steps.length}.` : ""}`}
     >
-      Next: grand staves
-    </button>
-  {:else if layoutStep === 2}
-    <button
-      type="button"
-      class="btn"
-      onclick={() => onstep(3)}
-      title={`Go on to step 3: the measures, their numbers and breaks.${canEdit ? ` Submission is in step ${lastStep}.` : ""}`}
-    >
-      Next: measures
-    </button>
-  {:else if naming && layoutStep === 3}
-    <button
-      type="button"
-      class="btn"
-      onclick={() => onstep(4)}
-      title={`Go on to step 4: the instrument of every staff.${canEdit ? " Submission is in step 4." : ""}`}
-    >
-      Next: instruments
+      Next: {NEXT[next].label}
     </button>
   {/if}
 {/snippet}
@@ -120,7 +124,7 @@
     {#if toOthers.block}
       <p class="blockline">{toOthers.block}</p>
     {/if}
-  {:else if submitBlock && canEdit && !(omr && layoutStep < (naming ? 4 : 3))}
+  {:else if submitBlock && canEdit && next === null}
     <p class="blockline" class:err={repeats}>{submitBlock}</p>
   {/if}
   {#if step4 && canEdit && transcription}
@@ -144,7 +148,7 @@
     </p>
   {/if}
   {@render status()}
-  {#if omr && layoutStep < lastStep}
+  {#if next}
     {@render nextStep()}
   {:else if toOthers}
     <button
@@ -168,17 +172,17 @@
           ? "Submit the division for review. When it is approved, each segment gets its tasks."
           : repeats
             ? "Submit the repeats, endings and signs of this segment for review"
-            : naming
-              ? `Submit the corrected staves, grand staves, measures, breaks${sections ? ", sections" : ""} and instruments for review`
-              : omr
-                ? `Submit the corrected staves, grand staves, ${breaks} for review`
-                : `Submit the corrected ${breaks} for review`)}
+            : steps.length
+              ? `Submit the corrected ${corrected} for review`
+              : `Submit the corrected ${breaks} for review`)}
     >
       {segmentation
         ? "Submit segmentation"
         : repeats
           ? "Submit repeats and endings"
-          : "Submit corrections"}
+          : steps.length === 1 && step4
+            ? "Submit staff names"
+            : "Submit corrections"}
     </button>
   {/if}
 </WorkspaceFooter>

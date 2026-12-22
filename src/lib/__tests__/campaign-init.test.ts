@@ -516,7 +516,7 @@ test("divided by segment: per piece the measure correction and the segmentation,
   );
 });
 
-test("divided by segment: a piece prepared by OMR has its layout corrected before its segmentation", () => {
+test("divided by segment: a piece prepared by OMR gets its staff layout and staff naming after its segmentation", () => {
   const omr = build({
     division: "segment",
     pieces: [
@@ -530,8 +530,10 @@ test("divided by segment: a piece prepared by OMR has its layout corrected befor
     [
       ["P0001", "measure-zones", ""],
       ["P0002", "segmentation", "P0001"],
-      ["P0003", "omr-layout", ""],
+      ["P0003", "measure-zones", ""],
       ["P0004", "segmentation", "P0003"],
+      ["P0005", "staff-layout", "P0004"],
+      ["P0006", "staff-naming", "P0005"],
     ],
   );
 });

@@ -258,6 +258,19 @@ export function replanPageTasks(
   return result.ok ? { tasks, stateRows: result.stateRows } : null;
 }
 
+/** Setup tasks whose submission is merged onto the campaign's score. */
+const MERGED = new Set(["segmentation", "staff-layout", "staff-naming"]);
+
+/**
+ * The task the first score definition of a piece waits for: the staff naming
+ * where the piece has one, which gives the score its staves, else the
+ * segmentation; '' without either. `tasks` are the piece's task rows.
+ */
+const beforeDefinitions = (tasks: TaskRow[]): string =>
+  ["staff-naming", "segmentation"]
+    .map((locator) => tasks.find((r) => r.locator === locator)?.task_id)
+    .find(Boolean) ?? "";
+
 /**
  * The first task of an edited plan whose locator would have it replace other
  * tasks' work, or null. Read for every task that is new or whose locator or
@@ -291,7 +304,7 @@ export function locatorProblem(
       .filter((r) => r.fragment === fragment && r.task_id !== task)
       .map((r) => r.locator);
     if (others.includes(locator)) return { task, reason: "duplicate_locator" };
-    if (segment !== null || locator === "segmentation") continue;
+    if (segment !== null || MERGED.has(locator)) continue;
     const beside =
       pageOfLocator(locator) === null
         ? others
@@ -354,7 +367,7 @@ export function withSegmentDependencies(
       ...row,
       depends_on: [
         ...(repeats ? [repeats.task_id] : []),
-        definition?.id ?? segmentation.task_id,
+        definition?.id ?? beforeDefinitions(piece),
       ].join(" "),
     };
   });
@@ -377,7 +390,8 @@ export interface PlannedSegment {
  * `repeats-<xml:id>`) that depends on the segmentation task. A segment in
  * which a score definition starts gets a score definition pre-task (locator
  * `scoredef-<xml:id>`) that depends on the score definition task before it
- * in score order, the first one on the segmentation task. Each segment gets
+ * in score order, the first one on the staff naming task where the piece has
+ * one, else on the segmentation task. Each segment gets
  * an encoding task (locator `segment-<xml:id>`) that depends on the
  * segment's repeats and endings task and on the last score definition task
  * at or before the segment.
@@ -480,8 +494,11 @@ export function planSegmentTasks(
   );
   // Per segment, the score definition task it follows: its own or the last
   // one before it.
+  const setup = kept.filter(
+    (r) => r.fragment === fragment && r.subtask_id === "",
+  );
   const definitionIds: string[] = [];
-  let definition = segmentationTask;
+  let definition = beforeDefinitions(setup) || segmentationTask;
   for (const s of segments) {
     if (s.definition)
       definition = build(scoreDefLocator(s.id), "P", definition);

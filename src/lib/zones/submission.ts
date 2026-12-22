@@ -38,6 +38,8 @@ export interface ZoneWork {
 export interface SubmitState {
   readonly omr: boolean;
   readonly naming: boolean;
+  /** The task's layout steps, 1 to 4 (LAYOUT_TASK_STEPS); empty for none. */
+  readonly steps: number[];
   readonly pages: EditPage[];
   /** The pages shown in each step. */
   readonly seen: Record<Layer, number[]>;
@@ -80,23 +82,36 @@ export function submitBlock(s: SubmitState): string | null {
       ? `Show ${pagesWord(pending)} before submitting.`
       : outside("measures");
   }
-  for (const [i, layer] of STEP_LAYERS.entries()) {
+  for (const [i, step] of s.steps.entries()) {
+    const layer = STEP_LAYERS[step - 1];
+    if (!layer) continue;
+    const where = s.steps.length > 1 ? ` in step ${i + 1}` : "";
     const pending = unseen(layer);
     if (pending.length) {
-      return `Show ${pagesWord(pending)} in step ${i + 1} before submitting.`;
+      return `Show ${pagesWord(pending)}${where} before submitting.`;
     }
-    const block = outside(layer, ` in step ${i + 1}`);
+    const block = outside(layer, where);
     if (block) return block;
   }
-  const noMeasures = s.pages.flatMap((pg, p) =>
-    pg.staves.length && !pg.zones.length ? [p] : [],
-  );
-  if (noMeasures.length) {
-    return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures.`;
+  // Staves and measures belong together on every page with either.
+  if (s.steps.includes(1)) {
+    const noMeasures = s.pages.flatMap((pg, p) =>
+      pg.staves.length && !pg.zones.length ? [p] : [],
+    );
+    if (noMeasures.length) {
+      return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures.`;
+    }
+    if (!s.steps.includes(3)) {
+      const noStaves = s.pages.flatMap((pg, p) =>
+        pg.zones.length && !pg.staves.length ? [p] : [],
+      );
+      if (noStaves.length)
+        return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes.`;
+    }
   }
   if (!s.naming) return null;
   if (!s.named.fixed)
-    return "Name the other systems in step 4 (Other systems) before submitting.";
+    return `Name the other systems ${s.steps.length > 1 ? "in step 4 (Other systems)" : "(Other systems)"} before submitting.`;
   const problem = namingProblem(s.shownNamed, s.namingModels);
   if (problem) return problem;
   if (s.runningKey !== null)

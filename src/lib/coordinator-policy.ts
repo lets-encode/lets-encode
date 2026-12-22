@@ -128,6 +128,8 @@ export function submissionPart(locator: string): string {
   const definition = scoreDefSegmentOfLocator(locator);
   if (definition !== null)
     return `the score definition of ${segmentName(definition)}`;
+  if (locator === "staff-layout") return "the staff layout";
+  if (locator === "staff-naming") return "the staff naming";
   return locator === "segmentation" ? "the segmentation" : "the encoding";
 }
 
@@ -139,7 +141,7 @@ export function submissionPart(locator: string): string {
 export const joinsParts = (locator: string): boolean =>
   pageOfLocator(locator) !== null ||
   taskSegmentOf(locator) !== null ||
-  locator === "segmentation";
+  ["segmentation", "staff-layout", "staff-naming"].includes(locator);
 
 /**
  * The campaign score a submitted encoding of `task` makes, as the campaign
@@ -539,7 +541,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 2;
+export const AUTOMATION_CONTRACT = 3;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

@@ -279,6 +279,10 @@ type Seed = Pick<
   "emptyMeasures" | "optimize"
 >;
 
+/** Whether the systems of the score `mei` leave out staves (@optimize). */
+const optimizes = (mei: string): boolean =>
+  /<scoreDef\b[^>]*\soptimize="true"/.test(mei);
+
 const build = (model: ParsedFacsimile, seed: Seed = {}): string =>
   stableIds(buildFacsimileMei(model, { withBreaks: true, ...seed }));
 
@@ -400,7 +404,7 @@ function seedOf(
   task: string,
 ): Seed {
   if (holdsUpload(mei)) return {};
-  const optimize = /<scoreDef\b[^>]*\soptimize="true"/.test(mei);
+  const optimize = optimizes(mei);
   const rests = segmentsWithNotation(mei, model, segments, { optimize });
   if (!rests.length) return { optimize };
   const seed = { emptyMeasures: true, optimize };
@@ -630,7 +634,7 @@ export function mergeScoreDefinition(
       );
     if (seed.emptyMeasures && definition.staves.length !== staves)
       throw new Error(
-        `The piece's staves come from its measure correction, which gives ${staves}; the submission defines ${definition.staves.length}.`,
+        `The piece's staves come from the naming of its staves, which gives ${staves}; the submission defines ${definition.staves.length}.`,
       );
     if (segment.from === 0) merged.scoreDef = definition;
     else
@@ -668,9 +672,37 @@ export function mergeScoreDefinition(
 }
 
 /**
+ * `baseMei` with the score definition of `forkMei`, which the staff naming of
+ * a piece prepared by OMR gives the piece: its staves with their names,
+ * groups, clefs, key and meter, in every movement. The divisions, repeats and
+ * boxes stay the base's. Throws like mergeSegmentation, and when a segment
+ * holds notation.
+ */
+export function mergeStaffNaming(baseMei: string, forkMei: string): string {
+  const base = parseBase(baseMei);
+  const fork = parseFork(forkMei, base);
+  const seed = seedOf(
+    baseMei,
+    base,
+    segmentsOf(baseMei, base),
+    "the staff naming",
+  );
+  const merged = structuredClone(base);
+  merged.scoreDef = structuredClone(fork.scoreDef);
+  delete merged.movementDefs;
+  return fromBuilt(
+    base,
+    merged,
+    (built) => built,
+    writerFor(baseMei, { ...seed, optimize: optimizes(forkMei) }),
+  );
+}
+
+/**
  * The score a submission of the setup task at `locator` makes
- * (mergeSegmentation, mergeRepeats, mergeScoreDefinition); null for a
- * locator of another kind.
+ * (mergeSegmentation, mergeStaffNaming, mergeRepeats, mergeScoreDefinition;
+ * a staff layout leaves the score as it is); null for a locator of another
+ * kind.
  */
 export function mergeSetupSubmission(
   locator: string,
@@ -678,6 +710,8 @@ export function mergeSetupSubmission(
   forkMei: string,
 ): string | null {
   if (locator === "segmentation") return mergeSegmentation(baseMei, forkMei);
+  if (locator === "staff-layout") return baseMei;
+  if (locator === "staff-naming") return mergeStaffNaming(baseMei, forkMei);
   const repeats = repeatsSegmentOfLocator(locator);
   if (repeats !== null) return mergeRepeats(baseMei, forkMei, repeats);
   const definition = scoreDefSegmentOfLocator(locator);

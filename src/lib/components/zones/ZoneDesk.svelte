@@ -33,6 +33,7 @@
     segmentation = false,
     sections = true,
     marks = true,
+    measuresBehind = false,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -54,6 +55,8 @@
     sections?: boolean;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
+    /** The measure boxes are drawn behind the staff and grand-staff boxes. */
+    measuresBehind?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
@@ -122,6 +125,7 @@
               {segmentation}
               {sections}
               {marks}
+              {measuresBehind}
             />
           </div>
         {/each}

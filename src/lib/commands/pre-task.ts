@@ -36,7 +36,7 @@ import type {
   ParsedFacsimile,
   ScoreDefModel,
 } from "../mei-facsimile.ts";
-import { pieceFieldForPath } from "../coordinator-policy.ts";
+import { joinsParts, pieceFieldForPath } from "../coordinator-policy.ts";
 import {
   resolveFacsimileImageUrls,
   resolveRepoRelativeTarget,
@@ -50,17 +50,20 @@ import {
   layoutRecordPath,
   layoutSource,
   withCorrectedLayout,
+  withDetectedStaves,
 } from "../omr-layout.ts";
 import type {
   LayoutInstruments,
   LayoutRecord,
   LayoutSource,
 } from "../omr-layout.ts";
+import { transcribedDefinitions } from "../omr-definitions.ts";
 import { omrRecordPath, parseOmrRecord } from "../omr-record.ts";
 import {
   repeatsSegmentOfLocator,
   scoreDefSegmentOfLocator,
   segmentName,
+  taskDescription,
 } from "../campaign-graph.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import {
@@ -148,7 +151,9 @@ export interface FacsimileTaskData {
   segment: SegmentScope | null;
   /**
    * For a setup task after the alignment of an uploaded encoding, what the
-   * encoding proposes per measure of the score; null otherwise.
+   * encoding proposes per measure of the score; for a score definition of a
+   * piece prepared by OMR, what its transcription proposes at the measures
+   * where one starts; null otherwise.
    */
   proposal: ProposedMeasure[] | null;
 }
@@ -221,6 +226,21 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const model = parseFacsimileMei(mei);
     if (usesOmr(preparation))
       model.pages = withCorrectedLayout(model.pages, corrected);
+    const regions = configPieceRegions(
+      configYaml,
+      task.fragment,
+      model.pages.map((page) =>
+        resolveRepoRelativeTarget(task.fragment, page.image),
+      ),
+    );
+    // The staff layout starts from the boxes the measure correction's
+    // detection found, which its layout record keeps.
+    if (task.locator === "staff-layout" && !source)
+      model.pages = withDetectedStaves(
+        model.pages,
+        await f.getRepoFile(owner, repo, layoutRecordPath(task.fragment)),
+        regions,
+      );
     const instruments = corrected ? layoutInstruments(corrected) : null;
     // A repeats and endings task covers the measures of its segment.
     const segmentId = repeatsSegmentOfLocator(task.locator);
@@ -246,7 +266,9 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
         segmentId !== null ||
         scoreDefSegmentOfLocator(task.locator) !== null)
         ? await readProposal(ctx, task, encodingPath)
-        : null;
+        : instruments && scoreDefSegmentOfLocator(task.locator) !== null
+          ? await readTranscribed(ctx, task, model, instruments)
+          : null;
     const imageUrls = await resolveFacsimileImageUrls(
       f,
       owner,
@@ -266,13 +288,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       locator: task.locator,
       preparation,
       division: configString(configYaml, "division") || "page",
-      regions: configPieceRegions(
-        configYaml,
-        task.fragment,
-        model.pages.map((page) =>
-          resolveRepoRelativeTarget(task.fragment, page.image),
-        ),
-      ),
+      regions,
       hasNotation: notated,
       stavesFixed: notated || usesOmr(preparation),
       status: taskState?.status ?? "",
@@ -291,6 +307,24 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     };
   },
 };
+
+/** What the piece's transcription proposes where a score definition starts;
+    null when the campaign has no recognition record. */
+async function readTranscribed(
+  ctx: CommandContext,
+  task: TaskRow,
+  model: ParsedFacsimile,
+  instruments: LayoutInstruments,
+): Promise<ProposedMeasure[] | null> {
+  const record = parseOmrRecord(
+    await ctx.forge.getRepoFile(
+      ctx.owner,
+      ctx.repo,
+      omrRecordPath(task.fragment),
+    ),
+  );
+  return record && transcribedDefinitions(model, record, instruments);
+}
 
 /** What the uploaded encoding at `path` proposes per measure of the piece's
     score in the campaign, along the accepted alignment. */
@@ -445,9 +479,10 @@ async function submitFacsimile(
     // A segmentation and a repeats and endings task are then merged onto
     // the campaign's score as the coordinator merges them
     // (mergeSetupSubmission), which keeps only the fields the task sets.
+    // So are a staff layout and a staff naming, which other tasks run beside.
     let emptyMeasures = layout;
     let base: string | null = null;
-    if (kind === "segmentation" || kind === "repeats") {
+    if (joinsParts(task.locator)) {
       const [current, configYaml] = await Promise.all([
         f.getRepoFile(owner, repo, fragment),
         f.getRepoFile(owner, repo, CONFIG_PATH),
@@ -509,20 +544,24 @@ async function submitFacsimile(
         error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
       };
     const title =
-      kind === "layout"
+      task.locator === "omr-layout"
         ? `Correct the layout (${task_id})`
-        : kind === "segmentation"
-          ? `Set the segmentation (${task_id})`
-          : kind === "repeats"
-            ? `Set the repeats and endings (${task_id})`
-            : `Correct measure zones (${task_id})`;
+        : task.locator === "staff-layout"
+          ? `Correct the staff layout (${task_id})`
+          : task.locator === "staff-naming"
+            ? `Name the staves (${task_id})`
+            : kind === "segmentation"
+              ? `Set the segmentation (${task_id})`
+              : kind === "repeats"
+                ? `Set the repeats and endings (${task_id})`
+                : `Correct measure zones (${task_id})`;
     const body = `${title}. Opened from the app.`;
     const label =
       kind === "segmentation"
         ? `Segmentation of ${task_id}`
         : kind === "repeats"
           ? `Repeats and endings of ${task_id}`
-          : `${layout ? "Layout" : "Measure"} correction of ${task_id}`;
+          : `${taskDescription(task.locator)} of ${task_id}`;
     // The corrected boxes, the layout model's raw output and the recognition
     // record go next to the score, one file each per piece. The score is
     // committed when unchanged too, which gives the pull request a commit
@@ -626,15 +665,18 @@ const submitZones: CommandDef<{ task_id: string; pages: PageModel[] }, Result> =
       submitFacsimile(ctx, task_id, pages, envelope),
   };
 
-// Layout correction: submit the corrected staff, grand-staff and measure
-// boxes of an OMR-prepared piece at stage C with empty measures — the breaks
-// and movements as for measure correction, the boxes in
-// `layout-corrected.json` alongside. The validation subtask reviews the
-// boxes. `layout` is the model's raw output for every page, present when
-// detection ran in the editor session; it is committed as `layout.json` next
-// to the score. `instruments` are the instruments the layout task named, for
-// a piece prepared as 'omr-instruments'; `omr` is that piece's recognition
-// record, committed as `omr.xml` next to the score for the page drafts.
+// The corrections of a piece prepared by OMR, at stage C with empty measures;
+// the boxes go to `layout-corrected.json` alongside, and the validation
+// subtask reviews them. A layout task (`omr-layout`) submits the staff,
+// grand-staff and measure boxes at once. In a campaign divided by segment they
+// come from three tasks: the measure correction submits the measure boxes with
+// the breaks, the staff layout the staff and grand-staff boxes, and the staff
+// naming the instruments; the last two change the campaign's current score by
+// their own part only (mergeSetupSubmission). `layout` is the model's raw
+// output for every page, present when detection ran in the editor session; it
+// is committed as `layout.json` next to the score. `instruments` are the
+// instruments named, and `omr` is the piece's recognition record, committed as
+// `omr.xml` next to the score for the drafts.
 const submitOmrLayout: CommandDef<
   {
     task_id: string;

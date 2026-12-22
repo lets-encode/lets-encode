@@ -20,6 +20,8 @@ import {
   mergeRepeats,
   mergeScoreDefinition,
   mergeSegmentation,
+  mergeSetupSubmission,
+  mergeStaffNaming,
   segmentsWithNotation,
   stableIds,
 } from "../segment-submission.ts";
@@ -1116,7 +1118,7 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
         }),
         "section-1-1",
       ),
-    /come from its measure correction, which gives 1; the submission defines 2/,
+    /come from the naming of its staves, which gives 1; the submission defines 2/,
   );
   // Once a segment holds notation, the refusal names it, not an empty one.
   const content = segmentContent(score, "section-1-2");
@@ -1136,4 +1138,61 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
       ),
     /Section 2.* already holds notation|B.* already holds notation/,
   );
+});
+
+test("a staff naming gives every movement its staves and keeps what other tasks set meanwhile", () => {
+  const omr = tidyMei(
+    buildFacsimileMei(
+      { ...parseFacsimileMei(corrected), headXml: HEAD },
+      { withBreaks: true, emptyMeasures: true },
+    ),
+  );
+  const divided = tidyMei(mergeSegmentation(omr, forkOf(omr, divide)));
+  // The naming is made on the divided score; repeats are accepted meanwhile.
+  const named = buildFacsimileMei(
+    {
+      ...parseFacsimileMei(divided),
+      headXml: OTHER_HEAD,
+      scoreDef: defOf(
+        [
+          { ...staff, id: "s-flute", label: "Flute" },
+          { ...staff, id: "s-bass", label: "Bass", clefShape: "F" },
+        ],
+        "2s",
+      ),
+    },
+    { withBreaks: true, emptyMeasures: true, optimize: true },
+  );
+  const score = tidyMei(
+    mergeRepeats(
+      divided,
+      forkOf(divided, (zones) => Object.assign(zones[2], { rptEnd: true })),
+      "section-1-1",
+    ),
+  );
+  assert.equal(mergeSetupSubmission("staff-layout", score, named), score);
+  const merged = tidyMei(mergeStaffNaming(score, named));
+  assert.ok(ownHead(merged));
+  assert.deepEqual(new Set(staffCounts(merged)), new Set([2]));
+  assert.match(merged, /right="rptend"/);
+  assert.match(merged, /optimize="true"/);
+  assert.doesNotMatch(merged, /<mRest\b/);
+  const model = parseFacsimileMei(merged);
+  assert.deepEqual(
+    model.scoreDef.staves.map((s) => s.label),
+    ["Flute", "Bass"],
+  );
+  // The second movement opens with the same staves.
+  assert.equal(model.movementDefs, undefined);
+  assert.equal(merged.match(/<label[^>]*>Flute</g)?.length, 2);
+  const read = scoreSegments(merged);
+  assert.ok(read.ok);
+  assert.equal(read.segments.length, 4);
+  // Not once a segment holds notation.
+  const noted = merged.replace(
+    /<layer\b([^>]*?)\s*\/>/,
+    '<layer$1><note dur="1" oct="4" pname="c"/></layer>',
+  );
+  assert.notEqual(noted, merged);
+  assert.throws(() => mergeStaffNaming(noted, named), /already holds notation/);
 });

@@ -13,8 +13,7 @@
 
   let {
     model,
-    omr,
-    naming,
+    steps,
     layoutStep,
     instrumentCount,
     onstep,
@@ -23,10 +22,8 @@
     unboxed = false,
   }: {
     model: ZonePages;
-    /** The task corrects an OMR layout, in steps. */
-    omr: boolean;
-    /** The layout task also names the instruments, in a fourth step. */
-    naming: boolean;
+    /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
+    steps: LayoutStep[];
     layoutStep: LayoutStep;
     /** How many instruments some staff box shows. */
     instrumentCount: number;
@@ -43,6 +40,7 @@
     unboxed?: boolean;
   } = $props();
 
+  const naming = $derived(steps.includes(4));
   const subs = $derived(naming && layoutStep === 4 ? systems : null);
 
   const staffCount = $derived(model.staffCount);
@@ -58,15 +56,15 @@
 </script>
 
 <div class="wtools">
-  {#if omr}
+  {#if steps.length > 1}
     <div
       class="steps"
       role="group"
       aria-label="Steps"
-      title={`The ${naming ? "four" : "three"} steps of the measure correction. Each step shows only its own boxes.`}
+      title="The steps of this task. Each step edits only its own boxes."
     >
-      {#each [{ step: 1, glyph: "staff", tone: "var(--ink-staff)", long: "Staff boxes", short: "Staves", count: `${staffCount}`, n: staffCount }, { step: 2, glyph: "grand", tone: "var(--ink-grand)", long: "Grand staves", short: "Grand", count: `${grandstaffCount}`, n: grandstaffCount }, { step: 3, glyph: "measure", tone: "var(--ink-measure)", long: "Measures", short: "Measures", count: `${measureCount}${sectionCount}`, n: measureCount }, ...(naming ? [{ step: 4, glyph: "names", tone: "var(--ink)", long: "Instruments", short: "Instr.", count: `${instrumentCount}`, n: instrumentCount }] : [])] as s (s.step)}
-        {@const closed = unboxed && s.step > 1}
+      {#each [{ step: 1, glyph: "staff", tone: "var(--ink-staff)", long: "Staff boxes", short: "Staves", count: `${staffCount}`, n: staffCount }, { step: 2, glyph: "grand", tone: "var(--ink-grand)", long: "Grand staves", short: "Grand", count: `${grandstaffCount}`, n: grandstaffCount }, { step: 3, glyph: "measure", tone: "var(--ink-measure)", long: "Measures", short: "Measures", count: `${measureCount}${sectionCount}`, n: measureCount }, { step: 4, glyph: "names", tone: "var(--ink)", long: "Instruments", short: "Instr.", count: `${instrumentCount}`, n: instrumentCount }].filter( (s) => steps.includes(s.step as LayoutStep), ) as s, i (s.step)}
+        {@const closed = unboxed && i > 0}
         <button
           type="button"
           class="step"
@@ -76,8 +74,8 @@
           aria-disabled={closed}
           title={closed ? UNBOXED : undefined}
           onclick={() => !closed && onstep(s.step as LayoutStep)}
-          aria-label={`${s.step} · ${s.long}, ${s.count}`}
-          ><span class="stepno">{s.step}</span><StepGlyph
+          aria-label={`${i + 1} · ${s.long}, ${s.count}`}
+          ><span class="stepno">{i + 1}</span><StepGlyph
             kind={s.glyph as "staff" | "grand" | "measure" | "names"}
             tone={s.tone}
           /><span class="steplong">{s.long}</span><span class="stepshort"
@@ -88,35 +86,35 @@
         >
       {/each}
     </div>
-    {#if subs}
-      <div class="substeps" role="group" aria-label="Systems">
-        <button
-          type="button"
-          class="substep"
-          class:on={!subs.fixed}
-          aria-pressed={!subs.fixed}
-          title="Name the instruments of the first system, their parts and the groups. The other systems keep their choices."
-          onclick={() => subs.fixed && subs.onfix(false)}
-          ><span class="subdot"></span>First system</button
-        >
-        <button
-          type="button"
-          class="substep"
-          class:on={subs.fixed}
-          aria-pressed={subs.fixed}
-          aria-disabled={!subs.fixed && subs.block !== null}
-          title={!subs.fixed && subs.block
-            ? subs.block
-            : "Choose for every staff of the other systems an instrument of the first system and its parts."}
-          onclick={() => !subs.fixed && subs.block === null && subs.onfix(true)}
-          ><span class="subdot"></span>Other systems</button
-        >
-      </div>
-    {/if}
-  {:else}
+  {:else if !naming}
     <span class="abcount"
       >{measureCount} measure{measureCount === 1 ? "" : "s"}{sectionCount}</span
     >
+  {/if}
+  {#if subs}
+    <div class="substeps" role="group" aria-label="Systems">
+      <button
+        type="button"
+        class="substep"
+        class:on={!subs.fixed}
+        aria-pressed={!subs.fixed}
+        title="Name the instruments of the first system, their parts and the groups. The other systems keep their choices."
+        onclick={() => subs.fixed && subs.onfix(false)}
+        ><span class="subdot"></span>First system</button
+      >
+      <button
+        type="button"
+        class="substep"
+        class:on={subs.fixed}
+        aria-pressed={subs.fixed}
+        aria-disabled={!subs.fixed && subs.block !== null}
+        title={!subs.fixed && subs.block
+          ? subs.block
+          : "Choose for every staff of the other systems an instrument of the first system and its parts."}
+        onclick={() => !subs.fixed && subs.block === null && subs.onfix(true)}
+        ><span class="subdot"></span>Other systems</button
+      >
+    </div>
   {/if}
 </div>
 

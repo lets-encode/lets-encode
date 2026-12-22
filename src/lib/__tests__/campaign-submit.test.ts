@@ -190,13 +190,24 @@ test("encoding: side files are accepted only for the locator that owns them", ()
     ],
     [
       "measure-zones",
-      ["sources/score.mei", "sources/layout-corrected.json"],
-      "out_of_bounds",
+      [
+        "sources/score.mei",
+        "sources/layout-corrected.json",
+        "sources/layout.json",
+      ],
+      undefined,
     ],
     [
       "measure-zones",
       ["sources/score.mei", "sources/omr.xml"],
       "out_of_bounds",
+    ],
+    ["staff-layout", ["sources/layout-corrected.json"], undefined],
+    ["staff-layout", ["sources/layout.json"], "out_of_bounds"],
+    [
+      "staff-naming",
+      ["sources/score.mei", "sources/layout-corrected.json", "sources/omr.xml"],
+      undefined,
     ],
     ["", ["sources/score.mei", "sources/layout.json"], "out_of_bounds"],
     ["score-setup", ["sources/score.mei", "sources/omr.xml"], undefined],

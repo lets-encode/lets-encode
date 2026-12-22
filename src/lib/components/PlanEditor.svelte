@@ -128,6 +128,8 @@
     if (
       g.task.locator === "measure-zones" ||
       g.task.locator === "omr-layout" ||
+      g.task.locator === "staff-layout" ||
+      g.task.locator === "staff-naming" ||
       g.task.locator === "encoding-align" ||
       g.task.locator === "segmentation"
     )

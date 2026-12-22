@@ -5,6 +5,7 @@
 //
 // Pure data and helpers — no DOM, forge or network access.
 
+import type { Preparation } from "./campaign-init.ts";
 import { emptySourceMetadata, type SourceMetadata } from "./source-metadata.ts";
 import { pieceIdLabel } from "./campaign-tables.ts";
 
@@ -34,6 +35,8 @@ export interface Piece {
    * corrected measures.
    */
   encodingName?: string;
+  /** How the piece is prepared, where it differs from the choice for all pieces. */
+  preparation?: Preparation;
 }
 
 /** How many distinct colours the editor cycles through for piece regions. */

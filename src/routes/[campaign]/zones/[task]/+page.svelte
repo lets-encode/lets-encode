@@ -26,7 +26,11 @@
   import { provider, omr as omrModels } from "$lib/forge/config.ts";
   import { STEP_NAMES } from "$lib/zones/edit-pages.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
-  import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
+  import {
+    LAYOUT_TASK_STEPS,
+    type LayoutStep,
+  } from "$lib/zones/layout-steps.svelte.ts";
+  import { usesOmr } from "$lib/campaign-init.ts";
   import { NARROW_TOOL } from "$lib/zones/page-view.svelte.ts";
   import ZoneToolbar from "$lib/components/zones/ZoneToolbar.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
@@ -91,8 +95,10 @@
   const repo = $derived(session.campaign.repo);
   const repoId = $derived(session.campaign.repoId);
   const viewer = $derived(session.viewer);
-  // The task's kind: measure correction, which for an OMR-prepared piece
-  // (omr-layout) also corrects the staff and grand-staff boxes, the
+  // The task's kind: measure correction, which for an OMR-prepared piece in a
+  // campaign divided by page (omr-layout) also corrects the staff and
+  // grand-staff boxes and names the instruments, the staff layout and the
+  // staff naming, which do so in a campaign divided by segment, the
   // segmentation, which sets the movements and sections on the measures, or
   // the repeats and endings of one segment, named after it.
   const segment = $derived(data?.segment ?? null);
@@ -102,7 +108,14 @@
       ? `${taskDescription(locator)}${segment ? ` · ${segment.label}` : ""}`
       : "",
   );
-  const omr = $derived(data?.locator === "omr-layout");
+  const layoutSteps: LayoutStep[] = $derived(
+    data && usesOmr(data.preparation)
+      ? (LAYOUT_TASK_STEPS[data.locator] ?? []).filter(
+          (step) => step < 4 || data!.preparation === "omr-instruments",
+        )
+      : [],
+  );
+  const omr = $derived(layoutSteps.length > 0);
   const segmentation = $derived(data?.locator === "segmentation");
   const repeats = $derived(!!segment);
   // Measures are selected, not edited: no box is drawn or changed.
@@ -115,13 +128,12 @@
   // Docked as a sheet, whether the side panel is open: closed, the outline
   // is one line.
   let sheetOpen = $state(false);
-  // A layout task of an 'omr-instruments' piece also names the instruments,
-  // in a fourth step.
-  const naming = $derived(omr && data?.preparation === "omr-instruments");
+  const naming = $derived(layoutSteps.includes(4));
   const c: Corrector = new Corrector({
     data: () => data,
     omr: () => omr,
     naming: () => naming,
+    steps: () => layoutSteps,
     segmentation: () => segmentation,
     canEdit: () => canEdit,
     runner,
@@ -288,7 +300,7 @@
         {canEdit}
         {coarse}
         {boxName}
-        {omr}
+        omr={layoutSteps.includes(1)}
         {segmentation}
         {repeats}
         {sections}
@@ -311,6 +323,7 @@
         {segmentation}
         {sections}
         {marks}
+        measuresBehind={!layoutSteps.includes(3)}
       />
       <DraftBubble {session} />
     </div>
@@ -357,8 +370,7 @@
         />
       {:else}<ZoneSteps
           {model}
-          {omr}
-          {naming}
+          steps={layoutSteps}
           layoutStep={steps.layoutStep}
           instrumentCount={instruments.shownNamed.instruments.length}
           onstep={setLayoutStep}
@@ -396,10 +408,8 @@
       <ZoneFooter
         {status}
         {transcriber}
-        {omr}
-        {naming}
+        steps={layoutSteps}
         layoutStep={steps.layoutStep}
-        lastStep={steps.lastStep}
         step4={steps.step4}
         {canEdit}
         {busy}
@@ -421,7 +431,7 @@
         type="button"
         class="btn"
         onclick={() => setLayoutStep(steps.nextMissing as LayoutStep)}
-        title={`Go on to step ${steps.nextMissing}. Approve is available once every step has been opened.`}
+        title={`Go on to step ${steps.numberOf(steps.nextMissing)}. Approve is available once every step has been opened.`}
       >
         Next: {STEP_NAMES[steps.nextMissing - 1]}
       </button>

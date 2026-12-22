@@ -9,6 +9,7 @@ import {
   layoutRecord,
   layoutSource,
   pageSystems,
+  withDetectedStaves,
   staffCountOf,
   staffCrops,
   withCorrectedLayout,
@@ -146,6 +147,57 @@ test("pageSystems groups staves by the systems of measure zones, whatever their 
     ],
   );
   assert.equal(unplaced, 1);
+});
+
+test("pageSystems puts a staff beside measure boxes drawn too short on their system, not one between two", () => {
+  // The measure boxes of system 1 reach neither its first nor its last staff.
+  const zones = [zone(200, 280, 0, true), zone(900, 1200, 0, true)];
+  const at = (...ulys: number[]) =>
+    pageSystems({ zones, staves: ulys.map(staff) });
+  assert.deepEqual(
+    at(100, 210, 320, 950).systems.map((s) => s.map((b) => b.uly)),
+    [[100, 210, 320], [950]],
+  );
+  assert.equal(at(560).unplaced, 1);
+});
+
+test("withDetectedStaves gives pages without staff boxes those of the layout record in the piece's regions", () => {
+  const page = {
+    image: "img/1.jpg",
+    width: 1000,
+    height: 1000,
+    zones: [zone(0, 400, 0, true)],
+  };
+  const record = JSON.stringify(
+    layoutRecord({ name: "m", version: "1" } as never, [
+      {
+        image: "img/1.jpg",
+        layout: {
+          categories: [
+            { id: 1, name: "staff" },
+            { id: 2, name: "grandstaff" },
+          ],
+          annotations: [
+            { category_id: 1, bbox: [0, 200, 900, 50] },
+            { category_id: 1, bbox: [0, 100, 900, 50] },
+            { category_id: 1, bbox: [0, 800, 900, 50] },
+            { category_id: 2, bbox: [0, 100, 900, 150] },
+          ],
+        },
+      },
+    ]),
+  );
+  const regions = [[{ ulx: 0, uly: 0, lrx: 1000, lry: 500 }]];
+  const [filled] = withDetectedStaves([page], record, regions);
+  assert.deepEqual(
+    filled.staves?.map((s) => s.uly),
+    [100, 200],
+  );
+  assert.equal(filled.grandstaves?.length, 1);
+  // Boxes corrected already stay.
+  const own = { ...page, staves: [staff(10)] };
+  assert.deepEqual(withDetectedStaves([own], record, regions), [own]);
+  assert.deepEqual(withDetectedStaves([page], null, regions), [page]);
 });
 
 test("pageSystems keeps a system without staves in its place", () => {

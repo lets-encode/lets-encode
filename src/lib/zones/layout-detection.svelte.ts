@@ -22,8 +22,10 @@ import type { ZonePages } from "./zone-pages.svelte.ts";
 export interface LayoutDetectionHost {
   model: ZonePages;
   runner: UnitWork;
-  /** The task corrects an OMR layout. */
+  /** The task corrects an OMR layout, its measure boxes included. */
   omr(): boolean;
+  /** The task corrects the staff and grand-staff boxes too. */
+  staves(): boolean;
   canEdit(): boolean;
   data(): CorrectorInput | null;
   taskId(): string;
@@ -140,6 +142,7 @@ export class LayoutDetection {
           sbOverride: null,
           pickup: false,
         }));
+        if (!this.#host.staves()) continue;
         this.#pages[p].staves = boxes.staves.map((box) => ({ box }));
         this.#pages[p].grandstaves = boxes.grandstaves.map((box) => ({ box }));
         resortStaves(this.#pages, p);
@@ -149,7 +152,7 @@ export class LayoutDetection {
       this.#host.detected();
       return {
         ok: true,
-        message: `Layout detected: ${staves} staves, ${grandstaves} grand staves and ${measures} measures on ${this.#pages.length} page(s).`,
+        message: `Layout detected: ${this.#host.staves() ? `${staves} staves, ${grandstaves} grand staves and ` : ""}${measures} measures on ${this.#pages.length} page(s).`,
       };
     } catch (e) {
       return {

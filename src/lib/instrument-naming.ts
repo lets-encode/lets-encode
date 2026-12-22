@@ -959,28 +959,51 @@ export function instrumentScoreDef(
     });
   }
   groups.sort((a, b) => a.start - b.start || b.end - a.end);
-  if (!opening) return { ...base, staves, groups };
+  const def = { ...base, staves, groups };
+  return opening
+    ? definitionWithRead(
+        def,
+        staves.map((staff) => opening.byStaff.get(staff.id!) ?? null),
+        opening.firstSystem,
+      )
+    : def;
+}
 
-  const xmls = staves.map((staff) => opening.byStaff.get(staff.id!) ?? null);
-  const proposal = proposeScoreDef(xmls, opening.firstSystem);
-  xmls.forEach((xml, i) => {
-    if (!xml) return;
+/**
+ * `def` with the clefs, the keys of single staves, the key and the meter read
+ * from transcriptions: `xmls` one per staff of `def`, null for a staff that
+ * keeps its own, and `firstSystem` more staves the key and meter are read
+ * from first (proposeScoreDef). What no transcription reads stays.
+ */
+export function definitionWithRead(
+  def: ScoreDefModel,
+  xmls: (string | null)[],
+  firstSystem: (string | null)[],
+): ScoreDefModel {
+  const proposal = proposeScoreDef(xmls, firstSystem);
+  const staves = def.staves.map((staff, i) => {
+    const xml = xmls[i];
+    if (!xml) return staff;
     const p = proposal.staves[i];
-    const { keysig: _, ...rest } = staves[i];
-    staves[i] = {
+    const { keysig: _, ...rest } = staff;
+    return {
       ...rest,
-      clefShape: p.clefShape,
-      clefLine: p.clefLine,
-      clefDis: p.clefDis,
-      clefDisPlace: p.clefDisPlace,
+      ...(readAttributes(xml).clef
+        ? {
+            clefShape: p.clefShape,
+            clefLine: p.clefLine,
+            clefDis: p.clefDis,
+            clefDisPlace: p.clefDisPlace,
+          }
+        : {}),
       ...(p.keysig ? { keysig: p.keysig } : {}),
     };
   });
-  const read = [...opening.firstSystem, ...xmls].flatMap((xml) =>
+  const read = [...firstSystem, ...xmls].flatMap((xml) =>
     xml ? [readAttributes(xml)] : [],
   );
   return {
-    ...base,
+    ...def,
     ...(read.some((a) => a.fifths !== null) ? { keysig: proposal.keysig } : {}),
     ...(read.some((a) => a.time)
       ? {
@@ -990,7 +1013,6 @@ export function instrumentScoreDef(
         }
       : {}),
     staves,
-    groups,
   };
 }
 

@@ -92,10 +92,13 @@ const licenseTextPath = (id: string): string => `licenses/${id}.txt`;
 
 /**
  * How a piece is prepared: a piece that starts from an uploaded encoding by
- * measure detection, the others as chosen in the preparation step.
+ * measure detection, the others as chosen in the preparation step, for the
+ * piece itself or for all.
  */
 export const preparationOf = (piece: Piece): Preparation =>
-  piece.encodingName ? "measure-detection" : wizard.preparation;
+  piece.encodingName
+    ? "measure-detection"
+    : (piece.preparation ?? wizard.preparation);
 
 /** Files the campaign template carries for its own repository, removed from a campaign at init. */
 const TEMPLATE_ONLY_PATHS = [

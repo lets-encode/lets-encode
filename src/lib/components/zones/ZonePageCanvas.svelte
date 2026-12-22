@@ -52,6 +52,7 @@
     segmentation = false,
     sections = true,
     marks = true,
+    measuresBehind = false,
   }: {
     /** The page's index. */
     p: number;
@@ -73,6 +74,8 @@
     sections?: boolean;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
+    /** The measure boxes are drawn behind the staff and grand-staff boxes. */
+    measuresBehind?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
@@ -228,6 +231,15 @@
             onerror={() => (model.pages[p].failed = true)}
           />
         {/if}
+        {#each measuresBehind && view.showBoxes && tool !== "measures" ? pg.zones : [] as zone, z (z)}
+          <rect
+            class="behind"
+            x={zone.box.ulx}
+            y={zone.box.uly}
+            width={zone.box.lrx - zone.box.ulx}
+            height={zone.box.lry - zone.box.uly}
+          />
+        {/each}
         {#each view.showBoxes && tool !== "measures" ? staffPaintOrder(pg, p) : [] as { staff, s } (`${tool}-${s}`)}
           <rect
             class="zonebox-staff staff"
@@ -422,6 +434,16 @@
 {/snippet}
 
 <style>
+  /* The measures behind the staff boxes: seen, not selected. */
+  .behind {
+    fill: none;
+    stroke: var(--ink-measure);
+    stroke-width: 1;
+    stroke-dasharray: 4 4;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.7;
+    pointer-events: none;
+  }
   /* Positioning context for the per-zone controls overlay: its width is the
      svg's, so percentage-placed controls line up with the boxes. */
   .canvas {

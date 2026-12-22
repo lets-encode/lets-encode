@@ -49,6 +49,8 @@ const seen = (s: Partial<Record<Layer, number[]>> = {}) => ({
 const state = (s: Partial<SubmitState>): SubmitState => ({
   omr: false,
   naming: false,
+  // A layout task's steps, those of omr-layout unless given.
+  steps: !s.omr ? [] : s.naming ? [1, 2, 3, 4] : [1, 2, 3],
   pages: [],
   seen: seen(),
   named: NO_INSTRUMENTS,
@@ -102,6 +104,29 @@ test("a correction with a box outside the piece's regions is not submitted", () 
   );
   pages[0].regions = [{ ulx: 0, uly: 0, lrx: 100, lry: 100 }];
   assert.equal(submitBlock(state({ pages, seen: all })), null);
+});
+
+test("the staff layout asks for its own steps and for staves on every page with measures", () => {
+  const steps = { omr: true, steps: [1, 2] };
+  const pages = [page("a", { zones: 2, staves: 1 }), page("b", { zones: 1 })];
+  assert.equal(
+    submitBlock(state({ ...steps, pages })),
+    "Show page 1 in step 1 before submitting.",
+  );
+  const shown = seen({ staves: [0], grandstaves: [0] });
+  assert.equal(
+    submitBlock(state({ ...steps, pages, seen: shown })),
+    "Page 2 has measures but no staff boxes.",
+  );
+  assert.equal(
+    submitBlock(state({ ...steps, pages: [pages[0]], seen: shown })),
+    null,
+  );
+  // The measure correction of the same piece looks at the measures only.
+  assert.equal(
+    submitBlock(state({ omr: true, steps: [3], pages: [pages[1]] })),
+    "Show page 1 before submitting.",
+  );
 });
 
 test("a layout task waits for each step's pages, then for measures on every page with staves", () => {

@@ -20,9 +20,11 @@
   import {
     CampaignFinisher,
     finishSummary,
+    preparationOf,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
   import { campaignPieces, formatRanges } from "$lib/pieces.ts";
+  import { pieceIdLabel } from "$lib/campaign-tables.ts";
   import WizardCard from "./WizardCard.svelte";
   import FacsimilePages from "./FacsimilePages.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
@@ -53,17 +55,27 @@
     {
       id: "omr-instruments",
       name: "Encoding starts from a recognised draft",
-      info:
-        "Staves and measures are detected and corrected in a measure correction task, which also names the " +
-        "instrument of every staff and transcribes the staves. " +
-        (bySegment
-          ? "Volunteers then mark the movements and sections, and there is one encoding task per " +
-            "segment. Encoding starts from the draft."
-          : "There is one encoding task per page. The first starts with a check of the clefs, key and " +
-            "meter, and encoding starts from the draft."),
+      info: bySegment
+        ? "Measures and staves are detected. Volunteers correct the measures, mark the movements and " +
+          "sections, correct the staves and name their instruments. There is one encoding task per segment, " +
+          "which starts from the draft."
+        : "Staves and measures are detected and corrected in a measure correction task, which also names the " +
+          "instrument of every staff and transcribes the staves. " +
+          "There is one encoding task per page. The first starts with a check of the clefs, key and " +
+          "meter, and encoding starts from the draft.",
     },
   ]);
   const choosing = $derived(fromEncoding < pieces.length);
+  // The pieces the choice applies to; with several, each can differ from it.
+  const choosable = $derived(pieces.filter((piece) => !piece.encodingName));
+  const LABELS: Record<Preparation, string> = {
+    "measure-detection": "Measure detection",
+    "omr-instruments": "Recognised draft (OMR)",
+  };
+  function chooseForAll() {
+    for (const piece of wizard.pieces) delete piece.preparation;
+    finisher.reset();
+  }
 
   // A committed campaign keeps its preparation; only its name and its listing
   // are left to finish.
@@ -84,7 +96,7 @@
       name="preparation"
       value={option.id}
       bind:group={wizard.preparation}
-      onchange={() => finisher.reset()}
+      onchange={chooseForAll}
       disabled={finisher.busy || committed !== undefined}
     />
     <span class="option-text">
@@ -172,6 +184,31 @@
         {/each}
       </div>
     </div>
+    {#if choosable.length > 1 || choosable.some((piece) => piece.preparation)}
+      <div class="bypiece" role="group" aria-labelledby="bypiece-title">
+        <p class="grouplabel" id="bypiece-title">Per piece</p>
+        {#each choosable as piece (piece.id)}
+          {@const name = piece.meta.title.trim() || pieceIdLabel(piece.id)}
+          <label class="pieceline" title={committed}>
+            <span class="piecename" title={name}>{name}</span>
+            <select
+              class="ctl"
+              aria-label={`Preparation of ${name}`}
+              value={preparationOf(piece)}
+              onchange={(e) => {
+                piece.preparation = e.currentTarget.value as Preparation;
+                finisher.reset();
+              }}
+              disabled={finisher.busy || committed !== undefined}
+            >
+              {#each Object.entries(LABELS) as [id, label] (id)}
+                <option value={id}>{label}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
+      </div>
+    {/if}
     {#if fromEncoding > 0}
       <p class="hint">
         {fromEncoding === 1
@@ -205,6 +242,29 @@
 </WizardCard>
 
 <style>
+  /* The preparation of each piece, under the choice for all. */
+  .bypiece {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .bypiece .grouplabel {
+    margin: 0;
+  }
+  .pieceline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+  }
+  .piecename {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* The optical music recognition options in one box under a shared heading. */
   .omr-group {
     display: flex;

@@ -212,7 +212,9 @@ export function resetTaskRows(
  * The files a pre-task's submission may commit beside its score: the
  * corrected boxes (`layout-corrected.json`), the layout model's raw output
  * (`layout.json`) and, where the layout task names the instruments, the
- * recognition record (`omr.xml`) for a layout correction; the recognition
+ * recognition record (`omr.xml`) for a layout correction; the same files,
+ * divided over them, for the measure correction, the staff layout and the staff
+ * naming of a piece prepared by OMR; the recognition
  * record for a score setup; the alignment record (`alignment.json`) for an
  * encoding alignment.
  */
@@ -226,6 +228,15 @@ export function sideFilesOf(task: {
       layoutRecordPath(task.fragment),
       omrRecordPath(task.fragment),
     ];
+  if (task.locator === "measure-zones")
+    return [
+      correctedLayoutPath(task.fragment),
+      layoutRecordPath(task.fragment),
+    ];
+  if (task.locator === "staff-layout")
+    return [correctedLayoutPath(task.fragment)];
+  if (task.locator === "staff-naming")
+    return [correctedLayoutPath(task.fragment), omrRecordPath(task.fragment)];
   if (task.locator === "score-setup") return [omrRecordPath(task.fragment)];
   if (task.locator === "encoding-align") return [alignmentPath(task.fragment)];
   return [];
