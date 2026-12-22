@@ -9,7 +9,9 @@
   measures join. A closed sheet shows one line with the button that opens
   the list. In a segment's repeats and endings (`repeats`) the list "Marks"
   instead: each measure of the segment that carries a mark, with its marks;
-  a row selects the measure.
+  a row selects the measure. Where the piece starts from an uploaded
+  encoding, a line above the list gives what the encoding holds, with a
+  button that takes it over, until the pages carry it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -120,6 +122,20 @@
 {/snippet}
 
 <div class="outline" bind:this={list}>
+  {#if canEdit && !summary && model.proposed}
+    <div class="olenc">
+      <span>In the uploaded encoding: {model.proposed}</span>
+      <button
+        type="button"
+        class="btn btn-small"
+        onclick={() => model.takeProposal()}
+        title={repeats
+          ? "Set the repeats, endings and signs of this segment as in the uploaded encoding. Marks already set in this segment are replaced; undo brings them back."
+          : "Set the movements, sections and changes of key or time signature as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
+        >Take over</button
+      >
+    </div>
+  {/if}
   {#if repeats && summary}
     <div class="olsum">
       <b>Marks</b><span>{extent}</span>
@@ -219,6 +235,26 @@
   }
   .olsum .btn {
     margin-left: auto;
+  }
+  /* What the uploaded encoding holds, on the recessed tint. */
+  .olenc {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 10px;
+    background: var(--st-tint);
+    font-size: 12.5px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .olenc span {
+    flex: 1;
+    min-width: 0;
+  }
+  .olenc .btn {
+    flex: none;
   }
   /* A movement's sections, indented under its disc and joined by a line. */
   .olrows {

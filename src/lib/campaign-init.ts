@@ -83,16 +83,15 @@ export type Preparation = (typeof PREPARATIONS)[number];
 export const usesOmr = (preparation?: string | null): boolean =>
   preparation === "omr-instruments";
 
-/** Whether a piece can be divided by segment: prepared by measure detection,
-    without an uploaded encoding. */
+/** Whether a piece can be divided by segment: prepared by measure detection. */
 export const divisibleBySegment = (
-  piece: Pick<ConfigPiece, "preparation" | "encoding">,
-): boolean => !usesOmr(piece.preparation) && !piece.encoding;
+  piece: Pick<ConfigPiece, "preparation">,
+): boolean => !usesOmr(piece.preparation);
 
 /** How a new campaign's encoding is divided: by segment when every piece can
     be, by page otherwise or when `override` is 'page'. */
 export const campaignDivision = (
-  pieces: Pick<ConfigPiece, "preparation" | "encoding">[],
+  pieces: Pick<ConfigPiece, "preparation">[],
   override?: "page" | null,
 ): Division =>
   override !== "page" && pieces.every(divisibleBySegment) ? "segment" : "page";
@@ -229,7 +228,7 @@ export function assertSupported(config: CampaignConfig): void {
     for (const piece of config.pieces)
       if (!divisibleBySegment(piece))
         throw new Error(
-          `Piece ${piece.id}: division by segment needs measure detection without an uploaded encoding.`,
+          `Piece ${piece.id}: division by segment needs measure detection.`,
         );
   // Two pieces sharing a path would make a submission ambiguous: the
   // coordinator resolves a task by its fragment path alone.
@@ -456,8 +455,10 @@ export interface PlannedTask {
  * layout pre-task and every later page task on the first page task.
  *
  * In a campaign divided by segment (`fragmentation.division` 'segment') a
- * piece gets its measure-correction pre-task and a segmentation pre-task
- * (locator `segmentation`) that depends on it, and nothing else: the score
+ * piece gets its measure-correction pre-task, its encoding-alignment
+ * pre-task where it starts from an encoding, and a segmentation pre-task
+ * (locator `segmentation`) that depends on the last of them, and nothing
+ * else: the score
  * definition, repeats and endings, and encoding tasks of its segments are
  * planned when the segmentation is accepted (planSegmentTasks,
  * campaign-plan.ts).
@@ -478,15 +479,6 @@ export function planTasks(
     const pre = preTaskId(++preTasks);
     const locator = usesOmr(piece.preparation) ? "omr-layout" : "measure-zones";
     planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
-    if (bySegment) {
-      planned.push({
-        id: preTaskId(++preTasks),
-        fragment: piece.path,
-        locator: "segmentation",
-        dependsOn: pre,
-      });
-      continue;
-    }
     let opening = pre;
     if (piece.encoding) {
       opening = preTaskId(++preTasks);
@@ -496,6 +488,15 @@ export function planTasks(
         locator: "encoding-align",
         dependsOn: pre,
       });
+    }
+    if (bySegment) {
+      planned.push({
+        id: preTaskId(++preTasks),
+        fragment: piece.path,
+        locator: "segmentation",
+        dependsOn: opening,
+      });
+      continue;
     }
     if (piece.preparation !== "omr-instruments") {
       const setup = preTaskId(++preTasks);

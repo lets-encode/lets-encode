@@ -10,6 +10,7 @@ import {
   type DefChangeModel,
   type ScoreDefModel,
 } from "../mei-facsimile.ts";
+import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { ScoreSegment } from "../mei-segments.ts";
 import type { SetupInput } from "./host.ts";
 import {
@@ -24,6 +25,7 @@ import {
   emptyChangeProblem,
   keyMeterOf,
   segmentDefinitionStarts,
+  withProposedValues,
   type DefinitionStart,
   type DefinitionValue,
   type KeyMeter,
@@ -190,10 +192,15 @@ export class DefinitionStarts {
   /**
    * Read the segment's definition starts from the loaded score; returns the
    * definition the form opens with (the movement's, else the movement of
-   * the first change), or undefined in any other task. Throws when the
-   * segment is unknown or no definition starts in it.
+   * the first change), or undefined in any other task. With `proposal`, what
+   * the piece's uploaded encoding holds per measure, a definition the score
+   * has no values for starts from the encoding's (withProposedValues).
+   * Throws when the segment is unknown or no definition starts in it.
    */
-  load(d: SetupInput): ScoreDefModel | undefined {
+  load(
+    d: SetupInput,
+    proposal: ProposedMeasure[] | null = null,
+  ): ScoreDefModel | undefined {
     const task = this.#task();
     if (task === null) return undefined;
     // The score as the builder writes it, which gives the segments and the
@@ -207,11 +214,12 @@ export class DefinitionStarts {
     );
     if ("error" in found) throw new Error(found.error);
     this.segment = found.segment;
-    this.starts = found.starts;
-    this.own = found.starts.map((s) =>
-      s.kind === "change" ? { ...s.change } : {},
-    );
-    this.fields = found.starts.map((s, i) =>
+    const starts = proposal
+      ? withProposedValues(found.starts, d.model, proposal)
+      : found.starts;
+    this.starts = starts;
+    this.own = starts.map((s) => (s.kind === "change" ? { ...s.change } : {}));
+    this.fields = starts.map((s, i) =>
       s.kind === "change"
         ? new ChangeFields(
             s.label,
@@ -221,7 +229,7 @@ export class DefinitionStarts {
         : null,
     );
     if (this.selected >= found.starts.length) this.selected = 0;
-    const first = found.starts[0];
+    const first = starts[0];
     return first.kind === "movement" ? first.scoreDef : first.movementDef;
   }
 }

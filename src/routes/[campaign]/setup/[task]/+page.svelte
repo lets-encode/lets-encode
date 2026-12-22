@@ -57,7 +57,10 @@
     () => taskId,
     {
       loaded(d) {
-        editor.model.load(d, defs.load(d));
+        // An unsaved task starts from the uploaded encoding's values.
+        const starting =
+          d.holdsLock && d.status === "encoding_required" && !d.workSource;
+        editor.model.load(d, defs.load(d, starting ? d.proposal : null));
       },
       // A claim of an OMR piece's setup task continues into the piece's
       // recognition in the same overlay.

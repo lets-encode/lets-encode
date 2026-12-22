@@ -7,6 +7,7 @@
 import type { BoxEditor } from "../box-editor.svelte.ts";
 import type { Division, MeasureBox, MeasureSign } from "../mei-facsimile.ts";
 import { MEASURE_SIGNS } from "../mei-facsimile.ts";
+import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import { NO_INSTRUMENTS } from "../instrument-naming.ts";
 import {
@@ -27,7 +28,8 @@ import {
   setDivision,
   toggleDefChange,
 } from "./measures.ts";
-import { outline as outlineOf } from "./segments.ts";
+import { proposalText, withProposal } from "./proposal.ts";
+import { outline as outlineOf, type SegmentScope } from "./segments.ts";
 
 /** One step of the undo history. */
 export type ZoneSnapshot = { pages: EditPage[]; named: LayoutInstruments };
@@ -76,6 +78,29 @@ export class ZonePages {
       ),
   );
 
+  // What the piece's uploaded encoding proposes, and the segment a task
+  // limited to one sets; null for none.
+  #proposal = $state.raw<ProposedMeasure[] | null>(null);
+  #segment = $state.raw<SegmentScope | null>(null);
+  // The pages with the encoding's marks in place of their own; null without
+  // a proposal, or when they carry its marks already.
+  #proposed = $derived(
+    this.#proposal && withProposal(this.pages, this.#proposal, this.#segment),
+  );
+  /** What the encoding proposes and the pages do not carry yet, as counts;
+      '' for nothing. */
+  proposed = $derived(
+    this.#proposal && this.#proposed
+      ? proposalText(this.#proposal, this.#segment)
+      : "",
+  );
+  /** Put the encoding's marks in place of the pages' own, as one step. */
+  takeProposal() {
+    if (!this.#host.canEdit() || !this.#proposed) return;
+    this.pages = this.#proposed;
+    this.#host.commit();
+  }
+
   /** The movements and segments, as the segmentation lists them. */
   outline = $derived(outlineOf(this.pages));
 
@@ -90,6 +115,8 @@ export class ZonePages {
     this.seen = { staves: [], grandstaves: [], measures: [] };
     this.named = d.instruments ?? NO_INSTRUMENTS;
     this.pages = editPagesFrom(d);
+    this.#proposal = d.proposal ?? null;
+    this.#segment = d.segment ?? null;
   }
 
   /** Add the pages shown in a step to those seen in it. */

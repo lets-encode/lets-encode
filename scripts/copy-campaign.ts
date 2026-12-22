@@ -36,8 +36,7 @@
 // and creates nothing.
 //
 // --division segment|page sets how the copy's encoding is divided into tasks;
-// division by segment needs every piece prepared by measure detection
-// without an uploaded encoding.
+// division by segment needs every piece prepared by measure detection.
 //
 // Usage: GH_TOKEN=... node scripts/copy-campaign.ts <owner>/<repo> <name> <preparation> [--division <segment|page>] [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]
 
@@ -358,7 +357,7 @@ if (division === "segment")
   for (const piece of plan.pieces)
     if (!divisibleBySegment(piece))
       throw new Error(
-        `Piece ${piece.id}: division by segment needs measure detection without an uploaded encoding.`,
+        `Piece ${piece.id}: division by segment needs measure detection.`,
       );
 files.push(
   { path: TASK_PATH, content: buildTaskCsv(plan, surfaces) },

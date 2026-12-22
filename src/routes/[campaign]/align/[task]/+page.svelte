@@ -64,6 +64,7 @@
         corrected: d.campaignScore.corrected,
         upload: d.upload,
         preparation: d.preparation,
+        division: d.division,
       };
     },
     canEdit: () => canEdit,

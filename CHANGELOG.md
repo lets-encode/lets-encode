@@ -3,6 +3,10 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-22
+
+- A campaign whose pieces start from uploaded encodings is divided by segment, and its setup tasks can take over the encoding's sections, repeats and score definitions.
+
 ## 2026-12-21
 
 - A campaign needs page images; encoded and physical pieces, the undivided encoding and the OMR preparation with a score setup are removed.

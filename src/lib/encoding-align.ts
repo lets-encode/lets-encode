@@ -243,6 +243,8 @@ interface Features {
   breaks: boolean;
   pages: boolean;
   labels: boolean;
+  /** Compare the repeats and endings. */
+  repeats: boolean;
 }
 
 /**
@@ -288,12 +290,14 @@ function matchScore(
     compareBreak(box.systemStart, first && measure.systemStart, 1);
   if (features.pages)
     compareBreak(box.pageStart, first && measure.pageStart, 0.5);
-  compare(box.rptStart, first && measure.rptStart, 1);
-  compare(box.rptEnd, last && measure.rptEnd, 1);
-  if (box.ending !== measure.ending) {
-    score -= 0.5;
-    conflict = true;
-  } else if (box.ending !== null) score += 0.5;
+  if (features.repeats) {
+    compare(box.rptStart, first && measure.rptStart, 1);
+    compare(box.rptEnd, last && measure.rptEnd, 1);
+    if (box.ending !== measure.ending) {
+      score -= 0.5;
+      conflict = true;
+    } else if (box.ending !== null) score += 0.5;
+  }
   if (box.pickup !== (first && measure.pickup)) {
     score -= 0.5;
     conflict = true;
@@ -569,12 +573,14 @@ function alignStretch(
  * most one file slot and every slot at most one layout measure, in order.
  * `pins` fix links: a pinned pair is kept and the stretches between pinned
  * pairs are aligned on their own; a box pinned empty takes no slot. A pin
- * out of order with an earlier one is ignored.
+ * out of order with an earlier one is ignored. With `repeats` false the
+ * repeats and endings are not compared: the layout has none yet.
  */
 export function alignMeasures(
   layout: MeasureInfo[],
   file: MeasureInfo[],
   pins: Pin[] = [],
+  { repeats = true }: { repeats?: boolean } = {},
 ): Alignment {
   const slots = slotsOf(file);
   const features: Features = {
@@ -583,6 +589,7 @@ export function alignMeasures(
     breaks: file.slice(1).some((measure) => measure.systemStart),
     pages: file.slice(1).some((measure) => measure.pageStart),
     labels: labelsHaveJumps(file),
+    repeats,
   };
   const n = layout.length;
   const m = slots.length;
@@ -739,6 +746,33 @@ export function pinsOf(record: string | null): Pin[] {
 }
 
 /**
+ * Where an alignment record places the file: per layout measure the file slot
+ * it holds or null, and per file staff its score staff or null. Throws when
+ * the record cannot be read.
+ */
+export function placementOf(record: string): {
+  matches: (FileSlot | null)[];
+  staves: (number | null)[];
+} {
+  const { matches, staves } = recordFields(record);
+  const isStaff = (t: unknown) => t === null || Number.isInteger(t);
+  const isSlot = (s: unknown) =>
+    s === null ||
+    (Array.isArray(s) && Number.isInteger(s[0]) && Number.isInteger(s[1]));
+  if (
+    !Array.isArray(matches) ||
+    !matches.every(isSlot) ||
+    !Array.isArray(staves) ||
+    !staves.every(isStaff)
+  )
+    throw new Error("the alignment record's placement cannot be read");
+  return {
+    matches: matches.map((s) => s && { measure: s[0], part: s[1] }),
+    staves,
+  };
+}
+
+/**
  * The score staves an alignment record keeps as chosen by hand; undefined
  * when the record is absent or holds none. Throws when the record is there
  * but it or its list cannot be read.
@@ -796,7 +830,7 @@ export function differentReason(summary: AlignmentSummary): string {
   return (
     `The uploaded encoding does not fit this piece's measures: ` +
     `${summary.unplaced} of its measures have no place and ` +
-    `${summary.conflicts} placements contradict repeats, endings or breaks. ` +
+    `${summary.conflicts} placements contradict the marks of the pages. ` +
     `The campaign organiser decides how to go on.`
   );
 }

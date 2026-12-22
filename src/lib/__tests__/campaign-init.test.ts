@@ -517,7 +517,7 @@ test("divided by segment: per piece the measure correction and the segmentation,
   );
 });
 
-test("assertSupported: division by segment refuses a piece prepared by OMR or starting from an encoding", () => {
+test("assertSupported: division by segment refuses a piece prepared by OMR", () => {
   const omr = build({
     division: "segment",
     pieces: [
@@ -527,19 +527,36 @@ test("assertSupported: division by segment refuses a piece prepared by OMR or st
   });
   assert.throws(
     () => assertSupported(omr),
-    /piece-02: division by segment needs measure detection without an uploaded encoding/,
+    /piece-02: division by segment needs measure detection/,
   );
-  const encoded = build({
-    division: "segment",
-    pieces: [{ ...facsimile("piece-01", [1]), encoding: "sources/x.mei" }],
-  });
-  assert.throws(() => configToYaml(encoded), /piece-01: division by segment/);
+  assert.throws(() => configToYaml(omr), /piece-02: division by segment/);
   // Divided by page, the same pieces are supported.
   assert.doesNotThrow(() =>
     assertSupported({
-      ...encoded,
-      fragmentation: { ...encoded.fragmentation, division: "page" },
+      ...omr,
+      fragmentation: { ...omr.fragmentation, division: "page" },
     }),
+  );
+});
+
+test("divided by segment: a piece starting from an encoding is aligned before its segmentation", () => {
+  const config = build({
+    division: "segment",
+    pieces: [
+      { ...facsimile("piece-01", [1]), encoding: "sources/x.mei" },
+      facsimile("piece-02", [2]),
+    ],
+  });
+  assert.doesNotThrow(() => assertSupported(config));
+  assert.deepEqual(
+    planTasks(config).map((t) => [t.id, t.locator, t.dependsOn]),
+    [
+      ["P0001", "measure-zones", ""],
+      ["P0002", "encoding-align", "P0001"],
+      ["P0003", "segmentation", "P0002"],
+      ["P0004", "measure-zones", ""],
+      ["P0005", "segmentation", "P0004"],
+    ],
   );
 });
 
@@ -550,10 +567,6 @@ test("campaignDivision: by segment when every piece can be, by page otherwise or
   assert.equal(campaignDivision([detected], "page"), "page");
   assert.equal(
     campaignDivision([detected, { preparation: "omr-instruments" }]),
-    "page",
-  );
-  assert.equal(
-    campaignDivision([detected, { encoding: "sources/x/upload.mei" }]),
     "page",
   );
 });

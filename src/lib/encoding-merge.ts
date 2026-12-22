@@ -29,10 +29,12 @@ import {
   parseFacsimileMei,
   parseScoreDef,
   replaceScoreDef,
+  signOf,
   type PageModel,
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
+import { definitionStates } from "./encoding-structure.ts";
 import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { applicationId, recordApplications } from "./mei-provenance.ts";
@@ -97,7 +99,7 @@ interface Child {
 }
 
 /** The top-level elements of `xml`, in order. */
-function children(xml: string): Child[] {
+export function children(xml: string): Child[] {
   const out: Child[] = [];
   let depth = 0;
   let open: { name: string; start: number; tagEnd: number } | null = null;
@@ -124,7 +126,7 @@ function children(xml: string): Child[] {
 }
 
 /** The element with its start tag's attribute `name` set to `value`. */
-function withAttr(element: string, name: string, value: string): string {
+export function withAttr(element: string, name: string, value: string): string {
   const tagEnd = element.indexOf(">");
   const tag = element.slice(0, tagEnd + 1);
   const rest = element.slice(tagEnd + 1);
@@ -216,7 +218,7 @@ function withoutClashes(upload: string, taken: Set<string>): string {
  * file's staves map one to one, else the skeleton's are used where its staff
  * count is the score's, and none is counted as dropped.
  */
-function mergedScoreDef(
+export function mergedScoreDef(
   skeleton: ScoreDefModel,
   file: ScoreDefModel,
   staffMap: (number | null)[],
@@ -286,6 +288,11 @@ function indentAt(xml: string, start: number): string {
  * file when it points to no note, else it is dropped. Staff definitions
  * between measures and the staves of an `<ossia>` are renumbered; those
  * without a place are dropped, and an ossia with them.
+ *
+ * With `structureLater` the file's changes of key and meter and its
+ * navigation signs are left out: the tasks after the alignment set them
+ * (encoding-proposal.ts). Its final barlines stay, as the movements are not
+ * known yet.
  */
 export function mergeEncoding(
   skeleton: string,
@@ -296,7 +303,12 @@ export function mergeEncoding(
   {
     keepScoreDef = false,
     layoutGroups = false,
-  }: { keepScoreDef?: boolean; layoutGroups?: boolean } = {},
+    structureLater = false,
+  }: {
+    keepScoreDef?: boolean;
+    layoutGroups?: boolean;
+    structureLater?: boolean;
+  } = {},
 ): MergeResult {
   const scoreDef = keepScoreDef
     ? null
@@ -310,7 +322,14 @@ export function mergeEncoding(
   const base = scoreDef ? replaceScoreDef(skeleton, scoreDef.def) : skeleton;
   const file = withoutClashes(upload, new Set(idsIn(base)));
   const layout = readMeasures(base);
-  const fileMeasures = readMeasures(file);
+  let fileMeasures = readMeasures(file);
+  if (structureLater) {
+    const states = definitionStates(file, fileMeasures);
+    fileMeasures = fileMeasures.map((m, i) => ({
+      ...m,
+      leading: states[i].kept,
+    }));
+  }
   const resp = `#${applicationId(UPLOAD_APPLICATION)}`;
   const mapStaff = (n: number) => staffMap[n - 1] ?? null;
   /** The file staff at score staff `t`, or null. */
@@ -484,6 +503,7 @@ export function mergeEncoding(
       measure && slot!.part === 0
         ? plan.fileChildren.flatMap((child) => {
             if (child.name === "staff") return [];
+            if (structureLater && signOf(child.text)) return [];
             if (
               child.name === "repeatMark" &&
               ownSigns.has(tagAttribute(child.tag, "func"))
@@ -538,7 +558,7 @@ export function mergeEncoding(
         !tagAttribute(open, side) &&
         barline &&
         !barline.startsWith("rpt") &&
-        (barline !== "end" || endsMovement)
+        (barline !== "end" || endsMovement || structureLater)
       )
         open = withAttr(open, side, barline);
     }
@@ -548,7 +568,13 @@ export function mergeEncoding(
       base.slice(last, box.start) +
       leading.map((definition) => `${definition}\n${pad}`).join("") +
       `${open}\n` +
-      [...plan.staves, ...events, ...own.map((child) => child.text)]
+      [
+        // A measure's number stands before its staves (MEI schema).
+        ...events.filter((text) => text.startsWith("<mNum")),
+        ...plan.staves,
+        ...events.filter((text) => !text.startsWith("<mNum")),
+        ...own.map((child) => child.text),
+      ]
         .map((line) => `${inner}${line}\n`)
         .join("") +
       `${pad}</measure>`;
@@ -730,6 +756,13 @@ export interface EncodingInput {
   scoreStaves?: (number | null)[];
   /** Changes to the uploaded file's measure sequence; absent: none. */
   fileEdits?: FileEdits;
+  /**
+   * How the campaign divides a piece (DIVISIONS); absent: "page". By
+   * "segment", the pages have no repeats, endings or changes of key and
+   * meter yet: they are not compared, and the file's are left out of the
+   * score (mergeEncoding, `structureLater`).
+   */
+  division?: string;
 }
 
 /** A staff of the uploaded file as a staff choice shows it. */
@@ -848,14 +881,17 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
         const s = staffMap.indexOf(t + 1);
         return s < 0 ? null : s + 1;
       });
-  const alignment = alignMeasures(layout, file, input.pins);
+  const bySegment = input.division === "segment";
+  const alignment = alignMeasures(layout, file, input.pins, {
+    repeats: !bySegment,
+  });
   const merged = mergeEncoding(
     skeleton,
     upload,
     alignment,
     staffMap,
     staffCount,
-    { keepScoreDef: named, layoutGroups: omr },
+    { keepScoreDef: named, layoutGroups: omr, structureLater: bySegment },
   );
   return {
     upload,

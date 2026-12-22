@@ -12,6 +12,7 @@ import {
   type ParsedFacsimile,
   type ScoreDefModel,
 } from "../mei-facsimile.ts";
+import type { ProposedMeasure } from "../encoding-proposal.ts";
 import { scoreSegments, type ScoreSegment } from "../mei-segments.ts";
 
 /** The key signature and time signature, with the value conventions of ScoreDefModel. */
@@ -172,6 +173,45 @@ export function segmentDefinitionStarts(
       error: `No score definition starts in ${segment.label || name}.`,
     };
   return { segment, starts };
+}
+
+/**
+ * `starts` with the values of the piece's uploaded encoding (`proposal`, per
+ * measure) where the score `model` has none of its own: a movement after the
+ * first without a definition of its own opens with the definition in force
+ * there in the encoding, its staves keeping their ids, and a change without
+ * values with the change at its measure. A definition for another number of
+ * staves is not taken.
+ */
+export function withProposedValues(
+  starts: DefinitionStart[],
+  model: FacsimileModel,
+  proposal: ProposedMeasure[],
+): DefinitionStart[] {
+  return starts.map((start) => {
+    const proposed = proposal[start.measure];
+    if (!proposed) return start;
+    if (start.kind === "change")
+      return Object.keys(start.change).length
+        ? start
+        : { ...start, change: { ...proposed.change } };
+    const { staves } = start.scoreDef;
+    if (
+      start.measure === 0 ||
+      model.movementDefs?.[start.measure] ||
+      proposed.scoreDef.staves.length !== staves.length
+    )
+      return start;
+    return {
+      ...start,
+      scoreDef: {
+        ...proposed.scoreDef,
+        staves: proposed.scoreDef.staves.map((staff, i) =>
+          staves[i].id ? { ...staff, id: staves[i].id } : { ...staff },
+        ),
+      },
+    };
+  });
 }
 
 /** A definition start's name in the step list: "Movement 2 · measure 1",

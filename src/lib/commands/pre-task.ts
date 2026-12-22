@@ -56,7 +56,11 @@ import type {
   LayoutSource,
 } from "../omr-layout.ts";
 import { omrRecordPath, parseOmrRecord } from "../omr-record.ts";
-import { repeatsSegmentOfLocator, segmentName } from "../campaign-graph.ts";
+import {
+  repeatsSegmentOfLocator,
+  scoreDefSegmentOfLocator,
+  segmentName,
+} from "../campaign-graph.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import {
   segmentedPages,
@@ -66,6 +70,10 @@ import {
 import { alignmentPath, differentReason } from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import { alignEncoding, alignmentMessage } from "../encoding-merge.ts";
+import {
+  encodingProposal,
+  type ProposedMeasure,
+} from "../encoding-proposal.ts";
 import {
   instrumentScoreDef,
   openingTranscriptions,
@@ -95,7 +103,9 @@ export interface FacsimileTaskData {
   /** Per page (same order as model.pages), the piece's regions on it from
       config.yaml, in image pixels; empty where the config gives none. */
   regions: PageRegion[][];
-  /** Whether the score holds any notation (notes, rests, chords). */
+  /** Whether the score holds any notation (notes, rests, chords), or the
+      piece starts from an uploaded encoding, whose notation a draft of a
+      setup task leaves out. */
   hasNotation: boolean;
   status: string;
   /** Whether the viewer holds the task's active encoding lock (may edit/submit). */
@@ -128,6 +138,11 @@ export interface FacsimileTaskData {
   campaignScore: { mei: string; corrected: string | null } | null;
   /** For a repeats and endings task, its segment; null otherwise. */
   segment: SegmentScope | null;
+  /**
+   * For a setup task after the alignment of an uploaded encoding, what the
+   * encoding proposes per measure of the score; null otherwise.
+   */
+  proposal: ProposedMeasure[] | null;
 }
 
 /**
@@ -212,6 +227,18 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const [upload, alignment, campaignScore] = aligning
       ? await alignmentInputs(ctx, task, configYaml, from)
       : [null, null, null];
+    const encodingPath = pieceFieldForPath(
+      configYaml,
+      task.fragment,
+      "encoding",
+    );
+    const proposal =
+      encodingPath &&
+      (task.locator === "segmentation" ||
+        segmentId !== null ||
+        scoreDefSegmentOfLocator(task.locator) !== null)
+        ? await readProposal(ctx, task, encodingPath)
+        : null;
     const imageUrls = await resolveFacsimileImageUrls(
       f,
       owner,
@@ -237,7 +264,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
           resolveRepoRelativeTarget(task.fragment, page.image),
         ),
       ),
-      hasNotation: hasNotation(mei),
+      hasNotation: hasNotation(mei) || !!encodingPath,
       status: taskState?.status ?? "",
       holdsLock,
       encodingLockUser: encodingLock?.user_id ?? "",
@@ -250,9 +277,30 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       alignment,
       campaignScore,
       segment,
+      proposal,
     };
   },
 };
+
+/** What the uploaded encoding at `path` proposes per measure of the piece's
+    score in the campaign, along the accepted alignment. */
+async function readProposal(
+  ctx: CommandContext,
+  task: TaskRow,
+  path: string,
+): Promise<ProposedMeasure[]> {
+  const { forge: f, owner, repo } = ctx;
+  const recordPath = alignmentPath(task.fragment);
+  const [mei, upload, record] = await Promise.all(
+    [task.fragment, path, recordPath].map((file) =>
+      f.getRepoFile(owner, repo, file),
+    ),
+  );
+  if (mei == null) throw new Error(`Could not read ${task.fragment}.`);
+  if (upload == null) throw new Error(`Could not read ${path}.`);
+  if (record == null) throw new Error(`Could not read ${recordPath}.`);
+  return encodingProposal(mei, upload, record);
+}
 
 /** An encoding alignment's files: the upload, the alignment record where
     the score is read from, and the campaign's score and corrected layout. */
@@ -836,6 +884,7 @@ async function alignmentScore(
     pins,
     scoreStaves,
     fileEdits,
+    division: configString(configYaml, "division") || "page",
   });
   return aligned;
 }

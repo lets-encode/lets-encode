@@ -1,0 +1,259 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { definitionStates } from "../encoding-structure.ts";
+import {
+  encodingProposal,
+  sectionNameOf,
+  type ProposedMeasure,
+} from "../encoding-proposal.ts";
+import { alignEncoding } from "../encoding-merge.ts";
+import { parseFacsimileMei } from "../mei-facsimile.ts";
+import { withProposedValues } from "../setup/segment-definitions.ts";
+import { editPagesFrom } from "../zones/edit-pages.ts";
+import { proposalText, withProposal } from "../zones/proposal.ts";
+import { measure, skeleton, upload } from "./encoding-fixture.ts";
+
+const DEF =
+  `<scoreDef><staffGrp>` +
+  `<staffDef n="1" lines="5" clef.shape="G" clef.line="2"><keySig sig="1s"/><meterSig count="2" unit="4"/></staffDef>` +
+  `<staffDef n="2" lines="5" clef.shape="G" clef.line="2" trans.diat="-1" trans.semi="-2"><keySig sig="3s"/><meterSig count="2" unit="4"/></staffDef>` +
+  `<staffDef n="3" lines="5" clef.shape="F" clef.line="4"><meterSig count="2" unit="4"/></staffDef>` +
+  `</staffGrp></scoreDef>`;
+/** A change of every staff's key, the timpani (staff 3) without one. */
+const keys = (a: string, b: string, c: string) =>
+  `<scoreDef><staffGrp><staffDef n="1"><keySig sig="${a}"/></staffDef><staffDef n="2"><keySig sig="${b}"/></staffDef><staffDef n="3"><keySig sig="${c}"/></staffDef></staffGrp></scoreDef>`;
+const m = (n: number, attrs = "") => measure(n, 3, attrs);
+
+// Eight measures: "Marsch" (1–4) with an ending pair, "Trio2" (5–8) with a
+// change of key at its start, written before the end of the section before,
+// and a change of meter and transposition at 7.
+const FILE = upload(
+  `<section xml:id="Marsch">${m(1, ' left="rptstart"')}${m(2)}` +
+    `<ending n="1.">${m(3, ' right="rptend"')}</ending><ending n="2.">${m(4)}</ending>` +
+    `${keys("2s", "4s", "0")}</section>` +
+    `<section xml:id="Trio2">${m(5)}${m(6, ' right="rptstart"')}` +
+    `<scoreDef><meterSig count="3" unit="4"/></scoreDef><staffDef n="2" trans.diat="-2" trans.semi="-3"><keySig sig="1f"/></staffDef>` +
+    `${m(7)}${m(8).replace("</measure>", '<repeatMark func="daCapo" staff="1" tstamp="3">D.C.</repeatMark></measure>')}</section>`,
+  DEF,
+);
+
+const align = (file: string, measures: number, pins = []) => {
+  const current = skeleton([measures], 1);
+  const aligned = alignEncoding({
+    current,
+    corrected: null,
+    upload: file,
+    preparation: "measure-detection",
+    pins,
+    division: "segment",
+  });
+  return {
+    aligned,
+    proposal: encodingProposal(aligned.merged.mei, file, aligned.record),
+  };
+};
+const marks = (proposal: ProposedMeasure[]) =>
+  proposal.map(({ scoreDef: _, change, ...rest }) => ({
+    ...rest,
+    ...(Object.keys(change).length ? { change } : {}),
+  }));
+
+test("definitionStates: the score's key and meter apart from what else a definition says", () => {
+  const states = definitionStates(FILE);
+  assert.deepEqual(states[4].change, { keysig: "2s" });
+  // The timpani's own key stays with its staff.
+  assert.equal(states[4].kept.length, 1);
+  assert.match(states[4].kept[0], /<staffDef n="3" keysig="0"\/>/);
+  assert.doesNotMatch(states[4].kept[0], /n="1"|n="2"/);
+  assert.equal(states[4].def.staves[2].keysig, "0");
+  // The clarinet's follows its transposition.
+  assert.equal(states[4].def.staves[1].keysig, undefined);
+  assert.deepEqual(states[6].change, { meterCount: "3", meterUnit: "4" });
+  // A new transposition keeps the key written with it.
+  assert.equal(states[6].kept.length, 1);
+  assert.match(
+    states[6].kept[0],
+    /^<staffDef n="2" trans.diat="-2" trans.semi="-3" keysig="1f"\/>$/,
+  );
+  assert.equal(states[6].def.staves[1].transDiat, -2);
+});
+
+test("encodingProposal: sections, changes, repeats, endings and signs at their measures", () => {
+  const { aligned, proposal } = align(FILE, 8);
+  assert.equal(aligned.summary.kind, "complete");
+  assert.deepEqual(marks(proposal), [
+    { sectionName: "Marsch", rptStart: true },
+    {},
+    { ending: "1", rptEnd: true },
+    { ending: "2" },
+    {
+      division: "section",
+      sectionName: "Trio 2",
+      defChange: true,
+      change: { keysig: "2s" },
+    },
+    {},
+    {
+      rptStart: true,
+      defChange: true,
+      change: { meterCount: "3", meterUnit: "4" },
+    },
+    { signs: ["daCapo"] },
+  ]);
+  assert.equal(proposal[4].scoreDef.keysig, "2s");
+  assert.equal(proposal[7].scoreDef.meterCount, "3");
+});
+
+test("alignment by segment: the file's repeats are no conflict, its key, meter and signs stay out of the score", () => {
+  const { aligned } = align(FILE, 8);
+  assert.equal(aligned.summary.conflicts, 0);
+  const { mei } = aligned.merged;
+  assert.doesNotMatch(mei, /rptstart|rptend|<ending|repeatMark/);
+  assert.equal(parseFacsimileMei(mei).defChanges, undefined);
+  assert.doesNotMatch(mei, /<keySig|<meterSig/);
+  assert.match(mei, /trans\.diat="-2"/);
+});
+
+test("encodingProposal: marks at a file measure without a place go to the next one with a place", () => {
+  // The page lacks measures 5 and 6: the section and its key start at 7.
+  const { proposal } = align(FILE, 6, [
+    { box: 4, slot: { measure: 6, part: 0 } },
+    { box: 5, slot: { measure: 7, part: 0 } },
+  ] as never);
+  assert.equal(proposal[4].division, "section");
+  assert.equal(proposal[4].sectionName, "Trio 2");
+  assert.deepEqual(proposal[4].change, {
+    keysig: "2s",
+    meterCount: "3",
+    meterUnit: "4",
+  });
+});
+
+test("encodingProposal: a later <mdiv> is a movement with its own definition", () => {
+  const one = `<mdiv label="Allegro"><score>${DEF}<section>${m(1)}${m(2)}</section></score></mdiv>`;
+  const two = one
+    .replace("Allegro", "Finale")
+    .replace('sig="1s"', 'sig="1f"')
+    .replace('sig="3s"', 'sig="1s"');
+  const file = FILE.replace(
+    /<mdiv>[\s\S]*<\/mdiv>/,
+    () => one + two.replace(/xml:id="[^"]*"/g, ""),
+  );
+  const { proposal } = align(file, 4);
+  assert.deepEqual(marks(proposal)[0], { mdivName: "Allegro" });
+  assert.equal(proposal[2].division, "mdiv");
+  assert.equal(proposal[2].mdivName, "Finale");
+  assert.equal(proposal[2].defChange, undefined);
+  assert.equal(proposal[2].scoreDef.keysig, "1f");
+});
+
+test("encodingProposal: a record that cannot be read throws", () => {
+  const { aligned } = align(FILE, 8);
+  assert.throws(
+    () => encodingProposal(aligned.merged.mei, FILE, "{}"),
+    /placement cannot be read/,
+  );
+});
+
+test("sectionNameOf: the label, else an xml:id typed as a name", () => {
+  assert.equal(sectionNameOf("Trio I", "s1abc"), "Trio I");
+  assert.equal(sectionNameOf("", "Walzer1"), "Walzer 1");
+  assert.equal(sectionNameOf("", "Tempo_di_Valse"), "Tempo di Valse");
+  assert.equal(sectionNameOf("", "Durchführung"), "Durchführung");
+  for (const id of [
+    "s1x2ab9",
+    "u-section-1",
+    "section-1-2",
+    "Section1",
+    "m-12",
+  ])
+    assert.equal(sectionNameOf("", id), "", id);
+});
+
+test("withProposal: the encoding's marks replace the task's own, and nothing else", () => {
+  const { aligned, proposal } = align(FILE, 8);
+  const pages = editPagesFrom({
+    model: parseFacsimileMei(aligned.merged.mei),
+    regions: [],
+    imageUrls: [""],
+  });
+  pages[0].zones[1].rptStart = true;
+  const divided = withProposal(pages, proposal, null)!;
+  assert.equal(divided[0].zones[4].division, "section");
+  assert.equal(divided[0].zones[4].sectionName, "Trio 2");
+  assert.equal(divided[0].zones[1].rptStart, true);
+  assert.equal(divided[0].zones[2].ending, undefined);
+  // Taken over, there is nothing left to take.
+  assert.equal(withProposal(divided, proposal, null), null);
+  const segment = {
+    id: "section-1-1",
+    label: "Marsch",
+    from: 0,
+    to: 4,
+    pages: [0, 0] as [number, number],
+  };
+  const repeated = withProposal(divided, proposal, segment)!;
+  assert.equal(repeated[0].zones[0].rptStart, true);
+  assert.equal(repeated[0].zones[1].rptStart, undefined);
+  assert.equal(repeated[0].zones[2].ending, "1");
+  assert.equal(repeated[0].zones[7].signs, undefined);
+  assert.equal(
+    proposalText(proposal, null),
+    "2 sections, 2 changes of key or time signature",
+  );
+  assert.equal(
+    proposalText(proposal, segment),
+    "2 measures with a repeat, 2 endings",
+  );
+  assert.equal(withProposal(pages, proposal.slice(1), null), null);
+});
+
+test("withProposedValues: only definitions the score has no values for start from the encoding", () => {
+  const { aligned, proposal } = align(FILE, 8);
+  const pages = editPagesFrom({
+    model: parseFacsimileMei(aligned.merged.mei),
+    regions: [],
+    imageUrls: [""],
+  });
+  assert.ok(withProposal(pages, proposal, null));
+  const def = proposal[4].scoreDef;
+  const change = {
+    kind: "change" as const,
+    measure: 6,
+    label: "7",
+    movement: 1,
+    at: { page: 0, zone: 6 },
+    change: {},
+    before: def,
+    movementDef: def,
+  };
+  const movement = {
+    kind: "movement" as const,
+    measure: 4,
+    label: "1",
+    movement: 2,
+    at: { page: 0, zone: 4 },
+    scoreDef: {
+      ...proposal[0].scoreDef,
+      staves: proposal[0].scoreDef.staves.map((s, i) => ({
+        ...s,
+        id: `own-${i}`,
+      })),
+    },
+  };
+  const model = parseFacsimileMei(aligned.merged.mei);
+  const [m2, c] = withProposedValues([movement, change], model, proposal);
+  assert.ok(m2.kind === "movement" && c.kind === "change");
+  assert.equal(m2.scoreDef.keysig, "2s");
+  assert.equal(m2.scoreDef.staves[2].id, "own-2");
+  assert.deepEqual(c.change, { meterCount: "3", meterUnit: "4" });
+  // A value the score holds stays.
+  const [own, set] = withProposedValues(
+    [movement, { ...change, change: { keysig: "4f" } }],
+    { ...model, movementDefs: { 4: movement.scoreDef } },
+    proposal,
+  );
+  assert.equal(own, movement);
+  assert.ok(set.kind === "change" && set.change.keysig === "4f");
+});

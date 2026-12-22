@@ -25,7 +25,7 @@ export function alignmentProblems(
     out.push({
       text: `${measuresWord(alignment.ambiguous)} ${labelRanges(layout, alignment.ambiguous)}: placement not certain`,
       title:
-        "The repeats, endings and breaks do not decide which file measures go here. Check them against the file and fix a measure where it is wrong.",
+        "The pages do not decide which file measures go here. Check them against the file and fix a measure where it is wrong.",
       measures: alignment.ambiguous,
     });
   const conflicts = alignment.conflicts.flatMap((c, i) => (c ? [i] : []));
@@ -33,7 +33,7 @@ export function alignmentProblems(
     out.push({
       text: `${measuresWord(conflicts)} ${labelRanges(layout, conflicts)}: ${conflicts.length === 1 ? "differs" : "differ"} from the file`,
       title:
-        "The file measure placed here has a repeat, ending or break the page does not show, or the other way round.",
+        "The file measure placed here has a break, pickup or other mark the page does not show, or the other way round.",
       measures: conflicts,
     });
   const free = file.flatMap((_, i) => (held.has(i) ? [] : [i]));

@@ -23,12 +23,21 @@
 // with a BaseScoreError when the campaign's score is at fault. It also
 // refuses to replace a segment that holds anything but what the builder
 // writes for it (segmentsWithNotation).
+//
+// A score that holds an uploaded encoding (holdsUpload) has notation before
+// its setup tasks run. There the notation of the score's measures is put
+// into the built score (withNotation), and no segment is refused.
 
+import { readMeasures } from "./encoding-align.ts";
+import { children, UPLOAD_APPLICATION, withAttr } from "./encoding-merge.ts";
 import {
   buildFacsimileMei,
+  DEF_CHANGE_PREFIX,
   labelOverrides,
   measureLabels,
   parseFacsimileMei,
+  scoreDefinitions,
+  signOf,
   type ParsedFacsimile,
   type ScoreDefModel,
   type ZoneModel,
@@ -43,7 +52,8 @@ import {
   type ScoreSegment,
   type SegmentRange,
 } from "./mei-segments.ts";
-import { firstElementNamed, tagsIn } from "./mei-xml.ts";
+import { applicationsIn } from "./mei-provenance.ts";
+import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
 import {
   repeatsSegmentOfLocator,
   scoreDefSegmentOfLocator,
@@ -252,6 +262,67 @@ export function stableIds(mei: string): string {
 const build = (model: ParsedFacsimile): string =>
   stableIds(buildFacsimileMei(model, { withBreaks: true }));
 
+/** Whether the score `mei` holds an uploaded encoding, as its header records it. */
+export const holdsUpload = (mei: string): boolean =>
+  applicationsIn(mei).some(({ name }) => name === UPLOAD_APPLICATION);
+
+/**
+ * The built score `built` with the notation of the campaign's score `base`,
+ * measure by measure in order: the measure's staves and control events in
+ * place of the built rests, its barlines other than repeats where the built
+ * measure has none, and the definitions of clefs, transpositions and staves
+ * before it (`<scoreDef>` and `<staffDef>` elements that neither open a
+ * movement nor mark a change of key or meter). The number, the pickup, the
+ * repeats, the box and the signs are the built score's. At the measures of
+ * `redefined` (by ordinal) the definitions before the measure are left out:
+ * a score definition set there takes their place.
+ */
+function withNotation(
+  built: string,
+  base: string,
+  redefined: ReadonlySet<number>,
+): string {
+  const from = readMeasures(base);
+  const to = readMeasures(built);
+  if (from.length !== to.length)
+    throw new BaseScoreError(
+      `The score holds ${from.length} measures, the score built from its boxes ${to.length}.`,
+    );
+  const openings = new Set(
+    scoreDefinitions(base).flatMap((d) => (d.kind === "movement" ? d.id : [])),
+  );
+  const childrenOf = (mei: string, at: { start: number; end: number }) =>
+    children(mei.slice(at.start, at.end).replace(/^<[^>]*>|<\/measure>$/g, ""));
+  let out = "";
+  let last = 0;
+  to.forEach((measure, i) => {
+    const source = from[i];
+    const leading = redefined.has(i)
+      ? []
+      : source.leading.filter((definition) => {
+          const id = tagAttribute(definition, "xml:id") ?? "";
+          return !openings.has(id) && !id.startsWith(DEF_CHANGE_PREFIX);
+        });
+    const sourceTag = /^<[^>]*>/.exec(base.slice(source.start))![0];
+    let open = /^<[^>]*>/.exec(built.slice(measure.start))![0];
+    for (const side of ["left", "right"]) {
+      const barline = tagAttribute(sourceTag, side);
+      if (barline && !barline.startsWith("rpt") && !tagAttribute(open, side))
+        open = withAttr(open, side, barline);
+    }
+    const notation = childrenOf(base, source).filter((c) => !signOf(c.text));
+    const signs = childrenOf(built, measure).filter((c) => signOf(c.text));
+    out +=
+      built.slice(last, measure.start) +
+      leading.join("") +
+      open +
+      [...notation, ...signs].map((child) => child.text).join("") +
+      "</measure>";
+    last = measure.end;
+  });
+  return out + built.slice(last);
+}
+
 /** Text compared without its xml:ids and the whitespace between tags. */
 const comparable = (xml: string): string =>
   xml
@@ -285,13 +356,17 @@ export function segmentsWithNotation(
     .map((segment) => segment.id);
 }
 
-/** Throws when one of `segments` holds notation (segmentsWithNotation). */
+/**
+ * Throws when one of `segments` holds notation (segmentsWithNotation),
+ * unless the score holds an uploaded encoding, whose notation is kept.
+ */
 function assertNoNotation(
   mei: string,
   model: ParsedFacsimile,
   segments: ScoreSegment[],
   task: string,
 ): void {
+  if (holdsUpload(mei)) return;
   const [noted] = segmentsWithNotation(mei, model, segments);
   const segment = segments.find((s) => s.id === noted);
   if (segment)
@@ -305,19 +380,21 @@ function assertNoNotation(
  * `base` with the submitted fields. When it throws an Error that is no
  * BaseScoreError, `use` is applied to the score built from `base` alone: a
  * failure there too is the campaign's score's (a BaseScoreError with that
- * failure's message), otherwise the submission's.
+ * failure's message), otherwise the submission's. `write` builds the score
+ * from a model.
  */
 export function fromBuilt(
   base: ParsedFacsimile,
   merged: ParsedFacsimile,
   use: (built: string) => string,
+  write: (model: ParsedFacsimile) => string = build,
 ): string {
   try {
-    return use(build(merged));
+    return use(write(merged));
   } catch (e) {
     if (e instanceof BaseScoreError) throw e;
     try {
-      use(build(base));
+      use(write(base));
     } catch (own) {
       throw new BaseScoreError(
         `The score does not match the score built again from its own measures: ${(own as Error).message}`,
@@ -328,6 +405,18 @@ export function fromBuilt(
     );
   }
 }
+
+/**
+ * How a merge onto the campaign's score `baseMei` builds the score: from the
+ * model alone, or with the score's notation where it holds an uploaded
+ * encoding (withNotation).
+ */
+const writerFor =
+  (baseMei: string, redefined: ReadonlySet<number> = new Set()) =>
+  (model: ParsedFacsimile): string =>
+    holdsUpload(baseMei)
+      ? withNotation(build(model), baseMei, redefined)
+      : build(model);
 
 /**
  * The score a segmentation makes: the campaign's score built again with the
@@ -366,11 +455,16 @@ export function mergeSegmentation(baseMei: string, forkMei: string): string {
     numberingOf(merged).map((m, i) => ({ ...m, override: overrides[i] })),
   );
   zonesOf(merged).forEach((zone, i) => (zone.label = labels[i]));
-  return fromBuilt(base, merged, (built) => {
-    const read = scoreSegments(built);
-    if (!read.ok) throw new Error(read.message);
-    return built;
-  });
+  return fromBuilt(
+    base,
+    merged,
+    (built) => {
+      const read = scoreSegments(built);
+      if (!read.ok) throw new Error(read.message);
+      return built;
+    },
+    writerFor(baseMei),
+  );
 }
 
 /**
@@ -395,8 +489,11 @@ export function mergeRepeats(
   const forkZones = zonesOf(fork);
   for (let i = segment.from; i < segment.to; i++)
     take(zones[i], forkZones[i], REPEAT_FIELDS);
-  return fromBuilt(base, merged, (built) =>
-    spliceSegments(baseMei, built, [segmentId]),
+  return fromBuilt(
+    base,
+    merged,
+    (built) => spliceSegments(baseMei, built, [segmentId]),
+    writerFor(baseMei),
   );
 }
 
@@ -483,6 +580,11 @@ export function mergeScoreDefinition(
   const merged = structuredClone(base);
   if (opens) {
     const definition = definitionAt(fork, segment.from);
+    const staves = definitionAt(base, segment.from).staves.length;
+    if (holdsUpload(baseMei) && definition.staves.length !== staves)
+      throw new Error(
+        `${segmentTitle(segment)} holds notation for ${staves} staves, the submission defines ${definition.staves.length}.`,
+      );
     if (segment.from === 0) merged.scoreDef = definition;
     else
       merged.movementDefs = {
@@ -499,13 +601,17 @@ export function mergeScoreDefinition(
     else delete changes[i];
   }
   merged.defChanges = changes;
-  return fromBuilt(base, merged, (built) =>
-    spliceSegments(
-      baseMei,
-      built,
-      range.map((s) => s.id),
-      opens ? [segment.mdiv, ...copies] : [],
-    ),
+  return fromBuilt(
+    base,
+    merged,
+    (built) =>
+      spliceSegments(
+        baseMei,
+        built,
+        range.map((s) => s.id),
+        opens ? [segment.mdiv, ...copies] : [],
+      ),
+    writerFor(baseMei, new Set(opens ? [segment.from] : [])),
   );
 }
 

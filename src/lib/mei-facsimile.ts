@@ -158,6 +158,19 @@ export const SIGN_TEXT: Record<MeasureSign, string> = {
   fine: "Fine",
   toCoda: "To Coda",
 };
+/**
+ * The sign an element is: a `<repeatMark>` with one of the signs' @func, or
+ * a `<dir>` with the text of To Coda; undefined for any other.
+ */
+export function signOf(element: string): MeasureSign | undefined {
+  if (element.startsWith("<dir"))
+    return element.replace(/<[^>]*>/g, "").trim() === SIGN_TEXT.toCoda
+      ? "toCoda"
+      : undefined;
+  if (!element.startsWith("<repeatMark")) return undefined;
+  const func = tagAttribute(element, "func");
+  return MEASURE_SIGNS.find((s) => s === func);
+}
 /** Segno and coda stand at the measure's start, the others at its end. */
 const SIGN_AT_START = new Set<MeasureSign>(["segno", "coda"]);
 
@@ -1382,11 +1395,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
     } else if (token === "</ending>") {
       ending = null;
     } else if (token.startsWith("<repeatMark") || token.startsWith("<dir")) {
-      const sign: MeasureSign | undefined = token.startsWith("<dir")
-        ? token.replace(/<[^>]*>/g, "").trim() === SIGN_TEXT.toCoda
-          ? "toCoda"
-          : undefined
-        : MEASURE_SIGNS.find((s) => s === tagAttribute(token, "func"));
+      const sign = signOf(token);
       if (sign && lastZone) {
         const list = signsOf.get(lastZone) ?? [];
         if (!list.includes(sign)) list.push(sign);

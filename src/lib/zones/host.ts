@@ -6,6 +6,7 @@ import type {
   PageModel,
   ParsedFacsimile,
 } from "../mei-facsimile.ts";
+import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import type { PieceRecognition } from "../omr-piece-recognition.ts";
 import type { OmrRecord } from "../omr-record.ts";
@@ -23,6 +24,8 @@ export interface CorrectorInput {
   instruments: LayoutInstruments | null;
   /** In a task limited to one segment, that segment; absent or null otherwise. */
   segment?: SegmentScope | null;
+  /** What the piece's uploaded encoding proposes per measure; absent or null for none. */
+  proposal?: ProposedMeasure[] | null;
 }
 
 /** The work done for the correction over the network. */

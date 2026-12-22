@@ -22,7 +22,7 @@ import { alignmentProblems } from "./problems.ts";
 /** What is aligned: the campaign's score and the uploaded file. */
 export type AlignSource = Pick<
   EncodingInput,
-  "current" | "corrected" | "upload" | "preparation"
+  "current" | "corrected" | "upload" | "preparation" | "division"
 >;
 
 /** The choices of an alignment, as its record and its draft keep them. */

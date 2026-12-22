@@ -34,11 +34,9 @@
   const fromEncoding = $derived(
     pieces.filter((piece) => piece.encodingName).length,
   );
-  // Measure detection divides the encoding by segment unless a piece starts
-  // from an encoding or the setup is divided by page (campaignDivision).
-  const bySegment = $derived(
-    fromEncoding === 0 && wizard.divisionOverride !== "page",
-  );
+  // Measure detection divides the encoding by segment unless the setup is
+  // divided by page (campaignDivision).
+  const bySegment = $derived(wizard.divisionOverride !== "page");
 
   const OPTIONS: { id: Preparation; name: string; info: string }[] = $derived([
     {
@@ -94,7 +92,11 @@
   heading="Prepare the scores"
   intro={choosing
     ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
-    : "The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign. There is one encoding task per page. Page images are sent to the Edirom measure detector (measure-detector.edirom.de)."}
+    : `The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign and corrected by volunteers, who then align the encoding with them. ${
+        bySegment
+          ? "They mark the movements and sections, and there is one encoding task per segment."
+          : "There is one encoding task per page."
+      } Page images are sent to the Edirom measure detector (measure-detector.edirom.de).`}
   status={choosing ? "choosing the preparation" : "measure detection"}
   {material}
   panes={{
@@ -156,7 +158,10 @@
         {fromEncoding === 1
           ? "The piece that starts from an uploaded encoding is"
           : "The pieces that start from an uploaded encoding are"} prepared by measure
-        detection, and every piece has one encoding task per page.
+        detection, and every piece has one encoding task per {bySegment &&
+        wizard.preparation === "measure-detection"
+          ? "segment"
+          : "page"}.
       </p>
     {/if}
   {/if}
