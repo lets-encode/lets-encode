@@ -1052,3 +1052,73 @@ test("the tasks of a segment are named, joined and credited by their kind", () =
     assert.equal(contribution.application, application, locator);
   }
 });
+
+// --- A piece prepared by OMR ------------------------------------------------
+
+test("the measures of a piece prepared by OMR stay empty and its definitions keep @optimize through the setup tasks", () => {
+  const omr = tidyMei(
+    buildFacsimileMei(
+      { ...parseFacsimileMei(corrected), headXml: HEAD },
+      { withBreaks: true, emptyMeasures: true, optimize: true },
+    ),
+  );
+  const empty = (mei: string) => {
+    assert.doesNotMatch(mei, /<mRest\b/);
+    for (const [tag] of mei.matchAll(/<scoreDef\b[^>]*>/g))
+      if (/meter\.count|key\.sig/.test(tag))
+        assert.match(tag, /optimize="true"/);
+  };
+  let score = tidyMei(mergeSegmentation(omr, forkOf(omr, divide)));
+  empty(score);
+  assert.equal(scoreSegments(score).ok, true);
+  score = tidyMei(
+    mergeRepeats(
+      score,
+      forkOf(score, (zones) => Object.assign(zones[2], { rptEnd: true })),
+      "section-1-1",
+    ),
+  );
+  empty(score);
+  assert.match(score, /right="rptend"/);
+  score = tidyMei(
+    mergeScoreDefinition(
+      score,
+      forkOf(score, (_, model) => {
+        model.scoreDef = defOf([{ ...staff, label: "Flute" }], "2s");
+      }),
+      "section-1-1",
+    ),
+  );
+  empty(score);
+  assert.match(score, /Flute/);
+  // The staves come from the layout correction.
+  assert.throws(
+    () =>
+      mergeScoreDefinition(
+        score,
+        forkOf(score, (_, model) => {
+          model.scoreDef = defOf([staff, staff]);
+        }),
+        "section-1-1",
+      ),
+    /come from its measure correction, which gives 1; the submission defines 2/,
+  );
+  // Once a segment holds notation, the refusal names it, not an empty one.
+  const content = segmentContent(score, "section-1-2");
+  const noted = score.replace(
+    content,
+    content.replace(
+      /<layer\b([^>]*?)\s*\/>/,
+      '<layer$1><note dur="1" oct="4" pname="c"/></layer>',
+    ),
+  );
+  assert.notEqual(noted, score);
+  assert.throws(
+    () =>
+      mergeSegmentation(
+        noted,
+        forkOf(noted, () => {}),
+      ),
+    /Section 2.* already holds notation|B.* already holds notation/,
+  );
+});

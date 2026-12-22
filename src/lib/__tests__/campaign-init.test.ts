@@ -10,7 +10,6 @@ import {
   buildHistoryCsv,
   buildCampaignReadme,
   assertSupported,
-  campaignDivision,
   planTasks,
   piecePath,
   type CampaignFields,
@@ -517,7 +516,7 @@ test("divided by segment: per piece the measure correction and the segmentation,
   );
 });
 
-test("assertSupported: division by segment refuses a piece prepared by OMR", () => {
+test("divided by segment: a piece prepared by OMR has its layout corrected before its segmentation", () => {
   const omr = build({
     division: "segment",
     pieces: [
@@ -525,17 +524,15 @@ test("assertSupported: division by segment refuses a piece prepared by OMR", () 
       { ...facsimile("piece-02", [2]), preparation: "omr-instruments" },
     ],
   });
-  assert.throws(
-    () => assertSupported(omr),
-    /piece-02: division by segment needs measure detection/,
-  );
-  assert.throws(() => configToYaml(omr), /piece-02: division by segment/);
-  // Divided by page, the same pieces are supported.
-  assert.doesNotThrow(() =>
-    assertSupported({
-      ...omr,
-      fragmentation: { ...omr.fragmentation, division: "page" },
-    }),
+  assert.doesNotThrow(() => assertSupported(omr));
+  assert.deepEqual(
+    planTasks(omr).map((t) => [t.id, t.locator, t.dependsOn]),
+    [
+      ["P0001", "measure-zones", ""],
+      ["P0002", "segmentation", "P0001"],
+      ["P0003", "omr-layout", ""],
+      ["P0004", "segmentation", "P0003"],
+    ],
   );
 });
 
@@ -557,16 +554,5 @@ test("divided by segment: a piece starting from an encoding is aligned before it
       ["P0004", "measure-zones", ""],
       ["P0005", "segmentation", "P0004"],
     ],
-  );
-});
-
-test("campaignDivision: by segment when every piece can be, by page otherwise or when overridden", () => {
-  const detected = { preparation: "measure-detection" };
-  assert.equal(campaignDivision([detected, {}]), "segment");
-  assert.equal(campaignDivision([detected], null), "segment");
-  assert.equal(campaignDivision([detected], "page"), "page");
-  assert.equal(
-    campaignDivision([detected, { preparation: "omr-instruments" }]),
-    "page",
   );
 });

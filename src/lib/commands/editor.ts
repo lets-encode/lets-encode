@@ -239,18 +239,20 @@ const openEditor: CommandDef<
 
       // An encoding task of an OMR-prepared piece starts from a draft made
       // from the piece's recognition record, committed to the fresh branch
-      // before mei-friend opens: of its page for a page task, of every page
-      // for a whole-file task. A branch with work in progress keeps it.
+      // before mei-friend opens: of its page for a page task, of its segment
+      // for a segment task, of every page for a whole-file task. A branch
+      // with work in progress keeps it.
       let draft: { note: string; warnings: string[] } | null = null;
       const pageNo = pageOfLocator(taskDef.locator);
+      const segmentId = segmentOfLocator(taskDef.locator);
       if (
         fresh &&
-        (pageNo || taskDef.locator === "") &&
+        (pageNo || segmentId !== null || taskDef.locator === "") &&
         usesOmr(pieceFieldForPath(configYaml, fragment, "preparation"))
       ) {
         ctx.progress({ step: "Preparing the transcription draft…" });
         try {
-          const { draftPage, draftPiece } =
+          const { draftPage, draftPiece, draftSegment } =
             await import("../omr-page-draft.ts");
           const options = {
             forge: f,
@@ -265,7 +267,9 @@ const openEditor: CommandDef<
           };
           draft = pageNo
             ? await draftPage({ ...options, page: pageNo })
-            : await draftPiece(options);
+            : segmentId !== null
+              ? await draftSegment({ ...options, segment: segmentId })
+              : await draftPiece(options);
         } catch (e) {
           return {
             error: `Could not prepare the transcription draft: ${(e as Error).message}`,
@@ -314,7 +318,6 @@ const openEditor: CommandDef<
       // opens. Without either, mei-friend opens at page 1. In speed mode
       // mei-friend does not page to the selected element on load, so
       // `speed=false` accompanies it.
-      const segmentId = segmentOfLocator(taskDef.locator);
       if (pageNo || segmentId !== null) {
         try {
           const mei = await f.getRepoFile(

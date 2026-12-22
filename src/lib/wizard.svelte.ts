@@ -106,7 +106,7 @@ export const wizard = $state<{
   /** The encoder may review their own work; for test campaigns. */
   selfReview: boolean;
   /** 'page' divides this setup's encoding by page, from /new?division=page;
-      null leaves the division to the pieces (campaignDivision). */
+      null divides it by segment. */
   divisionOverride: "page" | null;
   /** Page images, PDFs and encodings picked in the upload step. */
   files: File[];

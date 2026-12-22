@@ -22,7 +22,7 @@
     marking,
     preview,
     canEdit,
-    hasNotation,
+    stavesFixed,
     docked,
     step,
     ongo,
@@ -39,8 +39,8 @@
     marking: GroupMarking;
     preview: SetupPreview;
     canEdit: boolean;
-    /** Whether the piece holds notation, which fixes the staff count. */
-    hasNotation: boolean | undefined;
+    /** Whether the piece's staves are fixed (FacsimileTaskData.stavesFixed). */
+    stavesFixed: boolean | undefined;
     /** Whether the panel is docked below the score as a sheet. */
     docked: boolean;
     step: 1 | 2;
@@ -102,7 +102,7 @@
 
     <fieldset disabled={!canEdit} class="sec-staves">
       <p class="setup-grouphead">Staves</p>
-      <StaffList {model} editor={staffList} {preview} {canEdit} {hasNotation} />
+      <StaffList {model} editor={staffList} {preview} {canEdit} {stavesFixed} />
     </fieldset>
   {:else}
     <fieldset disabled={!canEdit} class="sec-groups">

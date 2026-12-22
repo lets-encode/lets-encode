@@ -8,10 +8,13 @@ import {
 } from "../mei-facsimile.ts";
 import type { OmrRecord } from "../omr-record.ts";
 import {
+  clefsAt,
   openingClefs,
   pageStart,
   pieceStaves,
+  scoreMeasures,
   scoreStaves,
+  stavesBetween,
 } from "../omr-timeline.ts";
 
 const G = "<clef><sign>G</sign><line>2</line></clef>";
@@ -128,4 +131,44 @@ test("a box the record describes with another box has no entry", () => {
   const [page] = pieceStaves(parsed, record, scoreStaves(parsed));
   assert.equal(page.entries[0][0], null);
   assert.equal(page.transcriptions[0][0], null);
+});
+
+test("a run of measures takes its staves, clefs, key and meter from its movement", () => {
+  const { pages, record } = piece([G, C3, F, F]);
+  const zones = pages.map((page) => page.zones[0]);
+  zones[2].division = "mdiv";
+  zones[3].defChange = true;
+  const finale = { ...def("G", 2), keysig: "1f" };
+  const parsed = {
+    pages,
+    scoreDef: { ...def("G", 2), keysig: "2s" },
+    movementDefs: { 2: finale },
+    defChanges: { 3: { keysig: "3f" } },
+  };
+  const measures = scoreMeasures(parsed);
+  assert.deepEqual(
+    measures.map((m) => [m.movement, m.signatures.fifths]),
+    [
+      [0, 2],
+      [0, 2],
+      [2, -1],
+      [2, -3],
+    ],
+  );
+  const staves = pieceStaves(parsed, record, scoreStaves(parsed));
+  const clefs = [0, 1, 2, 3].map((at) => clefsAt(parsed, staves, measures, at));
+  // The second movement starts from its own definition, not from the clef before it.
+  assert.deepEqual(clefs, [["G2"], ["G2"], ["G2"], ["F4"]]);
+  const parts = stavesBetween(parsed, staves, measures, 1, 3);
+  assert.deepEqual(
+    parts.map((p) => [p.staves.page, p.systems[0].from, p.systems[0].opens]),
+    [
+      [2, 1, true],
+      [3, 2, true],
+    ],
+  );
+  assert.deepEqual(
+    parts.map((p) => p.given[0][0].fifths),
+    [2, -1],
+  );
 });

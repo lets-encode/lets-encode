@@ -30,15 +30,15 @@
     editor,
     preview,
     canEdit,
-    hasNotation,
+    stavesFixed,
   }: {
     model: SetupModel;
     editor: StaffListEditor;
     /** The pointed staff, coloured in the preview. */
     preview: SetupPreview;
     canEdit: boolean;
-    /** Whether the piece holds notation, which fixes the staff count. */
-    hasNotation: boolean | undefined;
+    /** Whether the piece's staves are fixed (FacsimileTaskData.stavesFixed). */
+    stavesFixed: boolean | undefined;
   } = $props();
 
   const reorder = $derived(editor.reorder);
@@ -69,7 +69,7 @@
       class:picked={reorder.picked === i}
       {...preview.pointAt(i)}
     >
-      {#if canEdit && model.staves.length > 1 && !hasNotation}
+      {#if canEdit && model.staves.length > 1 && !stavesFixed}
         <button
           type="button"
           class="grip staffgrip"
@@ -107,10 +107,10 @@
             type="button"
             class="btn btn-icon btn-small btn-danger"
             onclick={() => editor.removeStaff(i)}
-            disabled={model.staves.length <= 1 || hasNotation}
+            disabled={model.staves.length <= 1 || stavesFixed}
             aria-label={`Remove staff ${i + 1}`}
-            title={hasNotation
-              ? "The staff count is fixed once the piece holds notation"
+            title={stavesFixed
+              ? "The staff count of this piece is fixed"
               : "Remove this staff"}><Icon name="trash" /></button
           >
         {/if}
@@ -188,9 +188,9 @@
     type="button"
     class="btn addbtn"
     onclick={() => editor.addStaff()}
-    disabled={model.staves.length >= MAX_STAVES || hasNotation}
-    title={hasNotation
-      ? "The staff count is fixed once the piece holds notation"
+    disabled={model.staves.length >= MAX_STAVES || stavesFixed}
+    title={stavesFixed
+      ? "The staff count of this piece is fixed"
       : "Add a staff below the last one."}><Icon name="plus" />Add staff</button
   >
 {/if}

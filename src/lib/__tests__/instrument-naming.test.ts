@@ -355,6 +355,17 @@ test("staffPlan and instrumentScoreDef: as many staves as printed at once, layer
     systemScoreDef(plan, states, 2),
     '<scoreDef><staffGrp><staffDef n="1" visible="true"><label>Flauto</label><labelAbbr>Fl.</labelAbbr></staffDef><staffDef n="2" visible="false"/></staffGrp></scoreDef>',
   );
+  // A movement that starts there is compared with what its definition shows.
+  assert.equal(systemScoreDef(plan, states, 2, states[2]), "");
+  assert.equal(
+    systemScoreDef(
+      plan,
+      states,
+      0,
+      states[0].map((staff, i) => ({ ...staff, visible: i !== 1 })),
+    ),
+    '<scoreDef><staffGrp><staffDef n="2" visible="true"/></staffGrp></scoreDef>',
+  );
   const def = instrumentScoreDef(
     named,
     {

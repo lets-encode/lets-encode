@@ -24,6 +24,10 @@
 // refuses to replace a segment that holds anything but what the builder
 // writes for it (segmentsWithNotation).
 //
+// The measures of a piece prepared by OMR have empty layers in place of
+// rests until its transcription is drafted; a merge builds them the way the
+// score has them (seedOf).
+//
 // A score that holds an uploaded encoding (holdsUpload) has notation before
 // its setup tasks run. There the notation of the score's measures is put
 // into the built score (withNotation), and no segment is refused.
@@ -259,8 +263,14 @@ export function stableIds(mei: string): string {
 }
 
 /** The score built from `model`, as every merge builds it. */
-const build = (model: ParsedFacsimile): string =>
-  stableIds(buildFacsimileMei(model, { withBreaks: true }));
+/** What the builder writes into the measures and score definitions besides the model. */
+type Seed = Pick<
+  NonNullable<Parameters<typeof buildFacsimileMei>[1]>,
+  "emptyMeasures" | "optimize"
+>;
+
+const build = (model: ParsedFacsimile, seed: Seed = {}): string =>
+  stableIds(buildFacsimileMei(model, { withBreaks: true, ...seed }));
 
 /** Whether the score `mei` holds an uploaded encoding, as its header records it. */
 export const holdsUpload = (mei: string): boolean =>
@@ -333,15 +343,17 @@ const comparable = (xml: string): string =>
 /**
  * The xml:ids of those of `segments` whose content in the campaign's score
  * `mei` is not what the builder writes for it from the score's own model
- * `model`, compared without xml:ids and the whitespace between tags: the
- * segments that hold notation or anything else entered into the score.
+ * `model` and `seed`, compared without xml:ids and the whitespace between
+ * tags: the segments that hold notation or anything else entered into the
+ * score.
  */
 export function segmentsWithNotation(
   mei: string,
   model: ParsedFacsimile,
   segments: ScoreSegment[],
+  seed: Seed = {},
 ): string[] {
-  const built = build(model);
+  const built = build(model, seed);
   const contentOf = (xml: string, id: string) => {
     const found = divisionContents(xml, id);
     return found.length === 1
@@ -357,22 +369,29 @@ export function segmentsWithNotation(
 }
 
 /**
- * Throws when one of `segments` holds notation (segmentsWithNotation),
- * unless the score holds an uploaded encoding, whose notation is kept.
+ * How the measures of `segments` are seeded in the campaign's score: with
+ * rests, or with empty layers. Throws when one of them holds notation
+ * (segmentsWithNotation), unless the score holds an uploaded encoding, whose
+ * notation is kept.
  */
-function assertNoNotation(
+function seedOf(
   mei: string,
   model: ParsedFacsimile,
   segments: ScoreSegment[],
   task: string,
-): void {
-  if (holdsUpload(mei)) return;
-  const [noted] = segmentsWithNotation(mei, model, segments);
-  const segment = segments.find((s) => s.id === noted);
-  if (segment)
-    throw new Error(
-      `${segmentTitle(segment)} already holds notation, so ${task} can no longer change it.`,
-    );
+): Seed {
+  if (holdsUpload(mei)) return {};
+  const optimize = /<scoreDef\b[^>]*\soptimize="true"/.test(mei);
+  const rests = segmentsWithNotation(mei, model, segments, { optimize });
+  if (!rests.length) return { optimize };
+  const seed = { emptyMeasures: true, optimize };
+  const empty = segmentsWithNotation(mei, model, segments, seed);
+  if (!empty.length) return seed;
+  const noted = empty.find((id) => rests.includes(id)) ?? empty[0];
+  const segment = segments.find((s) => s.id === noted)!;
+  throw new Error(
+    `${segmentTitle(segment)} already holds notation, so ${task} can no longer change it.`,
+  );
 }
 
 /**
@@ -387,7 +406,7 @@ export function fromBuilt(
   base: ParsedFacsimile,
   merged: ParsedFacsimile,
   use: (built: string) => string,
-  write: (model: ParsedFacsimile) => string = build,
+  write: (model: ParsedFacsimile) => string = (model) => build(model),
 ): string {
   try {
     return use(write(merged));
@@ -408,15 +427,15 @@ export function fromBuilt(
 
 /**
  * How a merge onto the campaign's score `baseMei` builds the score: from the
- * model alone, or with the score's notation where it holds an uploaded
- * encoding (withNotation).
+ * model and `seed` (seedOf), with the score's notation where it holds an
+ * uploaded encoding (withNotation).
  */
 const writerFor =
-  (baseMei: string, redefined: ReadonlySet<number> = new Set()) =>
+  (baseMei: string, seed: Seed, redefined: ReadonlySet<number> = new Set()) =>
   (model: ParsedFacsimile): string =>
     holdsUpload(baseMei)
-      ? withNotation(build(model), baseMei, redefined)
-      : build(model);
+      ? withNotation(build(model, seed), baseMei, redefined)
+      : build(model, seed);
 
 /**
  * The score a segmentation makes: the campaign's score built again with the
@@ -435,7 +454,7 @@ const writerFor =
 export function mergeSegmentation(baseMei: string, forkMei: string): string {
   const base = parseBase(baseMei);
   const fork = parseFork(forkMei, base);
-  assertNoNotation(
+  const seed = seedOf(
     baseMei,
     base,
     segmentsOf(baseMei, base),
@@ -463,7 +482,7 @@ export function mergeSegmentation(baseMei: string, forkMei: string): string {
       if (!read.ok) throw new Error(read.message);
       return built;
     },
-    writerFor(baseMei),
+    writerFor(baseMei, seed),
   );
 }
 
@@ -483,7 +502,7 @@ export function mergeRepeats(
   const base = parseBase(baseMei);
   const fork = parseFork(forkMei, base);
   const segment = segmentNamed(segmentsOf(baseMei, base), segmentId);
-  assertNoNotation(baseMei, base, [segment], "the repeats and endings task");
+  const seed = seedOf(baseMei, base, [segment], "the repeats and endings task");
   const merged = structuredClone(base);
   const zones = zonesOf(merged);
   const forkZones = zonesOf(fork);
@@ -493,7 +512,7 @@ export function mergeRepeats(
     base,
     merged,
     (built) => spliceSegments(baseMei, built, [segmentId]),
-    writerFor(baseMei),
+    writerFor(baseMei, seed),
   );
 }
 
@@ -575,7 +594,7 @@ export function mergeScoreDefinition(
   const range = opens
     ? segments.filter((s) => s.mdiv === segment.mdiv || copies.includes(s.mdiv))
     : [segment, ...(next < 0 ? after : after.slice(0, next))];
-  assertNoNotation(baseMei, base, range, "the score definition task");
+  const seed = seedOf(baseMei, base, range, "the score definition task");
 
   const merged = structuredClone(base);
   if (opens) {
@@ -584,6 +603,10 @@ export function mergeScoreDefinition(
     if (holdsUpload(baseMei) && definition.staves.length !== staves)
       throw new Error(
         `${segmentTitle(segment)} holds notation for ${staves} staves, the submission defines ${definition.staves.length}.`,
+      );
+    if (seed.emptyMeasures && definition.staves.length !== staves)
+      throw new Error(
+        `The piece's staves come from its measure correction, which gives ${staves}; the submission defines ${definition.staves.length}.`,
       );
     if (segment.from === 0) merged.scoreDef = definition;
     else
@@ -611,7 +634,7 @@ export function mergeScoreDefinition(
         range.map((s) => s.id),
         opens ? [segment.mdiv, ...copies] : [],
       ),
-    writerFor(baseMei, new Set(opens ? [segment.from] : [])),
+    writerFor(baseMei, seed, new Set(opens ? [segment.from] : [])),
   );
 }
 

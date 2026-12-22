@@ -568,7 +568,7 @@ export const keptWorkBranch = (task_id: string): string => `wip-${task_id}`;
  * a task completed without changes.
  */
 export const isAutomaticCommit = (message: string): boolean =>
-  /^(Transcription draft of page |Let's Encode: )/.test(message);
+  /^(Transcription draft of |Let's Encode: )/.test(message);
 
 /**
  * The pull request that gave `user_id` their current encoding claim on the

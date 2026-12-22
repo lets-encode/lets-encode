@@ -770,6 +770,31 @@ test("spliceSegment lets the encoding change everything else inside the measures
   assert.doesNotMatch(changed, /left="rptstart"|<repeatMark|<dir/);
 });
 
+test("spliceSegment lets a system open with other staves shown and other names, and nothing more", () => {
+  const fork = (scoreDef: string) =>
+    noted(segmented).replace(
+      '<measure xml:id="measure-5"',
+      `${scoreDef}<measure xml:id="measure-5"`,
+    );
+  const shown =
+    '<scoreDef><staffGrp><staffDef n="1" visible="true"><label>Flute</label><labelAbbr>Fl.</labelAbbr></staffDef></staffGrp></scoreDef>';
+  assert.match(
+    spliceSegment(segmented, fork(shown), "section-1-2"),
+    /<labelAbbr>Fl\.<\/labelAbbr>/,
+  );
+  for (const other of [
+    shown.replace("<scoreDef>", '<scoreDef keysig="3s">'),
+    shown.replace('visible="true"', 'visible="true" clef.shape="F"'),
+    shown.replace(' visible="true"', ""),
+    shown.replace("<label>", '<clef shape="F" line="4"/><label>'),
+    "<scoreDef/>",
+  ])
+    assert.throws(
+      () => spliceSegment(segmented, fork(other), "section-1-2"),
+      other,
+    );
+});
+
 // The score as a score definition task builds it: other values for every
 // change, other staves for movement 2, another header.
 const builtModel = segmentModel();

@@ -348,7 +348,7 @@
           {marking}
           {preview}
           {canEdit}
-          hasNotation={data?.hasNotation}
+          stavesFixed={data?.stavesFixed}
           {docked}
           step={setupStep}
           ongo={goStep}

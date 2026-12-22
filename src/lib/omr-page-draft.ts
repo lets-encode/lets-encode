@@ -1,5 +1,6 @@
 // The draft an OMR-prepared piece's encoding task starts from: one page for
-// a page task, every page in turn for a whole-file task. Run when the
+// a page task, the measures of its segment for a segment task, every page in
+// turn for a whole-file task. Run when the
 // encoding task's branch has just been created: the page's staff
 // transcriptions and labels are taken from the piece's recognition record
 // (`omr.xml`, committed by the score setup or the layout task), with its clef
@@ -18,8 +19,10 @@
 // change (systemScoreDef), and the note names the page's reasons to check it
 // (pageChecks). The first page
 // task's check of the opening score definition is put into the score before
-// the draft, so the draft starts from it and commits it. No recognition runs
-// here.
+// the draft, so the draft starts from it and commits it. A segment's draft
+// takes the key and meter of every measure from the score, where the
+// segmentation and the score definition tasks set them, and names the
+// measures the transcription reads otherwise. No recognition runs here.
 // Browser only: the verovio WASM module.
 
 import type { ForgeClient } from "./forge/types.ts";
@@ -28,13 +31,24 @@ import {
   replaceOpeningScoreDef,
   type ScoreDefModel,
 } from "./mei-facsimile.ts";
-import { stitchPage } from "./omr-stitch.ts";
 import {
+  stitchPage,
+  type PageSignatures,
+  type StitchChange,
+} from "./omr-stitch.ts";
+import {
+  clefsAt,
   pageStart,
   pieceStaves,
   placementsOf,
+  scoreMeasures,
   scoreStaves,
+  stavesBetween,
+  type PageStaves,
+  type ScoreMeasure,
+  type StavesPart,
 } from "./omr-timeline.ts";
+import { segmentRanges, segmentTitle } from "./mei-segments.ts";
 import { insertPageDraft } from "./omr-draft.ts";
 import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
 import {
@@ -50,6 +64,7 @@ import {
   staffStates,
   systemScoreDef,
   unprintedStaves,
+  type StaffPlan,
 } from "./instrument-naming.ts";
 import { namedPieceStaves, pageChecks } from "./omr-page-checks.ts";
 import { tidyMei } from "./mei-format.ts";
@@ -135,12 +150,18 @@ export const draftPiece = (
   o: Omit<PageDraftOptions, "page">,
 ): Promise<PageDraftResult> => draftPages(o, null);
 
-// The draft of page `only`, or of every page of the piece (null): each page
-// is put into the score the pages before it left, and the result is checked
-// and committed once.
+/** The draft of a segment task (`segment-<xml:id>`): the segment's measures. */
+export const draftSegment = (
+  o: Omit<PageDraftOptions, "page"> & { segment: string },
+): Promise<PageDraftResult> => draftPages(o, null, o.segment);
+
+// The draft of page `only`, of the larger segment `segmentId`, or of every
+// page of the piece (null and undefined): each page is put into the score the
+// pages before it left, and the result is checked and committed once.
 async function draftPages(
   o: Omit<PageDraftOptions, "page">,
   only: number | null,
+  segmentId?: string,
 ): Promise<PageDraftResult> {
   const { forge, owner, repo, fragment } = o;
   const [scoreAtHead, recordXml, corrected] = await Promise.all([
@@ -156,8 +177,22 @@ async function draftPages(
   parsed.pages = withCorrectedLayout(parsed.pages, corrected);
   if (only !== null && !parsed.pages[only - 1])
     throw new Error(`${fragment} has no page ${only}.`);
-  const pageNumbers = only ? [only] : parsed.pages.map((_, i) => i + 1);
-  const subject = only ? `page ${only}` : "the piece";
+  const ranges =
+    segmentId === undefined
+      ? null
+      : segmentRanges(
+          score,
+          parsed.pages.reduce((n, pg) => n + pg.zones.length, 0),
+        );
+  if (ranges && !ranges.ok) throw new Error(ranges.message);
+  const range = ranges?.segments.find((s) => s.id === segmentId);
+  if (ranges && !range)
+    throw new Error(`${fragment} has no segment ${segmentId}.`);
+  const subject = range
+    ? segmentTitle(range)
+    : only
+      ? `page ${only}`
+      : "the piece";
   const record = parseOmrRecord(recordXml);
   if (!record) {
     return {
@@ -181,7 +216,26 @@ async function draftPages(
     : pieceStaves(parsed, record, scoreStaves(parsed));
   const allUnprinted = plan ? unprintedStaves(plan) : [];
   const states = plan ? staffStates(plan) : [];
-  const allChecks = plan ? pageChecks(parsed, pieces, plan) : [];
+  const measures = range ? scoreMeasures(parsed) : [];
+  const parts = new Map(
+    range
+      ? stavesBetween(parsed, pieces, measures, range.from, range.to).map(
+          (part) => [part.staves.page, part],
+        )
+      : [],
+  );
+  const pageNumbers = range
+    ? [...parts.keys()]
+    : only
+      ? [only]
+      : parsed.pages.map((_, i) => i + 1);
+  const allChecks = plan && !range ? pageChecks(parsed, pieces, plan) : [];
+  // Per page, a segment's systems and the clefs its draft changes there.
+  const segmentChecks = new Map<
+    number,
+    { systems: number[]; changes: StitchChange[] }
+  >();
+  let clefs = range ? clefsAt(parsed, pieces, measures, range.from) : [];
 
   // Pages without a draft and why, the mismatches of the drafted ones, and
   // the reasons to check them; in a piece's draft each names its page.
@@ -190,6 +244,22 @@ async function draftPages(
   const checks: string[] = [];
   const of = (page: number, text: string) =>
     only ? text : `Page ${page}: ${text}`;
+  const labels = parsed.pages.flatMap((pg) => pg.zones.map((z) => z.label));
+  // Per measure in score order, the index of its planned system, or of the
+  // next one where its own is not planned.
+  const systemsOfMeasures = parsed.pages.flatMap((pg, p) => {
+    let system = -1;
+    return pg.zones.map((zone, i) => {
+      if (i === 0 || zone.pb || zone.sb) system++;
+      const own = system;
+      return (
+        plan?.systems.findIndex(
+          (at) => at.page > p || (at.page === p && at.system >= own),
+        ) ?? -1
+      );
+    });
+  });
+  const systemOf = (ordinal: number) => systemsOfMeasures[ordinal];
   let drafted = 0;
   let filled = 0;
   for (const page of pageNumbers) {
@@ -197,7 +267,8 @@ async function draftPages(
       skipped.push(`Page ${page} has no staff boxes, so it has no draft.`);
       continue;
     }
-    const staves = pieces[page - 1];
+    const part = parts.get(page);
+    const staves: PageStaves = part?.staves ?? pieces[page - 1];
     const flat = staves.systems.flat();
     if (!flat.length) {
       skipped.push(
@@ -221,7 +292,9 @@ async function draftPages(
     // how the staves it does not print are written, the parts each printed
     // staff carries, and the <scoreDef> it opens with.
     const planned = staves.systems.map((_, s) =>
-      plan ? plannedSystemIndex(plan, page - 1, s) : -1,
+      plan
+        ? plannedSystemIndex(plan, page - 1, part?.systems[s].system ?? s)
+        : -1,
     );
     const unprinted = planned.map((g) => allUnprinted[g] ?? new Map());
     const layerParts = planned.map(
@@ -236,16 +309,31 @@ async function draftPages(
               ),
         ),
     );
-    const systemScoreDefs = planned.map((g) =>
-      plan && g >= 0 ? systemScoreDef(plan, states, g) : "",
+    const systemScoreDefs = planned.map((g, s) =>
+      plan && g >= 0
+        ? part
+          ? partScoreDef(plan, states, g, part.systems[s], measures, systemOf)
+          : systemScoreDef(plan, states, g)
+        : "",
     );
-    const start = pageStart(parsed, pieces, page);
+    const start: { clefs: string[] } & PageSignatures = part
+      ? { ...part.given[0][0], clefs }
+      : pageStart(parsed, pieces, page);
     const stitched = stitchPage(
       staves.transcriptions,
       start.clefs,
       placementsOf(staves),
       start,
+      part?.given,
+      part?.ties,
     );
+    if (part) {
+      clefs = stitched.end.clefs;
+      segmentChecks.set(page, {
+        systems: part.systems.map((s) => s.system),
+        changes: stitched.changes.filter((c) => c.kind === "clef"),
+      });
+    }
     const tk = await getConverter();
     let draft: ReturnType<typeof insertPageDraft>;
     try {
@@ -261,6 +349,10 @@ async function draftPages(
         unprinted,
         layerParts,
         systemScoreDefs,
+        range && {
+          id: range.id,
+          staffCount: measures[range.from].scoreDef.staves.length,
+        },
       );
     } catch (e) {
       // A page task has nothing else to open with. In a piece's draft the
@@ -272,8 +364,9 @@ async function draftPages(
       continue;
     }
     // Drafts of other pages start from the same score; the page prefix keeps
-    // their new ids apart when they are spliced in or follow one another.
-    score = addXmlIds(draft.mei, `p${page}-`);
+    // their new ids apart when they are spliced in or follow one another, as
+    // the segment prefix does for a page two segments share.
+    score = addXmlIds(draft.mei, `${range ? `${range.id}-` : ""}p${page}-`);
     drafted++;
     filled += draft.filled;
     warnings.push(
@@ -300,16 +393,24 @@ async function draftPages(
                 : `${left} staff box(es) are more than the score has staves and were left out.`,
             ]
           : []),
-        ...draft.warnings,
+        ...(part ? [] : draft.warnings),
       ].map((w) => of(page, w)),
+      ...(part
+        ? partWarnings(part, stitched.changes, (i) => labels[i] ?? "")
+        : []),
     );
     checks.push(...(allChecks[page - 1] ?? []).map((c) => of(page, c)));
+  }
+  if (plan && range) {
+    const reasons = pageChecks(parsed, pieces, plan, segmentChecks);
+    for (const page of pageNumbers)
+      checks.push(...reasons[page - 1].map((c) => of(page, c)));
   }
   if (!drafted)
     return {
       note:
         [...skipped, ...warnings].join(" ") ||
-        "The piece has no pages, so it has no draft.",
+        `${range ? subject : "The piece"} has no pages, so it has no draft.`,
       warnings,
     };
 
@@ -323,14 +424,14 @@ async function draftPages(
     o.workRepo.owner,
     o.workRepo.repo,
     [{ path: fragment, content }],
-    `Transcription draft of ${only ? `page ${only}` : `${drafted} page(s)`} (${record.staffPipeline.name} ${record.staffPipeline.version})`,
+    `Transcription draft of ${range || only ? subject : `${drafted} page(s)`} (${record.staffPipeline.name} ${record.staffPipeline.version})`,
     { branch: o.branch },
   );
 
   return {
     note:
-      (only
-        ? `Page ${only} was drafted into ${filled} measure(s).`
+      (range || only
+        ? `${range ? subject : `Page ${only}`} was drafted into ${filled} measure(s).`
         : `${drafted} page(s) were drafted into ${filled} measure(s).`) +
       (skipped.length ? ` ${skipped.join(" ")}` : "") +
       (warnings.length ? ` ${warnings.join(" ")}` : "") +
@@ -339,4 +440,72 @@ async function draftPages(
         : ""),
     warnings,
   };
+}
+
+/**
+ * The `<scoreDef>` planned system `g` opens with in a segment's draft, from
+ * where the segment has it (`at`), against what the staves show and carry
+ * there: at the start of a movement what its definition shows, its names
+ * being those of the piece's first system (instrumentScoreDef), then what the
+ * movement's systems before it changed; '' within a system.
+ */
+export function partScoreDef(
+  plan: StaffPlan,
+  states: ReturnType<typeof staffStates>,
+  g: number,
+  at: StavesPart["systems"][number],
+  measures: ScoreMeasure[],
+  systemOf: (ordinal: number) => number,
+): string {
+  const { movement, scoreDef } = measures[at.from];
+  if (movement !== at.from && !at.opens) return "";
+  let from = states[0].map(({ parts }, i) => ({
+    parts,
+    visible: scoreDef.staves[i]?.visible !== false,
+  }));
+  if (movement !== at.from)
+    // A staff keeps its names through the systems that do not print it.
+    for (const system of states.slice(systemOf(movement), g))
+      from = system.map((now, i) =>
+        now.visible ? now : { ...now, parts: from[i].parts },
+      );
+  return systemScoreDef(plan, states, g, from);
+}
+
+/**
+ * What does not line up in a segment's part of a page: a system with more
+ * measure boxes than transcribed measures or the reverse, and the measures
+ * where the transcription reads another key or meter than the score's
+ * (`changes`, from stitching with the score's given), by their numbers.
+ */
+export function partWarnings(
+  part: StavesPart,
+  changes: StitchChange[],
+  label: (ordinal: number) => string,
+): string[] {
+  const { page } = part.staves;
+  const read = (kind: StitchChange["kind"]) =>
+    changes
+      .filter((c) => c.kind === kind)
+      .map((c) => label(part.systems[c.system].from + (c.measure ?? 0)))
+      .join(", ");
+  const [keys, meters] = [read("key"), read("meter")];
+  return [
+    ...part.systems
+      .filter((s) => s.boxes !== s.transcribed)
+      .map(
+        (s) =>
+          `Page ${page}, system ${s.system + 1}: ${s.boxes} measure box(es), ${s.transcribed} measure(s) transcribed.`,
+      ),
+    ...(keys
+      ? [
+          `Page ${page}: the transcription reads another key signature than the score at measure(s) ${keys}.`,
+        ]
+      : []),
+    ...(meters
+      ? [
+          `Page ${page}: the transcription reads another time signature than the score at measure(s) ${meters}.`,
+        ]
+      : []),
+  ];
 }

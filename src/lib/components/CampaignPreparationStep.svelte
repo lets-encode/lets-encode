@@ -34,8 +34,7 @@
   const fromEncoding = $derived(
     pieces.filter((piece) => piece.encodingName).length,
   );
-  // Measure detection divides the encoding by segment unless the setup is
-  // divided by page (campaignDivision).
+  // The encoding is divided by segment unless the setup is divided by page.
   const bySegment = $derived(wizard.divisionOverride !== "page");
 
   const OPTIONS: { id: Preparation; name: string; info: string }[] = $derived([
@@ -56,8 +55,12 @@
       name: "Encoding starts from a recognised draft",
       info:
         "Staves and measures are detected and corrected in a measure correction task, which also names the " +
-        "instrument of every staff and transcribes the staves. There is one encoding task per page. The " +
-        "first starts with a check of the clefs, key and meter, and encoding starts from the draft.",
+        "instrument of every staff and transcribes the staves. " +
+        (bySegment
+          ? "Volunteers then mark the movements and sections, and there is one encoding task per " +
+            "segment. Encoding starts from the draft."
+          : "There is one encoding task per page. The first starts with a check of the clefs, key and " +
+            "meter, and encoding starts from the draft."),
     },
   ]);
   const choosing = $derived(fromEncoding < pieces.length);
@@ -158,8 +161,7 @@
         {fromEncoding === 1
           ? "The piece that starts from an uploaded encoding is"
           : "The pieces that start from an uploaded encoding are"} prepared by measure
-        detection, and every piece has one encoding task per {bySegment &&
-        wizard.preparation === "measure-detection"
+        detection, and every piece has one encoding task per {bySegment
           ? "segment"
           : "page"}.
       </p>

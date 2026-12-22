@@ -315,16 +315,18 @@ export function plannedLabels(
  * The `<scoreDef>` that opens planned system `g` where a staff's visibility
  * or label differs from the system before it: the changed staves'
  * `<staffDef>`s with @visible, <label> and <labelAbbr>; '' for the first
- * system and where nothing changes.
+ * system and where nothing changes. `from` stands in for the system before
+ * it: what the staves show and carry where a movement starts.
  */
 export function systemScoreDef(
   plan: StaffPlan,
   states: { visible: boolean; parts: number[] }[][],
   g: number,
+  from: { visible: boolean; parts: number[] }[] | undefined = states[g - 1],
 ): string {
-  if (g <= 0 || !states[g]) return "";
+  if (!from || !states[g]) return "";
   const defs = plan.staves.flatMap((staff, i) => {
-    const before = states[g - 1][i];
+    const before = from[i];
     const now = states[g][i];
     const was = plannedLabels(staff, before.parts);
     const is = plannedLabels(staff, now.parts);

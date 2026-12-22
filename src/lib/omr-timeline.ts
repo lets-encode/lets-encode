@@ -11,7 +11,11 @@
 // functions, no DOM.
 
 import { staffKeysig } from "./mei-facsimile.ts";
-import type { MeasureBox, ParsedFacsimile } from "./mei-facsimile.ts";
+import type {
+  MeasureBox,
+  ParsedFacsimile,
+  ScoreDefModel,
+} from "./mei-facsimile.ts";
 import { pageSystems } from "./omr-layout.ts";
 import {
   correctClef,
@@ -23,9 +27,14 @@ import {
 import { sameBox } from "./omr-record.ts";
 import type { OmrRecord, OmrStaffEntry } from "./omr-record.ts";
 import { suggestStaffAssignment, type ScoreStaff } from "./omr-staff-assign.ts";
+import { appliedChange, keyMeterOf } from "./setup/segment-definitions.ts";
 import {
+  measureCount,
+  measureSlice,
   stitchPage,
+  tiesInto,
   type PageSignatures,
+  type Ties,
   type StitchChange,
 } from "./omr-stitch.ts";
 
@@ -163,7 +172,7 @@ export function pageStart(
   pages: PageStaves[],
   page: number,
 ): { clefs: string[] } & PageSignatures {
-  let state = scoreStart(parsed);
+  let state = scoreStart(parsed.scoreDef);
   for (const staves of pages.slice(0, page - 1)) {
     state = stitchPage(
       staves.transcriptions,
@@ -175,23 +184,178 @@ export function pageStart(
   return state;
 }
 
-/** The clef per score staff, the key and the meter the score definition opens with. */
+/** The clef per score staff, the key and the meter a score definition opens with. */
 function scoreStart(
-  parsed: Pick<ParsedFacsimile, "scoreDef">,
+  scoreDef: ScoreDefModel,
 ): { clefs: string[] } & PageSignatures {
-  const { keysig, meterCount, meterUnit, meterSym } = parsed.scoreDef;
+  const { keysig, meterCount, meterUnit, meterSym } = scoreDef;
   return {
-    clefs: parsed.scoreDef.staves.map((s) => staffClefToken(s)),
+    clefs: scoreDef.staves.map((s) => staffClefToken(s)),
     fifths: fifthsFor(keysig),
-    keys: parsed.scoreDef.staves.map((staff) =>
-      fifthsFor(staffKeysig(keysig, staff)),
-    ),
+    keys: scoreDef.staves.map((staff) => fifthsFor(staffKeysig(keysig, staff))),
     time: {
       beats: meterCount,
       beatType: meterUnit,
       symbol: meterSym === "common" || meterSym === "cut" ? meterSym : "",
     },
   };
+}
+
+/** What the score sets at one of its measures. */
+export interface ScoreMeasure {
+  /** The ordinal of the first measure of its movement. */
+  movement: number;
+  /** The definition its movement opens with. */
+  scoreDef: ScoreDefModel;
+  /** The key and meter in force: the movement's, with the changes up to the measure. */
+  signatures: PageSignatures;
+}
+
+/** What the score sets at each of its measures, in score order. */
+export function scoreMeasures(
+  parsed: Pick<
+    ParsedFacsimile,
+    "scoreDef" | "movementDefs" | "defChanges" | "pages"
+  >,
+): ScoreMeasure[] {
+  let movement = 0;
+  let { scoreDef } = parsed;
+  let inForce = keyMeterOf(scoreDef);
+  return parsed.pages
+    .flatMap((page) => page.zones)
+    .map((zone, i) => {
+      const change = parsed.defChanges?.[i];
+      if (zone.division === "mdiv") {
+        movement = i;
+        scoreDef = parsed.movementDefs?.[i] ?? scoreDef;
+        inForce = keyMeterOf(scoreDef);
+      } else if (zone.defChange && change)
+        inForce = appliedChange(inForce, change);
+      const { fifths, keys, time } = scoreStart({ ...scoreDef, ...inForce });
+      return { movement, scoreDef, signatures: { fifths, keys, time } };
+    });
+}
+
+/** The part of a page's staves that lies in a run of measures. */
+export interface StavesPart {
+  /** The page's staves, limited to the systems and measures of the run. */
+  staves: PageStaves;
+  /** Per system of `staves`: its index on the page, the ordinal of its first
+      measure in the run, whether that measure starts the system, and how
+      many measures the whole system has as boxes and as transcribed. */
+  systems: {
+    system: number;
+    from: number;
+    opens: boolean;
+    boxes: number;
+    transcribed: number;
+  }[];
+  /** Per system of `staves`, the key and meter the score sets at each measure. */
+  given: PageSignatures[][];
+  /** Per system and staff box of `staves`, the notes tied into the run where
+      it starts within the system. */
+  ties: Ties[][];
+}
+
+/**
+ * The staves of `pages` (pieceStaves) that show the measures with the
+ * ordinals `from` up to but excluding `to`, per page that has any.
+ * `measures` is what the score sets at each measure (scoreMeasures).
+ */
+export function stavesBetween(
+  parsed: Pick<ParsedFacsimile, "pages">,
+  pages: PageStaves[],
+  measures: ScoreMeasure[],
+  from: number,
+  to: number,
+): StavesPart[] {
+  let ordinal = 0;
+  return parsed.pages.flatMap((pg, p) => {
+    // The page's systems as pageSystems divides them: the ordinal of each
+    // one's first measure and its number of measures.
+    const rows: { start: number; count: number }[] = [];
+    for (const [i, zone] of pg.zones.entries()) {
+      if (i === 0 || zone.pb || zone.sb)
+        rows.push({ start: ordinal, count: 0 });
+      rows[rows.length - 1].count++;
+      ordinal++;
+    }
+    const staves = pages[p];
+    const kept = rows.flatMap(({ start, count }, system) => {
+      const first = Math.max(from, start);
+      const last = Math.min(to, start + count);
+      return first < last ? [{ system, start, count, first, last }] : [];
+    });
+    if (!kept.length) return [];
+    return [
+      {
+        staves: {
+          ...staves,
+          systems: kept.map((k) => staves.systems[k.system]),
+          entries: kept.map((k) => staves.entries[k.system]),
+          assigned: kept.map((k) => staves.assigned[k.system]),
+          transcriptions: kept.map((k) =>
+            staves.transcriptions[k.system].map((xml) =>
+              measureSlice(xml, k.first - k.start, k.last - k.start),
+            ),
+          ),
+        },
+        systems: kept.map((k) => ({
+          system: k.system,
+          from: k.first,
+          opens: k.first === k.start,
+          boxes: k.count,
+          transcribed: Math.max(
+            0,
+            ...staves.transcriptions[k.system].map(measureCount),
+          ),
+        })),
+        given: kept.map((k) =>
+          measures.slice(k.first, k.last).map((m) => m.signatures),
+        ),
+        ties: kept.map((k) =>
+          staves.transcriptions[k.system].map((xml, i) =>
+            tiesInto(
+              xml,
+              k.first - k.start,
+              measures.slice(k.start, k.first).map((m) => m.signatures),
+              staves.assigned[k.system][i] - 1,
+            ),
+          ),
+        ),
+      },
+    ];
+  });
+}
+
+/**
+ * The clef per score staff in force at the measure with the ordinal `at`: the
+ * definition's of its movement, carried through the movement's measures
+ * before it as the stitching reads them.
+ */
+export function clefsAt(
+  parsed: Pick<ParsedFacsimile, "pages">,
+  pages: PageStaves[],
+  measures: ScoreMeasure[],
+  at: number,
+): string[] {
+  const { movement, scoreDef } = measures[at];
+  let { clefs } = scoreStart(scoreDef);
+  for (const { staves, given } of stavesBetween(
+    parsed,
+    pages,
+    measures,
+    movement,
+    at,
+  ))
+    clefs = stitchPage(
+      staves.transcriptions,
+      clefs,
+      placementsOf(staves),
+      given[0][0],
+      given,
+    ).end.clefs;
+  return clefs;
 }
 
 /**
@@ -203,7 +367,7 @@ export function pageChanges(
   parsed: Pick<ParsedFacsimile, "scoreDef">,
   pages: PageStaves[],
 ): StitchChange[][] {
-  let state = scoreStart(parsed);
+  let state = scoreStart(parsed.scoreDef);
   return pages.map((staves) => {
     const stitched = stitchPage(
       staves.transcriptions,

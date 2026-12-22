@@ -24,6 +24,7 @@
 import { pageOfLocator } from "./campaign-graph.ts";
 import { parseScoreDef } from "./mei-facsimile.ts";
 import { keysigFor } from "./omr-musicxml.ts";
+import { segmentSpan } from "./mei-page-splice.ts";
 import type { PageOpening } from "./omr-stitch.ts";
 
 /**
@@ -240,7 +241,10 @@ function withContent(measure: string, content: string): string {
  * staves it does not print are written. `opening` is what the page's first
  * system changes against the page start. `layerParts` gives, per system, the
  * parts each printed staff carries, which number its layers; `systemScoreDefs`
- * a `<scoreDef>` to open each system with ('' for none).
+ * a `<scoreDef>` to open each system with ('' for none). With `segment`, only
+ * the measures of that larger segment (mei-segments.ts) on the page are
+ * filled, its systems being those with such measures, with `staffCount`
+ * staves; the score's own changes of key and meter stay the only ones.
  */
 export function insertPageDraft(
   skeleton: string,
@@ -252,17 +256,24 @@ export function insertPageDraft(
   unprinted: Map<number, UnprintedStaff>[] = [],
   layerParts: Map<number, number[]>[] = [],
   systemScoreDefs: string[] = [],
+  segment?: { id: string; staffCount: number },
 ): DraftInsertion {
   const warnings: string[] = [];
   const page = pageOfLocator(locator);
   const pbTag = new RegExp(`<pb\\b[^>]*\\bfacs="#${locator}"[^>]*>`);
   const pb = pbTag.exec(skeleton);
   if (!pb) throw new Error(`No page break found for ${locator}.`);
-  const from = pb.index + pb[0].length;
+  let from = pb.index + pb[0].length;
   const nextPb = /<pb\b[^>]*>/g;
   nextPb.lastIndex = from;
   const next = nextPb.exec(skeleton);
-  const to = next ? next.index : skeleton.length;
+  let to = next ? next.index : skeleton.length;
+  if (segment) {
+    const own = segmentSpan(skeleton, segment.id);
+    if (!own) throw new Error(`The score has no segment ${segment.id}.`);
+    from = Math.max(from, own.from);
+    to = Math.max(from, Math.min(to, own.to));
+  }
   const span = skeleton.slice(from, to);
 
   // The skeleton's systems on this page: measures grouped at each <sb>.
@@ -283,7 +294,8 @@ export function insertPageDraft(
   }
   if (!systems[0].length) systems.shift();
 
-  const staffCount = parseScoreDef(skeleton).staves.length;
+  const staffCount =
+    segment?.staffCount ?? parseScoreDef(skeleton).staves.length;
   const convertedMeasures = measuresOf(
     converted.replace(/\s+dur\.ppq="[^"]*"/g, ""),
   );
@@ -299,6 +311,8 @@ export function insertPageDraft(
   });
   const startScoreDef = openingScoreDef(opening);
 
+  // `opening` describes the first system with transcribed measures.
+  const opens = measuresPerSystem.findIndex((count) => count > 0);
   let filled = 0;
   let cursor = 0;
   let result = span;
@@ -314,7 +328,7 @@ export function insertPageDraft(
       const measure = convertedMeasures[cursor + i];
       if (!measure) break;
       const content = measure.inner;
-      const first = s === 0 && i === 0;
+      const first = s === opens && i === 0;
       const staves = measureStaves(
         content,
         staffCount,
@@ -326,7 +340,7 @@ export function insertPageDraft(
       const before =
         (i === 0 ? (systemScoreDefs[s] ?? "") : "") +
         (first ? startScoreDef : "") +
-        measure.before;
+        (segment ? "" : measure.before);
       result = result.replace(
         system[i].text,
         () => before + withContent(system[i].text, staves),

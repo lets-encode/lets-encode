@@ -506,6 +506,35 @@ function segmentMarks(
   return marks;
 }
 
+/**
+ * Whether a `<scoreDef>` gives nothing but which staves are shown from there
+ * on (`<staffDef>` @visible) and their names (`<label>`, `<labelAbbr>`), as a
+ * transcription draft writes it at a system that prints other staves than
+ * the one before. It sets no key, meter, clef or staff.
+ */
+function showsStaves(element: string): boolean {
+  const allowed: Record<string, string[]> = {
+    scoreDef: [],
+    staffGrp: [],
+    staffDef: ["n", "visible"],
+    label: [],
+    labelAbbr: [],
+  };
+  let staves = 0;
+  for (const tag of tagsIn(element)) {
+    if (tag.kind === "end") continue;
+    const names = Object.hasOwn(allowed, tag.name) ? allowed[tag.name] : null;
+    if (!names || !tag.attributes) return false;
+    for (const name of tag.attributes.keys())
+      if (name !== "xml:id" && !names.includes(name)) return false;
+    if (tag.name === "staffDef") {
+      if (!tag.attributes.has("visible")) return false;
+      staves++;
+    }
+  }
+  return staves > 0;
+}
+
 /** The repeat barlines of `@left` and `@right`. */
 const isRepeatBar = (value: string): boolean => value.startsWith("rpt");
 
@@ -515,7 +544,8 @@ const isRepeatBar = (value: string): boolean => value.startsWith("rpt");
  * (`@metcon`), each `<ending>` with its attributes but its xml:id and its
  * measures' xml:ids, each sign the score builder wrote (BUILT_SIGN_ID) by
  * its xml:id with its measure and its element as markerElement compares it,
- * and each `<scoreDef>` that is no marker of a change of key or meter.
+ * and each `<scoreDef>` that is no marker of a change of key or meter and
+ * gives more than which staves a system shows and their names (showsStaves).
  */
 function encodingOwned(xml: string): {
   measures: { left: string; right: string; pickup: boolean }[];
@@ -568,7 +598,8 @@ function encodingOwned(xml: string): {
       tag.name === "scoreDef" &&
       !attribute("xml:id").startsWith(DEF_CHANGE_PREFIX)
     ) {
-      scoreDefs.push(markerElement(elementText(xml, tag)) ?? "");
+      const element = elementText(xml, tag);
+      if (!showsStaves(element)) scoreDefs.push(markerElement(element) ?? "");
     }
   }
   return {
