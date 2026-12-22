@@ -5,10 +5,59 @@
 // failed staff must not fail a page.
 
 import type { MeasureBox } from "./mei-facsimile.ts";
-import type { OmrClient, OmrPipeline } from "./omr-client.ts";
+import {
+  OMR_UPLOAD_MAX_BYTES,
+  type OmrClient,
+  type OmrPipeline,
+} from "./omr-client.ts";
 
 // The crops go to the staff model as JPEGs, like the pipeline's own crops.
 const CROP_JPEG_QUALITY = 0.95;
+
+// An image over the service's upload limit is re-encoded at this quality.
+const REDUCED_JPEG_QUALITY = 0.85;
+
+const toJpeg = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> =>
+  new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) =>
+        blob
+          ? resolve(blob)
+          : reject(new Error("Could not encode an image for the OMR service.")),
+      "image/jpeg",
+      quality,
+    ),
+  );
+
+/**
+ * The image as the service accepts it: unchanged up to its upload limit, else
+ * as a JPEG of fewer pixels, reduced until it fits. The layout model reports
+ * the size of the image it read, by which layoutBoxes scales its boxes back
+ * to the page. Browser only.
+ */
+export async function withinUploadLimit(image: Blob): Promise<Blob> {
+  if (image.size <= OMR_UPLOAD_MAX_BYTES) return image;
+  const bitmap = await createImageBitmap(image);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = 1;
+    let reduced: Blob;
+    do {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas 2D context unavailable.");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      reduced = await toJpeg(canvas, REDUCED_JPEG_QUALITY);
+      scale *=
+        0.95 * Math.min(1, Math.sqrt(OMR_UPLOAD_MAX_BYTES / reduced.size));
+    } while (reduced.size > OMR_UPLOAD_MAX_BYTES);
+    return reduced;
+  } finally {
+    bitmap.close();
+  }
+}
 
 /** Cut the given rectangles (page pixels, see staffCrops) out of a page image. Browser only. */
 export async function cropStaves(
@@ -36,16 +85,7 @@ export async function cropStaves(
         canvas.height,
       );
       out.push(
-        await new Promise<Blob>((resolve, reject) =>
-          canvas.toBlob(
-            (blob) =>
-              blob
-                ? resolve(blob)
-                : reject(new Error("Could not encode a staff crop.")),
-            "image/jpeg",
-            CROP_JPEG_QUALITY,
-          ),
-        ),
+        await withinUploadLimit(await toJpeg(canvas, CROP_JPEG_QUALITY)),
       );
     }
     return out;

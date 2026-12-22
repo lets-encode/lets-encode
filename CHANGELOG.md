@@ -8,6 +8,8 @@ parentheses.
 - A campaign whose pieces start from uploaded encodings is divided by segment, and its setup tasks can take over the encoding's sections, repeats, signs and score definitions.
 - A campaign with pieces prepared by OMR is divided by segment, and each segment's encoding starts from a transcription draft.
 - Staff names, staff groups and transpositions of an uploaded encoding open unchanged in the score definition.
+- Page images over the OMR service's upload limit of 1 MiB are reduced before they are sent.
+- The daily check reports when the OMR service accepts larger uploads again.
 
 ## 2026-12-21
 

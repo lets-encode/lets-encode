@@ -20,6 +20,7 @@ import {
   type PieceRecognition,
 } from "./omr-piece-recognition.ts";
 import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
+import { withinUploadLimit } from "./omr-transcribe.ts";
 import type { SetupServices } from "./setup/host.ts";
 import type { CorrectorServices } from "./zones/host.ts";
 
@@ -98,7 +99,9 @@ export function correctorServices(
           `the image of page ${p + 1} (${target}) could not be read.`,
         );
       const layout = await client.withPage(async (pageId) => {
-        await client.upload(pageId, { "image.jpg": image });
+        await client.upload(pageId, {
+          "image.jpg": await withinUploadLimit(image),
+        });
         const execution = await client.run(
           pageId,
           omrModels.layoutModel,

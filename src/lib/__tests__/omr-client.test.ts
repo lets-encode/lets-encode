@@ -113,6 +113,18 @@ test("upload asks for presigned URLs, then puts each file through the blob relay
   );
 });
 
+test("upload refuses a file over the service's limit before any request", async () => {
+  const { seen, fetch } = fakeFetch({});
+  const client = createOmrClient("/auth", { fetch, ...noSleep });
+  await assert.rejects(
+    client.upload("p1", {
+      "image.jpg": new Blob([new Uint8Array(1024 * 1024 + 1)]),
+    }),
+    /image\.jpg is larger than 1 MiB/,
+  );
+  assert.equal(seen.length, 0);
+});
+
 test("download fetches each presigned URL through the blob relay", async () => {
   const { fetch } = fakeFetch({
     [`POST ${BASE}/api/musicorpus-pages/p1/file-urls`]: () =>

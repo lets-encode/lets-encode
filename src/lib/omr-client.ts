@@ -65,6 +65,9 @@ const DEFAULTS = {
   executionTimeoutMs: 5 * 60_000,
 };
 
+/** The largest file the service accepts, in bytes; it answers a larger one 403. */
+export const OMR_UPLOAD_MAX_BYTES = 1024 * 1024;
+
 /** The relay's error for a failed call, with the HTTP status. */
 export class OmrError extends Error {
   constructor(
@@ -241,6 +244,14 @@ export function createOmrClient(
     async upload(pageId, files) {
       const paths = Object.keys(files);
       if (!paths.length) return;
+      const oversized = paths.find(
+        (path) => files[path].size > OMR_UPLOAD_MAX_BYTES,
+      );
+      if (oversized)
+        throw new OmrError(
+          `${oversized} is larger than 1 MiB, the largest file the OMR service accepts.`,
+          0,
+        );
       const { put } = await fileUrls(pageId, { put: paths });
       for (const path of paths) {
         const url = put[path];

@@ -7,6 +7,10 @@
 //   Musibot   Reads the pipeline listing, requires the versions pinned in
 //             instances-config/services.json, and transcribes one staff image
 //             with the pinned staff pipeline.
+//   Musibot   Uploads a file of the size the app reduces page images to, which
+//   uploads   must be accepted, and one a byte larger. While the larger one is
+//             refused the check passes; once it is accepted, a line starting
+//             with NOTICE names the largest size accepted.
 //
 // The staff image scripts/daily-check-staff.jpg is the first staff of page 2
 // of Wellcome Collection b13047450.
@@ -24,6 +28,7 @@ import {
   serializeLockCsv,
 } from "../src/lib/campaign-tables.ts";
 import type { LockRow } from "../src/lib/campaign-tables.ts";
+import { OMR_UPLOAD_MAX_BYTES } from "../src/lib/omr-client.ts";
 import type { OmrPipeline } from "../src/lib/omr-client.ts";
 import { shortId, sleep } from "../src/lib/util.ts";
 
@@ -32,6 +37,10 @@ const MUSIBOT = "https://quest.ms.mff.cuni.cz/musibot/api";
 // How long the automation may take to answer one pull request.
 const VERDICT_WAIT_MS = 6 * 60_000;
 const EXECUTION_WAIT_MS = 5 * 60_000;
+const MIB = 1024 * 1024;
+// Tried in turn once a file over OMR_UPLOAD_MAX_BYTES is accepted. Musibot
+// documents a limit of about 30 MB of its own.
+const LARGER_UPLOADS_MIB = [2, 5, 10, 20, 30];
 
 const ghToken = process.env.GH_TOKEN ?? "";
 const musibotToken = process.env.MUSIBOT_TOKEN ?? "";
@@ -314,12 +323,57 @@ async function checkMusibot(): Promise<void> {
   }
 }
 
+async function checkUploadLimit(): Promise<void> {
+  const { page_id: page } = await mb<{ page_id: string }>(
+    "POST",
+    "/musicorpus-pages",
+  );
+  try {
+    // Uploads `bytes` zero bytes; false when the service refuses the size.
+    const accepts = async (bytes: number): Promise<boolean> => {
+      const { put } = await mb<{ put: Record<string, string> }>(
+        "POST",
+        `/musicorpus-pages/${page}/file-urls`,
+        { put: ["image.jpg"] },
+      );
+      const res = await fetch(put["image.jpg"], {
+        method: "PUT",
+        body: new Uint8Array(bytes),
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (res.ok) return true;
+      if (res.status === 403 || res.status === 413) return false;
+      throw new Error(`An upload of ${bytes} bytes answered ${res.status}`);
+    };
+    const limit = `${OMR_UPLOAD_MAX_BYTES / MIB} MiB`;
+    if (!(await accepts(OMR_UPLOAD_MAX_BYTES)))
+      throw new Error(
+        `An upload of ${limit}, the size the app reduces images to, is refused`,
+      );
+    if (!(await accepts(OMR_UPLOAD_MAX_BYTES + 1))) {
+      console.log(`  uploads over ${limit} are still refused`);
+      return;
+    }
+    let largest = `just over ${limit}`;
+    for (const mib of LARGER_UPLOADS_MIB) {
+      if (!(await accepts(mib * MIB))) break;
+      largest = `${mib} MiB`;
+    }
+    console.log(
+      `  NOTICE uploads over ${limit} are accepted again, the largest tried: ${largest}`,
+    );
+  } finally {
+    await mb("DELETE", `/musicorpus-pages/${page}`).catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 let failed = false;
 for (const [name, check] of [
   ["GitHub", checkGithub],
   ["Musibot", checkMusibot],
+  ["Musibot uploads", checkUploadLimit],
 ] as const) {
   console.log(`${name}:`);
   try {
