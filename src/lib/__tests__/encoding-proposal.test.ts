@@ -10,7 +10,7 @@ import {
 import { alignEncoding } from "../encoding-merge.ts";
 import { parseFacsimileMei } from "../mei-facsimile.ts";
 import { withProposedValues } from "../setup/segment-definitions.ts";
-import { editPagesFrom } from "../zones/edit-pages.ts";
+import { clonePages, editPagesFrom } from "../zones/edit-pages.ts";
 import { proposalText, withProposal } from "../zones/proposal.ts";
 import { measure, skeleton, upload } from "./encoding-fixture.ts";
 
@@ -105,6 +105,33 @@ test("encodingProposal: sections, changes, repeats, endings and signs at their m
   assert.equal(proposal[7].scoreDef.meterCount, "3");
 });
 
+test("plain signs written as <dir> are proposed and left out of the score, other texts stay", () => {
+  const dir = (text: string, attrs: string) =>
+    `<dir ${attrs}><rend halign="center">${text}</rend></dir>`;
+  const add = (xml: string, ...dirs: string[]) =>
+    xml.replace("</measure>", `${dirs.join("")}</measure>`);
+  const segno = (staff: number) =>
+    dir("𝄋", `staff="${staff}" tstamp="0" place="above" type="segno"`);
+  const file = upload(
+    `<section>${add(m(1), segno(1), segno(3))}` +
+      `${add(m(2), dir("Fine", 'staff="3" tstamp="3" place="below"'))}` +
+      `${add(m(3), dir("𝄌", 'staff="1" tstamp="4" place="above"'))}` +
+      `${add(m(4), dir("D.C. bis zum dann Schluss", 'staff="3" tstamp="2"'), dir("𝄌", 'staff="3" tstamp="1" place="below"'))}</section>`,
+    DEF,
+  );
+  const { aligned, proposal } = align(file, 4);
+  assert.deepEqual(marks(proposal), [
+    { signs: ["segno"] },
+    { signs: ["fine"] },
+    {},
+    {},
+  ]);
+  const { mei } = aligned.merged;
+  assert.doesNotMatch(mei, /𝄋|Fine/);
+  assert.equal(mei.match(/𝄌/g)?.length, 2);
+  assert.match(mei, /D\.C\. bis zum dann Schluss/);
+});
+
 test("alignment by segment: the file's repeats are no conflict, its key, meter and signs stay out of the score", () => {
   const { aligned } = align(FILE, 8);
   assert.equal(aligned.summary.conflicts, 0);
@@ -186,6 +213,12 @@ test("withProposal: the encoding's marks replace the task's own, and nothing els
   assert.equal(divided[0].zones[2].ending, undefined);
   // Taken over, there is nothing left to take.
   assert.equal(withProposal(divided, proposal, null), null);
+  // Nor after a section of one's own, but after one of the encoding's is gone.
+  const own = clonePages(divided);
+  Object.assign(own[0].zones[2], { division: "section", sectionName: "Coda" });
+  assert.equal(withProposal(own, proposal, null), null);
+  own[0].zones[4].division = undefined;
+  assert.ok(withProposal(own, proposal, null));
   const segment = {
     id: "section-1-1",
     label: "Marsch",

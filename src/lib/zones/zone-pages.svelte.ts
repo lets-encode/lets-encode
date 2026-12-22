@@ -83,7 +83,7 @@ export class ZonePages {
   #proposal = $state.raw<ProposedMeasure[] | null>(null);
   #segment = $state.raw<SegmentScope | null>(null);
   // The pages with the encoding's marks in place of their own; null without
-  // a proposal, or when they carry its marks already.
+  // a proposal, or when they carry all its marks.
   #proposed = $derived(
     this.#proposal && withProposal(this.pages, this.#proposal, this.#segment),
   );

@@ -102,15 +102,17 @@ export function guessOneInstrument(
   );
 }
 
-// The groups' ranges are rewritten in place so a caller's group objects keep
-// their identity; a group left empty, a brace left with one staff, and a
-// group left over the same staves as another are dropped from the returned
-// list. Of two groups over the same staves a brace is kept, else the first.
-function keepFitting(groups: StaffGroupModel[]): StaffGroupModel[] {
+/**
+ * The groups a definition can hold: one without staves, a brace over one
+ * staff and one nested deeper than MAX_GROUP_DEPTH are left out, and of two
+ * groups over the same staves a brace is kept, else the first. The group
+ * objects keep their identity.
+ */
+export function keepFitting(groups: StaffGroupModel[]): StaffGroupModel[] {
   const fitting = groups.filter(
     (g) => g.end >= g.start && (g.symbol !== "brace" || g.end > g.start),
   );
-  return fitting.filter((g, i) =>
+  const single = fitting.filter((g, i) =>
     fitting.every(
       (h, j) =>
         j === i ||
@@ -120,6 +122,7 @@ function keepFitting(groups: StaffGroupModel[]): StaffGroupModel[] {
         (j > i && (g.symbol === "brace") === (h.symbol === "brace")),
     ),
   );
+  return single.filter((g) => groupDepth(single, g) < MAX_GROUP_DEPTH);
 }
 
 /**

@@ -704,6 +704,18 @@ test("parseScoreDef yields the default without a scoreDef or without staffDefs",
   assert.equal(DEFAULT_SCORE_DEF.staves.length, 1);
 });
 
+test("parseScoreDef reads a line break in a label as a space", () => {
+  const def = parseScoreDef(
+    `<scoreDef><staffGrp><staffGrp symbol="brace"><label>Hörner<lb xml:id="a"/>in F</label><labelAbbr>Hr.<lb xml:id="b"/>in F</labelAbbr>` +
+      `<staffDef n="1" lines="5"><label>Flöte II,<lb/>Kleine Flöte</label><labelAbbr>Fl. &amp;<lb/>Kl.</labelAbbr></staffDef>` +
+      `<staffDef n="2" lines="5"/></staffGrp></staffGrp></scoreDef>`,
+  );
+  assert.equal(def.staves[0].label, "Flöte II, Kleine Flöte");
+  assert.equal(def.staves[0].labelAbbr, "Fl. & Kl.");
+  assert.equal(def.groups[0].label, "Hörner in F");
+  assert.equal(def.groups[0].labelAbbr, "Hr. in F");
+});
+
 test("parseScoreDef reads clef, key, meter and group symbol from child elements", () => {
   // The shape Verovio 6.4 writes for a MusicXML piano part.
   const piano = parseScoreDef(`<scoreDef xml:id="sd">

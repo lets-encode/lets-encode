@@ -12,6 +12,8 @@ export interface SetupInput {
   imageUrls: string[];
   /** The piece's preparation, one of PREPARATIONS. */
   preparation: string;
+  /** Whether the score holds notation, or the piece has an uploaded encoding. */
+  hasNotation: boolean;
 }
 
 /** The work done for the setup over the network. */

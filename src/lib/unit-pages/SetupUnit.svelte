@@ -40,6 +40,7 @@
       model: parseFacsimileMei(SKELETON),
       imageUrls: [await blankPage()],
       preparation: "measure-detection",
+      hasNotation: false,
     };
     model.load(input);
     data = input;

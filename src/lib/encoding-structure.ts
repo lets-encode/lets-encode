@@ -7,9 +7,13 @@
 
 import { readMeasures, type MeasureInfo } from "./encoding-align.ts";
 import {
+  MEASURE_SIGNS,
   parseScoreDef,
+  SIGN_TEXT,
+  signOf,
   staffKeysig,
   type DefChangeModel,
+  type MeasureSign,
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
@@ -19,9 +23,36 @@ import {
   startTags,
   tagAttribute,
   tagsIn,
+  textOf,
 } from "./mei-xml.ts";
 import { changeValues } from "./setup/segment-definitions.ts";
 import { writtenKeysig } from "./transposition.ts";
+
+/**
+ * The sign a control event of an uploaded encoding is: one signOf reads, or
+ * a `<dir>` that holds nothing else, as the text D.C., D.S. or Fine, or as
+ * the symbol of a segno or coda above the staff at the start of its measure.
+ * A symbol elsewhere (below a staff in "D.C. bis zum 𝄌", at the end of a
+ * measure) is none.
+ */
+export function fileSignOf(element: string): MeasureSign | undefined {
+  const sign = signOf(element);
+  if (sign || !element.startsWith("<dir")) return sign;
+  const text = textOf(element);
+  if (text === "𝄋" || text === "𝄌") {
+    const tstamp = tagAttribute(element, "tstamp");
+    return tstamp !== null &&
+      Number(tstamp) <= 1 &&
+      tagAttribute(element, "place") !== "below"
+      ? text === "𝄋"
+        ? "segno"
+        : "coda"
+      : undefined;
+  }
+  return MEASURE_SIGNS.find(
+    (s) => SIGN_TEXT[s] !== "" && SIGN_TEXT[s] === text,
+  );
+}
 
 /** The score definition at a measure of an encoding. */
 export interface DefinitionState {

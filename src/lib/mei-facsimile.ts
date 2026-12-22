@@ -35,6 +35,7 @@ import {
   tagsIn,
   xmlEscape,
   tagAttribute,
+  textOf,
   xmlUnescape,
 } from "./mei-xml.ts";
 import { pageSystems } from "./omr-layout.ts";
@@ -1148,7 +1149,7 @@ export function parseScoreDef(text: string): ScoreDefModel {
         n: Number(tagAttribute(el.tag, "n") ?? i + 1),
         label:
           child !== undefined
-            ? xmlUnescape(child.trim())
+            ? textOf(child)
             : (tagAttribute(el.tag, "label") ?? ""),
         printed: child !== undefined,
         ...(/<instrDef\b/.test(el.inner) ? { instrument: true } : {}),
@@ -1180,8 +1181,8 @@ export function parseScoreDef(text: string): ScoreDefModel {
         "",
       lines: Number(tagAttribute(tag, "lines") ?? 5),
       notationType,
-      label: label ? xmlUnescape(label.trim()) : "",
-      ...(labelAbbr ? { labelAbbr: xmlUnescape(labelAbbr.trim()) } : {}),
+      label: label ? textOf(label) : "",
+      ...(labelAbbr ? { labelAbbr: textOf(labelAbbr) } : {}),
       ...(layers.length ? { layers } : {}),
       ...(tagAttribute(tag, "visible") === "false" ? { visible: false } : {}),
       ...(instrument ? { instrument } : {}),
@@ -1239,8 +1240,8 @@ export function parseScoreDef(text: string): ScoreDefModel {
             tagAttribute(token[0], "symbol") ??
             tagAttribute(head[1] ?? "", "symbol") ??
             "bracket",
-          label: head[2] ? xmlUnescape(head[2].trim()) : "",
-          ...(head[3] ? { labelAbbr: xmlUnescape(head[3].trim()) } : {}),
+          label: head[2] ? textOf(head[2]) : "",
+          ...(head[3] ? { labelAbbr: textOf(head[3]) } : {}),
           barThru: tagAttribute(token[0], "bar.thru") === "true",
           oneInstrument: !!head[4],
         });

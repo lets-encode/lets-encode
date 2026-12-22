@@ -29,12 +29,11 @@ import {
   parseFacsimileMei,
   parseScoreDef,
   replaceScoreDef,
-  signOf,
   type PageModel,
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
-import { definitionStates } from "./encoding-structure.ts";
+import { definitionStates, fileSignOf } from "./encoding-structure.ts";
 import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { applicationId, recordApplications } from "./mei-provenance.ts";
@@ -47,6 +46,7 @@ import {
   xmlEscape,
   xmlUnescape,
 } from "./mei-xml.ts";
+import { keepFitting } from "./staff-groups.ts";
 
 /** The <appInfo> entry the staves filled from an uploaded file point to. */
 export const UPLOAD_APPLICATION = "Uploaded encoding";
@@ -213,10 +213,11 @@ function withoutClashes(upload: string, taken: Set<string>): string {
  * The score definition of the merged score: per layout staff, the file staff
  * mapped to it, else the skeleton's own; the skeleton's staff ids are kept.
  * A file group is carried, renumbered, where its staves all have a place and
- * stand next to each other in the same order; `droppedGroups` counts the
- * others. With `layoutGroups`, the file's groups are kept only where the
- * file's staves map one to one, else the skeleton's are used where its staff
- * count is the score's, and none is counted as dropped.
+ * stand next to each other in the same order, and where a definition can hold
+ * it (keepFitting); `droppedGroups` counts the others. With `layoutGroups`,
+ * the file's groups are kept only where the file's staves map one to one,
+ * else the skeleton's are used where its staff count is the score's, and none
+ * is counted as dropped.
  */
 export function mergedScoreDef(
   skeleton: ScoreDefModel,
@@ -241,7 +242,7 @@ export function mergedScoreDef(
         ...file,
         staves,
         groups: oneToOne
-          ? file.groups
+          ? keepFitting(file.groups)
           : skeleton.staves.length === staffCount
             ? skeleton.groups
             : [],
@@ -249,7 +250,7 @@ export function mergedScoreDef(
       droppedGroups: 0,
     };
   }
-  const groups = file.groups.flatMap((group) => {
+  const placed = file.groups.flatMap((group) => {
     const first = staffMap[group.start - 1] ?? null;
     const kept =
       first !== null &&
@@ -261,6 +262,7 @@ export function mergedScoreDef(
       ? [{ ...group, start: first, end: first + group.end - group.start }]
       : [];
   });
+  const groups = keepFitting(placed);
   return {
     def: { ...file, staves, groups },
     droppedGroups: file.groups.length - groups.length,
@@ -503,7 +505,7 @@ export function mergeEncoding(
       measure && slot!.part === 0
         ? plan.fileChildren.flatMap((child) => {
             if (child.name === "staff") return [];
-            if (structureLater && signOf(child.text)) return [];
+            if (structureLater && fileSignOf(child.text)) return [];
             if (
               child.name === "repeatMark" &&
               ownSigns.has(tagAttribute(child.tag, "func"))

@@ -4,6 +4,7 @@ import type { StaffGroupModel, StaffModel } from "../mei-facsimile.ts";
 import {
   groupsValid,
   guessOneInstrument,
+  keepFitting,
   moveStaffInGroups,
   removeStaffFromGroups,
   sortGroups,
@@ -113,4 +114,18 @@ test("removing a staff removes it from its groups", () => {
   );
   assert.deepEqual(removeStaffFromGroups([group(2, 2)], 1), []);
   assert.deepEqual(removeStaffFromGroups([group(1, 2, "brace")], 0), []);
+});
+
+test("keepFitting leaves groups a definition can hold", () => {
+  const fits = (groups: StaffGroupModel[]) =>
+    keepFitting(groups).map((g) => `${g.symbol} ${g.start}-${g.end}`);
+  // A harp's brace inside a bracket over the same staves.
+  assert.deepEqual(fits([group(1, 2), group(1, 2, "brace"), group(3, 4)]), [
+    "brace 1-2",
+    "bracket 3-4",
+  ]);
+  // A divided violin inside the violins inside the strings.
+  const strings = [group(1, 5), group(1, 3, "brace"), group(1, 2)];
+  assert.deepEqual(fits(strings), ["bracket 1-5", "brace 1-3"]);
+  assert.ok(groupsValid(keepFitting(strings), 5));
 });

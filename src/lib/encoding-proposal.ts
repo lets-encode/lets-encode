@@ -16,11 +16,14 @@ import {
   type MeasureInfo,
 } from "./encoding-align.ts";
 import { mergedScoreDef } from "./encoding-merge.ts";
-import { definitionStates, movementStarts } from "./encoding-structure.ts";
+import {
+  definitionStates,
+  fileSignOf,
+  movementStarts,
+} from "./encoding-structure.ts";
 import {
   MEASURE_SIGNS,
   parseScoreDef,
-  signOf,
   withoutIds,
   type DefChangeModel,
   type MeasureSign,
@@ -109,7 +112,7 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
     const inner = file.slice(measure.start, measure.end);
     for (const name of ["repeatMark", "dir"])
       for (const el of elementsNamed(inner, name, true)) {
-        const sign = signOf(inner.slice(el.start, el.end));
+        const sign = fileSignOf(inner.slice(el.start, el.end));
         if (sign) signs.add(sign);
       }
     if (signs.size) marks[m].signs = MEASURE_SIGNS.filter((s) => signs.has(s));

@@ -26,26 +26,30 @@ const range = (count: number, segment: SegmentScope | null) => ({
   to: segment?.to ?? count,
 });
 
-/** The marks of `zones` in the range as text, absent and false alike. */
-const marksOf = (zones: EditZone[], segment: SegmentScope | null): string => {
+/** Whether `zones` carry every mark `proposed` has in the range, beside any others. */
+function carries(
+  zones: EditZone[],
+  proposed: EditZone[],
+  segment: SegmentScope | null,
+): boolean {
   const { from, to } = range(zones.length, segment);
   const fields = segment ? REPEATS : SEGMENTATION;
-  return JSON.stringify(
-    zones
-      .slice(from, to)
-      .map((zone) =>
-        fields.map((field) =>
-          field === "signs" ? (zone.signs ?? []) : zone[field] || null,
-        ),
-      ),
+  return proposed.slice(from, to).every((marks, i) =>
+    fields.every((field) => {
+      const own = zones[from + i];
+      if (field === "signs")
+        return (marks.signs ?? []).every((sign) => own.signs?.includes(sign));
+      return !marks[field] || own[field] === marks[field];
+    }),
   );
-};
+}
 
 /**
  * A copy of `pages` with the marks of `proposal` in place of their own: the
  * divisions, names and changes of every measure, or with `segment` the
  * repeats, endings and signs of its measures. Null when the proposal covers
- * another number of measures than the pages have, or changes nothing.
+ * another number of measures than the pages have, or the pages carry all its
+ * marks.
  */
 export function withProposal(
   pages: EditPage[],
@@ -78,9 +82,7 @@ export function withProposal(
     dropStale(next);
     renumber(next);
   }
-  return marksOf(zones, segment) === marksOf(zonesOf(pages), segment)
-    ? null
-    : next;
+  return carries(zonesOf(pages), zones, segment) ? null : next;
 }
 
 /**
