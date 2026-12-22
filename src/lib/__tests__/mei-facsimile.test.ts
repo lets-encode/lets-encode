@@ -6,6 +6,7 @@ import {
   buildFacsimileMei,
   initialFacsimileModel,
   measuredSurfaceIds,
+  measureIdsIn,
   parseFacsimileMei,
   parseScoreDef,
   relinkFacsimileImages,
@@ -84,6 +85,55 @@ test("stage C: a pb per page, an sb per flagged measure (except page starts); br
   assert.ok(/<pb xml:id="pb-1" n="1"/.test(mei));
   assert.ok(/<pb xml:id="pb-2" n="2"/.test(mei));
   assert.ok(/<sb xml:id="sb-1-2" n="1"/.test(mei));
+});
+
+test("measures and zones keep their xml:ids when one is added, removed or moved", () => {
+  const built = buildFacsimileMei(model(), { withBreaks: true });
+  const idsOf = (mei: string) =>
+    [...mei.matchAll(/<measure xml:id="([^"]*)"[^>]*facs="#([^"]*)"/g)].map(
+      (m) => `${m[1]} ${m[2]}`,
+    );
+  const before = idsOf(built);
+  assert.ok(before.length > 2);
+  assert.equal(before[0], "measure-1 zone-1-1");
+  const parsed = parseFacsimileMei(built);
+  // Unchanged, the score is built as it was.
+  assert.equal(
+    buildFacsimileMei(parsed, { withBreaks: true, taken: measureIdsIn(built) }),
+    built,
+  );
+  // The first measure removed, and another put in its place.
+  const [first, ...rest] = parsed.pages[0].zones;
+  const { id: _i, zoneId: _z, ...added } = first;
+  const changed = {
+    ...parsed,
+    pages: [{ ...parsed.pages[0], zones: [added, ...rest] }, parsed.pages[1]],
+  };
+  const after = idsOf(
+    buildFacsimileMei(changed, {
+      withBreaks: true,
+      taken: measureIdsIn(built),
+    }),
+  );
+  assert.deepEqual(after.slice(1), before.slice(1));
+  assert.equal(
+    after[0],
+    `measure-${before.length + 1} zone-1-${parsed.pages[0].zones.length + 1}`,
+  );
+  // Every id is written once, also where the model carries one twice.
+  const twice = {
+    ...parsed,
+    pages: [
+      { ...parsed.pages[0], zones: [first, { ...first, pb: false }, ...rest] },
+      parsed.pages[1],
+    ],
+  };
+  const ids = [
+    ...buildFacsimileMei(twice, { withBreaks: true }).matchAll(
+      /xml:id="([^"]*)"/g,
+    ),
+  ].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
 });
 
 test("volta labels: alphanumeric labels are emitted and nextLabel advances their leading number", () => {

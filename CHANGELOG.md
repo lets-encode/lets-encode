@@ -24,6 +24,9 @@ parentheses.
 - A login that fails or takes too long returns to the app with the reason.
 - The wizard asks before it creates a campaign when measure detection failed on some pages.
 - In the encoding alignment, placed measures can be fixed so that later changes do not move them.
+- A measure keeps its identifier in the score when boxes are added, removed or moved.
+- The encoding alignment assigns passages an encoding writes out again to the measures the pages print once.
+- Measure boxes can be corrected in the encoding alignment, and file measures without a place left out in one step.
 
 ## 2026-12-21
 

@@ -33,16 +33,17 @@ test("alignmentProblems reports nothing for a clean alignment", () => {
   assert.deepEqual(alignmentProblems(aligned(), all), []);
 });
 
-test("alignmentProblems reports nothing for another piece", () => {
+test("alignmentProblems lists only the measures without a place for another piece", () => {
+  const out = alignmentProblems(
+    aligned({
+      summary: { kind: "different" },
+      problems: [{ text: "x", measure: 0 }],
+    }),
+    new Set([0]),
+  );
   assert.deepEqual(
-    alignmentProblems(
-      aligned({
-        summary: { kind: "different" },
-        problems: [{ text: "x", measure: 0 }],
-      }),
-      new Set(),
-    ),
-    [],
+    out.map((p) => [p.text, p.unplaced]),
+    [["File measures 2–4: no place on the pages", [1, 2, 3]]],
   );
 });
 
@@ -91,60 +92,4 @@ test("alignmentProblems counts the staves, the moved marks, the cross-staff note
       ["Measure 2 names a missing element", [1]],
     ],
   );
-});
-
-test("alignmentProblems names a passage the file writes twice while its second time is placed", () => {
-  // Measures 1–4 with a repeat; 5–7 are 1–3 again, 8 is the second ending.
-  const placed = (
-    matches: number[],
-    contents = "abcdabcef",
-    kind = "partial",
-    [rptStart, rptEnd] = [0, 3],
-  ) => {
-    let upload = "";
-    const file = [...contents].map((text, i) => {
-      const start = upload.length;
-      upload += `<measure n="${i + 1}"><note xml:id="n${i}" pname="${text}"/></measure>`;
-      return {
-        label: String(i + 1),
-        start,
-        end: upload.length,
-        rptStart: i === rptStart,
-        rptEnd: i === rptEnd,
-      };
-    });
-    return alignmentProblems(
-      aligned({
-        upload,
-        file,
-        summary: { kind },
-        layout: measures(matches.length),
-        alignment: {
-          ambiguous: [],
-          conflicts: matches.map(() => null),
-          matches: matches.map((i) => ({ measure: i, part: 0 })),
-        },
-      }),
-      new Set(matches),
-    ).map((p) => [p.text, p.measures]);
-  };
-  assert.deepEqual(placed([0, 1, 2, 3, 4, 5]), [
-    ["File measures 5–7 repeat file measures 1–3", [4, 5]],
-    ["File measures 7–9: no place on the pages", []],
-  ]);
-  assert.deepEqual(placed([0, 1, 2, 3, 7, 8]), [
-    ["File measures 5–7: no place on the pages", []],
-  ]);
-  // Equal measures in a row are no passage, and do not hide one after them.
-  assert.deepEqual(placed([0, 1, 2, 3, 4], "rrrrrr", "partial", [-1, -1]), [
-    ["File measure 6: no place on the pages", []],
-  ]);
-  assert.deepEqual(
-    placed([0, 6, 7, 8, 9], "rrrrrrabcabc", "partial", [-1, -1])[0],
-    ["File measures 10–12 repeat file measures 7–9", [4]],
-  );
-  // A file that does not fit the pages names it also where it has no place.
-  assert.deepEqual(placed([0, 1, 2, 3, 7, 8], undefined, "different"), [
-    ["File measures 5–7 repeat file measures 1–3", []],
-  ]);
 });

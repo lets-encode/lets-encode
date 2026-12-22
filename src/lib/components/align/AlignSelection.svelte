@@ -1,7 +1,8 @@
 <!--
   The encoding alignment's panel: the staves of step 1 (AlignStaves) or, in
-  step 2, the selected measure with the file measure it holds, the fixed
-  measures and the edits of the file's measures; below either, the problems worth a look.
+  step 2, the selected measure with the file measure it holds, the passages
+  the file writes out again, the fixed measures and the edits of the file's
+  measures; below either, the problems worth a look.
 -->
 <script lang="ts">
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
@@ -20,6 +21,7 @@
     preview,
     oncomment,
     onshowproblem,
+    oncorrectboxes,
   }: {
     editor: AlignEditor;
     canEdit: boolean;
@@ -36,11 +38,48 @@
     oncomment?: () => void;
     /** Show the layout measures a problem concerns. */
     onshowproblem: (measures: number[]) => void;
+    /** Opens the pages for correcting the measure boxes; absent where the
+        boxes cannot be corrected here. */
+    oncorrectboxes?: () => void;
   } = $props();
 
   const aligned = $derived(editor.aligned!);
   let askingRelease = $state(false);
+
+  // The passage being assigned by hand: its first and last file measure.
+  let repeating = $state<{ from: number; to: number } | null>(null);
+  $effect(() => {
+    void editor.selectedBox;
+    repeating = null;
+  });
+  // It starts with the first file measures without a place after the one held.
+  function startRepeating() {
+    const held = editor.selectedMatch!.measure;
+    const free = (i: number) => i < aligned.file.length && !editor.held.has(i);
+    let from = held + 1;
+    while (from < aligned.file.length && !free(from)) from++;
+    if (from >= aligned.file.length)
+      from = Math.min(held + 1, aligned.file.length - 1);
+    let to = from;
+    while (free(to + 1) && to + 1 - from < from - held) to++;
+    repeating = { from, to };
+  }
+  const repeat = $derived(
+    repeating && editor.repeatFrom(repeating.from, repeating.to),
+  );
+  const fileName = (i: number) =>
+    editor.ownLabel(aligned.file[i].id, aligned.file[i].label);
 </script>
+
+{#snippet showing(measures: number[])}
+  {#if measures.length}
+    <button
+      type="button"
+      class="btn btn-small"
+      onclick={() => onshowproblem(measures)}>Show</button
+    >
+  {/if}
+{/snippet}
 
 {#if editor.step === 1}
   <AlignStaves
@@ -73,9 +112,10 @@
           ? "Holds no file measure"
           : editor.addedIds.has(aligned.file[editor.selectedMatch.measure].id)
             ? "Holds an added empty measure"
-            : `Holds file measure ${editor.fileLabel(editor.selectedMatch)}`}{editor.selectedFixed
-          ? " · fixed"
-          : ""}
+            : `Holds file ${editor.selectedRepeats.length ? "measures" : "measure"} ${[
+                editor.fileLabel(editor.selectedMatch),
+                ...editor.selectedRepeats.map(fileName),
+              ].join(" and ")}`}{editor.selectedFixed ? " · fixed" : ""}
       </p>
     {/if}
     {#snippet actions()}
@@ -97,11 +137,13 @@
             <option value={String(i)}
               >{editor.addedIds.has(m.id)
                 ? "Added empty measure"
-                : `File measure ${editor.ownLabel(m.id, m.label)}`}{editor.held.has(
+                : `File measure ${editor.ownLabel(m.id, m.label)}`}{!editor.held.has(
                 i,
               )
-                ? ""
-                : " (no place)"}</option
+                ? " (no place)"
+                : aligned.repeated.has(i)
+                  ? " (repeats)"
+                  : ""}</option
             >
           {/each}
         </select>
@@ -150,14 +192,153 @@
           <button
             type="button"
             class="btn btn-small btn-danger"
-            onclick={() => editor.removeFileMeasure(m)}
+            onclick={() => editor.leaveOut([m])}
             title="Take the file measure this measure holds out of the file; the file measures after it move up"
             ><Icon name="trash" />Remove file measure</button
           >
+          {#if m + 1 < aligned.file.length}
+            <button
+              type="button"
+              class="btn btn-small"
+              aria-expanded={!!repeating}
+              onclick={() =>
+                repeating ? (repeating = null) : startRepeating()}
+              title="The file writes a passage out again that the pages print once from this measure on: give its measures to these too"
+              ><Icon name="repeat-both" />Also holds …</button
+            >
+          {/if}
         {/if}
       {/if}
     {/snippet}
   </MeasureSelection>
+  {#if repeating && editor.selectedMatch}
+    {@const held = editor.selectedMatch.measure}
+    <div class="filechanges">
+      <p class="selgroup">From measure {editor.selectedMeasure} on, also</p>
+      <div class="repeatline">
+        {#each [{ key: "from", label: "First file measure" }, { key: "to", label: "Last file measure" }] as const as end (end.key)}
+          <label
+            >{end.label}
+            <select
+              class="ctl"
+              value={String(repeating[end.key])}
+              onchange={(e) =>
+                (repeating = {
+                  ...repeating!,
+                  [end.key]: Number(e.currentTarget.value),
+                })}
+            >
+              {#each aligned.file as m, i (m.id)}
+                {#if i > held}
+                  <option value={String(i)}
+                    >{fileName(i)}{editor.held.has(i)
+                      ? ""
+                      : " (no place)"}</option
+                  >
+                {/if}
+              {/each}
+            </select></label
+          >
+        {/each}
+      </div>
+      {#if typeof repeat === "string"}
+        <p class="compare refused">{repeat}</p>
+      {/if}
+      <div class="repeatline">
+        <button
+          type="button"
+          class="btn btn-small"
+          onclick={() => (repeating = null)}>Cancel</button
+        >
+        <button
+          type="button"
+          class="btn btn-small btn-pre"
+          disabled={typeof repeat === "string"}
+          onclick={() => {
+            editor.assignFrom(repeating!.from, repeating!.to);
+            repeating = null;
+          }}>Assign</button
+        >
+      </div>
+    </div>
+  {/if}
+  {#if editor.boxList || (canEdit && oncorrectboxes)}
+    <div class="filechanges">
+      <p class="selgroup">Measure boxes</p>
+      <div class="fixedline">
+        <span class="ptext"
+          >{editor.boxList?.text ?? "As in the measure correction"}</span
+        >
+        {@render showing(editor.boxList?.measures ?? [])}
+        {#if canEdit && editor.pages}
+          <button
+            type="button"
+            class="btn btn-icon btn-small"
+            onclick={editor.dropBoxes}
+            aria-label="Take back the corrected boxes"
+            title="Take back the corrected boxes: the pages have those of the measure correction again"
+            ><Icon name="undo" /></button
+          >
+        {/if}
+        {#if canEdit && oncorrectboxes}
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={oncorrectboxes}
+            title="A box is missing, stands over two measures or is no measure: correct it on the pages"
+            >Correct boxes</button
+          >
+        {/if}
+      </div>
+    </div>
+  {/if}
+  {#if editor.passageList.length || editor.foundPassages.length}
+    <div class="filechanges">
+      <p class="selgroup">Passages written out again</p>
+      <ul class="problems">
+        {#each editor.passageList as passage (passage.key)}
+          <li>
+            <span
+              class="ptext"
+              title="The pages print this passage once. The score holds its first time; the repeat signs are proposed in the repeats and endings task."
+              >{passage.text}{#if passage.differences.length}<span class="pdiff"
+                  >The second time has {passage.differences.join(", ")}; the
+                  score holds the first</span
+                >{/if}</span
+            >
+            {@render showing(passage.measures)}
+            {#if canEdit}
+              <button
+                type="button"
+                class="btn btn-icon btn-small"
+                onclick={passage.undo}
+                aria-label="Do not assign this passage"
+                title="Do not assign this passage: its measures get places of their own"
+                ><Icon name="undo" /></button
+              >
+            {/if}
+          </li>
+        {/each}
+        {#each editor.foundPassages as passage (passage.key)}
+          <li>
+            <span
+              class="ptext"
+              title="Where the pages print this passage once, with repeat signs, assign it to the measures of its first time. Where they print it twice, leave it as it is."
+              >{passage.text}</span
+            >
+            {@render showing(passage.measures)}
+            {#if canEdit}
+              <button
+                type="button"
+                class="btn btn-small btn-pre"
+                onclick={passage.assign}>Assign</button
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
   {#if editor.fixedBoxes.length}
     <div class="filechanges">
       <p class="selgroup">Fixed measures</p>
@@ -203,10 +384,10 @@
                 onclick={change.undo}
                 aria-label={change.added
                   ? "Remove this empty measure"
-                  : "Put this file measure back"}
+                  : "Put back into the file"}
                 title={change.added
                   ? "Remove this empty measure from the file"
-                  : "Put this file measure back into the file"}
+                  : "Put back into the file"}
                 ><Icon name={change.added ? "close" : "undo"} /></button
               >
             {/if}
@@ -231,16 +412,28 @@
       <li>
         <Icon name="warning" size={14} />
         <span class="ptext" title={problem.title}>{problem.text}</span>
-        {#if problem.measures.length}
+        {@render showing(problem.measures)}
+        {#if canEdit && problem.unplaced}
           <button
             type="button"
             class="btn btn-small"
-            onclick={() => onshowproblem(problem.measures)}>Show</button
+            onclick={() => editor.leaveOut(problem.unplaced!)}
+            title="Take these measures out of the file. Each can be put back in the list of changes."
+            >Leave out</button
           >
         {/if}
       </li>
     {/each}
   </ul>
+{/if}
+{#if editor.step === 2 && editor.comparison}
+  {@const { file, pages, title, numbers } = editor.comparison}
+  <div class="filechanges">
+    <p class="selgroup">Encoding and pages</p>
+    <p class="compare" {title}>
+      Encoding: {file}<br />Pages: {pages}{#if numbers}<br />{numbers}{/if}
+    </p>
+  </div>
 {/if}
 
 <style>
@@ -256,6 +449,34 @@
     gap: 4px;
     font-size: 12.5px;
     color: var(--ink-soft);
+  }
+  /* What differs in a passage's second time, below its line. */
+  .pdiff {
+    display: block;
+    color: var(--ink-faint);
+  }
+  .compare {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  .compare.refused {
+    color: var(--danger);
+  }
+  /* The passage assigned by hand: its two measures, then the buttons. */
+  .repeatline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+  .repeatline label {
+    flex: 1 1 120px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .fixedline {
     display: flex;

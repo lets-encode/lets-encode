@@ -66,6 +66,14 @@ export interface StaffBox extends MeasureBox {
 
 /** One measure zone: its box, its measure label (@n), and its break flags. */
 export interface ZoneModel {
+  /**
+   * The xml:ids of the measure (`measure-N`) and of its zone (`zone-P-K`),
+   * kept through parse and rebuild; absent on a new measure, and for an id
+   * of another form, which get unused ones (lastingIds). Their numbers are
+   * not positions.
+   */
+  id?: string;
+  zoneId?: string;
   box: MeasureBox;
   /** The measure number/label written as @n — "12", but also "10a"/"10b" for voltas. */
   label: string;
@@ -184,23 +192,65 @@ function meterBeats(
   return Math.max(1, Number(scoreDef.meterCount) || 4);
 }
 
+/** A measure's xml:id is this prefix and a number. */
+const MEASURE_ID_PREFIX = "measure-";
+
+/** The number of an `id` that is `prefix` and a number; null for any other. */
+const idNumber = (id: string, prefix: string): number | null =>
+  id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length))
+    ? Number(id.slice(prefix.length))
+    : null;
+
+/**
+ * An xml:id of `prefix` and a number for each of `own`: the id it has where
+ * it is of that form and stands at no element before it, else a new one. New
+ * ids count on from the highest number among those kept and `taken`; with
+ * none of either they are the positions from 1.
+ */
+function lastingIds(
+  own: (string | undefined)[],
+  prefix: string,
+  taken: Iterable<string>,
+): string[] {
+  const kept = new Set<string>();
+  const ids = own.map((id) => {
+    if (!id || kept.has(id) || idNumber(id, prefix) === null) return null;
+    kept.add(id);
+    return id;
+  });
+  let last = 0;
+  for (const id of [...kept, ...taken])
+    last = Math.max(last, idNumber(id, prefix) ?? 0);
+  return ids.map((id) => id ?? `${prefix}${++last}`);
+}
+
+/** The xml:ids of the measures and measure zones of `mei` (buildFacsimileMei, `taken`). */
+export const measureIdsIn = (mei: string): string[] =>
+  ["measure", "zone"].flatMap((name) =>
+    [...startTags(mei, name)].flatMap(({ tag }) => {
+      const id = tagAttribute(tag, "xml:id");
+      return id ? [id] : [];
+    }),
+  );
+
 /** The xml:ids signsXml gives the signs it writes. */
 export const BUILT_SIGN_ID = /^(?:repeatMark|dir)-\d+-\d+$/;
 
 /**
  * A measure's signs as control events on its first staff, above it: @tstamp
  * 0 is the left barline, the meter's beats + 1 the right barline. Each has
- * an xml:id of the form BUILT_SIGN_ID matches.
+ * an xml:id of the form BUILT_SIGN_ID matches, with the number of the
+ * measure's xml:id `measureId`.
  */
 function signsXml(
   signs: MeasureSign[] | undefined,
-  measureNo: number,
+  measureId: string,
   beats: number,
 ): string {
   return MEASURE_SIGNS.filter((sign) => signs?.includes(sign))
     .map((sign, k) => {
       const at = SIGN_AT_START.has(sign) ? 0 : beats + 1;
-      const id = `${sign === "toCoda" ? "dir" : "repeatMark"}-${measureNo}-${k + 1}`;
+      const id = `${sign === "toCoda" ? "dir" : "repeatMark"}-${measureId.slice(MEASURE_ID_PREFIX.length)}-${k + 1}`;
       const where = `staff="1" tstamp="${at}" place="above"`;
       const text = SIGN_TEXT[sign];
       if (sign === "toCoda")
@@ -738,9 +788,12 @@ function grownBox(
  * is seeded in its place. `padZones` writes each measure zone grown by
  * MEASURE_ZONE_MARGIN; the model's boxes are the tight ones. `optimize`
  * writes @optimize on the score definitions, as staff boxes that leave out
- * staves do.
+ * staves do. `taken` are xml:ids a new measure or zone does not get, those of
+ * the score the model is a change of (measureIdsIn): a measure removed there
+ * and one added here stay two measures.
  * Every element carries a deterministic xml:id (surface-1, zone-1-2,
- * measure-3, staff-4, …) so rebuilds are stable and diffable.
+ * measure-3, staff-4, …) so rebuilds are stable and diffable; a measure and
+ * its zone keep theirs (ZoneModel.id, lastingIds).
  */
 export function buildFacsimileMei(
   model: FacsimileModel,
@@ -749,6 +802,7 @@ export function buildFacsimileMei(
     emptyMeasures?: boolean;
     padZones?: boolean;
     optimize?: boolean;
+    taken?: Iterable<string>;
   } = {},
 ): string {
   const withBreaks = Boolean(opts.withBreaks);
@@ -787,6 +841,12 @@ export function buildFacsimileMei(
   });
   const movements: Movement[] = [movement(scoreDef, true)];
   const current = () => movements[movements.length - 1].sections.at(-1)!;
+  const taken = [...(opts.taken ?? [])];
+  const measureIds = lastingIds(
+    model.pages.flatMap((page) => page.zones.map((zone) => zone.id)),
+    MEASURE_ID_PREFIX,
+    taken,
+  );
   let measureNo = 0;
   let defChangeNo = 0;
   // System breaks are numbered in document order; a page break's @n records its
@@ -811,10 +871,15 @@ export function buildFacsimileMei(
     const margin = opts.padZones
       ? Math.round(Math.min(page.width, page.height) * MEASURE_ZONE_MARGIN)
       : 0;
+    const zoneIds = lastingIds(
+      page.zones.map((zone) => zone.zoneId),
+      `zone-${p}-`,
+      taken,
+    );
 
     page.zones.forEach((zone, zi) => {
-      measureNo++;
-      const zoneId = `zone-${p}-${zi + 1}`;
+      const measureId = measureIds[measureNo++];
+      const zoneId = zoneIds[zi];
       const m = margin ? grownBox(zone.box, margin, page) : zone.box;
       zones.push(
         `            <zone xml:id="${zoneId}" type="measure" n="${xmlEscape(zone.label)}" ` +
@@ -862,7 +927,7 @@ export function buildFacsimileMei(
         );
       } else if (zone.sb) {
         parts.push(
-          `               <sb xml:id="sb-${p}-${zi + 1}" n="${++sbNo}"/>`,
+          `               <sb xml:id="${zoneId.replace("zone", "sb")}" n="${++sbNo}"/>`,
         );
       }
       if (zone.defChange && division !== "mdiv") {
@@ -906,9 +971,9 @@ export function buildFacsimileMei(
         openEnding = ending;
       }
       parts.push(
-        `               <measure xml:id="measure-${measureNo}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}">\n` +
+        `               <measure xml:id="${measureId}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}">\n` +
           movements[movements.length - 1].body +
-          signsXml(zone.signs, measureNo, meterBeats(meter)) +
+          signsXml(zone.signs, measureId, meterBeats(meter)) +
           `               </measure>`,
       );
     });
@@ -1379,6 +1444,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   const rptStartZones = new Set<string>();
   const rptEndZones = new Set<string>();
   const rptBothZones = new Set<string>();
+  const measureIdOf = new Map<string, string>();
   const endingOf = new Map<string, string>();
   const signsOf = new Map<string, MeasureSign[]>();
   // The ending being read, and the measure the control events after it belong to.
@@ -1458,6 +1524,9 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       const facs = tagAttribute(token, "facs");
       if (facs?.startsWith("#")) {
         const id = facs.slice(1);
+        const measureId = tagAttribute(token, "xml:id");
+        if (measureId && idNumber(measureId, MEASURE_ID_PREFIX) !== null)
+          measureIdOf.set(id, measureId);
         if (pendingPb) pbZones.add(id);
         if (pendingSb) sbZones.add(id);
         if (pendingMdiv) divisionOf.set(id, "mdiv");
@@ -1524,6 +1593,8 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       const change = defChangeOf.get(id);
       if (change && Object.keys(change).length) defChanges[ordinal] = change;
       zones.push({
+        ...(measureIdOf.has(id) ? { id: measureIdOf.get(id) } : {}),
+        ...(id ? { zoneId: id } : {}),
         box,
         label,
         pb: pbZones.has(id),

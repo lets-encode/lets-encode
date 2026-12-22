@@ -19,6 +19,10 @@ import { numbering, rowStarts } from "./measures.ts";
 // `sb` follows the reading-order rows (a row's first box starts a system)
 // unless `sbOverride` holds a value set by hand.
 export type EditZone = {
+  // The xml:ids of the measure and its zone (ZoneModel); absent on a box
+  // added in the editor.
+  id?: string;
+  zoneId?: string;
   box: MeasureBox;
   override: string | null;
   label: string;
@@ -99,6 +103,8 @@ export function editPagesFrom(
       url: d.imageUrls[i],
       failed: !d.imageUrls[i],
       zones: pg.zones.map((z) => ({
+        id: z.id,
+        zoneId: z.zoneId,
         box: { ...z.box },
         override: null,
         label: z.label,
@@ -168,6 +174,8 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
     // The page break sits on each page's first measure; a page break implies
     // the system break, so its explicit sb flag is not carried.
     zones: pg.zones.map((z, i) => ({
+      id: z.id,
+      zoneId: z.zoneId,
       box: { ...z.box },
       label: z.label,
       pb: i === 0,

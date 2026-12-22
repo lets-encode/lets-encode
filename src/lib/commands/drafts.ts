@@ -26,7 +26,8 @@ import { scoreDefinitionScore } from "./score-definition.ts";
 /** A pre-task editor's state, as saveDraft takes it. */
 export type DraftInput = {
   task_id: string;
-  /** A measure or layout correction's pages. */
+  /** A measure or layout correction's pages, or an encoding alignment's with
+      corrected boxes. */
   pages?: PageModel[];
   /** The pages are a layout correction's. */
   layout?: boolean;
@@ -46,6 +47,8 @@ export type DraftInput = {
   scoreStaves?: AlignmentChoices["scoreStaves"];
   /** An encoding alignment's file measure edits. */
   fileEdits?: AlignmentChoices["fileEdits"];
+  /** An encoding alignment's passages written out again, where chosen by hand. */
+  passages?: AlignmentChoices["passages"];
   /**
    * The commit of the task branch the editor's state was loaded from or last
    * saved as; null when there was no branch. The save is refused when the
@@ -135,6 +138,7 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
             content: input.omr,
           });
       } else if (input.pins) {
+        // `pages` are the alignment's corrected boxes here.
         const aligned = await alignmentScore(ctx, task, input.pins, input);
         files.push(
           { path: task.fragment, content: tidyMei(aligned.merged.mei) },

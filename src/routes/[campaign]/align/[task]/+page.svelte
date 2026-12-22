@@ -7,10 +7,13 @@
   file staff of each score staff (step 1, AlignStaves), and fixes the
   selected measure to another file measure or to none or adds and removes
   file measures (step 2); the measures between fixed links are aligned
-  again. Opening the view claims the task;
+  again. Where a measure box is wrong, the pages open for correcting the
+  boxes (AlignBoxes) in place of the score; the measures are aligned again
+  when that is done. Opening the view claims the task;
   the submission commits the merged score and the alignment record.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
   import { commands, invoke } from "$lib/commands.ts";
@@ -21,6 +24,17 @@
   import { readSidePanel } from "$lib/side-panels.ts";
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import { usesOmr } from "$lib/campaign-init.ts";
+  import { MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
+  import { omr as omrModels } from "$lib/forge/config.ts";
+  import { Corrector } from "$lib/zones/corrector.svelte.ts";
+  import { outsideRegions } from "$lib/zones/edit-pages.ts";
+  import type { CorrectorInput } from "$lib/zones/host.ts";
+  import { pagesWord } from "$lib/zones/submission.ts";
+  import AlignBoxes from "$lib/components/align/AlignBoxes.svelte";
+  import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
+  import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
+  import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
+  import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
   import AlignSteps from "$lib/components/align/AlignSteps.svelte";
@@ -43,7 +57,8 @@
     () => taskId,
     {
       loaded(d) {
-        editor.load(d.alignment);
+        boxInput = null;
+        editor.load(d.alignment, d.model.pages);
       },
     },
   );
@@ -70,6 +85,52 @@
     canEdit: () => canEdit,
   });
   const aligned = $derived(editor.aligned);
+
+  // The boxes being corrected: the pages as the box editor took them; null
+  // while the score is shown. A proxy, as the page view tells inputs apart by
+  // identity.
+  let boxInput = $state<CorrectorInput | null>(null);
+  const boxing = $derived(boxInput !== null && canEdit);
+  const c = new Corrector({
+    data: () => boxInput,
+    omr: () => false,
+    naming: () => false,
+    canEdit: () => boxing,
+    runner,
+    taskId: () => taskId,
+    services: () => null,
+    layoutModel: omrModels.layoutModel,
+  });
+  // The box editor opens at the measure selected on the score.
+  async function openBoxes() {
+    if (!data) return;
+    const pages = editor.boxes();
+    let z = editor.selectedBox;
+    boxInput = {
+      model: { ...data.model, pages },
+      imageUrls: data.imageUrls,
+      regions: data.regions,
+      instruments: null,
+    };
+    c.load(boxInput, false);
+    if (z === null) return;
+    let p = 0;
+    while (p < pages.length && z >= pages[p].zones.length)
+      z -= pages[p++].zones.length;
+    await tick();
+    if (p < pages.length) c.sel.showMeasure({ p, z });
+  }
+  function useBoxes() {
+    editor.useBoxes(c.pageModels());
+    boxInput = null;
+  }
+  const boxBlock = $derived.by(() => {
+    if (!boxing) return null;
+    const outside = outsideRegions(c.model.pages, "measures");
+    return outside.length
+      ? `Remove the boxes outside this piece on ${pagesWord(outside)}. "Show the whole page" shows them.`
+      : null;
+  });
 
   // The score viewer.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
@@ -99,11 +160,11 @@
     preview?.showPage(anchor.page - 1);
   }
 
-  // While the task is held, the fixed links are saved as a draft after each
-  // pause in editing.
+  // While the task is held, the choices and the boxes as they stand are saved
+  // as a draft after each pause in editing; a drag in progress waits.
   $effect(() => {
-    if (!canEdit || !aligned) return;
-    session.draft(editor.edits());
+    if (!canEdit || !aligned || c.ed.dragging) return;
+    session.draft(boxing ? editor.editsWith(c.pageModels()) : editor.edits());
   });
 
   const submit = () =>
@@ -172,7 +233,9 @@
       <div class="runrow">
         <TaskRunState task={taskId} repoId={session.campaign.repoId} pill />
       </div>
-      {#if scoreW > 0}
+      {#if boxing}
+        <AlignBoxes corrector={c} {toolbar} />
+      {:else if scoreW > 0}
         <RepoScorePreview
           bind:this={preview}
           owner={session.campaign.owner}
@@ -190,24 +253,92 @@
       <DraftBubble {session} />
     </div>
 
-    {#snippet tools()}
-      <AlignSteps
-        step={editor.step}
-        {aligned}
-        used={editor.usedStaves.length}
-        ongo={(step) => (editor.stepChoice = step)}
+    {#snippet toolbar(narrow: boolean)}
+      <ZoneViewerToolbar
+        {narrow}
+        editor={c.ed}
+        view={c.view}
+        total={c.model.pages.length}
+        canEdit
+        coarse={c.coarse}
+        boxName={c.boxName}
+        step4={false}
+        bind:helpOpen={c.helpOpen}
+        bind:viewOpen={c.viewOpen}
       />
     {/snippet}
 
+    {#snippet sheetBar()}
+      <div class="sheetbar">{@render toolbar(true)}</div>
+    {/snippet}
+
+    {#snippet tools()}
+      {#if boxing}
+        <ZoneSteps
+          model={c.model}
+          omr={false}
+          naming={false}
+          layoutStep={1}
+          instrumentCount={0}
+          onstep={() => {}}
+          systems={null}
+          sections={false}
+        />
+      {:else}
+        <AlignSteps
+          step={editor.step}
+          {aligned}
+          used={editor.usedStaves.length}
+          ongo={(step) => (editor.stepChoice = step)}
+        />
+      {/if}
+    {/snippet}
+
+    {#snippet boxFooter()}
+      <WorkspaceFooter problem={boxBlock} {status}>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => (boxInput = null)}
+          title="Back to the score, with the boxes as they were">Cancel</button
+        >
+        <button
+          type="button"
+          class="btn btn-primary btn-pre"
+          disabled={boxBlock !== null}
+          onclick={useBoxes}
+          title="Back to the score: the file's measures are placed in these boxes"
+          >Use these boxes</button
+        >
+      </WorkspaceFooter>
+    {/snippet}
+
     {#snippet selection()}
-      <AlignSelection
-        {editor}
-        {canEdit}
-        fixed={usesOmr(data.preparation)}
-        {preview}
-        oncomment={auth.user ? () => (panelTab = "comments") : undefined}
-        onshowproblem={showProblem}
-      />
+      {#if boxing}
+        <ZoneSelection
+          editor={c.ed}
+          model={c.model}
+          sel={c.sel}
+          tool={c.steps.tool}
+          step4={false}
+          canEdit
+          coarse={c.coarse}
+          docked={c.view.docked}
+          labelMax={MAX_ANCHOR_LENGTH}
+          sections={false}
+        />
+      {:else}<AlignSelection
+          {editor}
+          {canEdit}
+          fixed={usesOmr(data.preparation)}
+          {preview}
+          oncomment={auth.user ? () => (panelTab = "comments") : undefined}
+          onshowproblem={showProblem}
+          oncorrectboxes={data.division === "segment" &&
+          !usesOmr(data.preparation)
+            ? openBoxes
+            : undefined}
+        />{/if}
     {/snippet}
 
     {#snippet status()}
@@ -272,10 +403,14 @@
         {selection}
         selectionLabel="Alignment"
         selectionActive
+        selected={boxing ? c.sel.selected : undefined}
+        bar={boxing && c.view.inSheet ? sheetBar : undefined}
         bind:tab={panelTab}
         bind:open={sheetOpen}
         footer={session.footerMode === "edit"
-          ? footer
+          ? boxing
+            ? boxFooter
+            : footer
           : session.footerMode === "review"
             ? reviewFooter
             : undefined}
@@ -294,6 +429,17 @@
     position: relative;
     padding: 12px 16px 0;
     box-sizing: border-box;
+  }
+  /* The box editor's toolbar at the top of the phone sheet, 32px high in the
+     layout with its buttons' press areas in the padding. */
+  .sheetbar :global(.vtoolbar.narrow) {
+    min-height: 32px;
+    padding: 6px 3px;
+    margin: -6px -3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
   /* The run state's pill above the viewer; takes room only while shown. */
   .runrow {

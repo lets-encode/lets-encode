@@ -10,8 +10,8 @@
 // cannot overwrite each other's work:
 //
 //   1. The campaign's score (base) and the submitted score (fork) are parsed
-//      to models. The two must have the same pages with the same number of
-//      measures; measures are matched by their position.
+//      to models. The two must have the same pages with the same measures in
+//      the same order (their xml:ids); they are matched by their position.
 //   2. Of the fork's model only the fields the task owns are put on the
 //      base's model.
 //   3. The score is built from the merged model, with stable xml:ids
@@ -156,7 +156,8 @@ function parseBase(mei: string): ParsedFacsimile {
 
 /**
  * The submitted score as a model. Throws when it cannot be read, or when it
- * does not have the pages of `base` with as many measures on each.
+ * does not have the pages of `base` with the same measures on each: as many,
+ * and no two at a position with different xml:ids.
  */
 function parseFork(mei: string, base: ParsedFacsimile): ParsedFacsimile {
   let model: ParsedFacsimile;
@@ -176,6 +177,14 @@ function parseFork(mei: string, base: ParsedFacsimile): ParsedFacsimile {
     if (count !== page.zones.length)
       throw new Error(
         `Page ${i + 1} holds ${page.zones.length} measures in the score and ${count} in the submission.`,
+      );
+    const other = page.zones.find((zone, k) => {
+      const { id } = model.pages[i].zones[k];
+      return zone.id && id && zone.id !== id;
+    });
+    if (other)
+      throw new Error(
+        `Measure ${other.label} on page ${i + 1} of the score is another measure in the submission.`,
       );
   });
   return model;

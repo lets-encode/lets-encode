@@ -25,6 +25,7 @@ import { liveLocks } from "../campaign-reaper.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import {
+  measureIdsIn,
   parseFacsimileMei,
   buildFacsimileMei,
   replaceScoreDef,
@@ -67,7 +68,11 @@ import {
   segmentScope,
   type SegmentScope,
 } from "../zones/segments.ts";
-import { alignmentPath, differentReason } from "../encoding-align.ts";
+import {
+  alignmentPath,
+  boxChangesOf,
+  differentReason,
+} from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import { alignEncoding, alignmentMessage } from "../encoding-merge.ts";
 import {
@@ -388,7 +393,12 @@ async function facsimileScore(
             : parsed.scoreDef,
           pages,
         }),
-        { withBreaks: true, emptyMeasures, padZones: layout },
+        {
+          withBreaks: true,
+          emptyMeasures,
+          padZones: layout,
+          taken: measureIdsIn(current),
+        },
       ),
     ),
     corrected: layout ? correctedLayoutJson(pages, instruments, source) : null,
@@ -870,15 +880,20 @@ async function alignmentScore(
   ctx: CommandContext,
   task: TaskRow,
   pins: Pin[],
-  { scoreStaves, fileEdits }: AlignmentChoices,
+  { scoreStaves, fileEdits, passages, pages }: AlignmentChoices,
 ) {
   const { forge: f, owner, repo } = ctx;
   const configYaml = await f.getRepoFile(owner, repo, CONFIG_PATH);
-  const [upload, , campaign] = await alignmentInputs(ctx, task, configYaml, {
-    owner,
-    repo,
-    ref: undefined,
-  });
+  const [upload, record, campaign] = await alignmentInputs(
+    ctx,
+    task,
+    configYaml,
+    {
+      owner,
+      repo,
+      ref: undefined,
+    },
+  );
   const aligned = alignEncoding({
     current: campaign.mei,
     corrected: campaign.corrected,
@@ -889,6 +904,9 @@ async function alignmentScore(
     pins,
     scoreStaves,
     fileEdits,
+    passages,
+    pages,
+    boxChanges: boxChangesOf(record),
     division: configString(configYaml, "division") || "page",
   });
   return aligned;

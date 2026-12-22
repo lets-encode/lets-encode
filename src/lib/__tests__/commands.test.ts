@@ -22,7 +22,11 @@ import {
   HISTORY_PATH,
   serializeTaskCsv,
   TASK_PATH,
+  type TaskRow,
 } from "../campaign-tables.ts";
+import { facsimileScore } from "../commands/pre-task.ts";
+import { editPagesFrom, toPageModels } from "../zones/edit-pages.ts";
+import { resort } from "../zones/measures.ts";
 import type { ForgeClient, OpenedChangeRequest } from "../forge/types.ts";
 import { fakeForge, type ForgeOverrides } from "./fake-forge.ts";
 
@@ -302,6 +306,62 @@ async function repeatZones(
   change(held);
   return { verdict: await submit(), opened };
 }
+
+test("a corrected score keeps the ids of its measures, and a new box takes none the campaign's score has", async () => {
+  const measures = [0, 1, 2].map((k) => ({
+    ulx: k * 100,
+    uly: 10,
+    lrx: k * 100 + 90,
+    lry: 90,
+  }));
+  const score = buildFacsimileMei(
+    {
+      ...initialFacsimileModel([
+        { image: "img/01.jpg", width: 400, height: 200, measures },
+      ]),
+      headXml: buildPieceHead(
+        { title: "Lied", composer: "" },
+        emptySourceMetadata(),
+        { date: "2026-12-22" },
+      ),
+    },
+    { withBreaks: true },
+  );
+  // In the editor: the last measure removed, a box drawn in front of the first.
+  const pages = editPagesFrom({
+    model: parseFacsimileMei(score),
+    regions: [],
+    imageUrls: [""],
+  });
+  pages[0].zones.pop();
+  pages[0].zones.push({
+    box: { ulx: -50, uly: 10, lrx: -5, lry: 90 },
+    override: null,
+    label: "",
+    sb: false,
+    sbOverride: null,
+    pickup: false,
+  });
+  resort(pages, 0);
+  const { content } = await facsimileScore(
+    context(fakeForge({ getRepoFile: async () => score })),
+    { fragment: "sources/score.mei" } as TaskRow,
+    toPageModels(pages, false),
+    false,
+  );
+  assert.deepEqual(
+    parseFacsimileMei(content).pages[0].zones.map(({ id, zoneId, label }) => [
+      id,
+      zoneId,
+      label,
+    ]),
+    [
+      ["measure-4", "zone-1-4", "1"],
+      ["measure-1", "zone-1-1", "2"],
+      ["measure-2", "zone-1-2", "3"],
+    ],
+  );
+});
 
 test("a repeat measure correction with the same content follows the viewer's open pull request", async (t) => {
   const { verdict, opened } = await repeatZones(t, () => {});

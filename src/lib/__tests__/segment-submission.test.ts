@@ -227,6 +227,21 @@ test("a segmentation keeps the score's definitions where a movement or change st
   assert.deepEqual(staffCounts(divided), [...Array(9).fill(1), 2, 2, 2]);
 });
 
+test("a submission with another measure at a position is refused, with as many on the page", () => {
+  assert.throws(
+    () =>
+      mergeSegmentation(
+        corrected,
+        forkOf(corrected, (zones) => (zones[4].id = "measure-40")),
+      ),
+    (e) =>
+      !(e instanceof BaseScoreError) &&
+      /^Error: Measure 5 on page 2 of the score is another measure in the submission\.$/.test(
+        String(e),
+      ),
+  );
+});
+
 test("a segmentation is refused when a page has other measures or a segment holds notation", () => {
   assert.throws(
     () =>

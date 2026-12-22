@@ -24,9 +24,11 @@ import {
   type MeasureInfo,
   type Pin,
 } from "./encoding-align.ts";
+import { boxChanges, joinedChanges, type BoxChanges } from "./align/boxes.ts";
 import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
+  measureIdsIn,
   parseFacsimileMei,
   parseScoreDef,
   replaceScoreDef,
@@ -34,6 +36,12 @@ import {
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
+import {
+  findPassages,
+  matchingIds,
+  repeatedMeasures,
+  type Passage,
+} from "./encoding-passages.ts";
 import { definitionStates, fileSignOf } from "./encoding-structure.ts";
 import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
@@ -183,6 +191,18 @@ function referencesOf(tag: string): string[] {
   );
 }
 
+/** The element with the xml:ids its start tag points to replaced as in `ids`. */
+const withReferences = (element: string, ids: Map<string, string>): string =>
+  element.replace(/^<[^>]*>/, (tag) =>
+    tag.replace(
+      /\b(startid|endid|plist)="([^"]*)"/g,
+      (_, name: string, value: string) =>
+        `${name}="${value.replace(/#(\S+)/g, (ref, id: string) =>
+          ids.has(id) ? `#${ids.get(id)}` : ref,
+        )}"`,
+    ),
+  );
+
 /**
  * The upload with every xml:id the skeleton already uses renamed, and the
  * references to them inside attribute values with it.
@@ -296,6 +316,11 @@ function indentAt(xml: string, start: number): string {
  * navigation signs are left out: the tasks after the alignment set them
  * (encoding-proposal.ts). Its final barlines stay, as the movements are not
  * known yet.
+ *
+ * The measures of `repeated` (repeatedMeasures) are not written: the score
+ * holds the measures they repeat. A control event that leads from one of them
+ * to a measure outside, as a slur into a second ending, starts or ends at the
+ * matching elements of the measure it repeats.
  */
 export function mergeEncoding(
   skeleton: string,
@@ -307,10 +332,12 @@ export function mergeEncoding(
     keepScoreDef = false,
     layoutGroups = false,
     structureLater = false,
+    repeated = new Map(),
   }: {
     keepScoreDef?: boolean;
     layoutGroups?: boolean;
     structureLater?: boolean;
+    repeated?: ReadonlyMap<number, number>;
   } = {},
 ): MergeResult {
   const scoreDef = keepScoreDef
@@ -422,6 +449,35 @@ export function mergeEncoding(
   ]);
   let droppedEvents = 0;
   let droppedDefinitions = 0;
+  // Per file measure, the control events of the measures that repeat it which
+  // lead to an element of the score, with their references in it.
+  const onward = new Map<number, Child[]>();
+  for (const [from, to] of repeated) {
+    const text = (m: number) =>
+      file.slice(fileMeasures[m].start, fileMeasures[m].end);
+    const ids = matchingIds(text(to), text(from));
+    const events = children(
+      text(from).replace(/^<[^>]*>|<\/measure>$/g, ""),
+    ).filter(
+      (child) =>
+        child.name !== "staff" &&
+        referencesOf(child.tag).some((id) => present.has(id)),
+    );
+    const own = [...(onward.get(to) ?? [])];
+    for (const child of events) {
+      const references = referencesOf(child.tag);
+      if (!references.every((id) => present.has(ids.get(id) ?? id))) continue;
+      // Into an earlier measure it would end before it starts.
+      const ends = tagAttribute(child.tag, "endid")?.slice(1);
+      if (ends && ids.has(ends)) continue;
+      own.push({
+        ...child,
+        tag: withReferences(child.tag, ids),
+        text: withReferences(child.text, ids),
+      });
+    }
+    if (own.length) onward.set(to, own);
+  }
   /**
    * A score-definition change with its staff definitions renumbered, those
    * without a place and staff groups left empty removed; null when it is
@@ -504,36 +560,38 @@ export function mergeEncoding(
     );
     const events =
       measure && slot!.part === 0
-        ? plan.fileChildren.flatMap((child) => {
-            if (child.name === "staff") return [];
-            if (structureLater && fileSignOf(child.text)) return [];
-            if (
-              child.name === "repeatMark" &&
-              ownSigns.has(tagAttribute(child.tag, "func"))
-            )
-              return [];
-            if (child.name === "ossia") {
-              const ossia = ossiaOf(child.text);
-              if (ossia === null) droppedEvents++;
-              return ossia === null ? [] : [ossia];
-            }
-            const references = referencesOf(child.tag);
-            if (references.some((id) => !present.has(id))) {
+        ? [...plan.fileChildren, ...(onward.get(slot!.measure) ?? [])].flatMap(
+            (child) => {
+              if (child.name === "staff") return [];
+              if (structureLater && fileSignOf(child.text)) return [];
+              if (
+                child.name === "repeatMark" &&
+                ownSigns.has(tagAttribute(child.tag, "func"))
+              )
+                return [];
+              if (child.name === "ossia") {
+                const ossia = ossiaOf(child.text);
+                if (ossia === null) droppedEvents++;
+                return ossia === null ? [] : [ossia];
+              }
+              const references = referencesOf(child.tag);
+              if (references.some((id) => !present.has(id))) {
+                droppedEvents++;
+                return [];
+              }
+              const staves = tagAttribute(child.tag, "staff");
+              if (!staves) return [child.text];
+              const mapped = mapList(staves);
+              if (mapped.length)
+                return [withAttr(child.text, "staff", mapped.join(" "))];
+              if (!references.length && top !== null) {
+                movedEvents++;
+                return [withAttr(child.text, "staff", String(top))];
+              }
               droppedEvents++;
               return [];
-            }
-            const staves = tagAttribute(child.tag, "staff");
-            if (!staves) return [child.text];
-            const mapped = mapList(staves);
-            if (mapped.length)
-              return [withAttr(child.text, "staff", mapped.join(" "))];
-            if (!references.length && top !== null) {
-              movedEvents++;
-              return [withAttr(child.text, "staff", String(top))];
-            }
-            droppedEvents++;
-            return [];
-          })
+            },
+          )
         : [];
     const pad = indentAt(base, box.start);
     const inner = `${pad}   `;
@@ -596,7 +654,7 @@ export function mergeEncoding(
     alignment.matches.flatMap((slot) => (slot ? [slot.measure] : [])),
   );
   fileMeasures.forEach((measure, m) => {
-    if (m > 0 && !firstPlaced.has(m))
+    if (m > 0 && !firstPlaced.has(repeated.get(m) ?? m))
       droppedDefinitions += measure.leading.length;
   });
 
@@ -608,7 +666,9 @@ export function mergeEncoding(
     mei: addXmlIds(mei),
     filled,
     empty: plans.flatMap((plan, i) => (plan.fromFile ? [] : [i])),
-    droppedMeasures: fileMeasures.filter((_, m) => !placed.has(m)).length,
+    droppedMeasures: fileMeasures.filter(
+      (_, m) => !placed.has(repeated.get(m) ?? m),
+    ).length,
     droppedEvents,
     droppedDefinitions,
     crossStaffRemoved,
@@ -642,23 +702,31 @@ export function layoutSkeleton(
   return skeletonWithPages(current, corrected, omr).mei;
 }
 
-/** The layout skeleton (layoutSkeleton) and the pages it is built from. */
+/** The layout skeleton (layoutSkeleton) and the pages it is built from: the
+    score's own, or `own` where its boxes were corrected in the alignment. */
 function skeletonWithPages(
   current: string,
   corrected: string | null,
   omr: boolean,
-): { mei: string; pages: PageModel[] } {
+  own?: PageModel[],
+): { mei: string; pages: PageModel[]; before: PageModel[] } {
   const parsed = parseFacsimileMei(current);
-  const pages = omr
+  const before = omr
     ? withCorrectedLayout(parsed.pages, corrected)
     : parsed.pages;
+  const pages = own ?? before;
   const rebuilt = buildFacsimileMei(
     { headXml: parsed.headXml, scoreDef: parsed.scoreDef, pages },
-    { withBreaks: true, emptyMeasures: true, padZones: omr },
+    {
+      withBreaks: true,
+      emptyMeasures: true,
+      padZones: omr,
+      taken: measureIdsIn(current),
+    },
   );
   const from = opening(current);
   const to = opening(rebuilt);
-  if (from.length !== to.length) return { mei: rebuilt, pages };
+  if (from.length !== to.length) return { mei: rebuilt, pages, before };
   let out = "";
   let last = 0;
   to.forEach((at, k) => {
@@ -666,7 +734,7 @@ function skeletonWithPages(
       rebuilt.slice(last, at.start) + current.slice(from[k].start, from[k].end);
     last = at.end;
   });
-  return { mei: out + rebuilt.slice(last), pages };
+  return { mei: out + rebuilt.slice(last), pages, before };
 }
 
 /**
@@ -760,6 +828,16 @@ export interface EncodingInput {
   /** Changes to the uploaded file's measure sequence; absent: none. */
   fileEdits?: FileEdits;
   /**
+   * The passages the file writes out again where the pages print them once;
+   * absent: those found (findPassages) where they make both sides hold the
+   * same number of measures, else none.
+   */
+  passages?: Passage[];
+  /** The pages where their boxes were corrected (numberedPages); absent: the score's. */
+  pages?: PageModel[];
+  /** The boxes earlier submissions of the alignment corrected. */
+  boxChanges?: BoxChanges;
+  /**
    * How the campaign divides a piece (DIVISIONS); absent: "page". By
    * "segment", the pages have no repeats, endings or changes of key and
    * meter yet: they are not compared, and the file's are left out of the
@@ -791,6 +869,13 @@ export interface AlignedEncoding {
   /** The empty file measures the edits added, as the edits name them. */
   fileAdded: FileEdits["added"];
   alignment: Alignment;
+  /** The passages written out again, and per file measure of a later time the measure it repeats. */
+  passages: Passage[];
+  repeated: Map<number, number>;
+  /** The boxes corrected in the alignment, of measures the pages have. */
+  boxChanges: BoxChanges;
+  /** Passages found that are not among them. */
+  foundPassages: Passage[];
   summary: AlignmentSummary;
   /** Per file staff, its layout staff. */
   staffMap: (number | null)[];
@@ -833,11 +918,11 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
   const omr =
     input.preparation === "omr" || input.preparation === "omr-instruments";
   const named = input.preparation === "omr-instruments";
-  const { mei: skeleton, pages } = skeletonWithPages(
-    input.current,
-    input.corrected,
-    omr,
-  );
+  const {
+    mei: skeleton,
+    pages,
+    before,
+  } = skeletonWithPages(input.current, input.corrected, omr, input.pages);
   const withIds = addXmlIds(input.upload, "u-");
   const fileEdits = input.fileEdits ?? { removed: [], added: [] };
   const upload = applyFileEdits(withIds, fileEdits);
@@ -845,6 +930,12 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
   const removed = new Set(fileEdits.removed);
   const layout = readMeasures(skeleton);
   const file = readMeasures(upload);
+  const measures = new Set(layout.map((m) => m.id));
+  const changes = joinedChanges(
+    input.boxChanges ?? { changed: [], removed: [] },
+    boxChanges(before, pages),
+  );
+  changes.changed = changes.changed.filter((id) => measures.has(id));
   const fileDef = parseScoreDef(upload);
   const ownDef = parseScoreDef(skeleton);
   const fileStaves = fileDef.staves;
@@ -885,9 +976,14 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
         return s < 0 ? null : s + 1;
       });
   const bySegment = input.division === "segment";
+  const found = findPassages(upload, file, layout.length);
+  const passages = input.passages ?? (found.exact ? found.passages : []);
+  const repeated = repeatedMeasures(file, passages);
   const alignment = alignMeasures(layout, file, input.pins, {
     repeats: !bySegment,
-    labels: labelsHaveJumps(unedited),
+    // With a passage taken out, the file counts on where the pages do not.
+    labels: !repeated.size && labelsHaveJumps(unedited),
+    repeated,
   });
   const merged = mergeEncoding(
     skeleton,
@@ -895,7 +991,12 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     alignment,
     staffMap,
     staffCount,
-    { keepScoreDef: named, layoutGroups: omr, structureLater: bySegment },
+    {
+      keepScoreDef: named,
+      layoutGroups: omr,
+      structureLater: bySegment,
+      repeated,
+    },
   );
   return {
     upload,
@@ -907,6 +1008,13 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     ),
     fileAdded: fileEdits.added.filter((a) => file.some((m) => m.id === a.id)),
     alignment,
+    passages,
+    repeated,
+    boxChanges: changes,
+    foundPassages: found.passages.filter(
+      ({ second }) =>
+        !second.some((id) => repeated.has(file.findIndex((m) => m.id === id))),
+    ),
     summary: summariseAlignment(file, alignment),
     staffMap,
     staffCount,
@@ -929,9 +1037,17 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
       : null,
     merged,
     problems: checkScore(merged.mei, staffCount),
-    record: alignmentRecord(input.pins, alignment, staffMap, {
-      scoreStaves: valid ? chosen : undefined,
-      fileEdits: input.fileEdits,
-    }),
+    record: alignmentRecord(
+      input.pins,
+      alignment,
+      staffMap,
+      {
+        scoreStaves: valid ? chosen : undefined,
+        fileEdits: input.fileEdits,
+        passages: input.passages,
+      },
+      passages,
+      changes,
+    ),
   };
 }

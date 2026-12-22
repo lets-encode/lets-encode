@@ -14,7 +14,9 @@
 // Pure functions: MEI text in, plain data (or, for the file measure edits, MEI
 // text) out. No DOM, forge or network access.
 
-import { parseScoreDef } from "./mei-facsimile.ts";
+import type { BoxChanges } from "./align/boxes.ts";
+import type { Passage } from "./encoding-passages.ts";
+import { parseScoreDef, type PageModel } from "./mei-facsimile.ts";
 import {
   elementsNamed,
   startTags,
@@ -605,7 +607,9 @@ function alignStretch(
  * repeats and endings are not compared: the layout has none yet. `labels`
  * says whether the measures' numbers are compared; for an edited file it
  * comes from the file before the edits, as a removed measure leaves a gap in
- * the numbers that says nothing about the pages.
+ * the numbers that says nothing about the pages. The file measures of
+ * `repeated` (repeatedMeasures) repeat an earlier one and stand where that one
+ * does: they are no slots of their own, and are unplaced when it has no place.
  */
 export function alignMeasures(
   layout: MeasureInfo[],
@@ -614,9 +618,15 @@ export function alignMeasures(
   {
     repeats = true,
     labels = labelsHaveJumps(file),
-  }: { repeats?: boolean; labels?: boolean } = {},
+    repeated = new Map(),
+  }: {
+    repeats?: boolean;
+    labels?: boolean;
+    repeated?: ReadonlyMap<number, number>;
+  } = {},
 ): Alignment {
-  const slots = slotsOf(file);
+  const every = slotsOf(file);
+  const slots = every.filter((slot) => !repeated.has(slot.measure));
   const features: Features = {
     // The first measure always starts a system and a page; a file with no
     // break after it carries no layout information.
@@ -685,10 +695,17 @@ export function alignMeasures(
   });
   const sourceBreaks = agreeing * 2 > starts;
 
-  const placed = new Set(late.filter((j): j is number => j !== null));
+  const placed = new Set(
+    late.flatMap((j) =>
+      j === null ? [] : [`${slots[j].measure} ${slots[j].part}`],
+    ),
+  );
   return {
     matches: late.map((j) => (j === null ? null : slots[j])),
-    unplaced: slots.filter((_, j) => !placed.has(j)),
+    unplaced: every.filter(
+      ({ measure, part }) =>
+        !placed.has(`${repeated.get(measure) ?? measure} ${part}`),
+    ),
     ambiguous: late.flatMap((j, i) => (j === early[i] ? [] : [i])),
     conflicts: late.map((j, i) => {
       if (j === null) return false;
@@ -703,13 +720,17 @@ export const alignmentPath = (fragment: string): string =>
   `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}alignment.json`;
 
 export const ALIGNMENT_RECORD_NOTE =
-  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure; staves the score staff (1-based) per file staff. scoreStaves, where chosen by hand, is the file staff (1-based) per score staff, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first).";
+  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure; staves the score staff (1-based) per file staff. scoreStaves, where chosen by hand, is the file staff (1-based) per score staff, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first). passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
 
 /** What the volunteer chose besides the pins, as the alignment record keeps it. */
 export interface AlignmentChoices {
   /** The file staff per score staff, where chosen by hand. */
   scoreStaves?: (number | null)[];
   fileEdits?: FileEdits;
+  /** The passages written out again, where chosen by hand; absent: found automatically. */
+  passages?: Passage[];
+  /** The piece's pages where their measure boxes were corrected; absent: the campaign's. */
+  pages?: PageModel[];
 }
 
 /** The alignment record as `alignment.json` is written. */
@@ -717,7 +738,9 @@ export function alignmentRecord(
   pins: Pin[],
   alignment: Alignment,
   staffMap: (number | null)[],
-  { scoreStaves, fileEdits }: AlignmentChoices = {},
+  { scoreStaves, fileEdits, passages: chosen }: AlignmentChoices = {},
+  passages: Passage[] = chosen ?? [],
+  boxes: BoxChanges = { changed: [], removed: [] },
 ): string {
   const slot = (s: FileSlot | null) => (s ? [s.measure, s.part] : null);
   return (
@@ -736,6 +759,9 @@ export function alignmentRecord(
               },
             }
           : {}),
+        ...(passages.length ? { passages } : {}),
+        ...(chosen ? { passagesChosen: true } : {}),
+        ...(boxes.changed.length || boxes.removed.length ? { boxes } : {}),
       },
       null,
       "\t",
@@ -857,6 +883,41 @@ export function fileEditsOf(record: string | null): FileEdits {
 }
 
 /**
+ * The passages an alignment record keeps as written out again, and whether
+ * they were chosen by hand; none when the record is absent or holds none.
+ * Throws when the record is there but it or its passages cannot be read.
+ */
+export function passagesOf(record: string | null): {
+  passages: Passage[];
+  chosen: boolean;
+} {
+  if (record === null) return { passages: [], chosen: false };
+  const { passages = [], passagesChosen } = recordFields(record);
+  const isList = (ids: unknown): ids is string[] =>
+    Array.isArray(ids) && ids.every((id) => typeof id === "string");
+  if (
+    !Array.isArray(passages) ||
+    !passages.every((p) => isList(p?.first) && isList(p?.second))
+  )
+    throw new Error("the alignment record's passages cannot be read");
+  return {
+    passages: passages.map(({ first, second }) => ({ first, second })),
+    chosen: passagesChosen === true,
+  };
+}
+
+/** The measure boxes an alignment record says were corrected; none when it is
+    absent, says nothing of them or cannot be read there. */
+export function boxChangesOf(record: string | null): BoxChanges {
+  const { changed, removed } = (
+    record === null ? {} : (recordFields(record).boxes ?? {})
+  ) as { changed?: unknown; removed?: unknown };
+  const texts = (list: unknown) =>
+    Array.isArray(list) ? list.filter((v) => typeof v === "string") : [];
+  return { changed: texts(changed), removed: texts(removed) };
+}
+
+/**
  * Why an alignment of kind "different" cannot be submitted, for the editor
  * and the submission alike.
  */
@@ -870,7 +931,7 @@ export function differentReason(summary: AlignmentSummary): string {
   ].filter(Boolean);
   return (
     `The uploaded encoding does not fit this piece's measures: ` +
-    `${reasons.join(" and ")}. The campaign organiser decides how to go on.`
+    `${reasons.join(" and ")}. Correct the measure boxes, assign passages the encoding writes out again, or leave out file measures the pages do not have.`
   );
 }
 

@@ -30,6 +30,7 @@
   {#snippet summary()}
     {aligned.summary.filled} of {aligned.layout.length} measures from the file
     {#if aligned.summary.empty}· {aligned.summary.empty} empty{/if}
+    {#if aligned.summary.unplaced}· {aligned.summary.unplaced} without a place{/if}
   {/snippet}
   <button
     type="button"

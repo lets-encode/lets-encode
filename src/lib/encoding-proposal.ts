@@ -11,11 +11,13 @@
 import {
   applyFileEdits,
   fileEditsOf,
+  passagesOf,
   placementOf,
   readMeasures,
   type MeasureInfo,
 } from "./encoding-align.ts";
 import { mergedScoreDef } from "./encoding-merge.ts";
+import { repeatedMeasures, repeatStructure } from "./encoding-passages.ts";
 import {
   definitionStates,
   fileSignOf,
@@ -132,7 +134,9 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
  * (`alignment.json`). A mark at a measure of the file that has no place in
  * the score goes to the next measure that has one (a repeat end to the one
  * before), a division not past the division after it; a repeat start or a
- * sign there is left out. Throws when the record cannot be read.
+ * sign there is left out. A passage the file writes out again proposes the
+ * repeat signs and endings the pages print in its place (repeatStructure); the
+ * marks of its later times are left out. Throws when the record cannot be read.
  */
 export function encodingProposal(
   mei: string,
@@ -143,6 +147,19 @@ export function encodingProposal(
   const measures = readMeasures(file);
   const { matches, staves } = placementOf(record);
   const marks = fileMarks(file, measures);
+  const { passages } = passagesOf(record);
+  const repeated = repeatedMeasures(measures, passages);
+  for (const m of repeated.keys()) marks[m] = {};
+  for (const { start, ends } of repeatStructure(measures, passages)) {
+    // A movement repeats from its start without a sign.
+    if (start > 0 && marks[start].division !== "mdiv")
+      marks[start].rptStart = true;
+    for (const [k, { ending, last, repeats }] of ends.entries()) {
+      for (const m of ending) marks[m].ending ??= String(k + 1);
+      const end = marks[repeated.get(last) ?? last];
+      if (repeats && !end.rptBoth) end.rptEnd = true;
+    }
+  }
   const states = definitionStates(file, measures);
   const own = parseScoreDef(mei);
   const mapped = new Map<ScoreDefModel, ScoreDefModel>();
@@ -188,7 +205,7 @@ export function encodingProposal(
         if (mark.sectionName) out[i].sectionName = mark.sectionName;
       }
     }
-    if (Object.keys(states[m].change).length) {
+    if (!repeated.has(m) && Object.keys(states[m].change).length) {
       const i = nextPlaced(m);
       if (i !== null) {
         const { change } = states[m];
