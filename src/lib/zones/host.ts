@@ -10,6 +10,7 @@ import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import type { PieceRecognition } from "../omr-piece-recognition.ts";
 import type { OmrRecord } from "../omr-record.ts";
+import type { EncodingBoxes } from "./encoding-boxes.ts";
 import type { SegmentScope } from "./segments.ts";
 
 /** The pages to correct. */
@@ -26,6 +27,8 @@ export interface CorrectorInput {
   segment?: SegmentScope | null;
   /** What the piece's uploaded encoding proposes per measure; absent or null for none. */
   proposal?: ProposedMeasure[] | null;
+  /** The measure boxes the piece's uploaded encoding holds; absent or null for none. */
+  encodingBoxes?: EncodingBoxes | null;
 }
 
 /** The work done for the correction over the network. */

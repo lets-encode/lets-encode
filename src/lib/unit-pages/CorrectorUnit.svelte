@@ -1,10 +1,12 @@
 <!--
   The measure correction on a fixture skeleton with a blank page image: the
-  toolbar and the pages beside the steps, the selection and the footer.
+  toolbar and the pages beside the steps, the encoding's measure boxes, the
+  selection and the footer.
   Submit shows the pages it would hand over.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import EncodingBoxes from "$lib/components/zones/EncodingBoxes.svelte";
   import ZoneDesk from "$lib/components/zones/ZoneDesk.svelte";
   import ZoneFooter from "$lib/components/zones/ZoneFooter.svelte";
   import ZoneLoupe from "$lib/components/zones/ZoneLoupe.svelte";
@@ -16,7 +18,7 @@
   import type { OmrPipeline } from "$lib/omr-client.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
   import type { CorrectorInput } from "$lib/zones/host.ts";
-  import { blankPage, SKELETON } from "./fixtures.ts";
+  import { blankPage, ENCODING_BOXES, SKELETON } from "./fixtures.ts";
 
   let data = $state<CorrectorInput | null>(null);
   let submitted = $state("");
@@ -43,6 +45,7 @@
       imageUrls: [await blankPage()],
       regions: [[]],
       instruments: null,
+      encodingBoxes: ENCODING_BOXES,
     };
     c.load(input, false);
     data = input;
@@ -101,6 +104,7 @@
         instrumentCount={0}
         onstep={c.setLayoutStep}
       />
+      <EncodingBoxes editor={ed} {model} {view} />
       <ZoneSelection
         editor={ed}
         {model}

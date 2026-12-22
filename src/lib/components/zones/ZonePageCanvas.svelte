@@ -1,9 +1,9 @@
 <!--
   One page of the measure correction: the facsimile as an SVG sheet with the
   active layer's boxes over it (staff, grand-staff or measure boxes with
-  their marks), the endings' brackets, the overlaps, the first corner of a
-  box drawn by two clicks and a Shift+drag's rectangle; over the page the
-  selected box's handles. With the boxes locked a click selects a measure, a
+  their marks), the endings' brackets, the uploaded encoding's measure boxes
+  dashed, the overlaps, the first corner of a box drawn by two clicks and a
+  Shift+drag's rectangle; over the page the selected box's handles. With the boxes locked a click selects a measure, a
   click beside the boxes deselects it, and no box is drawn or changed. In
   the segmentation the measures take the movement ink in two tints, one per
   segment in turn, with their divisions' bars and labels. In a task limited
@@ -369,6 +369,21 @@
             </g>
           {/each}
         {/if}
+        <!-- The uploaded encoding's measure boxes, over the page's own until
+             they are taken over. -->
+        {#each view.showBoxes && tool === "measures" && model.encodingShown && model.encodingOpen.includes(p) ? model.encodingPlaced!.boxes[p] : [] as box, i (i)}
+          {#each ["under", ""] as part (part)}
+            <rect
+              class="encoded {part}"
+              aria-hidden="true"
+              vector-effect="non-scaling-stroke"
+              x={box.ulx}
+              y={box.uly}
+              width={box.lrx - box.ulx}
+              height={box.lry - box.uly}
+            />
+          {/each}
+        {/each}
         {#each view.showBoxes && view.showOverlaps && !locked ? overlaps(pg, tool) : [] as o, i (i)}
           <rect
             class="overlap"
@@ -443,6 +458,20 @@
     vector-effect: non-scaling-stroke;
     opacity: 0.7;
     pointer-events: none;
+  }
+  /* A measure box of the uploaded encoding: seen, not selected; dashes on a
+     white line, which sets them off from the staves and barlines. */
+  .encoded {
+    fill: none;
+    stroke: rgb(var(--paper-ink));
+    stroke-width: calc(2px * var(--stroke-scale, 1));
+    stroke-dasharray: 8 5;
+    pointer-events: none;
+  }
+  .encoded.under {
+    stroke: rgb(var(--paper-label));
+    stroke-width: calc(5px * var(--stroke-scale, 1));
+    stroke-dasharray: none;
   }
   /* Positioning context for the per-zone controls overlay: its width is the
      svg's, so percentage-placed controls line up with the boxes. */

@@ -17,12 +17,14 @@ const measuresWord = (list: number[]) =>
 
 /**
  * The problems of `aligned`; `held` are the file measures some layout measure
- * holds. Of a file that does not fit the pages only the file measures without
+ * holds, `named` the file's measures with the labels to show. Of a file that
+ * does not fit the pages only the file measures without
  * a place are given.
  */
 export function alignmentProblems(
   aligned: AlignedEncoding,
   held: Set<number>,
+  named = aligned.file,
 ): AlignmentProblem[] {
   const { layout, file, alignment, staffMap, staffCount } = aligned;
   const out: AlignmentProblem[] = [];
@@ -30,7 +32,7 @@ export function alignmentProblems(
   const unplaced: AlignmentProblem[] = free.length
     ? [
         {
-          text: `File ${measuresWord(free).toLowerCase()} ${labelRanges(file, free)}: no place on the pages`,
+          text: `File ${measuresWord(free).toLowerCase()} ${labelRanges(named, free)}: no place on the pages`,
           title:
             "These measures of the file are not written into the score. The uploaded file stays in the campaign unchanged.",
           measures: [],

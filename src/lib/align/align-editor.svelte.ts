@@ -5,6 +5,7 @@
 import {
   addFileMeasure,
   boxChangesOf,
+  changedFileIds,
   fileEditsOf,
   labelRanges,
   passagesOf,
@@ -24,10 +25,18 @@ import {
   type EncodingInput,
 } from "../encoding-merge.ts";
 import {
+  dividedMeasureId,
+  divisionPoints,
+  mergeMeasures,
+  withMeasureEdits,
+  type MeasureEdit,
+} from "../encoding-measures.ts";
+import {
   differenceOf,
   type Difference,
   type Passage,
 } from "../encoding-passages.ts";
+import { addXmlIds } from "../mei-ids.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
   boxPages,
@@ -36,6 +45,12 @@ import {
   type BoxChanges,
 } from "./boxes.ts";
 import { parseFacsimileMei, type PageModel } from "../mei-facsimile.ts";
+import {
+  measureName,
+  withEdits,
+  withoutEdits,
+  type MeasureChoices,
+} from "./measure-edits.ts";
 import { alignmentProblems } from "./problems.ts";
 
 /** What is aligned: the campaign's score and the uploaded file. */
@@ -83,6 +98,11 @@ export class AlignEditor {
   /** Take the choices of an alignment record (`alignment.json`) and the
       pages of the score saved with it. */
   load(record: string | null, saved?: PageModel[]) {
+    // Edits of the file's measures that cannot be made again are an error here.
+    const fileEdits = fileEditsOf(record);
+    const source = this.#host.source();
+    if (source && fileEdits.changed)
+      withMeasureEdits(addXmlIds(source.upload, "u-"), fileEdits.changed);
     const own = this.#campaignPages();
     const pages = saved && boxPages(saved);
     this.pages =
@@ -92,7 +112,7 @@ export class AlignEditor {
     this.#recorded = boxChangesOf(record);
     this.pins = pinsOf(record);
     this.scoreStaves = scoreStavesOf(record);
-    this.fileEdits = fileEditsOf(record);
+    this.fileEdits = fileEdits;
     const { passages, chosen } = passagesOf(record);
     this.passages = chosen ? passages : undefined;
     this.stepChoice = null;
@@ -245,11 +265,29 @@ export class AlignEditor {
   });
   /** A file measure's label, with its place in the file before the edits
       where others carry the label too; that place alone without a label. */
-  ownLabel = (id: string, label: string) => {
+  #placedLabel = (id: string, label: string) => {
     const place = (this.aligned?.fileIds.indexOf(id) ?? 0) + 1;
     if (!label) return String(place);
     return this.#sharedLabels.has(label) ? `${label} (no. ${place})` : label;
   };
+  /** The same, for a divided or merged measure as measureName words it. */
+  ownLabel = (id: string, label: string) => {
+    const { changed } = this.fileEdits;
+    if (!changed) return this.#placedLabel(id, label);
+    return measureName(id, changed, (m) =>
+      this.#placedLabel(
+        m,
+        this.aligned?.fileLabels[this.aligned.fileIds.indexOf(m)] ?? "",
+      ),
+    );
+  };
+  // The file's measures with the labels shown for them.
+  #named = $derived(
+    (this.aligned?.file ?? []).map((m) => ({
+      ...m,
+      label: this.ownLabel(m.id, m.label),
+    })),
+  );
 
   fileLabel = (slot: FileSlot): string => {
     const m = this.aligned?.file[slot.measure];
@@ -278,8 +316,169 @@ export class AlignEditor {
     for (const id of ids)
       next = this.addedIds.has(id)
         ? withoutAddedMeasure(next, id)
-        : { removed: [...next.removed, id], added: next.added };
+        : { ...next, removed: [...next.removed, id] };
     this.editFile(next);
+  };
+
+  /** The file measures that change with the measure `m`: it and those of the
+      passages that repeat the same one. */
+  #together = (m: number): number[] => {
+    const { file, repeated } = this.aligned!;
+    const root = (i: number) => repeated.get(i) ?? i;
+    return file.flatMap((_, i) => (root(i) === root(m) ? [i] : []));
+  };
+  /** Take the choices with other edits of the file's measures; the fixed links
+      stay on their measures. */
+  #useMeasures = (next: MeasureChoices) => {
+    this.editFile(next.fileEdits);
+    this.passages = next.passages;
+  };
+  /** The choices naming file measures; the passages found automatically are kept
+      as they are from here on. */
+  #measureChoices = (): MeasureChoices => ({
+    fileEdits: $state.snapshot(this.fileEdits),
+    passages:
+      $state.snapshot(this.passages) ??
+      (this.aligned?.passages.length ? this.aligned.passages : undefined),
+  });
+  #undoEdits = (edits: MeasureEdit[]) =>
+    this.#useMeasures(
+      withoutEdits(
+        this.#measureChoices(),
+        edits,
+        addXmlIds(this.#host.source()!.upload, "u-"),
+      ),
+    );
+
+  // Whether the file measure the selected measure holds can be divided or
+  // merged at all: one of the file's own that stands for one measure.
+  #whole = (m: number): boolean => {
+    const measure = this.aligned?.file[m];
+    return !!measure && measure.span === 1 && !this.addedIds.has(measure.id);
+  };
+  canDivide = $derived(
+    !!this.selectedMatch && this.#whole(this.selectedMatch.measure),
+  );
+  canMerge = $derived(
+    this.canDivide && this.#whole(this.selectedMatch!.measure + 1),
+  );
+
+  /** The beats the file measure of the selected measure can be asked to be
+      divided at, with the reason where it cannot. */
+  divisions = (): { beat: number; refused: string | null }[] => {
+    const { file, uploadChanged } = this.aligned!;
+    const [own, ...others] = this.#together(this.selectedMatch!.measure).map(
+      (i) => ({
+        name: this.ownLabel(file[i].id, file[i].label),
+        points: divisionPoints(uploadChanged, file[i].id),
+      }),
+    );
+    return own.points.map(({ beat, refused }) => {
+      for (const { name, points } of others) {
+        if (refused) break;
+        const there = points.find((p) => p.beat === beat);
+        if (!there || there.refused)
+          refused = `File measure ${name}, which repeats it, cannot be divided at beat ${beat}.`;
+      }
+      return { beat, refused };
+    });
+  };
+
+  /** Divide the file measure of the selected measure at `beat`; its later part
+      goes to the measure after it. */
+  divide = (beat: number) => {
+    const { aligned, selectedBox: box, selectedMatch } = this;
+    if (!aligned || box === null || !selectedMatch) return;
+    const { measure } = selectedMatch;
+    const choices = this.#measureChoices();
+    const edits: MeasureEdit[] = [];
+    for (const i of this.#together(measure))
+      edits.push({
+        kind: "divide",
+        id: aligned.file[i].id,
+        beat,
+        newId: dividedMeasureId([
+          ...(choices.fileEdits.changed ?? []),
+          ...edits,
+        ]),
+      });
+    this.#useMeasures(withEdits(choices, edits));
+    this.fix({ measure, part: 0 }, box);
+    if (box + 1 < aligned.layout.length)
+      this.fix({ measure: measure + 1, part: 0 }, box + 1);
+  };
+
+  /** Merge the file measure of the selected measure with the next one; a text
+      when that is not possible. */
+  merge = (): string | null => {
+    const { aligned, selectedBox: box, selectedMatch } = this;
+    if (!aligned || box === null || !selectedMatch) return null;
+    const { file } = aligned;
+    const { measure } = selectedMatch;
+    const firsts = this.#together(measure);
+    if (firsts.map((i) => i + 1).join() !== this.#together(measure + 1).join())
+      return "The two measures cannot be merged: a passage written out again starts or ends between them.";
+    const edits = firsts.map((i): MeasureEdit => {
+      return { kind: "merge", first: file[i].id, second: file[i + 1].id };
+    });
+    const choices = this.#measureChoices();
+    const changed = choices.fileEdits.changed ?? [];
+    // The two parts of a divided measure: the division is taken back.
+    const last = changed.slice(-edits.length);
+    if (
+      last.length === edits.length &&
+      edits.every((e) =>
+        last.some(
+          (d) =>
+            d.kind === "divide" &&
+            e.kind === "merge" &&
+            d.id === e.first &&
+            d.newId === e.second,
+        ),
+      )
+    )
+      this.#undoEdits(last);
+    else {
+      let mei = aligned.uploadChanged;
+      for (const i of firsts) {
+        const result = mergeMeasures(mei, file[i].id, file[i + 1].id);
+        if ("refused" in result) return result.refused;
+        mei = result.mei;
+      }
+      this.#useMeasures(withEdits(choices, edits));
+    }
+    this.fix({ measure, part: 0 }, box);
+    return null;
+  };
+
+  /** The divisions and merges, those made together as one, worded. */
+  #changedGroups = (): { edits: MeasureEdit[]; text: string }[] => {
+    const changed = $state.snapshot(this.fileEdits.changed) ?? [];
+    const { file, repeated } = this.aligned!;
+    const groups = new Map<string, MeasureEdit[]>();
+    for (const edit of changed) {
+      const id = edit.kind === "divide" ? edit.id : edit.first;
+      const at = file.findIndex((m) => m.id === id);
+      const root = at < 0 ? id : (repeated.get(at) ?? at);
+      const key = `${edit.kind} ${edit.kind === "divide" ? edit.beat : ""} ${root}`;
+      groups.set(key, [...(groups.get(key) ?? []), edit]);
+    }
+    const name = (id: string) => this.ownLabel(id, "");
+    return [...groups.values()].map((edits) => {
+      const [edit] = edits;
+      const names = [
+        ...new Set(
+          edits.map((e) => name(e.kind === "divide" ? e.id : e.first)),
+        ),
+      ];
+      return {
+        edits,
+        text:
+          edit.kind === "divide"
+            ? `File measure${names.length > 1 ? "s" : ""} ${names.join(" and ")} divided at beat ${edit.beat}`
+            : `File measures ${names.join(" and ")} merged`,
+      };
+    });
   };
 
   #index = $derived(new Map(this.aligned?.file.map((m, i) => [m.id, i])));
@@ -314,10 +513,6 @@ export class AlignEditor {
     if (!aligned) return [];
     const { file, upload } = aligned;
     const text = (i: number) => upload.slice(file[i].start, file[i].end);
-    const named = file.map((m) => ({
-      ...m,
-      label: this.ownLabel(m.id, m.label),
-    }));
     return aligned.passages.map((passage, k) => {
       const differing: Record<Difference, number[]> = {
         notes: [],
@@ -336,7 +531,7 @@ export class AlignEditor {
         measures: this.#boxesOf(passage),
         differences: (["notes", "lyrics", "marks"] as const).flatMap((kind) =>
           differing[kind].length
-            ? [`other ${kind} in ${labelRanges(named, differing[kind])}`]
+            ? [`other ${kind} in ${labelRanges(this.#named, differing[kind])}`]
             : [],
         ),
         undo: () =>
@@ -423,14 +618,25 @@ export class AlignEditor {
     const { file, fileAdded, fileRemoved } = aligned;
     // Neighbouring measures removed are one change.
     const removedRuns: (typeof fileRemoved)[] = [];
+    const order = changedFileIds(aligned.fileIds, this.fileEdits.changed);
     let before = -2;
     for (const r of fileRemoved) {
-      const at = aligned.fileIds.indexOf(r.id);
+      const at = order.indexOf(r.id);
       if (at === before + 1) removedRuns.at(-1)!.push(r);
       else removedRuns.push([r]);
       before = at;
     }
     return [
+      ...this.#changedGroups().map(({ edits, text }) => ({
+        key: JSON.stringify(edits[0]),
+        undoName:
+          edits[0].kind === "divide"
+            ? "Take back this division"
+            : "Take back this merge",
+        icon: "undo" as const,
+        text,
+        undo: () => this.#undoEdits(edits),
+      })),
       ...fileAdded.map((a) => {
         const k = file.findIndex((m) => m.id === a.id);
         const before = file
@@ -439,7 +645,8 @@ export class AlignEditor {
           .find((m) => !this.addedIds.has(m.id));
         return {
           key: a.id,
-          added: true,
+          undoName: "Remove this empty measure",
+          icon: "close" as const,
           text: before
             ? `Empty measure added after file measure ${this.ownLabel(before.id, before.label)}`
             : "Empty measure added at the start",
@@ -453,15 +660,16 @@ export class AlignEditor {
         const ids = new Set(run.map((r) => r.id));
         return {
           key: run[0].id,
-          added: false,
+          undoName: "Put back into the file",
+          icon: "undo" as const,
           text:
             run.length === 1
               ? `File measure ${a} removed`
               : `File measures ${a}–${b} removed`,
           undo: () =>
             this.editFile({
+              ...this.fileEdits,
               removed: this.fileEdits.removed.filter((id) => !ids.has(id)),
-              added: this.fileEdits.added,
             }),
         };
       }),
@@ -469,7 +677,7 @@ export class AlignEditor {
   });
 
   problems = $derived(
-    this.aligned ? alignmentProblems(this.aligned, this.held) : [],
+    this.aligned ? alignmentProblems(this.aligned, this.held, this.#named) : [],
   );
 
   // The fixed layout measures, and whether the selected one is fixed and

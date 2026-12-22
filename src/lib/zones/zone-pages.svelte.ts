@@ -11,12 +11,19 @@ import type { ProposedMeasure } from "../encoding-proposal.ts";
 import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import { NO_INSTRUMENTS } from "../instrument-naming.ts";
 import {
+  boxZone,
   clonePages,
   editPagesFrom,
   layerItems,
   type EditPage,
   type Layer,
 } from "./edit-pages.ts";
+import {
+  openPages,
+  placeBoxes,
+  withEncodingBoxes,
+  type EncodingBoxes,
+} from "./encoding-boxes.ts";
 import type { CorrectorInput } from "./host.ts";
 import {
   pbAt,
@@ -101,6 +108,29 @@ export class ZonePages {
     this.#host.commit();
   }
 
+  // The measure boxes the piece's uploaded encoding holds, null for none; the
+  // page a person named for the first of its pages; whether they are drawn.
+  #encoding = $state.raw<EncodingBoxes | null>(null);
+  #sizes = $state.raw<{ width: number; height: number }[]>([]);
+  encodingFirst = $state<number | undefined>();
+  encodingShown = $state(true);
+  /** Where the encoding's boxes stand on the pages; null without any. */
+  encodingPlaced = $derived(
+    this.#encoding &&
+      placeBoxes(this.#encoding, this.#sizes, this.encodingFirst),
+  );
+  /** The pages with boxes of the encoding still to be taken over. */
+  encodingOpen = $derived(
+    this.encodingPlaced ? openPages(this.pages, this.encodingPlaced.boxes) : [],
+  );
+  /** Put the encoding's boxes in place of the measures of the pages `list`, as
+      one step. */
+  takeEncodingBoxes(list: number[]) {
+    if (!this.#host.canEdit() || !this.encodingPlaced || !list.length) return;
+    this.pages = withEncodingBoxes(this.pages, this.encodingPlaced.boxes, list);
+    this.#host.commit();
+  }
+
   /** The movements and segments, as the segmentation lists them. */
   outline = $derived(outlineOf(this.pages));
 
@@ -117,6 +147,10 @@ export class ZonePages {
     this.pages = editPagesFrom(d);
     this.#proposal = d.proposal ?? null;
     this.#segment = d.segment ?? null;
+    this.#encoding = d.encodingBoxes?.surfaces.length ? d.encodingBoxes : null;
+    this.#sizes = d.model.pages.map(({ width, height }) => ({ width, height }));
+    this.encodingFirst = undefined;
+    this.encodingShown = true;
   }
 
   /** Add the pages shown in a step to those seen in it. */
@@ -128,15 +162,7 @@ export class ZonePages {
   // Add a box to a page's layer; returns its index.
   addBox(p: number, layer: Layer, box: MeasureBox): number {
     if (layer !== "measures") this.pages[p][layer].push({ box });
-    else
-      this.pages[p].zones.push({
-        box,
-        override: null,
-        label: "",
-        sb: false,
-        sbOverride: null,
-        pickup: false,
-      });
+    else this.pages[p].zones.push(boxZone(box));
     return this.items(p, layer).length - 1;
   }
 

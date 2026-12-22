@@ -166,6 +166,21 @@ test("configToYaml: committed images and the rights acknowledgement are recorded
   assert.ok(yaml.includes('  rights_acknowledged: "v1"\n'));
   // A piece without regions.
   assert.ok(yaml.includes("    zones: []\n"));
+  assert.ok(!yaml.includes("iiif"), "no address, no list");
+});
+
+test("configToYaml: the IIIF addresses stand beside the images they belong to", () => {
+  const fields = {
+    images: ["sources/img/01.jpg", "sources/img/02.jpg"],
+    pieces: [facsimile("piece-01", [])],
+  };
+  const yaml = (iiif: string[]) => configToYaml(build({ ...fields, iiif }));
+  assert.ok(
+    yaml(["", "https://iiif.example/img/2"]).includes(
+      '    - "sources/img/02.jpg"\n  iiif:\n    - ""\n    - "https://iiif.example/img/2"\n  header:\n',
+    ),
+  );
+  assert.equal(yaml(["", ""]), configToYaml(build(fields)));
 });
 
 test("one facsimile piece: the measure pre-task, then setup, then its page task", () => {

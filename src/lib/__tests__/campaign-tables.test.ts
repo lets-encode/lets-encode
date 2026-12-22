@@ -18,6 +18,7 @@ import {
   isPassVerdict,
   configNumber,
   configPieces,
+  configPageAddresses,
   configPieceRegions,
   passThresholdOf,
 } from "../campaign-tables.ts";
@@ -340,7 +341,7 @@ test("configPieces: reads the pieces configToYaml writes, in order", () => {
   assert.deepEqual(configPieces(null), []);
 });
 
-test("configPieceRegions: maps a piece's regions to its score pages by image", () => {
+test("configPieceRegions and configPageAddresses map to the score pages by image", () => {
   const yaml = configToYaml(
     buildCampaignConfig(
       {
@@ -354,6 +355,7 @@ test("configPieceRegions: maps a piece's regions to its score pages by image", (
           "sources/img/02.jpg",
           "sources/img/03.jpg",
         ],
+        iiif: ["", "https://iiif.example/img/2", "https://iiif.example/img/3"],
         rightsAcknowledged: "",
         pieces: [
           {
@@ -393,6 +395,29 @@ test("configPieceRegions: maps a piece's regions to its score pages by image", (
       [{ ulx: 1, uly: 2, lrx: 30, lry: 40 }],
       [{ ulx: 5, uly: 6, lrx: 70, lry: 80 }],
     ],
+  );
+  // The IIIF address of each page's image, by the same list.
+  assert.deepEqual(
+    configPageAddresses(yaml, [
+      "sources/img/03.jpg",
+      "sources/img/01.jpg",
+      "sources/img/02.jpg",
+      "sources/img/99.jpg",
+      null,
+    ]),
+    [
+      "https://iiif.example/img/3",
+      null,
+      "https://iiif.example/img/2",
+      null,
+      null,
+    ],
+  );
+  assert.deepEqual(
+    configPageAddresses(yaml.replace(/ {2}iiif:\n( {4}- .*\n)+/, ""), [
+      "sources/img/02.jpg",
+    ]),
+    [null],
   );
   // A page the piece has no region on, and an unknown piece, get none.
   assert.deepEqual(

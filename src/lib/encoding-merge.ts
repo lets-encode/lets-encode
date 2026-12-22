@@ -36,6 +36,7 @@ import {
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
+import { withMeasureEdits } from "./encoding-measures.ts";
 import {
   findPassages,
   matchingIds,
@@ -47,15 +48,20 @@ import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { applicationId, recordApplications } from "./mei-provenance.ts";
 import {
+  children,
   elementsNamed,
   escapeRegex,
   startTags,
   tagAttribute,
   tagsIn,
+  withAttr,
   xmlEscape,
   xmlUnescape,
+  type Child,
 } from "./mei-xml.ts";
 import { keepFitting } from "./staff-groups.ts";
+
+export { children, withAttr };
 
 /** The <appInfo> entry the staves filled from an uploaded file point to. */
 export const UPLOAD_APPLICATION = "Uploaded encoding";
@@ -96,58 +102,6 @@ export interface MergeResult {
   movedEvents: number;
   /** The file's staff groups not carried into the score definition. */
   droppedGroups: number;
-}
-
-/** A top-level element of an XML fragment. */
-interface Child {
-  name: string;
-  /** Its start tag (or empty-element tag). */
-  tag: string;
-  /** The whole element. */
-  text: string;
-}
-
-/** The top-level elements of `xml`, in order. */
-export function children(xml: string): Child[] {
-  const out: Child[] = [];
-  let depth = 0;
-  let open: { name: string; start: number; tagEnd: number } | null = null;
-  for (const tag of tagsIn(xml)) {
-    if (depth === 0) {
-      if (tag.kind === "empty") {
-        const text = xml.slice(tag.start, tag.end);
-        out.push({ name: tag.name, tag: text, text });
-      } else if (tag.kind === "start") {
-        open = { name: tag.name, start: tag.start, tagEnd: tag.end };
-        depth = 1;
-      }
-    } else if (tag.kind === "start") depth++;
-    else if (tag.kind === "end" && --depth === 0 && open) {
-      out.push({
-        name: open.name,
-        tag: xml.slice(open.start, open.tagEnd),
-        text: xml.slice(open.start, tag.end),
-      });
-      open = null;
-    }
-  }
-  return out;
-}
-
-/** The element with its start tag's attribute `name` set to `value`. */
-export function withAttr(element: string, name: string, value: string): string {
-  const tagEnd = element.indexOf(">");
-  const tag = element.slice(0, tagEnd + 1);
-  const rest = element.slice(tagEnd + 1);
-  const pattern = new RegExp(`(\\s${name}=")[^"]*(")`);
-  const written = `${name}="${xmlEscape(value)}"`;
-  const updated = pattern.test(tag)
-    ? tag.replace(
-        pattern,
-        (_, a: string, b: string) => `${a}${xmlEscape(value)}${b}`,
-      )
-    : tag.replace(/\s*(\/?)>$/, (_, slash: string) => ` ${written}${slash}>`);
-  return updated + rest;
 }
 
 /** The tag (or element) with its start tag's attribute `name` removed. */
@@ -862,8 +816,15 @@ export interface AlignedEncoding {
   layout: MeasureInfo[];
   /** The upload's measures after the file edits. */
   file: MeasureInfo[];
+  /**
+   * The upload with its measures divided and merged, before any is removed or
+   * added: the text a further division or merge is made on.
+   */
+  uploadChanged: string;
   /** The xml:ids of the upload's measures before the file edits (shiftPins). */
   fileIds: string[];
+  /** Their labels, '' for none. */
+  fileLabels: string[];
   /** The file measures the edits removed, with their labels ('' for none). */
   fileRemoved: { id: string; label: string }[];
   /** The empty file measures the edits added, as the edits name them. */
@@ -902,17 +863,18 @@ export interface AlignedEncoding {
 
 /**
  * Align and merge an uploaded encoding, after its file edits
- * (applyFileEdits), into the piece's layout skeleton. An OMR-prepared piece's
- * staff count is its corrected layout's; a piece whose layout task named the
- * instruments ('omr-instruments') keeps its score definition, and its staves
- * are paired with the file's by clef. Otherwise the file's staves are taken
- * as they are.
+ * (withMeasureEdits, applyFileEdits), into the piece's layout skeleton. An
+ * OMR-prepared piece's staff count is its corrected layout's; a piece whose
+ * layout task named the instruments ('omr-instruments') keeps its score
+ * definition, and its staves are paired with the file's by clef. Otherwise the
+ * file's staves are taken as they are.
  *
  * `scoreStaves`, where given, sets the staves instead: each entry an integer
  * file staff in range or null, no file staff twice, at least one entry. For an
  * OMR-prepared piece its length must be the layout's staff count; for
  * another piece it sets the staff count. A list that breaks any of these is
- * ignored and the staves are placed automatically.
+ * ignored and the staves are placed automatically. Throws when a measure cannot
+ * be divided or merged as the file edits say.
  */
 export function alignEncoding(input: EncodingInput): AlignedEncoding {
   const omr =
@@ -925,7 +887,8 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
   } = skeletonWithPages(input.current, input.corrected, omr, input.pages);
   const withIds = addXmlIds(input.upload, "u-");
   const fileEdits = input.fileEdits ?? { removed: [], added: [] };
-  const upload = applyFileEdits(withIds, fileEdits);
+  const uploadChanged = withMeasureEdits(withIds, fileEdits.changed ?? []);
+  const upload = applyFileEdits(uploadChanged, fileEdits);
   const unedited = readMeasures(withIds);
   const removed = new Set(fileEdits.removed);
   const layout = readMeasures(skeleton);
@@ -1002,8 +965,10 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     upload,
     layout,
     file,
+    uploadChanged,
     fileIds: unedited.map((m) => m.id),
-    fileRemoved: unedited.flatMap((m) =>
+    fileLabels: unedited.map((m) => m.label),
+    fileRemoved: readMeasures(uploadChanged).flatMap((m) =>
       removed.has(m.id) ? [{ id: m.id, label: m.label }] : [],
     ),
     fileAdded: fileEdits.added.filter((a) => file.some((m) => m.id === a.id)),

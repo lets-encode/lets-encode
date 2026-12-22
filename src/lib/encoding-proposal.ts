@@ -17,6 +17,7 @@ import {
   type MeasureInfo,
 } from "./encoding-align.ts";
 import { mergedScoreDef } from "./encoding-merge.ts";
+import { withMeasureEdits } from "./encoding-measures.ts";
 import { repeatedMeasures, repeatStructure } from "./encoding-passages.ts";
 import {
   definitionStates,
@@ -136,14 +137,19 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
  * before), a division not past the division after it; a repeat start or a
  * sign there is left out. A passage the file writes out again proposes the
  * repeat signs and endings the pages print in its place (repeatStructure); the
- * marks of its later times are left out. Throws when the record cannot be read.
+ * marks of its later times are left out. Throws when the record cannot be read or
+ * a measure cannot be divided or merged as it says.
  */
 export function encodingProposal(
   mei: string,
   upload: string,
   record: string,
 ): ProposedMeasure[] {
-  const file = applyFileEdits(addXmlIds(upload, "u-"), fileEditsOf(record));
+  const edits = fileEditsOf(record);
+  const file = applyFileEdits(
+    withMeasureEdits(addXmlIds(upload, "u-"), edits.changed ?? []),
+    edits,
+  );
   const measures = readMeasures(file);
   const { matches, staves } = placementOf(record);
   const marks = fileMarks(file, measures);

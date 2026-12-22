@@ -472,19 +472,41 @@ export function configEntryZones(entry: string): ConfigZone[] {
   });
 }
 
+/** A list under `source:` in config.yaml, one `    - "value"` line each. */
+const configSourceList = (yaml: string, key: "images" | "iiif"): string[] =>
+  (
+    new RegExp(`^ {2}${key}:[^\\S\\n]*\\n((?: {4}- .*\\n?)*)`, "m").exec(
+      yaml,
+    )?.[1] ?? ""
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => configString(line.replace(/^\s*- /, "v: "), "v"));
+
+/**
+ * The address of the IIIF image each page was fetched from (source.iiif, one
+ * per entry of source.images), null for an uploaded one and in a campaign that
+ * keeps none. `pageImages` are the repository paths of the page images, null
+ * where unknown.
+ */
+export function configPageAddresses(
+  yaml: string | null,
+  pageImages: (string | null)[],
+): (string | null)[] {
+  const images = configSourceList(yaml ?? "", "images");
+  const addresses = configSourceList(yaml ?? "", "iiif");
+  return pageImages.map(
+    (path) => (path && addresses[images.indexOf(path)]) || null,
+  );
+}
+
 export function configPieceRegions(
   yaml: string | null,
   path: string,
   pageImages: (string | null)[],
 ): PageRegion[][] {
   const text = yaml ?? "";
-  // source.images, one `    - "path"` line each.
-  const images = (
-    /^ {2}images:[^\S\n]*\n((?: {4}- .*\n?)*)/m.exec(text)?.[1] ?? ""
-  )
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => configString(line.replace(/^\s*- /, "v: "), "v"));
+  const images = configSourceList(text, "images");
   const entry = configPieceEntries(text).find(
     (e) => configString(e, "path") === path,
   );

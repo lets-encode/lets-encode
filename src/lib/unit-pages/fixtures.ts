@@ -1,9 +1,17 @@
 // Fixture documents and stand-in page images for the unit pages.
 
+import { encodingSurfaces } from "../encoding-surfaces.ts";
+import type { EncodingBoxes } from "../zones/encoding-boxes.ts";
 import { measure, skeleton, upload } from "../__tests__/encoding-fixture.ts";
 
 /** A one-page layout skeleton of two systems with four measures each. */
 export const SKELETON = skeleton([4, 4]);
+
+/** Measure boxes of an uploaded encoding: one fewer in the second system. */
+export const ENCODING_BOXES: EncodingBoxes = {
+  surfaces: encodingSurfaces(skeleton([4, 3])),
+  pages: [{ hasMeasures: true }],
+};
 
 /** An uploaded file of eight measures. */
 export const UPLOAD = upload(

@@ -428,6 +428,7 @@ export class CampaignFinisher {
               date: wizard.source.date,
             },
             images: wizard.images.map((image) => image.path),
+            iiif: wizard.images.map((image) => image.iiif ?? ""),
             rightsAcknowledged: wizard.copyrightAccepted
               ? COPYRIGHT_ACKNOWLEDGEMENT.version
               : "",

@@ -15,6 +15,7 @@
 // text) out. No DOM, forge or network access.
 
 import type { BoxChanges } from "./align/boxes.ts";
+import type { MeasureEdit } from "./encoding-measures.ts";
 import type { Passage } from "./encoding-passages.ts";
 import { parseScoreDef, type PageModel } from "./mei-facsimile.ts";
 import {
@@ -347,7 +348,8 @@ export function pinTo(pins: Pin[], box: number, slot: FileSlot | null): Pin[] {
 /**
  * Changes to the uploaded file's measure sequence before alignment, keyed by
  * the xml:ids the file's measures carry once every element has one
- * (addXmlIds with prefix "u-"): `removed` file measures are taken out; each
+ * (addXmlIds with prefix "u-"): `changed` file measures are divided and merged
+ * first, in list order (withMeasureEdits); `removed` ones are taken out; each
  * `added` entry is an empty measure `id` inserted directly after the measure
  * `after` (a file measure or another added one; null: before the first).
  * Several additions after the same measure stand in list order.
@@ -355,6 +357,21 @@ export function pinTo(pins: Pin[], box: number, slot: FileSlot | null): Pin[] {
 export interface FileEdits {
   removed: string[];
   added: { after: string | null; id: string }[];
+  changed?: MeasureEdit[];
+}
+
+/** The measures' xml:ids `ids` after dividing and merging them as `changed` says. */
+export function changedFileIds(
+  ids: string[],
+  changed: MeasureEdit[] = [],
+): string[] {
+  return changed.reduce(
+    (list, edit) =>
+      edit.kind === "merge"
+        ? list.filter((id) => id !== edit.second)
+        : list.flatMap((id) => (id === edit.id ? [id, edit.newId] : [id])),
+    ids,
+  );
 }
 
 /** An xml:id for a new added file measure, unused by the additions in `edits`. */
@@ -390,10 +407,11 @@ function addedRuns(
  */
 export function editedFileIds(ids: string[], edits: FileEdits): string[] {
   const removed = new Set(edits.removed);
-  const runs = addedRuns(ids, edits);
+  const changed = changedFileIds(ids, edits.changed);
+  const runs = addedRuns(changed, edits);
   return [
     ...runs.get(null)!,
-    ...ids.flatMap((id) => [
+    ...changed.flatMap((id) => [
       ...(removed.has(id) ? [] : [id]),
       ...runs.get(id)!,
     ]),
@@ -401,8 +419,9 @@ export function editedFileIds(ids: string[], edits: FileEdits): string[] {
 }
 
 /**
- * The uploaded file (with an xml:id on every element) after `edits`: each
- * removed `<measure>` taken out, each added one written in its place as an
+ * The uploaded file (with an xml:id on every element, its measures already
+ * divided and merged) with the removals and additions of `edits`: each removed
+ * `<measure>` taken out, each added one written in its place as an
  * empty measure without a label, holding one empty staff per staff of the
  * file's score definition. Edits naming no measure are ignored.
  */
@@ -479,7 +498,7 @@ export function addFileMeasure(
     after,
     id: addedFileMeasureId(edits),
   });
-  return { removed: edits.removed, added };
+  return { ...edits, added };
 }
 
 /**
@@ -490,7 +509,7 @@ export function withoutAddedMeasure(edits: FileEdits, id: string): FileEdits {
   const gone = edits.added.find((a) => a.id === id);
   if (!gone) return edits;
   return {
-    removed: edits.removed,
+    ...edits,
     added: edits.added.flatMap((a) =>
       a.id === id
         ? edits.added
@@ -720,7 +739,7 @@ export const alignmentPath = (fragment: string): string =>
   `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}alignment.json`;
 
 export const ALIGNMENT_RECORD_NOTE =
-  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure; staves the score staff (1-based) per file staff. scoreStaves, where chosen by hand, is the file staff (1-based) per score staff, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first). passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
+  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure; staves the score staff (1-based) per file staff. scoreStaves, where chosen by hand, is the file staff (1-based) per score staff, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
 
 /** What the volunteer chose besides the pins, as the alignment record keeps it. */
 export interface AlignmentChoices {
@@ -751,11 +770,17 @@ export function alignmentRecord(
         matches: alignment.matches.map(slot),
         staves: staffMap,
         ...(scoreStaves ? { scoreStaves } : {}),
-        ...(fileEdits && (fileEdits.removed.length || fileEdits.added.length)
+        ...(fileEdits &&
+        (fileEdits.removed.length ||
+          fileEdits.added.length ||
+          fileEdits.changed?.length)
           ? {
               fileMeasures: {
                 removed: fileEdits.removed,
                 added: fileEdits.added,
+                ...(fileEdits.changed?.length
+                  ? { changed: fileEdits.changed }
+                  : {}),
               },
             }
           : {}),
@@ -860,11 +885,12 @@ export function fileEditsOf(record: string | null): FileEdits {
   const none: FileEdits = { removed: [], added: [] };
   if (record === null) return none;
   const edits = recordFields(record).fileMeasures as
-    | { removed?: unknown; added?: unknown }
+    | { removed?: unknown; added?: unknown; changed?: unknown }
     | undefined;
   if (edits === undefined) return none;
   const removed = edits?.removed;
   const added = edits?.added;
+  const changed = edits?.changed;
   if (
     !Array.isArray(removed) ||
     !removed.every((id) => typeof id === "string") ||
@@ -873,13 +899,28 @@ export function fileEditsOf(record: string | null): FileEdits {
       (a) =>
         typeof a?.id === "string" &&
         (a.after === null || typeof a.after === "string"),
+    ) ||
+    !(
+      changed === undefined ||
+      (Array.isArray(changed) && changed.every(isMeasureEdit))
     )
   )
     throw new Error("the alignment record's file measure edits cannot be read");
   return {
     removed,
     added: added.map((a) => ({ after: a.after, id: a.id })),
+    ...(changed?.length ? { changed } : {}),
   };
+}
+
+function isMeasureEdit(edit: MeasureEdit | null): edit is MeasureEdit {
+  const isId = (id: unknown) => typeof id === "string";
+  return edit?.kind === "merge"
+    ? isId(edit.first) && isId(edit.second)
+    : edit?.kind === "divide" &&
+        isId(edit.id) &&
+        isId(edit.newId) &&
+        Number.isFinite(edit.beat);
 }
 
 /**

@@ -46,7 +46,11 @@ export async function storeDraftImages(
   try {
     await inStore("readwrite", (store) =>
       store.put(
-        images.map(({ path, blob }) => ({ path, blob })),
+        images.map(({ path, blob, iiif }) => ({
+          path,
+          blob,
+          ...(iiif ? { iiif } : {}),
+        })),
         imagesKey(owner, handle),
       ),
     );
@@ -76,12 +80,14 @@ export async function readDraftImages(
       store.get(imagesKey(owner, handle)),
     );
     if (!Array.isArray(stored)) return null;
-    const byPath = new Map(stored.map((image) => [image.path, image.blob]));
+    const byPath = new Map<string, PageImage>(
+      stored.map((image) => [image.path, image]),
+    );
     const images: PageImage[] = [];
     for (const [i, path] of paths.entries()) {
-      const blob = byPath.get(path);
-      if (!blob || (sizes && blob.size !== sizes[i])) return null;
-      images.push({ path, blob });
+      const image = byPath.get(path);
+      if (!image?.blob || (sizes && image.blob.size !== sizes[i])) return null;
+      images.push(image);
     }
     return images;
   } catch (err) {

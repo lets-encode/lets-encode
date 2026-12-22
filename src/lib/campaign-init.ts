@@ -112,6 +112,9 @@ export interface CampaignConfig {
     kind: string;
     /** Committed page images, repo-relative. */
     images: string[];
+    /** Per image, the address of the IIIF image it was fetched from, "" for an
+        upload; absent when none was. */
+    iiif?: string[];
     header: {
       title: string;
       composer: string;
@@ -150,6 +153,8 @@ export interface CampaignFields {
     date: string;
   };
   images: string[];
+  /** Per image, its IIIF address, "" for none; absent for no addresses. */
+  iiif?: string[];
   rightsAcknowledged: string;
   pieces: ConfigPiece[];
   division?: Division;
@@ -245,6 +250,7 @@ export function buildCampaignConfig(
     source: {
       kind: "facsimile",
       images: fields.images,
+      ...(fields.iiif?.some(Boolean) ? { iiif: fields.iiif } : {}),
       header: {
         title: fields.sourceHeader.title,
         composer: fields.sourceHeader.composer,
@@ -303,9 +309,9 @@ export function buildCampaignReadme(
 export function configToYaml(config: CampaignConfig): string {
   assertSupported(config);
   const { campaign: c, source: s, validation: v, locking: l } = config;
-  const images = s.images.length
-    ? s.images.map((image) => `    - ${yamlStr(image)}\n`).join("")
-    : "";
+  const list = (values: string[]) =>
+    values.map((value) => `    - ${yamlStr(value)}\n`).join("");
+  const images = list(s.images);
   const pieces = config.pieces
     .map((piece) => {
       const zones = piece.zones.length
@@ -349,6 +355,7 @@ export function configToYaml(config: CampaignConfig): string {
     `source:\n` +
     `  kind: ${yamlStr(s.kind)}\n` +
     `  images:${images ? `\n${images}` : " []\n"}` +
+    (s.iiif ? `  iiif:\n${list(s.iiif)}` : "") +
     `  header:\n` +
     `    title: ${yamlStr(s.header.title)}\n` +
     `    composer: ${yamlStr(s.header.composer)}\n` +

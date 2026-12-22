@@ -772,11 +772,12 @@ test("fetches a chosen canvas at full size, and an unchosen one not at all", asy
     { fetchFn: okFetch().fetchFn, brokerUrl: "/auth" },
   );
   const { requested, fetchFn } = okFetch();
-  await resolvePages([pages[1]], undefined, {
+  const [image] = await resolvePages([pages[1]], undefined, {
     ...stubs,
     fetchFn,
     brokerUrl: "/auth",
   });
+  assert.equal(image.iiif, "https://iiif.example/img/2");
   assert.equal(requested.length, 1);
   assert.ok(
     requested[0].includes(encodeURIComponent("img/2")),
@@ -797,6 +798,7 @@ test("commits an upload byte-for-byte, keeping its type", async () => {
   });
   assert.equal(images[0].path, "sources/img/01.png");
   assert.equal(images[0].blob, file);
+  assert.equal(images[0].iiif, undefined);
 });
 
 test("reads the EXIF orientation of a JPEG in either byte order", () => {

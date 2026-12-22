@@ -272,3 +272,55 @@ export function firstElementNamed(
 export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+/** A top-level element of an XML fragment. */
+export interface Child {
+  name: string;
+  /** Its start tag (or empty-element tag). */
+  tag: string;
+  /** The whole element. */
+  text: string;
+}
+
+/** The top-level elements of `xml`, in order. */
+export function children(xml: string): Child[] {
+  const out: Child[] = [];
+  let depth = 0;
+  let open: { name: string; start: number; tagEnd: number } | null = null;
+  for (const tag of tagsIn(xml)) {
+    if (depth === 0) {
+      if (tag.kind === "empty") {
+        const text = xml.slice(tag.start, tag.end);
+        out.push({ name: tag.name, tag: text, text });
+      } else if (tag.kind === "start") {
+        open = { name: tag.name, start: tag.start, tagEnd: tag.end };
+        depth = 1;
+      }
+    } else if (tag.kind === "start") depth++;
+    else if (tag.kind === "end" && --depth === 0 && open) {
+      out.push({
+        name: open.name,
+        tag: xml.slice(open.start, open.tagEnd),
+        text: xml.slice(open.start, tag.end),
+      });
+      open = null;
+    }
+  }
+  return out;
+}
+
+/** The element with its start tag's attribute `name` set to `value`. */
+export function withAttr(element: string, name: string, value: string): string {
+  const tagEnd = element.indexOf(">");
+  const tag = element.slice(0, tagEnd + 1);
+  const rest = element.slice(tagEnd + 1);
+  const pattern = new RegExp(`(\\s${name}=")[^"]*(")`);
+  const written = `${name}="${xmlEscape(value)}"`;
+  const updated = pattern.test(tag)
+    ? tag.replace(
+        pattern,
+        (_, a: string, b: string) => `${a}${xmlEscape(value)}${b}`,
+      )
+    : tag.replace(/\s*(\/?)>$/, (_, slash: string) => ` ${written}${slash}>`);
+  return updated + rest;
+}

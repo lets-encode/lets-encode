@@ -32,6 +32,8 @@ import { sleep } from "./util.ts";
 export interface PageImage {
   path: string;
   blob: Blob;
+  /** The address of the IIIF image it was fetched from (iiifAddress); absent for an upload. */
+  iiif?: string;
 }
 
 /** An uploaded encoding, converted to MEI. */
@@ -163,6 +165,10 @@ export interface IiifCanvas {
   /** The canvas image's own URL, used when there is no service. */
   url: string;
 }
+
+/** The address a canvas's image is known by: its Image API service, else its own URL. */
+export const iiifAddress = (canvas: IiifCanvas): string =>
+  canvas.service ?? canvas.url;
 
 /** A canvas's image request at the wanted size, as far as the source allows. */
 export function iiifCanvasUrl(
@@ -846,6 +852,9 @@ export async function resolvePages(
     images.push({
       path: `${IMAGE_DIR}/${pad2(images.length + 1)}.${extension}`,
       blob: raster,
+      ...(page.source.kind === "iiif"
+        ? { iiif: iiifAddress(page.source.canvas) }
+        : {}),
     });
   }
   return images;

@@ -15,6 +15,7 @@ import {
   LOCK_PATH,
   STATE_PATH,
   TASK_PATH,
+  configPageAddresses,
   configPieceRegions,
   configString,
 } from "../campaign-tables.ts";
@@ -66,6 +67,8 @@ import {
   taskDescription,
 } from "../campaign-graph.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
+import { encodingSurfaces } from "../encoding-surfaces.ts";
+import type { EncodingBoxes } from "../zones/encoding-boxes.ts";
 import {
   segmentedPages,
   segmentScope,
@@ -156,6 +159,11 @@ export interface FacsimileTaskData {
    * where one starts; null otherwise.
    */
   proposal: ProposedMeasure[] | null;
+  /**
+   * For a measure correction the viewer works on, of a piece with an uploaded
+   * encoding, the measure boxes the encoding holds; null otherwise.
+   */
+  encodingBoxes: EncodingBoxes | null;
 }
 
 /**
@@ -226,13 +234,10 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const model = parseFacsimileMei(mei);
     if (usesOmr(preparation))
       model.pages = withCorrectedLayout(model.pages, corrected);
-    const regions = configPieceRegions(
-      configYaml,
-      task.fragment,
-      model.pages.map((page) =>
-        resolveRepoRelativeTarget(task.fragment, page.image),
-      ),
+    const pageImages = model.pages.map((page) =>
+      resolveRepoRelativeTarget(task.fragment, page.image),
     );
+    const regions = configPieceRegions(configYaml, task.fragment, pageImages);
     // The staff layout starts from the boxes the measure correction's
     // detection found, which its layout record keeps.
     if (task.locator === "staff-layout" && !source)
@@ -269,6 +274,20 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
         : instruments && scoreDefSegmentOfLocator(task.locator) !== null
           ? await readTranscribed(ctx, task, model, instruments)
           : null;
+    const encodingBoxes =
+      encodingPath &&
+      task.locator === "measure-zones" &&
+      !usesOmr(preparation) &&
+      holdsLock &&
+      taskState?.status === "encoding_required"
+        ? await readEncodingBoxes(
+            ctx,
+            task,
+            encodingPath,
+            source ? null : model,
+            configPageAddresses(configYaml, pageImages),
+          )
+        : null;
     const imageUrls = await resolveFacsimileImageUrls(
       f,
       owner,
@@ -304,9 +323,38 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       campaignScore,
       segment,
       proposal,
+      encodingBoxes,
     };
   },
 };
+
+/** The measure boxes the uploaded encoding at `path` holds, with the pages the
+    campaign's score has measures on; `model` is that score where it is read
+    already, `addresses` the IIIF address of each page's image. */
+async function readEncodingBoxes(
+  ctx: CommandContext,
+  task: TaskRow,
+  path: string,
+  model: ParsedFacsimile | null,
+  addresses: (string | null)[],
+): Promise<EncodingBoxes> {
+  const { forge: f, owner, repo } = ctx;
+  const [upload, mei] = await Promise.all([
+    f.getRepoFile(owner, repo, path),
+    model ? null : f.getRepoFile(owner, repo, task.fragment),
+  ]);
+  if (upload == null) throw new Error(`Could not read ${path}.`);
+  if (!model && mei == null)
+    throw new Error(`Could not read ${task.fragment}.`);
+  const { pages } = model ?? parseFacsimileMei(mei!);
+  return {
+    surfaces: encodingSurfaces(upload),
+    pages: pages.map((page, i) => ({
+      hasMeasures: page.zones.length > 0,
+      iiif: addresses[i],
+    })),
+  };
+}
 
 /** What the piece's transcription proposes where a score definition starts;
     null when the campaign has no recognition record. */

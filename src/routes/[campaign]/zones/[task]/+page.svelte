@@ -35,6 +35,7 @@
   import ZoneToolbar from "$lib/components/zones/ZoneToolbar.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import ZoneDesk from "$lib/components/zones/ZoneDesk.svelte";
+  import EncodingBoxes from "$lib/components/zones/EncodingBoxes.svelte";
   import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
   import SegmentOutline from "$lib/components/zones/SegmentOutline.svelte";
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
@@ -377,7 +378,8 @@
           {systems}
           {sections}
           unboxed={detection.needsDetection()}
-        />{/if}
+        />
+        {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}{/if}
     {/snippet}
 
     {#snippet selection()}

@@ -2,7 +2,7 @@
   The encoding alignment's panel: the staves of step 1 (AlignStaves) or, in
   step 2, the selected measure with the file measure it holds, the passages
   the file writes out again, the fixed measures and the edits of the file's
-  measures; below either, the problems worth a look.
+  measures, dividing and merging them among these; below either, the problems worth a look.
 -->
 <script lang="ts">
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
@@ -48,12 +48,32 @@
 
   // The passage being assigned by hand: its first and last file measure.
   let repeating = $state<{ from: number; to: number } | null>(null);
+  // The file measure being divided: the beats it can be asked for and the one
+  // chosen. And why the last merge was not possible.
+  let dividing = $state<{
+    beat: number;
+    points: ReturnType<AlignEditor["divisions"]>;
+  } | null>(null);
+  let mergeRefused = $state<string | null>(null);
   $effect(() => {
     void editor.selectedBox;
-    repeating = null;
+    repeating = dividing = mergeRefused = null;
   });
+  function startDividing() {
+    repeating = mergeRefused = null;
+    const points = editor.divisions();
+    const free = points.find((p) => !p.refused && Number.isInteger(p.beat));
+    dividing = { beat: (free ?? points[0])?.beat ?? 0, points };
+  }
+  const divideRefused = $derived(
+    dividing &&
+      (dividing.points.length
+        ? dividing.points.find((p) => p.beat === dividing!.beat)!.refused
+        : "The file measure has no beat to divide it at."),
+  );
   // It starts with the first file measures without a place after the one held.
   function startRepeating() {
+    dividing = mergeRefused = null;
     const held = editor.selectedMatch!.measure;
     const free = (i: number) => i < aligned.file.length && !editor.held.has(i);
     let from = held + 1;
@@ -196,6 +216,28 @@
             title="Take the file measure this measure holds out of the file; the file measures after it move up"
             ><Icon name="trash" />Remove file measure</button
           >
+          {#if editor.canDivide}
+            <button
+              type="button"
+              class="btn btn-small"
+              aria-expanded={!!dividing}
+              onclick={() => (dividing ? (dividing = null) : startDividing())}
+              title="The pages print the file measure this measure holds as two: divide it at a beat"
+              ><Icon name="side-by-side" />Divide file measure …</button
+            >
+          {/if}
+          {#if editor.canMerge}
+            <button
+              type="button"
+              class="btn btn-small"
+              onclick={() => {
+                repeating = dividing = null;
+                mergeRefused = editor.merge();
+              }}
+              title="The pages print the file measure this measure holds and the next one as a single measure: join them"
+              ><Icon name="square" />Merge with next file measure</button
+            >
+          {/if}
           {#if m + 1 < aligned.file.length}
             <button
               type="button"
@@ -211,6 +253,59 @@
       {/if}
     {/snippet}
   </MeasureSelection>
+  {#if mergeRefused}
+    <p class="compare refused" role="status">{mergeRefused}</p>
+  {/if}
+  {#if dividing && editor.selectedMatch}
+    <div class="filechanges">
+      <p class="selgroup">
+        Divide file measure {fileName(editor.selectedMatch.measure)}
+      </p>
+      {#if dividing.points.length}
+        <div class="repeatline">
+          <label
+            >The second part starts at
+            <select
+              class="ctl"
+              value={String(dividing.beat)}
+              onchange={(e) =>
+                (dividing = {
+                  ...dividing!,
+                  beat: Number(e.currentTarget.value),
+                })}
+            >
+              {#each dividing.points as point (point.beat)}
+                <option value={String(point.beat)}
+                  >Beat {point.beat}{point.refused
+                    ? " (not possible)"
+                    : ""}</option
+                >
+              {/each}
+            </select></label
+          >
+        </div>
+      {/if}
+      {#if divideRefused}
+        <p class="compare refused">{divideRefused}</p>
+      {/if}
+      <div class="repeatline">
+        <button
+          type="button"
+          class="btn btn-small"
+          onclick={() => (dividing = null)}>Cancel</button
+        >
+        <button
+          type="button"
+          class="btn btn-small btn-pre"
+          disabled={!!divideRefused}
+          onclick={() => {
+            editor.divide(dividing!.beat);
+            dividing = null;
+          }}>Divide</button
+        >
+      </div>
+    </div>
+  {/if}
   {#if repeating && editor.selectedMatch}
     {@const held = editor.selectedMatch.measure}
     <div class="filechanges">
@@ -382,13 +477,8 @@
                 type="button"
                 class="btn btn-icon btn-small"
                 onclick={change.undo}
-                aria-label={change.added
-                  ? "Remove this empty measure"
-                  : "Put back into the file"}
-                title={change.added
-                  ? "Remove this empty measure from the file"
-                  : "Put back into the file"}
-                ><Icon name={change.added ? "close" : "undo"} /></button
+                aria-label={change.undoName}
+                title={change.undoName}><Icon name={change.icon} /></button
               >
             {/if}
           </li>

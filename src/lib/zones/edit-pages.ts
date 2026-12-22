@@ -59,7 +59,19 @@ export type EditPage = {
   grandstaves: EditStaff[];
   // The piece's regions on the page; empty when it covers the whole page.
   regions: MeasureBox[];
+  // The uploaded encoding's measure boxes were taken over in this session.
+  encodingTaken?: boolean;
 };
+/** A new measure with the box `box`: nothing set by hand, its number and
+    system start still to be read from its place (resort). */
+export const boxZone = (box: MeasureBox): EditZone => ({
+  box,
+  override: null,
+  label: "",
+  sb: false,
+  sbOverride: null,
+  pickup: false,
+});
 // The box layers. A measure-correction task edits measures with their
 // numbers and breaks; a layout task (OMR) edits the staff boxes first, then
 // the grand-staff boxes, then the measures, one layer at a time.

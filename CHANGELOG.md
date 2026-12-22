@@ -12,6 +12,9 @@ parentheses.
 - The daily check reports when the OMR service accepts larger uploads again.
 - The Upload step refuses a faulty encoding and names the measure.
 - The encoding alignment keeps earlier placements when file measures change and names a passage written out twice.
+- The encoding alignment can divide a measure of the encoding at a beat and merge it with the next one.
+- The measure correction shows the measure boxes of an uploaded encoding dashed on the pages and can take them over.
+- A new campaign keeps the IIIF addresses of its page images, by which the pages of an uploaded encoding are found.
 - The score definition of a change sets the key signature of single staves and accepts that nothing changes.
 - A new claim after requested changes continues from the submitted encoding.
 - An accepted submission names the measures outside its segment that were not taken over.
