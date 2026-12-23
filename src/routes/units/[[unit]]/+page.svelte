@@ -28,6 +28,10 @@
           name: "Score definition",
           load: () => import("$lib/unit-pages/SetupUnit.svelte"),
         },
+        "setup-encoding": {
+          name: "Score definition from an uploaded encoding",
+          load: () => import("$lib/unit-pages/SetupEncodingUnit.svelte"),
+        },
       }
     : {};
   const unit = $derived(units[page.params.unit ?? ""]);

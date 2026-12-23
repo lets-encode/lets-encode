@@ -88,6 +88,10 @@ test("the encoding is aligned with the corrected boxes, and the record names the
   });
   assert.equal(aligned.summary.kind, "complete");
   assert.equal(aligned.layout.length, 5);
+  // The score gets the box and keeps its rests, the preview has the notes.
+  assert.equal(aligned.score.match(/<mRest/g)?.length, 5);
+  assert.doesNotMatch(aligned.score, /<note/);
+  assert.match(aligned.merged.mei, /<note/);
   assert.deepEqual(boxChangesOf(aligned.record), {
     changed: ["measure-5"],
     removed: [],

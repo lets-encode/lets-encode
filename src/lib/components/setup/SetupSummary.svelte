@@ -1,14 +1,18 @@
 <!--
   The submitted setup as text, for the reviewer and everyone not holding the
   task: what the rendering leaves open, the transposition, an octave clef,
-  which label belongs to a staff or a group.
+  which label belongs to a staff or a group, and in a piece with an uploaded
+  encoding where the music of each staff comes from.
 -->
 <script lang="ts">
   import MusicGlyph from "$lib/components/MusicGlyph.svelte";
+  import StepGlyph from "$lib/components/StepGlyph.svelte";
+  import EncodingChanges from "./EncodingChanges.svelte";
   import { staffKeysig } from "$lib/mei-facsimile.ts";
   import type { StaffGroupModel } from "$lib/mei-facsimile.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import { METER_NAMES } from "$lib/setup/score-def.ts";
+  import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import {
@@ -34,6 +38,8 @@
     picking,
     onpickstaff,
     onpickgroup,
+    encoding = null,
+    onshow = () => {},
   }: {
     model: SetupModel;
     /** The pointed staff, coloured in the preview. */
@@ -44,6 +50,10 @@
     picking: boolean;
     onpickstaff: (i: number) => void;
     onpickgroup: (g: StaffGroupModel) => void;
+    /** The staves of the piece's uploaded encoding; null without one. */
+    encoding?: EncodingStaves | null;
+    /** Shows the measure with this index in the score. */
+    onshow?: (measure: number) => void;
   } = $props();
 
   // The summary's columns for the groups beside the staves: one per level
@@ -127,6 +137,17 @@
                   >
                 {/if}
               </span>
+              {#if encoding}
+                <span class="sumsource"
+                  >{#if staff.source}<StepGlyph kind="staff" size={14} />{/if}
+                  {encoding.sourceText(staff)}
+                  {#if encoding.moved.has(i)}<span
+                      class="chip"
+                      title="In the encoding this staff stands at another place"
+                      >moved</span
+                    >{/if}</span
+                >
+              {/if}
             </span>
           </li>
         {/each}
@@ -156,6 +177,16 @@
         {/each}
       </ul>
     </section>
+  {/if}
+  {#if encoding}
+    <div class="encoding">
+      <EncodingChanges
+        {encoding}
+        canEdit={false}
+        count={model.staves.length}
+        {onshow}
+      />
+    </div>
   {/if}
 </div>
 
@@ -233,6 +264,16 @@
     column-gap: 10px;
     font-size: 12.5px;
     color: var(--ink-soft);
+  }
+  .sumsource {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .encoding {
+    margin-bottom: -12px;
   }
   .sumrest {
     display: grid;

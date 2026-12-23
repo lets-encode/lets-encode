@@ -43,7 +43,11 @@ import {
   repeatedMeasures,
   type Passage,
 } from "./encoding-passages.ts";
-import { definitionStates, fileSignOf } from "./encoding-structure.ts";
+import {
+  definitionStates,
+  fileSignOf,
+  withoutStaffKeys,
+} from "./encoding-structure.ts";
 import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { applicationId, recordApplications } from "./mei-provenance.ts";
@@ -102,6 +106,22 @@ export interface MergeResult {
   movedEvents: number;
   /** The file's staff groups not carried into the score definition. */
   droppedGroups: number;
+  /**
+   * The layout measures (indices) where control events were dropped or moved,
+   * and where a cross-staff or neighbour attribute was removed.
+   */
+  changedAt: { dropped: number[]; moved: number[]; crossStaff: number[] };
+}
+
+/**
+ * The layout measures (indices) whose score definition the score sets itself:
+ * where a movement's is set (`redefined`), the file's definitions before the
+ * measure are left out; where a change of key or meter is set (`rekeyed`),
+ * the keys of single staves are taken out of them.
+ */
+export interface DefinedAt {
+  redefined: ReadonlySet<number>;
+  rekeyed: ReadonlySet<number>;
 }
 
 /** The tag (or element) with its start tag's attribute `name` removed. */
@@ -268,13 +288,17 @@ function indentAt(xml: string, start: number): string {
  *
  * With `structureLater` the file's changes of key and meter and its
  * navigation signs are left out: the tasks after the alignment set them
- * (encoding-proposal.ts). Its final barlines stay, as the movements are not
- * known yet.
+ * (encoding-proposal.ts). Its final barlines stay wherever they stand.
  *
  * The measures of `repeated` (repeatedMeasures) are not written: the score
  * holds the measures they repeat. A control event that leads from one of them
  * to a measure outside, as a slur into a second ending, starts or ends at the
  * matching elements of the measure it repeats.
+ *
+ * With `within` only the layout measures from `from` up to but excluding `to`
+ * are written, the others stay as the skeleton has them, and the counts are
+ * those of the measures written. `defined` names the measures whose definition
+ * the score sets (DefinedAt).
  */
 export function mergeEncoding(
   skeleton: string,
@@ -287,11 +311,15 @@ export function mergeEncoding(
     layoutGroups = false,
     structureLater = false,
     repeated = new Map(),
+    within,
+    defined,
   }: {
     keepScoreDef?: boolean;
     layoutGroups?: boolean;
     structureLater?: boolean;
     repeated?: ReadonlyMap<number, number>;
+    within?: { from: number; to: number };
+    defined?: DefinedAt;
   } = {},
 ): MergeResult {
   const scoreDef = keepScoreDef
@@ -332,6 +360,9 @@ export function mergeEncoding(
   let crossStaffRemoved = 0;
   let neighbourRemoved = 0;
   let movedEvents = 0;
+  const droppedAt = new Set<number>();
+  const movedAt = new Set<number>();
+  const crossStaffAt = new Set<number>();
   /** The tag with its `@staff` mapped, or removed when no staff has a place. */
   const mapStaffAttr = (tag: string) => {
     const staves = tagAttribute(tag, "staff");
@@ -358,7 +389,9 @@ export function mergeEncoding(
 
   // First the staves of every layout measure, so the ids they carry are
   // known before the control events referring to them are kept or dropped.
-  const plans = layout.map((box, i) => {
+  const plans = layout.flatMap((box, i) => {
+    if (within && (i < within.from || i >= within.to)) return [];
+    const removedBefore = crossStaffRemoved + neighbourRemoved;
     const slot = alignment.matches[i];
     const measure = slot ? fileMeasures[slot.measure] : null;
     const fileChildren = measure
@@ -394,7 +427,9 @@ export function mergeEncoding(
         fromFile = true;
       } else staves.push(`<staff n="${t}"><layer n="1"/></staff>`);
     }
-    return { box, slot, measure, fileChildren, staves, fromFile };
+    if (crossStaffRemoved + neighbourRemoved > removedBefore)
+      crossStaffAt.add(i);
+    return [{ i, box, slot, measure, fileChildren, staves, fromFile }];
   });
 
   const present = new Set([
@@ -502,8 +537,8 @@ export function mergeEncoding(
 
   let out = "";
   let last = 0;
-  for (const [i, plan] of plans.entries()) {
-    const { box, slot, measure } = plan;
+  for (const plan of plans) {
+    const { i, box, slot, measure } = plan;
     const own = children(
       base.slice(box.start, box.end).replace(/^<[^>]*>|<\/measure>$/g, ""),
     ).filter((child) => child.name !== "staff");
@@ -525,12 +560,16 @@ export function mergeEncoding(
                 return [];
               if (child.name === "ossia") {
                 const ossia = ossiaOf(child.text);
-                if (ossia === null) droppedEvents++;
+                if (ossia === null) {
+                  droppedEvents++;
+                  droppedAt.add(i);
+                }
                 return ossia === null ? [] : [ossia];
               }
               const references = referencesOf(child.tag);
               if (references.some((id) => !present.has(id))) {
                 droppedEvents++;
+                droppedAt.add(i);
                 return [];
               }
               const staves = tagAttribute(child.tag, "staff");
@@ -540,9 +579,11 @@ export function mergeEncoding(
                 return [withAttr(child.text, "staff", mapped.join(" "))];
               if (!references.length && top !== null) {
                 movedEvents++;
+                movedAt.add(i);
                 return [withAttr(child.text, "staff", String(top))];
               }
               droppedEvents++;
+              droppedAt.add(i);
               return [];
             },
           )
@@ -577,8 +618,13 @@ export function mergeEncoding(
       )
         open = withAttr(open, side, barline);
     }
-    const leading =
-      measure && slot!.part === 0 ? leadingOf(measure, slot!.measure) : [];
+    const carried =
+      measure && slot!.part === 0 && !defined?.redefined.has(i)
+        ? leadingOf(measure, slot!.measure)
+        : [];
+    const leading = defined?.rekeyed.has(i)
+      ? carried.map(withoutStaffKeys).filter(Boolean)
+      : carried;
     out +=
       base.slice(last, box.start) +
       leading.map((definition) => `${definition}\n${pad}`).join("") +
@@ -608,27 +654,32 @@ export function mergeEncoding(
     alignment.matches.flatMap((slot) => (slot ? [slot.measure] : [])),
   );
   fileMeasures.forEach((measure, m) => {
-    if (m > 0 && !firstPlaced.has(repeated.get(m) ?? m))
+    if (!within && m > 0 && !firstPlaced.has(repeated.get(m) ?? m))
       droppedDefinitions += measure.leading.length;
   });
 
-  const filled = plans.flatMap((plan, i) => (plan.fromFile ? [i] : []));
+  const filled = plans.flatMap((plan) => (plan.fromFile ? [plan.i] : []));
   const mei = filled.length
     ? recordApplications(out, [{ name: UPLOAD_APPLICATION }])
     : out;
   return {
     mei: addXmlIds(mei),
     filled,
-    empty: plans.flatMap((plan, i) => (plan.fromFile ? [] : [i])),
-    droppedMeasures: fileMeasures.filter(
-      (_, m) => !placed.has(repeated.get(m) ?? m),
-    ).length,
+    empty: plans.flatMap((plan) => (plan.fromFile ? [] : [plan.i])),
+    droppedMeasures: within
+      ? 0
+      : fileMeasures.filter((_, m) => !placed.has(repeated.get(m) ?? m)).length,
     droppedEvents,
     droppedDefinitions,
     crossStaffRemoved,
     neighbourRemoved,
     movedEvents,
     droppedGroups: scoreDef?.droppedGroups ?? 0,
+    changedAt: {
+      dropped: [...droppedAt],
+      moved: [...movedAt],
+      crossStaff: [...crossStaffAt],
+    },
   };
 }
 
@@ -725,9 +776,16 @@ export interface ScoreProblem {
 /**
  * What is wrong with a merged score's references: a `@staff` value that
  * names no staff 1..`staffCount`, and a `#id` in `@startid`, `@endid` or
- * `@plist` that no element of the score carries.
+ * `@plist` that no element of the score carries. The number of staves may be
+ * given per measure (its index in score order), as movements can differ; what
+ * stands before a measure has that measure's.
  */
-export function checkScore(mei: string, staffCount: number): ScoreProblem[] {
+export function checkScore(
+  mei: string,
+  staffCount: number | ((measure: number) => number),
+): ScoreProblem[] {
+  const countAt =
+    typeof staffCount === "number" ? () => staffCount : staffCount;
   const bodyAt = mei.indexOf("<body");
   if (bodyAt < 0) return [];
   const ids = new Set(idsIn(mei));
@@ -746,11 +804,12 @@ export function checkScore(mei: string, staffCount: number): ScoreProblem[] {
     }
     const where = measure === null ? "Between measures" : `Measure ${label}`;
     const staves = tag.attributes?.get("staff");
+    const available = countAt(measure ?? count);
     for (const n of staves?.split(/\s+/).filter(Boolean) ?? [])
-      if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > staffCount)
+      if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > available)
         problems.push({
           measure,
-          text: `${where}: <${tag.name}> names staff ${n}, the score has ${staffCount}`,
+          text: `${where}: <${tag.name}> names staff ${n}, the score has ${available}`,
         });
     for (const name of ["startid", "endid", "plist"])
       for (const ref of tag.attributes?.get(name)?.split(/\s+/) ?? [])
@@ -795,7 +854,8 @@ export interface EncodingInput {
    * How the campaign divides a piece (DIVISIONS); absent: "page". By
    * "segment", the pages have no repeats, endings or changes of key and
    * meter yet: they are not compared, and the file's are left out of the
-   * score (mergeEncoding, `structureLater`).
+   * preview (mergeEncoding, `structureLater`). The staves are chosen in the
+   * score definition task, `scoreStaves` is not read.
    */
   division?: string;
 }
@@ -854,11 +914,48 @@ export interface AlignedEncoding {
    * group's), '' for none; null unless the piece is 'omr-instruments'.
    */
   layoutStaffNames: string[] | null;
+  /**
+   * The score with the file's notation; by "segment" a preview with every
+   * staff of the file, which is not written into the campaign.
+   */
   merged: MergeResult;
+  /**
+   * The score the alignment writes into the campaign: the merged one, or by
+   * "segment" the campaign's score with its corrected boxes.
+   */
+  score: string;
   /** What checkScore finds in the merged score; empty when it is sound. */
   problems: ScoreProblem[];
   /** The alignment record, as `alignment.json` is written. */
   record: string;
+}
+
+/**
+ * The score definition of the file `upload` with every staff it has in any of
+ * its movements: that of its opening and, for further staves, that of the
+ * first movement that has them, or a plain one for a staff that is only noted.
+ */
+function withEveryStaff(upload: string, file: MeasureInfo[]): ScoreDefModel {
+  const def = parseScoreDef(upload);
+  const states = definitionStates(upload, file);
+  const count = Math.max(
+    def.staves.length,
+    ...states.map((state) => state.def.staves.length),
+    ...file.flatMap((m) =>
+      [...m.events].flatMap(([n, events]) => (events > 0 ? [n] : [])),
+    ),
+  );
+  const further = Array.from(
+    { length: count - def.staves.length },
+    (_, i): StaffModel => {
+      const at = def.staves.length + i;
+      const { id: _id, ...staff } =
+        states.find((state) => state.def.staves[at])?.def.staves[at] ??
+        DEFAULT_SCORE_DEF.staves[0];
+      return staff;
+    },
+  );
+  return { ...def, staves: [...def.staves, ...further] };
 }
 
 /**
@@ -875,6 +972,11 @@ export interface AlignedEncoding {
  * another piece it sets the staff count. A list that breaks any of these is
  * ignored and the staves are placed automatically. Throws when a measure cannot
  * be divided or merged as the file edits say.
+ *
+ * In a piece divided by segment the merged score is a preview with every staff
+ * the file has in any movement, in its order, and the record says nothing of
+ * the staves: the score definition task chooses them and merges the notation
+ * (encoding-movements.ts).
  */
 export function alignEncoding(input: EncodingInput): AlignedEncoding {
   const omr =
@@ -899,7 +1001,10 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     boxChanges(before, pages),
   );
   changes.changed = changes.changed.filter((id) => measures.has(id));
-  const fileDef = parseScoreDef(upload);
+  const bySegment = input.division === "segment";
+  const fileDef = bySegment
+    ? withEveryStaff(upload, file)
+    : parseScoreDef(upload);
   const ownDef = parseScoreDef(skeleton);
   const fileStaves = fileDef.staves;
   const ownStaves = ownDef.staves;
@@ -908,7 +1013,7 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     : omr
       ? staffCountOf(pages)
       : null;
-  const chosen = input.scoreStaves;
+  const chosen = bySegment ? undefined : input.scoreStaves;
   const valid =
     chosen !== undefined &&
     chosen.length > 0 &&
@@ -938,7 +1043,6 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
         const s = staffMap.indexOf(t + 1);
         return s < 0 ? null : s + 1;
       });
-  const bySegment = input.division === "segment";
   const found = findPassages(upload, file, layout.length);
   const passages = input.passages ?? (found.exact ? found.passages : []);
   const repeated = repeatedMeasures(file, passages);
@@ -949,13 +1053,13 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     repeated,
   });
   const merged = mergeEncoding(
-    skeleton,
+    bySegment ? replaceScoreDef(skeleton, fileDef) : skeleton,
     upload,
     alignment,
     staffMap,
     staffCount,
     {
-      keepScoreDef: named,
+      keepScoreDef: named || bySegment,
       layoutGroups: omr,
       structureLater: bySegment,
       repeated,
@@ -1001,11 +1105,23 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
         )
       : null,
     merged,
+    score: !bySegment
+      ? merged.mei
+      : input.pages
+        ? buildFacsimileMei(
+            {
+              headXml: parseFacsimileMei(input.current).headXml,
+              scoreDef: ownDef,
+              pages,
+            },
+            { withBreaks: true, taken: measureIdsIn(input.current) },
+          )
+        : input.current,
     problems: checkScore(merged.mei, staffCount),
     record: alignmentRecord(
       input.pins,
       alignment,
-      staffMap,
+      bySegment ? null : staffMap,
       {
         scoreStaves: valid ? chosen : undefined,
         fileEdits: input.fileEdits,

@@ -129,6 +129,11 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
         if ("error" in built)
           return { error: `The draft was not saved: ${built.error}` };
         files.push({ path: task.fragment, content: built.content });
+        if (built.record)
+          files.push({
+            path: alignmentPath(task.fragment),
+            content: built.record,
+          });
       } else if (input.scoreDef) {
         const { content } = await setupScore(ctx, task, input.scoreDef);
         files.push({ path: task.fragment, content });
@@ -141,7 +146,7 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
         // `pages` are the alignment's corrected boxes here.
         const aligned = await alignmentScore(ctx, task, input.pins, input);
         files.push(
-          { path: task.fragment, content: tidyMei(aligned.merged.mei) },
+          { path: task.fragment, content: tidyMei(aligned.score) },
           { path: alignmentPath(task.fragment), content: aligned.record },
         );
       } else if (input.pages) {

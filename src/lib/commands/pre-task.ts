@@ -74,8 +74,10 @@ import {
   alignmentPath,
   boxChangesOf,
   differentReason,
+  movementStavesOf,
 } from "../encoding-align.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
+import type { UploadedEncoding } from "../segment-submission.ts";
 import { alignEncoding, alignmentMessage } from "../encoding-merge.ts";
 import {
   encodingProposal,
@@ -114,8 +116,9 @@ export interface FacsimileTaskData {
       piece starts from an uploaded encoding, whose notation a draft of a
       setup task leaves out. */
   hasNotation: boolean;
-  /** Whether the number of staves is fixed: by notation (hasNotation), or by
-      the layout correction of a piece prepared by OMR. */
+  /** Whether the number of staves is fixed: by the notation of an uploaded
+      encoding in a campaign divided by page, or by the layout correction of a
+      piece prepared by OMR. */
   stavesFixed: boolean;
   status: string;
   /** Whether the viewer holds the task's active encoding lock (may edit/submit). */
@@ -149,12 +152,19 @@ export interface FacsimileTaskData {
   /** For a repeats and endings task, the piece's segments; null otherwise. */
   segments: SegmentScope[] | null;
   /**
-   * For a setup task after the alignment of an uploaded encoding, what the
-   * encoding proposes per measure of the score; for a score definition of a
+   * For a segmentation or repeats and endings task of a piece with an uploaded
+   * encoding, what the encoding proposes per measure of the score; for a score
+   * definition of a
    * piece prepared by OMR, what its transcription proposes at the measures
    * where one starts; null otherwise.
    */
   proposal: ProposedMeasure[] | null;
+  /**
+   * For a score definition of a piece with an uploaded encoding, its files and
+   * the staves chosen per movement where the score was read from; null
+   * otherwise.
+   */
+  encoding: UploadedEncoding | null;
   /**
    * For a measure correction the viewer works on, of a piece with an uploaded
    * encoding, the measure boxes the encoding holds; null otherwise.
@@ -261,9 +271,12 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       task.fragment,
       "encoding",
     );
+    const encoding =
+      encodingPath && task.locator === "scoredef"
+        ? await readEncoding(ctx, task, encodingPath, from)
+        : null;
     const proposal =
-      encodingPath &&
-      ["segmentation", "repeats", "scoredef"].includes(task.locator)
+      encodingPath && ["segmentation", "repeats"].includes(task.locator)
         ? await readProposal(ctx, task, encodingPath)
         : instruments && task.locator === "scoredef"
           ? await readTranscribed(ctx, task, model, instruments)
@@ -303,7 +316,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       division: configString(configYaml, "division") || "page",
       regions,
       hasNotation: notated,
-      stavesFixed: notated || usesOmr(preparation),
+      stavesFixed: (notated && !encoding) || usesOmr(preparation),
       status: taskState?.status ?? "",
       holdsLock,
       encodingLockUser: encodingLock?.user_id ?? "",
@@ -317,6 +330,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       campaignScore,
       segments,
       proposal,
+      encoding,
       encodingBoxes,
     };
   },
@@ -375,17 +389,31 @@ async function readProposal(
   task: TaskRow,
   path: string,
 ): Promise<ProposedMeasure[]> {
+  const { upload, record } = await readEncoding(ctx, task, path);
+  return encodingProposal(upload, record);
+}
+
+/** The uploaded encoding at `path` and the piece's alignment record in the
+    campaign, with the staves chosen per movement in the record at `from`; by
+    default the campaign's. */
+async function readEncoding(
+  ctx: CommandContext,
+  task: TaskRow,
+  path: string,
+  from?: { owner: string; repo: string; ref: string | undefined },
+): Promise<UploadedEncoding> {
   const { forge: f, owner, repo } = ctx;
   const recordPath = alignmentPath(task.fragment);
-  const [mei, upload, record] = await Promise.all(
-    [task.fragment, path, recordPath].map((file) =>
-      f.getRepoFile(owner, repo, file),
-    ),
-  );
-  if (mei == null) throw new Error(`Could not read ${task.fragment}.`);
+  const [upload, record, own] = await Promise.all([
+    f.getRepoFile(owner, repo, path),
+    f.getRepoFile(owner, repo, recordPath),
+    from?.ref
+      ? f.getRepoFile(from.owner, from.repo, recordPath, from.ref)
+      : null,
+  ]);
   if (upload == null) throw new Error(`Could not read ${path}.`);
   if (record == null) throw new Error(`Could not read ${recordPath}.`);
-  return encodingProposal(mei, upload, record);
+  return { upload, record, staves: movementStavesOf(own ?? record) };
 }
 
 /** An encoding alignment's files: the upload, the alignment record where
@@ -996,8 +1024,10 @@ async function alignmentScore(
   return aligned;
 }
 
-// Encoding alignment: submit the uploaded encoding merged into the piece's
-// measures along the alignment the pins give, with the alignment record. A
+// Encoding alignment: submit the alignment record with where the pins and the
+// alignment place the uploaded encoding's measures, and the score: with the
+// encoding merged into it, or, in a campaign divided by segment, with its
+// corrected boxes (AlignedEncoding.score). A
 // file that does not fit the piece (kind "different") is not submitted.
 const submitEncodingAlignment: CommandDef<
   { task_id: string; pins: Pin[] } & AlignmentChoices,
@@ -1018,7 +1048,7 @@ const submitEncodingAlignment: CommandDef<
       const aligned = await alignmentScore(ctx, task, pins, choices);
       if (aligned.summary.kind === "different")
         return { error: differentReason(aligned.summary) };
-      const content = tidyMei(aligned.merged.mei);
+      const content = tidyMei(aligned.score);
       const recordPath = alignmentPath(task.fragment);
       const recordChanged =
         aligned.record !== (await f.getRepoFile(owner, repo, recordPath));
@@ -1071,6 +1101,7 @@ export {
   alignmentScore,
   facsimileScore,
   openPreTaskSubmission,
+  readEncoding,
   readFacsimile,
   rebuildModel,
   setupScore,

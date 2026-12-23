@@ -333,6 +333,12 @@ export interface StaffModel {
    * one its transposition gives (`staffKeysig`); absent follows it.
    */
   keysig?: string;
+  /**
+   * The staff (1-based) of the piece's uploaded encoding the staff's music
+   * comes from, null for an empty one. The score does not record it: the
+   * builder does not write it, and a parsed staff has none.
+   */
+  source?: number | null;
 }
 
 /** A player of a staff: its layer number (MEI layerDef @n) and name. */

@@ -74,6 +74,7 @@
       away={anchorPage !== null}
       {onfit}
       {align}
+      pin={anchorPage === null ? firstMeasure.pin : null}
     />
   </div>
 </section>

@@ -46,6 +46,9 @@
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
+  import { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
+  import PageNav from "$lib/components/PageNav.svelte";
+  import StaffPick from "$lib/components/setup/StaffPick.svelte";
   import { startName } from "$lib/setup/segment-definitions.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
@@ -66,7 +69,9 @@
         const starting =
           d.holdsLock && d.status === "encoding_required" && !d.workSource;
         const proposal = starting ? d.proposal : null;
-        if (!defs.load(d, proposal, usesOmr(d.preparation))) {
+        if (
+          !defs.load(d, proposal, usesOmr(d.preparation), d.encoding, starting)
+        ) {
           editor.model.load(d);
           return;
         }
@@ -124,13 +129,29 @@
     draft: () => {
       if (!bySegment) submission.saveDraft();
       else if (session.canEdit && defs.starts.length > 0)
-        session.draft({ definitions: defs.values });
+        session.draft({ definitions: defs.draftValues });
     },
-    measure: () => defs.current?.at ?? null,
+    measure: () => staves.place ?? defs.current?.at ?? null,
     changeDef: () => defs.changeDef,
+    music: () => staves.music,
+    tall: () => docked && encoded,
+    restaffed: (from) => defs.restaff(from),
   });
   const { model, preview, marking, staffList, recognition } = editor;
   const defs = new DefinitionStarts(model, () => bySegment);
+  // The staves of the piece's uploaded encoding, checked with the measure
+  // shown and its music.
+  const staves: EncodingStaves = new EncodingStaves(model, defs, staffList, {
+    data: () => data,
+    unnamed: () => docked,
+  });
+  const encoded = $derived(defs.movement !== null);
+  const encoding = $derived(encoded ? staves : null);
+  function showMeasure(i: number) {
+    staves.shown = i;
+    editor.anchorPage = null;
+    sheetOpen = false;
+  }
   // The segments a definition starts in, and the open one.
   const segSteps = new SegmentSteps();
   const scopes = $derived(
@@ -150,6 +171,8 @@
   const nested = $derived(segSteps.steps.length > 1);
   function pickStart(i: number) {
     defs.select(i);
+    staves.shown = defs.starts[i].measure;
+    staves.picked = null;
     editor.anchorPage = null;
     editor.goStep(1);
   }
@@ -290,6 +313,13 @@
   // opened; the list of groups is in the opened sheet.
   let sheetOpen = $state(false);
   const compact = $derived(docked && !sheetOpen);
+  // The staff picked in the preview of a docked view.
+  const pickable = $derived(
+    docked && encoded && !defs.change && editor.step === 1,
+  );
+  $effect(() => {
+    preview.pickedStaff = pickable ? staves.picked : null;
+  });
 </script>
 
 <svelte:window
@@ -351,6 +381,9 @@
     <div class="workmain">
       <h1 class="vh">Score definition · {scope}</h1>
       <div class="runrow"><TaskRunState task={taskId} {repoId} pill /></div>
+      {#if encoded && !docked}
+        <div class="measurenav">{@render measureNav()}</div>
+      {/if}
       <div class="desk" bind:this={desk}>
         {#if firstMeasure && data.imageUrls[shownPage]}
           <SetupSourcePane
@@ -359,9 +392,11 @@
             {shownPage}
             {firstMeasure}
             {anchorPage}
-            measureName={defs.current
-              ? `measure ${defs.current.label}`
-              : undefined}
+            measureName={encoded
+              ? `measure ${staves.label}`
+              : defs.current
+                ? `measure ${defs.current.label}`
+                : undefined}
             onfit={() => (editor.anchorPage = null)}
             align={preview.align}
             {desk}
@@ -379,15 +414,56 @@
           lit={marking.lit}
           onpointerdown={(e) => marking.sheetDown(e)}
           onpointermove={(e) => marking.sheetMove(e)}
-          onclick={(e) => marking.sheetClick(e)}
+          onclick={(e) => {
+            if (!pickable || reviewAsking) return marking.sheetClick(e);
+            const i = preview.staffAt(e.clientY);
+            staves.picked = i === staves.picked ? null : i;
+          }}
+          label={encoded
+            ? docked
+              ? "Preview"
+              : "Preview · with the encoding's music"
+            : undefined}
+          empty={staves.empty}
+          tall={docked && encoded}
+          {pickable}
         />
       </div>
       <DraftBubble {session} />
     </div>
 
+    <!-- The measure shown on the page and in the preview, and its
+         neighbours. -->
+    {#snippet measureNav()}
+      <PageNav
+        item="measure"
+        label={`Measure ${staves.label}`}
+        total={0}
+        atStart={!staves.canStep(-1)}
+        atEnd={!staves.canStep(1)}
+        ongo={(dir) => {
+          editor.anchorPage = null;
+          staves.step(dir);
+        }}
+      />
+    {/snippet}
+
+    {#snippet measureBar()}
+      <div class="measurenav">{@render measureNav()}</div>
+    {/snippet}
+
     <!-- The setup form, in the side panel's Setup tab. -->
     {#snippet setupForm()}
-      {#if !holds && !defs.change}
+      {#if !holds && !defs.change && encoding && compact && !reviewAsking}
+        <StaffPick
+          {model}
+          {encoding}
+          canEdit={false}
+          {tapWord}
+          onlist={() => (sheetOpen = true)}
+          onedit={() => {}}
+        />
+      {:else if !holds && !defs.change}
         <SetupSummary
           {model}
           {preview}
@@ -395,6 +471,8 @@
           picking={reviewAsking}
           onpickstaff={pickStaff}
           onpickgroup={pickGroup}
+          {encoding}
+          onshow={showMeasure}
         />
       {:else}
         <SetupForm
@@ -412,6 +490,9 @@
           {tapWord}
           change={defs.change}
           stepsAbove={bySegment}
+          {encoding}
+          onlist={() => (sheetOpen = true)}
+          onshow={showMeasure}
         />
       {/if}
     {/snippet}
@@ -565,7 +646,8 @@
         requestHere={nested ? (r) => segmentFor(r)?.id === openId : undefined}
         selection={setupForm}
         selectionLabel="Setup"
-        selectionActive={canEdit}
+        selectionActive={canEdit || (docked && encoded)}
+        bar={encoded ? measureBar : undefined}
         bind:tab={panelTab}
         bind:open={sheetOpen}
         footer={session.footerMode === "edit"
@@ -596,6 +678,18 @@
   /* The source's first measure on the left, the preview of the setup
      beside it, both at the work area's full height, the divider (.pane-grip
      in ui.css) between them. */
+  /* The measure shown, above the page and the preview, or at the top of the
+     docked sheet. */
+  .measurenav {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .workmain > .measurenav {
+    padding-top: 12px;
+  }
   .desk {
     flex: 1;
     min-height: 0;

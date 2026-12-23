@@ -14,6 +14,14 @@ import {
   type ScoreDefModel,
   type StaffModel,
 } from "../mei-facsimile.ts";
+import type { MovementStaves } from "../encoding-align.ts";
+import {
+  encodingMovement,
+  proposedDefinition,
+  withSources,
+  type EncodingMovement,
+  type PlacedEncoding,
+} from "../encoding-movements.ts";
 import type { ProposedMeasure } from "../encoding-proposal.ts";
 import { segmentRanges, type SegmentRange } from "../mei-segments.ts";
 
@@ -228,53 +236,120 @@ export function definitionStarts(
   return { segments: read.segments.filter((s) => held.has(s.id)), starts };
 }
 
+/** The keys of single staves of `staves` that an uploaded encoding writes at
+    the change of key or meter at `measure`, where they are not those the change
+    itself gives them. A staff takes the key of its source. */
+export function proposedStaffKeys(
+  proposal: ProposedMeasure[],
+  measure: number,
+  staves: StaffModel[],
+): Record<number, string> {
+  const written = (at: number, source: number) => {
+    const { keysig, staves } = proposal[at].scoreDef;
+    const staff = staves[source - 1];
+    return staff && staffKeysig(keysig, staff);
+  };
+  const { change } = proposal[measure];
+  return Object.fromEntries(
+    staves.flatMap((staff, i) => {
+      const key = staff.source ? written(measure, staff.source) : undefined;
+      const expected = change.keysig
+        ? staffKeysig(change.keysig, staff)
+        : written(measure - 1, staff.source ?? 0);
+      return key === undefined || key === expected ? [] : [[i + 1, key]];
+    }),
+  );
+}
+
 /**
- * `starts` with the values of the piece's uploaded encoding (`proposal`, per
+ * `starts` with the values of the piece's uploaded encoding, `placed` in the
+ * score with the proposal `proposal`: a movement whose staves `recorded` names
+ * keeps the score's definition, each staff with its source; any other opens
+ * with that of the encoding (proposedDefinition). A change without values
+ * opens with the change at its measure in the encoding and the keys the
+ * encoding writes other staves in there, unless `proposal` is null.
+ * `movements` holds, per start of a
+ * movement, what the encoding has there.
+ */
+export function withEncodingValues(
+  starts: DefinitionStart[],
+  model: FacsimileModel,
+  placed: PlacedEncoding,
+  proposal: ProposedMeasure[] | null,
+  recorded: MovementStaves,
+): { starts: DefinitionStart[]; movements: (EncodingMovement | null)[] } {
+  const movements = starts.map((start, i) =>
+    start.kind === "movement"
+      ? encodingMovement(placed, {
+          from: start.measure,
+          to:
+            starts.slice(i + 1).find((s) => s.kind === "movement")?.measure ??
+            placed.matches.length,
+        })
+      : null,
+  );
+  let before: { movement: EncodingMovement; def: ScoreDefModel } | null = null;
+  return {
+    movements,
+    starts: starts.map((start, i): DefinitionStart => {
+      const movement = movements[i];
+      if (start.kind === "movement" && movement) {
+        const sources = recorded[movementIdOf(start, model)];
+        const def =
+          sources?.length === start.scoreDef.staves.length
+            ? withSources(start.scoreDef, sources)
+            : proposedDefinition(movement, before);
+        before = { movement, def };
+        return { ...start, scoreDef: def };
+      }
+      if (
+        start.kind !== "change" ||
+        !proposal ||
+        Object.keys(start.change).length
+      )
+        return start;
+      const { change } = proposal[start.measure];
+      const staffKeys = proposedStaffKeys(
+        proposal,
+        start.measure,
+        before?.def.staves ?? [],
+      );
+      return {
+        ...start,
+        change: {
+          ...change,
+          ...(Object.keys(staffKeys).length ? { staffKeys } : {}),
+        },
+      };
+    }),
+  };
+}
+
+/** The xml:id of the measure the movement `start` starts at in `model`. */
+export const movementIdOf = (
+  { at }: DefinitionStart,
+  model: FacsimileModel,
+): string => model.pages[at.page].zones[at.zone].id ?? "";
+
+/**
+ * `starts` with the values of the piece's transcription (`proposal`, per
  * measure) where the score `model` has none of its own: a movement after the
- * first without a definition of its own opens with the definition in force
- * there in the encoding, its staves keeping their ids, and a change without
- * values with the change at its measure and the keys the encoding writes
- * other staves in there. A definition for another number of staves is not
- * taken.
+ * first without a definition of its own opens with the definition read there,
+ * its staves keeping their ids, and a change without values with the change
+ * at its measure. A definition for another number of staves is not taken.
  */
 export function withProposedValues(
   starts: DefinitionStart[],
   model: FacsimileModel,
   proposal: ProposedMeasure[],
 ): DefinitionStart[] {
-  // The staves of the movement a change lies in.
-  let opening: StaffModel[] | null = null;
-  const written = (measure: number, i: number) => {
-    const { keysig, staves } = proposal[measure].scoreDef;
-    return staffKeysig(keysig, staves[i]);
-  };
-  const proposedStart = (start: DefinitionStart): DefinitionStart => {
+  return starts.map((start): DefinitionStart => {
     const proposed = proposal[start.measure];
     if (!proposed) return start;
-    if (start.kind === "change") {
-      if (Object.keys(start.change).length) return start;
-      const { change } = proposed;
-      const staves = opening ?? start.movementDef.staves;
-      const staffKeys =
-        staves.length === proposed.scoreDef.staves.length
-          ? staves.flatMap((staff, i) => {
-              const key = written(start.measure, i);
-              const expected = change.keysig
-                ? staffKeysig(change.keysig, staff)
-                : written(start.measure - 1, i);
-              return key === expected ? [] : [[i + 1, key]];
-            })
-          : [];
-      return {
-        ...start,
-        change: {
-          ...change,
-          ...(staffKeys.length
-            ? { staffKeys: Object.fromEntries(staffKeys) }
-            : {}),
-        },
-      };
-    }
+    if (start.kind === "change")
+      return Object.keys(start.change).length
+        ? start
+        : { ...start, change: { ...proposed.change } };
     const { staves } = start.scoreDef;
     if (
       start.measure === 0 ||
@@ -291,11 +366,6 @@ export function withProposedValues(
         ),
       },
     };
-  };
-  return starts.map((start) => {
-    const taken = proposedStart(start);
-    if (taken.kind === "movement") opening = taken.scoreDef.staves;
-    return taken;
   });
 }
 

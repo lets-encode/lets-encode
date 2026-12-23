@@ -32,6 +32,13 @@ export interface SetupEditorHost {
       selected, null while its values are invalid; undefined while the
       form's definition is shown. */
   changeDef?(): ScoreDefModel | null | undefined;
+  /** A measure with its music to preview in place of the opening
+      (SetupPreviewHost), in a piece with an uploaded encoding. */
+  music?(): string | null | undefined;
+  /** Whether the preview of the music scrolls (SetupPreviewHost). */
+  tall?(): boolean;
+  /** The staves were moved, removed or added (StaffListEditor). */
+  restaffed?(from: (number | null)[]): void;
 }
 
 export class SetupEditor {
@@ -73,6 +80,8 @@ export class SetupEditor {
       firstMeasure: () => this.firstMeasure,
       anchorPage: () => this.anchorPage,
       markable: () => this.markable,
+      music: () => host.music?.(),
+      tall: () => host.tall?.() ?? false,
     }));
     const marking = (this.marking = new GroupMarking(model, preview, {
       markable: () => this.markable,
@@ -80,7 +89,9 @@ export class SetupEditor {
       picking: () => host.picking(),
       pickStaff: (i) => host.pickStaff(i),
     }));
-    this.staffList = new StaffListEditor(model, marking);
+    this.staffList = new StaffListEditor(model, marking, (from) =>
+      host.restaffed?.(from),
+    );
 
     // The effects, in this order: the preview's measuring, the draft, the
     // recognition, the groups' one-instrument guess, the transpositions
@@ -103,7 +114,7 @@ export class SetupEditor {
     const pages = this.#host.data()?.model.pages;
     const at = this.#host.measure?.();
     return pages && at && pages[at.page]?.zones[at.zone]
-      ? measureFrameOf(pages, at)
+      ? measureFrameOf(pages, at, this.#host.music?.() !== undefined)
       : firstMeasureOf(pages);
   });
   // The definition the preview renders; null while its values are invalid.

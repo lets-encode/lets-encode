@@ -165,7 +165,7 @@ test("an encoding cannot be assembled without the fork's file, the score or conf
     forkMei: "<mei/>",
     baseMei: "<mei/>",
     configText: null,
-    isPageTask: false,
+    needsConfig: false,
   };
   assert.equal(encodingInputGap(args), null);
   assert.deepEqual(
@@ -179,12 +179,12 @@ test("an encoding cannot be assembled without the fork's file, the score or conf
     detail: "sources/score.mei is missing from the campaign.",
     baseFailed: true,
   });
-  assert.deepEqual(encodingInputGap({ ...args, isPageTask: true }), {
+  assert.deepEqual(encodingInputGap({ ...args, needsConfig: true }), {
     detail: "config.yaml is missing from the campaign.",
     baseFailed: true,
   });
   assert.equal(
-    encodingInputGap({ ...args, isPageTask: true, configText: "pieces:\n" }),
+    encodingInputGap({ ...args, needsConfig: true, configText: "pieces:\n" }),
     null,
   );
 });

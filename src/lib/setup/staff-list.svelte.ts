@@ -3,7 +3,7 @@
 // (HandleReorder).
 
 import { HandleReorder } from "../handle-reorder.svelte.ts";
-import type { StaffGroupModel } from "../mei-facsimile.ts";
+import type { StaffGroupModel, StaffModel } from "../mei-facsimile.ts";
 import { moveStaffInGroups, removeStaffFromGroups } from "../staff-groups.ts";
 import type { GroupMarking } from "./group-marking.svelte.ts";
 import { MAX_STAVES, plainStaff } from "./score-def.ts";
@@ -18,10 +18,18 @@ export class StaffListEditor {
   // A drag's groups follow one move from the row it began on, as a click
   // move would: each row crossed starts again from the groups' ranges then.
   #dragGroups: { g: StaffGroupModel; start: number; end: number }[] = [];
+  #restaffed: (from: (number | null)[]) => void;
 
-  constructor(model: SetupModel, marking: GroupMarking) {
+  /** `restaffed` is called after each change of the staves' number or order,
+      with the place each staff had before, null for a new one. */
+  constructor(
+    model: SetupModel,
+    marking: GroupMarking,
+    restaffed: (from: (number | null)[]) => void = () => {},
+  ) {
     this.#model = model;
     this.#marking = marking;
+    this.#restaffed = restaffed;
     this.reorder = new HandleReorder({
       rows: () => [
         ...(this.list?.querySelectorAll<HTMLElement>(":scope > .staffrow") ??
@@ -63,9 +71,12 @@ export class StaffListEditor {
     });
   }
 
-  addStaff() {
+  /** Add `staff`, by default a plain one, below the last. */
+  addStaff(staff: StaffModel = plainStaff()) {
     if (this.#model.staves.length >= MAX_STAVES) return;
-    this.#model.staves = [...this.#model.staves, plainStaff()];
+    const places = this.#model.staves.map((_, n) => n);
+    this.#model.staves = [...this.#model.staves, staff];
+    this.#restaffed([...places, null]);
   }
 
   // Removing or moving a staff by other means drops a staff picked to move.
@@ -74,7 +85,9 @@ export class StaffListEditor {
     this.reorder.drop();
     this.#model.groups = removeStaffFromGroups(this.#model.groups, i);
     this.#marking.clearMark();
+    const places = this.#model.staves.map((_, n) => n);
     this.#model.staves = this.#model.staves.filter((_, n) => n !== i);
+    this.#restaffed(places.filter((n) => n !== i));
   }
 
   moveStaff(from: number, to: number) {
@@ -91,10 +104,11 @@ export class StaffListEditor {
   }
 
   #reorderStaves(from: number, to: number) {
-    const next = [...this.#model.staves];
-    const [staff] = next.splice(from, 1);
-    next.splice(to, 0, staff);
-    this.#model.staves = next;
+    const next = this.#model.staves.map((staff, place) => ({ staff, place }));
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    this.#model.staves = next.map(({ staff }) => staff);
+    this.#restaffed(next.map(({ place }) => place));
   }
 
   handleTitle = (i: number) =>

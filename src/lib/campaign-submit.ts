@@ -216,7 +216,8 @@ export function resetTaskRows(
  * divided over them, for the measure correction, the staff layout and the staff
  * naming of a piece prepared by OMR; the recognition
  * record for a score setup; the alignment record (`alignment.json`) for an
- * encoding alignment.
+ * encoding alignment, and for a score definition, which records the staves of
+ * the uploaded encoding in it.
  */
 export function sideFilesOf(task: {
   locator: string;
@@ -238,7 +239,8 @@ export function sideFilesOf(task: {
   if (task.locator === "staff-naming")
     return [correctedLayoutPath(task.fragment), omrRecordPath(task.fragment)];
   if (task.locator === "score-setup") return [omrRecordPath(task.fragment)];
-  if (task.locator === "encoding-align") return [alignmentPath(task.fragment)];
+  if (task.locator === "encoding-align" || task.locator === "scoredef")
+    return [alignmentPath(task.fragment)];
   return [];
 }
 

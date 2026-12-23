@@ -43,7 +43,9 @@ import { checkRelease } from "../src/lib/campaign-claim.ts";
 import { sideFilesOf } from "../src/lib/campaign-submit.ts";
 import type { ReapLocksResult } from "../src/lib/campaign-reaper.ts";
 import { pageOfLocator } from "../src/lib/campaign-graph.ts";
+import { alignmentPath } from "../src/lib/encoding-align.ts";
 import {
+  acceptedRecord,
   addedRowFromPatch,
   claimPullRequest,
   classifyPullRequest,
@@ -55,6 +57,7 @@ import {
   keptWorkSince,
   lockIntentFromRow,
   MAX_OPEN_PRS_PER_AUTHOR,
+  pieceFieldForPath,
   priorDecision,
   removedRowFromPatch,
   shouldCleanupSubmission,
@@ -706,7 +709,9 @@ async function decideEncoding(
   // 'omr-instruments' piece also brings the opening score definition's
   // clefs, keys, meter and transpositions. A segment task (`segment-<id>`)
   // contributes its segment in the same way; a segmentation, repeats and
-  // endings or score definition task is merged through the score's model.
+  // endings or score definition task is merged through the score's model,
+  // the latter with the piece's uploaded encoding, which is read from the
+  // campaign; of the fork's alignment record only the chosen staves count.
   // Whole-file tasks (empty locator) and the other pre-tasks take the fork's
   // file with the campaign's header (assembleSubmission).
   //
@@ -736,12 +741,22 @@ async function decideEncoding(
 
   const isPageTask = pageOfLocator(task.locator) !== null;
   const readStart = Date.now();
-  const configText = isPageTask ? tableConfig : null;
-  const [forkMei, baseMei, commitMessages] = await Promise.all([
-    getRepoFile(token, headOwner, headRepo, task.fragment, headSha),
-    getRepoFile(token, owner, repo, task.fragment, sha),
-    getPullRequestCommitMessages(token, owner, repo, prNumber),
-  ]);
+  const definesScore = task.locator === "scoredef";
+  const configText = isPageTask || definesScore ? tableConfig : null;
+  const uploadPath = definesScore
+    ? pieceFieldForPath(configText, task.fragment, "encoding")
+    : null;
+  const recordPath = alignmentPath(task.fragment);
+  const [forkMei, baseMei, commitMessages, upload, record, submitted] =
+    await Promise.all([
+      getRepoFile(token, headOwner, headRepo, task.fragment, headSha),
+      getRepoFile(token, owner, repo, task.fragment, sha),
+      getPullRequestCommitMessages(token, owner, repo, prNumber),
+      uploadPath && getRepoFile(token, owner, repo, uploadPath, sha),
+      uploadPath && getRepoFile(token, owner, repo, recordPath, sha),
+      uploadPath &&
+        getRepoFile(token, headOwner, headRepo, recordPath, headSha),
+    ]);
   logPhase("read_pr_files", readStart);
   const checkStart = Date.now();
   const gap = encodingInputGap({
@@ -749,8 +764,11 @@ async function decideEncoding(
     forkMei,
     baseMei,
     configText,
-    isPageTask,
+    needsConfig: isPageTask || definesScore,
+    others: uploadPath ? { [uploadPath]: upload, [recordPath]: record } : {},
   });
+  const encoding =
+    upload && record ? { upload, record, submitted: submitted || null } : null;
   let mei: string | null = null;
   let { detail, baseFailed } = gap ?? { detail: "", baseFailed: false };
   if (!gap) {
@@ -778,6 +796,7 @@ async function decideEncoding(
         pastHistory,
         now,
       }),
+      encoding,
     });
     if (assembled.mei == null)
       console.warn(
@@ -830,7 +849,12 @@ async function decideEncoding(
     task,
     tasks,
     mei: mei!,
-    sideFiles: sidePaths.map((path, i) => ({ path, content: sideContents[i] })),
+    sideFiles: [
+      ...sidePaths.map((path, i) => ({ path, content: sideContents[i] })),
+      ...(encoding
+        ? [{ path: recordPath, content: acceptedRecord(mei!, encoding) }]
+        : []),
+    ],
     accepted: judged,
     held,
     pastHistory,

@@ -98,7 +98,7 @@ test("an edit that cannot be made stops the merge and the proposal", () => {
     fileMeasures: fileEdits,
   });
   assert.throws(
-    () => encodingProposal(good.merged.mei, mei, record),
+    () => encodingProposal(mei, record),
     /cannot be changed as recorded/,
   );
 });
@@ -137,9 +137,7 @@ test("the proposal reads the measures after the record's edits", () => {
     }),
   );
   assert.deepEqual(
-    encodingProposal(aligned.merged.mei, mei, aligned.record).map(
-      (marks) => marks.rptEnd ?? false,
-    ),
+    encodingProposal(mei, aligned.record).map((marks) => marks.rptEnd ?? false),
     [false, false, true, false],
   );
 });

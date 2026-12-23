@@ -1,6 +1,8 @@
 <!--
   The score setup's preview column, beside the source: the rendered setup on
-  its sheet with the staff numbers in the sheet's left gutter.
+  its sheet with the staff numbers in the sheet's left gutter. With the music
+  of an uploaded encoding, the staves without any say so, and on a phone a tap
+  picks a staff.
 -->
 <script lang="ts">
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
@@ -16,6 +18,10 @@
     onpointerdown,
     onpointermove,
     onclick,
+    label = "Preview of the score definition",
+    empty = [],
+    tall = false,
+    pickable = false,
   }: {
     preview: SetupPreview;
     meterValid: boolean;
@@ -29,11 +35,19 @@
     onpointerdown: (e: PointerEvent) => void;
     onpointermove: (e: PointerEvent) => void;
     onclick: (e: MouseEvent) => void;
+    /** The line above the sheet. */
+    label?: string;
+    /** The staves (0-based) that take no music from the encoding. */
+    empty?: number[];
+    /** The sheet scrolls where the staves need more than its height. */
+    tall?: boolean;
+    /** Whether a tap picks a staff. */
+    pickable?: boolean;
   } = $props();
 </script>
 
 <section class="previewbox" aria-label="Preview of the score definition">
-  <span class="page-label">Preview of the score definition</span>
+  <span class="page-label">{label}</span>
   {#if !meterValid}
     <p class="note">Enter a whole number of beats to see the preview.</p>
   {:else if !groupsValid}
@@ -47,7 +61,8 @@
     <div
       class="sheet"
       class:marking={markable}
-      class:picking
+      class:picking={picking || pickable}
+      class:tall
       class:sized={!!preview.previewSize}
       style:--w={preview.previewSize ? `${preview.previewSize.width}px` : null}
       style:--offset={preview.previewSize
@@ -72,6 +87,9 @@
           style:top="{y}px"
           aria-hidden="true">{i + 1}</span
         >
+        {#if empty.includes(i)}
+          <span class="emptymark" style:top="{y}px">empty</span>
+        {/if}
       {/each}
     </div>
   {:else}
@@ -115,6 +133,18 @@
     color: #666d83;
     pointer-events: none;
   }
+  /* On a staff that takes no music from the encoding, over its lines. */
+  .emptymark {
+    position: absolute;
+    left: calc(28px + var(--w, 100%) * 0.72);
+    transform: translate(-50%, -50%);
+    padding: 1px 6px;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #4d5468;
+    background: #fff;
+    pointer-events: none;
+  }
   .staffmark.lit {
     color: rgb(var(--paper-select));
   }
@@ -134,6 +164,9 @@
      they need more than its height. */
   .sheet.picking {
     cursor: pointer;
+  }
+  .sheet.tall {
+    overflow-y: auto;
   }
   .sheet.marking {
     overflow-y: auto;

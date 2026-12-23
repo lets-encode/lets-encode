@@ -73,6 +73,7 @@ test("alignmentProblems counts the staves, the moved marks, the cross-staff note
         crossStaffRemoved: 1,
         neighbourRemoved: 1,
         droppedGroups: 2,
+        changedAt: { dropped: [], moved: [2], crossStaff: [0, 1] },
       },
       problems: [
         { text: "Staff 3 is named but missing", measure: null },

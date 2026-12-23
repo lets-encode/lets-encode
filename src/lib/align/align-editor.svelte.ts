@@ -200,14 +200,17 @@ export class AlignEditor {
   usedStaves = $derived(
     this.aligned?.scoreStaves.filter((s) => s !== null) ?? [],
   );
-  step = $derived(
-    this.stepChoice ??
-      (this.scoreStaves === undefined &&
-      this.aligned &&
-      this.usedStaves.length === this.aligned.fileStaves.length &&
-      this.usedStaves.every((s, i) => s === i + 1)
-        ? 2
-        : 1),
+  // A piece divided by segment has its staves chosen in the score definition.
+  step = $derived.by((): 1 | 2 =>
+    this.#host.source()?.division === "segment"
+      ? 2
+      : (this.stepChoice ??
+        (this.scoreStaves === undefined &&
+        this.aligned &&
+        this.usedStaves.length === this.aligned.fileStaves.length &&
+        this.usedStaves.every((s, i) => s === i + 1)
+          ? 2
+          : 1)),
   );
   // The automatic score staves, for marking the reviewer's changed rows.
   automatic = $derived.by(() =>

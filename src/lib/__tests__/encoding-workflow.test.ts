@@ -2,17 +2,24 @@
 // walked through its setup tasks as the coordinator accepts them: the
 // alignment, then the segmentation, score definitions and repeats taken from
 // the encoding's proposal, then an encoding. After every step the score must
-// pass the MEI schema check, hold each xml:id once and keep the notation.
+// pass the MEI schema check, hold each xml:id once and, from the score
+// definition on, the notation of the encoding.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { assembleSubmission } from "../coordinator-policy.ts";
+import {
+  acceptedRecord,
+  assembleSubmission,
+  type EncodingFiles,
+} from "../coordinator-policy.ts";
 import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
 import type { TaskRow } from "../campaign-tables.ts";
 import { alignEncoding } from "../encoding-merge.ts";
-import { encodingProposal } from "../encoding-proposal.ts";
+import { movementStavesOf } from "../encoding-align.ts";
+import { placedEncoding } from "../encoding-movements.ts";
+import { encodingProposal, proposalOf } from "../encoding-proposal.ts";
 import { definitionStates } from "../encoding-structure.ts";
 import {
   buildFacsimileMei,
@@ -24,7 +31,7 @@ import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
   definitionStarts,
-  withProposedValues,
+  withEncodingValues,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
@@ -41,7 +48,12 @@ await loadMeiValidator();
 const FRAGMENT = "sources/score.mei";
 
 /** The campaign score after the coordinator accepts `forkMei` at `locator`. */
-const accepted = (baseMei: string, forkMei: string, locator: string) =>
+const accepted = (
+  baseMei: string,
+  forkMei: string,
+  locator: string,
+  encoding: EncodingFiles | null = null,
+) =>
   assembleSubmission({
     task: {
       task_id: "P1",
@@ -57,7 +69,54 @@ const accepted = (baseMei: string, forkMei: string, locator: string) =>
     baseMei,
     forkMei,
     contributions: [],
+    encoding,
   });
+
+/** What the score definition editor submits for `score` with the values it
+    opens with. */
+async function definitionsOf(score: string, upload: string, record: string) {
+  const model = parseFacsimileMei(score);
+  const found = definitionStarts(score, model.pages);
+  assert.ok(!("error" in found));
+  const placed = placedEncoding(upload, record);
+  const { starts } = withEncodingValues(
+    found.starts,
+    model,
+    placed,
+    proposalOf(placed),
+    movementStavesOf(record),
+  );
+  const files: Record<string, string> = {
+    [FRAGMENT]: score,
+    "sources/upload.mei": upload,
+    "sources/alignment.json": record,
+    "config.yaml": `pieces:\n  - id: "p"\n    path: "${FRAGMENT}"\n    encoding: "sources/upload.mei"\n`,
+  };
+  const ctx = {
+    forge: {
+      getRepoFile: async (_o: string, _r: string, path: string) =>
+        files[path] ?? null,
+    },
+    owner: "o",
+    repo: "r",
+  } as unknown as CommandContext;
+  const built = await scoreDefinitionScore(
+    ctx,
+    { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    starts as DefinitionValue[],
+  );
+  if ("error" in built) throw new Error(built.error);
+  return { ...built, record: built.record! };
+}
+
+/** The piece's score of eight measures as the measure correction leaves it. */
+const correctedScore = (head = HEAD) =>
+  tidyMei(
+    buildFacsimileMei(
+      parseFacsimileMei(skeleton([4, 4], 1).replace(HEAD, () => head)),
+      { withBreaks: true },
+    ),
+  );
 
 const notesIn = (mei: string) =>
   [...mei.matchAll(/<note\b[^>]*?\bpname="(\w)"[^>]*?\boct="(\d)"/g)].map(
@@ -95,7 +154,7 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
     { title: "Workflow", composer: "" },
     emptySourceMetadata(),
   );
-  const corrected = tidyMei(skeleton([4, 4], 1).replace(HEAD, () => head));
+  const corrected = correctedScore(head);
   const notes = notesIn(FILE);
 
   const aligned = alignEncoding({
@@ -108,15 +167,15 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
   });
   assert.equal(aligned.summary.kind, "complete");
   assert.deepEqual(aligned.problems, []);
-  let score = accepted(corrected, aligned.merged.mei, "encoding-align");
-  await assertScore(score, notes, "aligned");
+  let score = accepted(corrected, aligned.score, "encoding-align");
+  await assertScore(score, [], "aligned");
 
   /** The score with the encoding's marks taken over, as the zone editor submits it. */
   const takenOver = (segment: Parameters<typeof withProposal>[2]) => {
     const model = parseFacsimileMei(score);
     const pages = withProposal(
       editPagesFrom({ model, regions: [], imageUrls: [""] }),
-      encodingProposal(score, FILE, aligned.record),
+      encodingProposal(FILE, aligned.record),
       segment,
     );
     assert.ok(pages);
@@ -129,7 +188,7 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
   };
 
   score = accepted(score, takenOver(null), "segmentation");
-  await assertScore(score, notes, "segmented");
+  await assertScore(score, [], "segmented");
   const read = scoreSegments(score);
   assert.ok(read.ok);
   assert.deepEqual(
@@ -137,26 +196,18 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
     [2, 3, 3],
   );
 
-  const model = parseFacsimileMei(score);
-  const found = definitionStarts(score, model.pages);
-  assert.ok(!("error" in found));
-  const ctx = {
-    forge: { getRepoFile: async () => score },
-    owner: "o",
-    repo: "r",
-  } as unknown as CommandContext;
-  const built = await scoreDefinitionScore(
-    ctx,
-    { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
-    withProposedValues(
-      found.starts,
-      model,
-      encodingProposal(score, FILE, aligned.record),
-    ) as DefinitionValue[],
-    false,
-  );
-  if ("error" in built) throw new Error(built.error);
-  score = accepted(score, built.content, "scoredef");
+  const built = await definitionsOf(score, FILE, aligned.record);
+  const files = {
+    upload: FILE,
+    record: aligned.record,
+    submitted: built.record,
+  };
+  score = accepted(score, built.content, "scoredef", files);
+  assert.equal(acceptedRecord(score, files), built.record);
+  assert.deepEqual(movementStavesOf(built.record), {
+    "measure-1": [1, 2],
+    "measure-6": [1, 2],
+  });
   await assertScore(score, notes, "definitions");
   // The marks of the second segment, taken over in its step.
   const { id, label } = read.segments[1];
@@ -188,29 +239,31 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
   await assertScore(score, [...notes.slice(0, -1), "c5"], "encoded");
 });
 
-test("a score definition cannot change the number of staves of an uploaded encoding", () => {
-  const corrected = tidyMei(skeleton([4, 4], 1));
-  const aligned = alignEncoding({
-    current: corrected,
+test("the coordinator takes only the staves from a submitted alignment record", async () => {
+  const score = correctedScore();
+  const { record } = alignEncoding({
+    current: score,
     corrected: null,
     upload: FILE,
     preparation: "measure-detection",
     pins: [],
     division: "segment",
   });
-  const score = aligned.merged.mei;
-  const model = parseFacsimileMei(score);
-  model.scoreDef.staves.pop();
-  const read = scoreSegments(score);
-  assert.ok(read.ok);
+  const built = await definitionsOf(score, FILE, record);
+  const submitted = JSON.stringify({
+    ...JSON.parse(built.record),
+    matches: [],
+    movementStaves: { "measure-1": [2, 1], "measure-4": [1] },
+  });
+  const files = { upload: FILE, record, submitted };
+  const mei = accepted(score, built.content, "scoredef", files);
+  const saved = acceptedRecord(mei, files);
+  assert.deepEqual(movementStavesOf(saved), { "measure-1": [2, 1] });
+  assert.deepEqual(JSON.parse(saved).matches, JSON.parse(record).matches);
   assert.throws(
     () =>
-      accepted(
-        score,
-        buildFacsimileMei(model, { withBreaks: true }),
-        "scoredef",
-      ),
-    /holds notation for 2 staves, the submission defines 1/,
+      accepted(score, built.content, "scoredef", { ...files, submitted: null }),
+    /does not say which staves of the encoding/,
   );
 });
 
@@ -227,43 +280,43 @@ test("the approved keys of single staves take the place of the encoding's, its c
     emptySourceMetadata(),
   );
   const aligned = alignEncoding({
-    current: tidyMei(skeleton([4, 4], 1).replace(HEAD, () => head)),
+    current: correctedScore(head),
     corrected: null,
     upload: file,
     preparation: "measure-detection",
     pins: [],
     division: "segment",
   });
-  const model = parseFacsimileMei(aligned.merged.mei);
+  const model = parseFacsimileMei(aligned.score);
   model.pages[0].zones[2].defChange = true;
   model.pages[0].zones[2].division = "section";
   const score = accepted(
-    aligned.merged.mei,
+    aligned.score,
     buildFacsimileMei(model, { withBreaks: true }),
     "segmentation",
   );
-  const parsed = parseFacsimileMei(score);
-  const found = definitionStarts(score, parsed.pages);
-  assert.ok(!("error" in found));
-  const [, start] = withProposedValues(
-    found.starts,
-    parsed,
-    encodingProposal(score, file, aligned.record),
-  );
-  assert.ok(start.kind === "change");
-  assert.deepEqual(start.change, { keysig: "1f", staffKeys: { 2: "3f" } });
+  const built = await definitionsOf(score, file, aligned.record);
+  const files = {
+    upload: file,
+    record: aligned.record,
+    submitted: built.record,
+  };
+  const parsed = parseFacsimileMei(built.content);
+  assert.deepEqual(parsed.defChanges, {
+    2: { keysig: "1f", staffKeys: { 2: "3f" } },
+  });
 
   const submitted = (change: DefChangeModel) => {
     const fork = buildFacsimileMei(
-      { ...parsed, defChanges: { [start.measure]: change } },
+      { ...parsed, defChanges: { 2: change } },
       { withBreaks: true },
     );
-    const mei = accepted(score, fork, "scoredef");
+    const mei = accepted(score, fork, "scoredef", files);
     const { def } = definitionStates(mei)[2];
     assert.equal(def.staves[0].clefShape, "F");
     return { mei, keys: def.staves.map((s) => staffKeysig(def.keysig, s)) };
   };
-  assert.deepEqual(submitted(start.change).keys, ["1f", "3f"]);
+  assert.deepEqual(submitted(parsed.defChanges![2]).keys, ["1f", "3f"]);
   const corrected = submitted({ keysig: "1f" });
   assert.deepEqual(corrected.keys, ["1f", "1s"]);
   await assertScore(corrected.mei, notesIn(file), "corrected");

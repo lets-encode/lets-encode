@@ -8,32 +8,18 @@
 // Pure functions: MEI text and the alignment record in, plain data out. No
 // DOM, forge or network access.
 
-import {
-  applyFileEdits,
-  fileEditsOf,
-  passagesOf,
-  placementOf,
-  readMeasures,
-  type MeasureInfo,
-} from "./encoding-align.ts";
-import { mergedScoreDef } from "./encoding-merge.ts";
-import { withMeasureEdits } from "./encoding-measures.ts";
-import { repeatedMeasures, repeatStructure } from "./encoding-passages.ts";
-import {
-  definitionStates,
-  fileSignOf,
-  movementStarts,
-} from "./encoding-structure.ts";
+import type { MeasureInfo } from "./encoding-align.ts";
+import { placedEncoding, type PlacedEncoding } from "./encoding-movements.ts";
+import { repeatStructure } from "./encoding-passages.ts";
+import { fileSignOf, movementStarts } from "./encoding-structure.ts";
 import {
   MEASURE_SIGNS,
-  parseScoreDef,
   withoutIds,
   type DefChangeModel,
   type MeasureSign,
   type ScoreDefModel,
   type ZoneModel,
 } from "./mei-facsimile.ts";
-import { addXmlIds } from "./mei-ids.ts";
 import { scoreSegments } from "./mei-segments.ts";
 import { elementsNamed, tagAttribute } from "./mei-xml.ts";
 
@@ -69,7 +55,8 @@ export type ProposedMeasure = Pick<
 > & {
   /** The key and meter that change at the measure; empty for none. */
   change: DefChangeModel;
-  /** The definition in force at the measure, in the score's staves, without ids. */
+  /** The definition in force at the measure, without ids: an uploaded
+      encoding's in its own staves, a transcription's in the score's. */
   scoreDef: ScoreDefModel;
 };
 
@@ -130,31 +117,24 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
 }
 
 /**
- * What the uploaded encoding `upload` proposes for each measure of the
- * score `mei` it was aligned with, `record` being the alignment record
- * (`alignment.json`). A mark at a measure of the file that has no place in
+ * What the uploaded encoding `placed` proposes for each measure of the score
+ * it was aligned with. A mark at a measure of the file that has no place in
  * the score goes to the next measure that has one (a repeat end to the one
  * before), a division not past the division after it; a repeat start or a
  * sign there is left out. A passage the file writes out again proposes the
  * repeat signs and endings the pages print in its place (repeatStructure); the
- * marks of its later times are left out. Throws when the record cannot be read or
- * a measure cannot be divided or merged as it says.
+ * marks of its later times are left out.
  */
-export function encodingProposal(
-  mei: string,
-  upload: string,
-  record: string,
-): ProposedMeasure[] {
-  const edits = fileEditsOf(record);
-  const file = applyFileEdits(
-    withMeasureEdits(addXmlIds(upload, "u-"), edits.changed ?? []),
-    edits,
-  );
-  const measures = readMeasures(file);
-  const { matches, staves } = placementOf(record);
+export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
+  const {
+    upload: file,
+    measures,
+    matches,
+    passages,
+    repeated,
+    states,
+  } = placed;
   const marks = fileMarks(file, measures);
-  const { passages } = passagesOf(record);
-  const repeated = repeatedMeasures(measures, passages);
   for (const m of repeated.keys()) marks[m] = {};
   for (const { start, ends } of repeatStructure(measures, passages)) {
     // A movement repeats from its start without a sign.
@@ -166,21 +146,10 @@ export function encodingProposal(
       if (repeats && !end.rptBoth) end.rptEnd = true;
     }
   }
-  const states = definitionStates(file, measures);
-  const own = parseScoreDef(mei);
-  const mapped = new Map<ScoreDefModel, ScoreDefModel>();
-  const inScore = (def: ScoreDefModel) => {
-    const found = mapped.get(def);
-    if (found) return found;
-    const { def: placed } = mergedScoreDef(
-      own,
-      def,
-      staves,
-      own.staves.length,
-      false,
-    );
-    mapped.set(def, withoutIds(placed));
-    return mapped.get(def)!;
+  const plain = new Map<ScoreDefModel, ScoreDefModel>();
+  const defOf = (def: ScoreDefModel) => {
+    if (!plain.has(def)) plain.set(def, withoutIds(def));
+    return plain.get(def)!;
   };
   // Per file measure, the first and last score measure it is placed in.
   const first = new Map<number, number>();
@@ -190,10 +159,10 @@ export function encodingProposal(
     if (!first.has(slot.measure)) first.set(slot.measure, i);
     last.set(slot.measure, i);
   });
-  let inForce = states[0]?.def ?? own;
+  let inForce = states[0].def;
   const out = matches.map((slot): ProposedMeasure => {
     if (slot) inForce = states[slot.measure]?.def ?? inForce;
-    return { change: {}, scoreDef: inScore(inForce) };
+    return { change: {}, scoreDef: defOf(inForce) };
   });
   const nextPlaced = (m: number, to = measures.length) => {
     for (let k = m; k < to; k++) if (first.has(k)) return first.get(k)!;
@@ -247,3 +216,10 @@ export function encodingProposal(
   });
   return out;
 }
+
+/** The proposal (proposalOf) of the uploaded encoding `upload` as the
+    alignment record `record` places it; throws as placedEncoding does. */
+export const encodingProposal = (
+  upload: string,
+  record: string,
+): ProposedMeasure[] => proposalOf(placedEncoding(upload, record));

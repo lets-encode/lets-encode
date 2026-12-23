@@ -2,15 +2,18 @@
   The score setup's staves, step 1: a row per staff with its handle and
   number, the instrument, the clef and the transposition or the line count,
   and "Add staff" below. The staves of a grand staff (a brace of one
-  instrument) stand in one box with a brace before them.
+  instrument) stand in one box with a brace before them. In a piece with an
+  uploaded encoding each row also says which staff of it its music comes from.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import GlyphSelect from "$lib/components/GlyphSelect.svelte";
   import MusicGlyph from "$lib/components/MusicGlyph.svelte";
+  import StepGlyph from "$lib/components/StepGlyph.svelte";
   import StaffPitchSelects from "$lib/components/StaffPitchSelects.svelte";
   import StaffCustomPitch from "$lib/components/StaffCustomPitch.svelte";
   import { MAX_STAVES } from "$lib/setup/score-def.ts";
+  import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import type { StaffListEditor } from "$lib/setup/staff-list.svelte.ts";
@@ -31,6 +34,7 @@
     preview,
     canEdit,
     stavesFixed,
+    encoding = null,
   }: {
     model: SetupModel;
     editor: StaffListEditor;
@@ -39,6 +43,8 @@
     canEdit: boolean;
     /** Whether the piece's staves are fixed (FacsimileTaskData.stavesFixed). */
     stavesFixed: boolean | undefined;
+    /** The staves of the piece's uploaded encoding; null without one. */
+    encoding?: EncodingStaves | null;
   } = $props();
 
   const reorder = $derived(editor.reorder);
@@ -111,7 +117,9 @@
             aria-label={`Remove staff ${i + 1}`}
             title={stavesFixed
               ? "The staff count of this piece is fixed"
-              : "Remove this staff"}><Icon name="trash" /></button
+              : encoding && staff.source
+                ? "Leave this staff out; it stays under Not used"
+                : "Remove this staff"}><Icon name="trash" /></button
           >
         {/if}
       </div>
@@ -167,6 +175,12 @@
           <StaffCustomPitch editor={pitch} {staff} name={`Staff ${i + 1}`} />
         </div>
       {/if}
+      {#if encoding}
+        <span class="staffsource" class:none={!staff.source}
+          >{#if staff.source}<StepGlyph kind="staff" size={14} />{/if}
+          {encoding.sourceText(staff)}</span
+        >
+      {/if}
     </li>
   {/each}
   {#each grands as g (g)}
@@ -191,7 +205,10 @@
     disabled={model.staves.length >= MAX_STAVES || stavesFixed}
     title={stavesFixed
       ? "The staff count of this piece is fixed"
-      : "Add a staff below the last one."}><Icon name="plus" />Add staff</button
+      : encoding
+        ? "Add an empty staff below the last one: one the encoding lacks."
+        : "Add a staff below the last one."}
+    ><Icon name="plus" />Add staff</button
   >
 {/if}
 
@@ -315,6 +332,14 @@
   :global(.setup.docked) .staffline > :global(.ctl.trans) {
     order: 1;
     flex-basis: 100%;
+  }
+  .staffsource {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-soft);
   }
   .staffline > .ctl.lines {
     flex: 0 0 96px;

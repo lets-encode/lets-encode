@@ -11,6 +11,8 @@
   Given `align`, the frame is not fitted but lined up: scaled so the image
   heights `uly` and `lry` meet the screen heights `top` and `bottom`, the
   frame's left edge at the view's left.
+  Given `pin`, a region at the page's left edge, it stays at the view's left
+  while framed, over the page, and the frame stands beside it.
 -->
 <script module lang="ts">
   export type Box = { ulx: number; uly: number; lrx: number; lry: number };
@@ -20,6 +22,11 @@
   /** The band at the view's top the zoom controls take; the fitted frame
       stays below it. */
   const BAND = 44;
+
+  /** The share of the view's width that what stands before the marked region,
+      or the pinned region, takes at most where the frame is wider than the
+      view. */
+  const LEAD_SHARE = 0.6;
 
   /** The room a fitted frame takes in a view of the given size, in CSS
       pixels from the view's top left: inside the margin, below the
@@ -73,6 +80,7 @@
     away = false,
     onfit,
     align = null,
+    pin = null,
   }: {
     /** The page image. */
     url: string;
@@ -92,6 +100,9 @@
     /** Image heights and the viewport y coordinates, in CSS pixels, they
         are lined up with while framed. */
     align?: { uly: number; lry: number; top: number; bottom: number } | null;
+    /** The region that stays at the view's left: the page up to `lrx`, or
+        only to `keep` where the view has no room for more. */
+    pin?: { keep: number; lrx: number } | null;
   } = $props();
 
   // The zoom range and step are ZoomLevel's, relative to the fitted frame.
@@ -107,7 +118,10 @@
   const fw = $derived(Math.max(1, frame.lrx - frame.ulx));
   // CSS pixels per image pixel. Fall back to fitting the frame when lining up
   // with the preview would shrink the facsimile below half its fitted size.
-  const fitK = $derived(!vw || !vh ? 0 : fitScale(frame, vw, vh));
+  const pinned = $derived(pin?.lrx ?? 0);
+  const fitK = $derived(
+    !vw || !vh ? 0 : fitScale({ ...frame, lrx: frame.lrx + pinned }, vw, vh),
+  );
   const alignK = $derived(
     align && align.bottom > align.top && align.lry > align.uly
       ? (align.bottom - align.top) / (align.lry - align.uly)
@@ -117,6 +131,12 @@
     align && fitK > 0 && alignK >= fitK * 0.5 ? align : null,
   );
   const k = $derived(!vw || !vh ? 0 : (aligned ? alignK : fitK) * zoom);
+  // Where the pinned region ends on the page, and its width in the view; of a
+  // wider one its right end shows.
+  const pinEnd = $derived(
+    pin && k ? Math.max(pin.keep, Math.min(pinned, (vw * LEAD_SHARE) / k)) : 0,
+  );
+  const pinW = $derived(Math.min(pinEnd * k, vw * LEAD_SHARE));
   // The drawing holds a page's height of room above and below the page, so
   // any part of it can be scrolled to any height in the view; the room
   // scales with the page, which keeps a pinch on the point under it.
@@ -127,11 +147,16 @@
   function centre() {
     if (!view || !k) return;
     if (aligned) {
-      view.scrollLeft = frame.ulx * k - MARGIN;
+      view.scrollLeft = pin
+        ? frame.ulx * k - pinW
+        : Math.max(
+            frame.ulx * k - MARGIN,
+            fw * k > vw && mark ? mark.ulx * k - vw * LEAD_SHARE : 0,
+          );
       view.scrollTop =
         top(aligned.uly) - (aligned.top - view.getBoundingClientRect().top);
     } else {
-      view.scrollLeft = (frame.ulx + fw / 2) * k - vw / 2;
+      view.scrollLeft = (frame.ulx + fw / 2) * k - (vw + (pin ? pinW : 0)) / 2;
       view.scrollTop = top(frame.uly) - fitTop(frame, vh, k);
     }
     hold();
@@ -139,7 +164,10 @@
   // The drawing point at the view's centre, in image pixels at the drawing's
   // scale 1, recorded on every scroll.
   let held: { x: number; y: number } | null = null;
+  // The view's scrolled height, at which the pinned region is drawn.
+  let scrolled = $state(0);
   function hold() {
+    scrolled = view?.scrollTop ?? 0;
     if (view && k)
       held = {
         x: (view.scrollLeft + vw / 2) / k,
@@ -148,7 +176,7 @@
   }
   let frameKey = "";
   $effect(() => {
-    const key = `${url} ${frame.ulx} ${frame.uly} ${frame.lrx} ${frame.lry}`;
+    const key = `${url} ${frame.ulx} ${frame.uly} ${frame.lrx} ${frame.lry} ${pinned}`;
     if (key === frameKey) return;
     frameKey = key;
     zoom = 1;
@@ -261,6 +289,19 @@
       </svg>
     {/if}
   </div>
+  {#if pin && framed && k && failedUrl !== url}
+    <div class="ffpin" style:width="{pinW}px" aria-hidden="true">
+      <svg
+        width={width * k}
+        height={3 * height * k}
+        viewBox={`0 ${-height} ${width} ${3 * height}`}
+        style:top="{-scrolled}px"
+        style:left="{pinW - pinEnd * k}px"
+      >
+        <image href={url} {width} {height} />
+      </svg>
+    </div>
+  {/if}
   <div class="fftools">
     <button
       type="button"
@@ -316,6 +357,20 @@
     cursor: grabbing;
   }
   .ffview > svg {
+    display: block;
+  }
+  /* The start of the system beside a later measure. */
+  .ffpin {
+    position: absolute;
+    inset: 0 auto 0 0;
+    overflow: hidden;
+    border-right: 1.5px solid var(--line-input);
+    background: var(--bg-inset);
+    box-shadow: 4px 0 10px rgba(31, 36, 51, 0.16);
+    pointer-events: none;
+  }
+  .ffpin > svg {
+    position: absolute;
     display: block;
   }
   .ffmark {

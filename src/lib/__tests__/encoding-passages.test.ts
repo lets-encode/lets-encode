@@ -82,11 +82,7 @@ test("a passage written out again goes to the measures of its first time, each e
   assert.equal(a.merged.droppedMeasures, 0);
   assert.deepEqual(a.foundPassages, []);
 
-  const marks = encodingProposal(
-    a.merged.mei,
-    input("abcdeabcdfg", 7).upload,
-    a.record,
-  );
+  const marks = encodingProposal(input("abcdeabcdfg", 7).upload, a.record);
   assert.deepEqual(
     marks.map((m) =>
       [
@@ -104,11 +100,7 @@ test("a passage written out again goes to the measures of its first time, each e
 test("a passage without endings, later in the piece, and one written three times", () => {
   const once = alignEncoding(input("gabcdabcdf", 6));
   assert.equal(music(once.merged.mei), "gabcdf");
-  const marks = encodingProposal(
-    once.merged.mei,
-    input("gabcdabcdf", 6).upload,
-    once.record,
-  );
+  const marks = encodingProposal(input("gabcdabcdf", 6).upload, once.record);
   assert.deepEqual(
     marks.map((m) => [!!m.rptStart, !!m.rptEnd]),
     [
@@ -124,11 +116,9 @@ test("a passage without endings, later in the piece, and one written three times
   const thrice = alignEncoding(input("abcdabceabcf", 6));
   assert.equal(music(thrice.merged.mei), "abcdef");
   assert.deepEqual(
-    encodingProposal(
-      thrice.merged.mei,
-      input("abcdabceabcf", 6).upload,
-      thrice.record,
-    ).map((m) => [m.ending, !!m.rptEnd]),
+    encodingProposal(input("abcdabceabcf", 6).upload, thrice.record).map(
+      (m) => [m.ending, !!m.rptEnd],
+    ),
     [
       [undefined, false],
       [undefined, false],
@@ -194,17 +184,15 @@ test("passages chosen by hand are kept in the record, also none", () => {
   assert.equal(back.summary.unplaced, 0);
   assert.deepEqual(passagesOf(back.record), { passages: chosen, chosen: true });
   assert.ok(
-    encodingProposal(
-      back.merged.mei,
-      input("abcdefgabc", 7).upload,
-      back.record,
-    ).every((m) => !m.rptEnd && !m.rptStart),
+    encodingProposal(input("abcdefgabc", 7).upload, back.record).every(
+      (m) => !m.rptEnd && !m.rptStart,
+    ),
   );
   // Found by itself, the record says so.
   const found = alignEncoding(input("abcdabcde", 5));
   assert.equal(passagesOf(found.record).chosen, false);
   assert.equal(passagesOf(found.record).passages.length, 1);
-  assert.equal(placementOf(found.record).matches.length, 5);
+  assert.equal(placementOf(found.record).length, 5);
 });
 
 test("a measure that repeats one without a place has none either", () => {

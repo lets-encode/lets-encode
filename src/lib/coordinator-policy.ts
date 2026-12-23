@@ -39,9 +39,10 @@ import {
   segmentOfLocator,
 } from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
-import { replaceMeiHead } from "./mei-facsimile.ts";
+import { replaceMeiHead, scoreDefinitions } from "./mei-facsimile.ts";
 import { firstElementNamed } from "./mei-xml.ts";
 import { UPLOAD_APPLICATION } from "./encoding-merge.ts";
+import { movementStavesOf, withMovementStaves } from "./encoding-align.ts";
 import { mergeSetupSubmission } from "./segment-submission.ts";
 
 export type PullRequestKind =
@@ -142,6 +143,42 @@ export const joinsParts = (locator: string): boolean =>
     "scoredef",
   ].includes(locator);
 
+/** The files a score definition task of a piece with an uploaded encoding is
+    merged from. */
+export interface EncodingFiles {
+  /** The uploaded encoding, as the campaign holds it. */
+  upload: string;
+  /** The campaign's alignment record (`alignment.json`). */
+  record: string;
+  /** The alignment record of the submission, of which only the staves per
+      movement are taken; null when it has none. */
+  submitted: string | null;
+}
+
+/**
+ * The alignment record an accepted score definition commits: the campaign's
+ * with the staves the submission chose for the movements of the merged score
+ * `mei`.
+ */
+export function acceptedRecord(
+  mei: string,
+  { record, submitted }: EncodingFiles,
+): string {
+  const starts = new Set(
+    scoreDefinitions(mei).flatMap((start) =>
+      start.kind === "movement" ? [start.measureId] : [],
+    ),
+  );
+  return withMovementStaves(
+    record,
+    Object.fromEntries(
+      Object.entries(movementStavesOf(submitted)).filter(([id]) =>
+        starts.has(id),
+      ),
+    ),
+  );
+}
+
 /**
  * The campaign score a submitted encoding of `task` makes, as the campaign
  * automation assembles it for its schema check and its commit: for a page
@@ -150,7 +187,8 @@ export const joinsParts = (locator: string): boolean =>
  * (`segment-<xml:id>`), the segment spliced likewise (spliceTaskPart); for a
  * segmentation, repeats and endings or score definition task, the merge of
  * segment-submission.ts (mergeSetupSubmission), which keeps the header of
- * `baseMei`; otherwise `forkMei` with the header of `baseMei`. Of the fork's
+ * `baseMei` and, for a score definition, merges the piece's uploaded encoding
+ * (`encoding`); otherwise `forkMei` with the header of `baseMei`. Of the fork's
  * header only the applications the app itself records are carried over: the
  * Musibot recognition models and the uploaded encoding. Then `contributions`
  * are recorded in the header, in order, and the score is tidied (tidyMei).
@@ -167,6 +205,7 @@ export function assembleSubmission({
   baseMei,
   forkMei,
   contributions,
+  encoding = null,
 }: {
   task: TaskRow;
   tasks: TaskRow[];
@@ -175,11 +214,21 @@ export function assembleSubmission({
   baseMei: string | null;
   forkMei: string;
   contributions: Contribution[];
+  encoding?: EncodingFiles | null;
 }): string {
   if (baseMei == null)
     throw new Error(`${task.fragment} is missing from the campaign.`);
   let mei = forkMei;
-  const merged = mergeSetupSubmission(task.locator, baseMei, forkMei);
+  const merged = mergeSetupSubmission(
+    task.locator,
+    baseMei,
+    forkMei,
+    encoding && {
+      upload: encoding.upload,
+      record: encoding.record,
+      staves: movementStavesOf(encoding.submitted),
+    },
+  );
   if (merged !== null) {
     mei = merged;
   } else if (pageOfLocator(task.locator) !== null) {
@@ -540,7 +589,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 4;
+export const AUTOMATION_CONTRACT = 5;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

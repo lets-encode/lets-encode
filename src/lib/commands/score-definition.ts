@@ -2,21 +2,55 @@
 // submitting its score definitions.
 
 import type { FileChange } from "../forge/types.ts";
-import { parseTaskCsv, findRow, TASK_PATH } from "../campaign-tables.ts";
+import {
+  parseTaskCsv,
+  findRow,
+  CONFIG_PATH,
+  TASK_PATH,
+} from "../campaign-tables.ts";
 import type { TaskRow } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { buildFacsimileMei, parseFacsimileMei } from "../mei-facsimile.ts";
+import { pieceFieldForPath } from "../coordinator-policy.ts";
+import {
+  alignmentPath,
+  withMovementStaves,
+  type MovementStaves,
+} from "../encoding-align.ts";
+import { sourcesOf, withoutSources } from "../encoding-movements.ts";
+import {
+  buildFacsimileMei,
+  parseFacsimileMei,
+  type FacsimileModel,
+} from "../mei-facsimile.ts";
 import { checkMei } from "../mei-check.ts";
 import { tidyMei } from "../mei-format.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import {
   definitionStarts,
+  movementIdOf,
   withDefinitions,
+  type DefinitionStart,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { muteOnce, openAndFinishInBackground } from "./change-request.ts";
-import { openPreTaskSubmission } from "./pre-task.ts";
+import { openPreTaskSubmission, readEncoding } from "./pre-task.ts";
+
+/** The staves of the uploaded encoding that `definitions` choose, per movement
+    of the score whose definitions start at `starts`. */
+const chosenStaves = (
+  starts: DefinitionStart[],
+  definitions: DefinitionValue[],
+  model: FacsimileModel,
+): MovementStaves =>
+  Object.fromEntries(
+    definitions.flatMap((value) => {
+      const start = starts.find((s) => s.measure === value.measure);
+      return value.kind === "movement" && start
+        ? [[movementIdOf(start, model), sourcesOf(value.scoreDef)]]
+        : [];
+    }),
+  );
 
 /**
  * The score with its definitions set from `definitions`, built on the
@@ -26,28 +60,53 @@ import { openPreTaskSubmission } from "./pre-task.ts";
  * change changes nothing, or the merge refuses. A `draft` is the built score
  * without the merge, a change that changes nothing left without values: the
  * editor reads its definitions back from it in any state it was saved in.
+ *
+ * For a piece with an uploaded encoding, `record` is the alignment record with
+ * the staves the definitions choose, and the merge writes the encoding's
+ * notation; null for any other piece.
  */
 async function scoreDefinitionScore(
   ctx: CommandContext,
   task: TaskRow,
   definitions: DefinitionValue[],
   draft = false,
-): Promise<{ content: string } | { error: string }> {
+): Promise<{ content: string; record: string | null } | { error: string }> {
   const { forge: f, owner, repo } = ctx;
   if (task.locator !== "scoredef")
     return { error: `${task.task_id} is no score definition task.` };
-  const current = await f.getRepoFile(owner, repo, task.fragment);
+  const [current, configYaml] = await Promise.all([
+    f.getRepoFile(owner, repo, task.fragment),
+    f.getRepoFile(owner, repo, CONFIG_PATH),
+  ]);
   if (current == null) return { error: `Could not read ${task.fragment}.` };
+  const path = pieceFieldForPath(configYaml, task.fragment, "encoding");
   const parsed = parseFacsimileMei(current);
   const found = definitionStarts(current, parsed.pages);
   if ("error" in found) return { error: found.error };
-  const model = withDefinitions(parsed, found.starts, definitions, draft);
+  const model = withDefinitions(
+    parsed,
+    found.starts,
+    definitions.map((value) =>
+      value.kind === "movement"
+        ? { ...value, scoreDef: withoutSources(value.scoreDef) }
+        : value,
+    ),
+    draft,
+  );
   if ("error" in model) return { error: model.error };
   const fork = tidyMei(buildFacsimileMei(model, { withBreaks: true }));
-  if (draft) return { content: fork };
+  const encoding = path
+    ? {
+        ...(await readEncoding(ctx, task, path)),
+        staves: chosenStaves(found.starts, definitions, parsed),
+      }
+    : null;
+  const record =
+    encoding && withMovementStaves(encoding.record, encoding.staves);
+  if (draft) return { content: fork, record };
   try {
-    const merged = mergeSetupSubmission(task.locator, current, fork);
-    return { content: merged ?? fork };
+    const merged = mergeSetupSubmission(task.locator, current, fork, encoding);
+    return { content: merged ?? fork, record };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -55,8 +114,9 @@ async function scoreDefinitionScore(
 
 // Submit the full definition of each movement that has one of its own, and
 // the key and meter of each marked change, as the campaign's score rebuilt
-// with them. The coordinator takes from the submitted score only the
-// definitions. The validation subtask reviews the entered values.
+// with them, and for a piece with an uploaded encoding the staves chosen per
+// movement in the alignment record. The coordinator takes from the submission
+// only the definitions and these staves. The validation subtask reviews the entered values.
 const submitScoreDefinition: CommandDef<
   { task_id: string; definitions: DefinitionValue[] },
   Result
@@ -80,7 +140,11 @@ const submitScoreDefinition: CommandDef<
       const built = await scoreDefinitionScore(ctx, task, definitions);
       if ("error" in built)
         return { error: `Submission failed: ${built.error}` };
-      const { content } = built;
+      const { content, record } = built;
+      const recordPath = alignmentPath(task.fragment);
+      const recordChanged =
+        record !== null &&
+        record !== (await f.getRepoFile(owner, repo, recordPath));
       const meiError = await checkMei(content);
       if (meiError)
         return {
@@ -90,7 +154,10 @@ const submitScoreDefinition: CommandDef<
       const body = "Opened from the score definition editor.";
       // The score is committed when unchanged too, which gives the pull
       // request a commit when the definitions are confirmed as they are.
-      const files: FileChange[] = [{ path: task.fragment, content }];
+      const files: FileChange[] = [
+        { path: task.fragment, content },
+        ...(recordChanged ? [{ path: recordPath, content: record }] : []),
+      ];
       return openAndFinishInBackground(
         ctx,
         `Score definition of ${task_id}`,

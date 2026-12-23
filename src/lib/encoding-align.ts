@@ -739,7 +739,7 @@ export const alignmentPath = (fragment: string): string =>
   `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}alignment.json`;
 
 export const ALIGNMENT_RECORD_NOTE =
-  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure; staves the score staff (1-based) per file staff. scoreStaves, where chosen by hand, is the file staff (1-based) per score staff, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
+  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure. In a campaign divided by page, staves is the score staff (1-based) per file staff, and scoreStaves, where chosen by hand, the file staff (1-based) per score staff, null for an empty staff. In a campaign divided by segment, movementStaves, written by the score definition task, gives that list per movement, by the xml:id of the movement's first measure. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
 
 /** What the volunteer chose besides the pins, as the alignment record keeps it. */
 export interface AlignmentChoices {
@@ -752,11 +752,12 @@ export interface AlignmentChoices {
   pages?: PageModel[];
 }
 
-/** The alignment record as `alignment.json` is written. */
+/** The alignment record as `alignment.json` is written; without a `staffMap`
+    it says nothing of the staves. */
 export function alignmentRecord(
   pins: Pin[],
   alignment: Alignment,
-  staffMap: (number | null)[],
+  staffMap: (number | null)[] | null,
   { scoreStaves, fileEdits, passages: chosen }: AlignmentChoices = {},
   passages: Passage[] = chosen ?? [],
   boxes: BoxChanges = { changed: [], removed: [] },
@@ -768,7 +769,7 @@ export function alignmentRecord(
         note: ALIGNMENT_RECORD_NOTE,
         pins: pins.map((pin) => [pin.box, slot(pin.slot)]),
         matches: alignment.matches.map(slot),
-        staves: staffMap,
+        ...(staffMap ? { staves: staffMap } : {}),
         ...(scoreStaves ? { scoreStaves } : {}),
         ...(fileEdits &&
         (fileEdits.removed.length ||
@@ -832,29 +833,60 @@ export function pinsOf(record: string | null): Pin[] {
 
 /**
  * Where an alignment record places the file: per layout measure the file slot
- * it holds or null, and per file staff its score staff or null. Throws when
- * the record cannot be read.
+ * it holds or null. Throws when the record cannot be read.
  */
-export function placementOf(record: string): {
-  matches: (FileSlot | null)[];
-  staves: (number | null)[];
-} {
-  const { matches, staves } = recordFields(record);
-  const isStaff = (t: unknown) => t === null || Number.isInteger(t);
+export function placementOf(record: string): (FileSlot | null)[] {
+  const { matches } = recordFields(record);
   const isSlot = (s: unknown) =>
     s === null ||
     (Array.isArray(s) && Number.isInteger(s[0]) && Number.isInteger(s[1]));
-  if (
-    !Array.isArray(matches) ||
-    !matches.every(isSlot) ||
-    !Array.isArray(staves) ||
-    !staves.every(isStaff)
-  )
+  if (!Array.isArray(matches) || !matches.every(isSlot))
     throw new Error("the alignment record's placement cannot be read");
-  return {
-    matches: matches.map((s) => s && { measure: s[0], part: s[1] }),
-    staves,
-  };
+  return matches.map((s) => s && { measure: s[0], part: s[1] });
+}
+
+/** Per movement, by the xml:id of its first measure, the file staff (1-based)
+    each of its staves takes its music from, null for an empty staff. */
+export type MovementStaves = Record<string, (number | null)[]>;
+
+/**
+ * The staves an alignment record keeps per movement; none when the record is
+ * absent or holds none. Throws when the record is there but it or its staves
+ * cannot be read.
+ */
+export function movementStavesOf(record: string | null): MovementStaves {
+  if (record === null) return {};
+  const { movementStaves = {} } = recordFields(record);
+  if (
+    typeof movementStaves !== "object" ||
+    movementStaves === null ||
+    Array.isArray(movementStaves) ||
+    !Object.values(movementStaves).every(
+      (list) =>
+        Array.isArray(list) &&
+        list.every((s) => s === null || Number.isInteger(s)),
+    )
+  )
+    throw new Error("the alignment record's staves cannot be read");
+  return movementStaves as MovementStaves;
+}
+
+/** The alignment record with `movementStaves` in place of those it keeps. */
+export function withMovementStaves(
+  record: string,
+  movementStaves: MovementStaves,
+): string {
+  const { movementStaves: _, ...fields } = recordFields(record);
+  return (
+    JSON.stringify(
+      {
+        ...fields,
+        ...(Object.keys(movementStaves).length ? { movementStaves } : {}),
+      },
+      null,
+      "\t",
+    ) + "\n"
+  );
 }
 
 /**

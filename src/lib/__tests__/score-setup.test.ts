@@ -11,7 +11,11 @@ import {
   symbolName,
   transText,
 } from "../setup/setup-text.ts";
-import { firstMeasureOf, staffMatch } from "../setup/source-frame.ts";
+import {
+  firstMeasureOf,
+  measureFrameOf,
+  staffMatch,
+} from "../setup/source-frame.ts";
 
 const staff = (change: Partial<StaffModel> = {}): StaffModel => ({
   ...plainStaff(),
@@ -107,7 +111,30 @@ test("the first measure is the first zone of the first page with zones", () => {
     anchor: { uly: 100, lry: 300 },
     // A tenth of the zone's height above and below, half that past its end.
     frame: { ulx: 0, uly: 80, lrx: 410, lry: 320 },
+    pin: null,
   });
+});
+
+test("pinned, a later measure is framed beside the start of its system", () => {
+  const box = (ulx: number) => ({ ulx, uly: 100, lrx: ulx + 200, lry: 300 });
+  const pages = [
+    page({
+      zones: [
+        { ...zone(box(200)), pb: true },
+        { ...zone(box(400)), pb: false },
+        { ...zone(box(200)), sb: true },
+      ],
+    }),
+  ];
+  const at = (zone: number, pinned = true) =>
+    measureFrameOf(pages, { page: 0, zone }, pinned);
+  // A share of the page's width (1000) into the first measure.
+  assert.deepEqual(at(1).pin, { keep: 200, lrx: 260 });
+  assert.equal(at(1).frame.ulx, 395);
+  assert.equal(at(1, false).pin, null);
+  assert.equal(at(1, false).frame.ulx, 0);
+  assert.equal(at(0).pin, null);
+  assert.equal(at(2).pin, null);
 });
 
 test("with staff boxes the first measure's staves run over its system, framed within the page", () => {

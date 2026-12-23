@@ -7,16 +7,20 @@
   with the segments (`stepsAbove`).
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
   import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
   import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
+  import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import type { StaffListEditor } from "$lib/setup/staff-list.svelte.ts";
   import { transposes, unpitched } from "$lib/staff-edit.ts";
   import GroupsStep from "./GroupsStep.svelte";
+  import EncodingChanges from "./EncodingChanges.svelte";
   import SetupSteps from "./SetupSteps.svelte";
+  import StaffPick from "./StaffPick.svelte";
   import StaffList from "./StaffList.svelte";
 
   let {
@@ -37,6 +41,9 @@
     selected = 0,
     onpick,
     stepsAbove = false,
+    encoding = null,
+    onlist = () => {},
+    onshow = () => {},
   }: {
     model: SetupModel;
     staffList: StaffListEditor;
@@ -64,7 +71,22 @@
     onpick?: (i: number) => void;
     /** The steps are shown above the form also when docked. */
     stepsAbove?: boolean;
+    /** The staves of the piece's uploaded encoding; null without one. */
+    encoding?: EncodingStaves | null;
+    /** Opens the docked sheet with the list of staves. */
+    onlist?: () => void;
+    /** Shows the measure with this index in the score. */
+    onshow?: (measure: number) => void;
   } = $props();
+
+  // Opens the sheet at staff `i` of the list.
+  async function edit(i: number) {
+    onlist();
+    await tick();
+    const row = staffList.list?.querySelectorAll<HTMLElement>(".staffrow")[i];
+    row?.scrollIntoView({ block: "center" });
+    row?.querySelector("input")?.focus({ preventScroll: true });
+  }
 
   // Whether it is stated that nothing changes at the selected change.
   const nothing = $derived(change?.none === true);
@@ -137,6 +159,8 @@
         {/each}
       </ol>
     </fieldset>
+  {:else if step === 1 && encoding && compact}
+    <StaffPick {model} {encoding} {canEdit} {tapWord} {onlist} onedit={edit} />
   {:else if step === 1}
     <fieldset disabled={!canEdit} class="sec-meter">
       <p class="setup-grouphead">Key and time signature</p>
@@ -151,8 +175,25 @@
 
     <fieldset disabled={!canEdit} class="sec-staves">
       <p class="setup-grouphead">Staves</p>
-      <StaffList {model} editor={staffList} {preview} {canEdit} {stavesFixed} />
+      <StaffList
+        {model}
+        editor={staffList}
+        {preview}
+        {canEdit}
+        {stavesFixed}
+        {encoding}
+      />
     </fieldset>
+    {#if encoding}
+      <div class="encoding">
+        <EncodingChanges
+          {encoding}
+          {canEdit}
+          count={model.staves.length}
+          {onshow}
+        />
+      </div>
+    {/if}
   {:else}
     <fieldset disabled={!canEdit} class="sec-groups">
       <p class="setup-grouphead">Groups</p>
@@ -191,6 +232,11 @@
   /* The staff blocks take the section's width up to a narrow margin. */
   .setup fieldset.sec-staves {
     padding-inline: 8px;
+  }
+  /* The sections about the encoding follow each other without the form's gap
+     and end at the panel's lower edge. */
+  .encoding {
+    margin-bottom: -12px;
   }
   .nochange {
     margin-top: 10px;

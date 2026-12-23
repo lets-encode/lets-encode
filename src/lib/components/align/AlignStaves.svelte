@@ -18,6 +18,7 @@
   import { HandleReorder } from "$lib/handle-reorder.svelte.ts";
   import Icon from "../Icon.svelte";
   import MusicGlyph from "../MusicGlyph.svelte";
+  import UnusedStaves from "../setup/UnusedStaves.svelte";
 
   let {
     staves,
@@ -216,31 +217,22 @@
   {/if}
   {#if unused.length}
     <p class="selgroup">Not used</p>
-    <ul class="rows">
-      {#each unused as n (n)}
-        <li class="row unused">
-          <span class="name">{fileText(fileStaves[n - 1])}</span>
-          {#if canEdit}
-            <button
-              type="button"
-              class="btn btn-icon btn-small"
-              onclick={() => {
-                const next = placeFileStaff(staves, n, !fixed);
-                if (next) onchange(next);
-              }}
-              disabled={fixed && !hasEmpty}
-              aria-label={`Use file staff ${n}`}
-              title={hasEmpty
-                ? "Put this file staff into the first empty staff"
-                : fixed
-                  ? "No staff is empty. Choose this file staff in a staff's list instead."
-                  : "Add this file staff as a new staff below the last one"}
-              ><Icon name="plus" /></button
-            >
-          {/if}
-        </li>
-      {/each}
-    </ul>
+    <UnusedStaves
+      staves={unused.map((n) => ({ n, text: fileText(fileStaves[n - 1]) }))}
+      onuse={canEdit
+        ? (n) => {
+            const next = placeFileStaff(staves, n, !fixed);
+            if (next) onchange(next);
+          }
+        : undefined}
+      disabled={fixed && !hasEmpty}
+      useName={(n) => `Use file staff ${n}`}
+      useTitle={hasEmpty
+        ? "Put this file staff into the first empty staff"
+        : fixed
+          ? "No staff is empty. Choose this file staff in a staff's list instead."
+          : "Add this file staff as a new staff below the last one"}
+    />
   {/if}
 </div>
 
@@ -315,13 +307,6 @@
   }
   .from {
     color: var(--ink-soft);
-  }
-  .row.unused {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .row.unused .name {
-    grid-column: 1;
-    font-weight: 400;
   }
   .row.picked {
     background: var(--accent-tint-strong);

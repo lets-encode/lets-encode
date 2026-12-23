@@ -139,21 +139,24 @@ export function encodingPrecheck({
 
 /**
  * Why an encoding cannot be assembled from the files read, or null when it
- * can: the fork's file is missing, or the campaign's score or, for a page
- * task, config.yaml is (`baseFailed`: the campaign's side fails).
+ * can: the fork's file is missing, or a file of the campaign is
+ * (`baseFailed`: the campaign's side fails): its score, config.yaml for a task
+ * that needs it, or one of `others`, by path.
  */
 export function encodingInputGap({
   task,
   forkMei,
   baseMei,
   configText,
-  isPageTask,
+  needsConfig,
+  others = {},
 }: {
   task: TaskRow;
   forkMei: string | null;
   baseMei: string | null;
   configText: string | null;
-  isPageTask: boolean;
+  needsConfig: boolean;
+  others?: Record<string, string | null>;
 }): { detail: string; baseFailed: boolean } | null {
   if (forkMei == null)
     return {
@@ -165,9 +168,13 @@ export function encodingInputGap({
       detail: `${task.fragment} is missing from the campaign.`,
       baseFailed: true,
     };
-  if (isPageTask && configText == null)
+  const missing =
+    needsConfig && configText == null
+      ? CONFIG_PATH
+      : Object.keys(others).find((path) => others[path] == null);
+  if (missing)
     return {
-      detail: `${CONFIG_PATH} is missing from the campaign.`,
+      detail: `${missing} is missing from the campaign.`,
       baseFailed: true,
     };
   return null;
@@ -331,12 +338,16 @@ export function encodingVerdict({
 /**
  * The side files of `task` the submission changed (a layout correction's raw
  * layout, a score setup's recognition record); they are taken from the fork
- * as they are.
+ * as they are. Those of a score definition are not among them: its alignment
+ * record is made from the campaign's (acceptedRecord).
  */
 export const submittedSideFiles = (
   task: TaskRow,
   changedPaths: string[],
-): string[] => sideFilesOf(task).filter((path) => changedPaths.includes(path));
+): string[] =>
+  task.locator === "scoredef"
+    ? []
+    : sideFilesOf(task).filter((path) => changedPaths.includes(path));
 
 // What each reason planSegmentTasks gives means for a segmentation.
 const PLAN_REFUSAL: Record<string, string> = {

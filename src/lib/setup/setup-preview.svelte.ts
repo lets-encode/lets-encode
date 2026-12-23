@@ -2,7 +2,8 @@
 // screen, rendered as one seed measure so the staves, clefs, key signature
 // and meter can be read back before they are submitted. A one-measure blank
 // score rather than the full rebuild: a facsimile piece has no measures to
-// render before its measure correction runs.
+// render before its measure correction runs. A piece with an uploaded
+// encoding shows a measure with its music instead.
 //
 // The preview's sheet is measured to size the rendering, to line the
 // source up with it and to place the staff numbers beside it; the staves a
@@ -32,6 +33,9 @@ import {
 // up to the sheet's width, the sheet scrolling.
 const STAFF_MAX = 44;
 const MARK_PITCH = 32;
+// On a phone the music of an uploaded encoding is read at this height per
+// staff or more, up to the sheet's width; the sheet scrolls.
+const MUSIC_PITCH = 44;
 // The sheet's content lies inside its padding (.sheet), 9px below the top
 // of the facsimile box with the border.
 const SHEET_PAD = { top: 9, x: 36, y: 16 };
@@ -46,6 +50,12 @@ export interface SetupPreviewHost {
   anchorPage: () => number | null;
   /** Whether groups are being marked in the preview. */
   markable: () => boolean;
+  /** A measure with its music to render in place of the opening: null while
+      a value is invalid, undefined for none. */
+  music: () => string | null | undefined;
+  /** Whether the music scrolls where its staves need more than the sheet's
+      height. */
+  tall: () => boolean;
 }
 
 export class SetupPreview {
@@ -62,7 +72,11 @@ export class SetupPreview {
   // focused.
   hoveredStaff = $state<number | null>(null);
   focusedStaff = $state<number | null>(null);
-  pointedStaff = $derived(this.hoveredStaff ?? this.focusedStaff);
+  /** The staff picked in the preview, coloured while no row points at one. */
+  pickedStaff = $state<number | null>(null);
+  pointedStaff = $derived(
+    this.hoveredStaff ?? this.focusedStaff ?? this.pickedStaff,
+  );
   rendering = $state<
     (StaffSpan & { aspect: number; staffHeight: number }) | null
   >(null);
@@ -110,14 +124,19 @@ export class SetupPreview {
       );
       width = Math.min(
         width,
-        room.width / ((fm.frame.lrx - fm.frame.ulx) * kw),
+        room.width / ((fm.frame.lrx - fm.frame.ulx + (fm.pin?.lrx ?? 0)) * kw),
         room.height / (above + below),
       );
     } else width = Math.min(width, ch / r.aspect);
-    if (this.#host.markable() && r.count > 1)
+    const pitch = this.#host.tall()
+      ? MUSIC_PITCH
+      : this.#host.markable()
+        ? MARK_PITCH
+        : 0;
+    if (pitch && r.count > 1)
       width = Math.min(
         cw,
-        Math.max(width, (MARK_PITCH * (r.count - 1)) / (r.lastTop - r.top)),
+        Math.max(width, (pitch * (r.count - 1)) / (r.lastTop - r.top)),
       );
     let offset = 0;
     if (kw) {
@@ -200,10 +219,11 @@ export class SetupPreview {
   /** Run inside an `$effect`: renders the values on screen while they are
       valid. */
   render() {
-    const def = this.#host.definition();
+    const music = this.#host.music();
+    const def = music === undefined ? this.#host.definition() : null;
     const data = this.#host.data();
-    if (!data || !def) return;
-    const mei = buildBlankScoreMei(data.model.headXml, 0, def);
+    if (!data || !(def || music)) return;
+    const mei = music || buildBlankScoreMei(data.model.headXml, 0, def!);
     let dropped = false;
     getVerovio()
       .then((tk) => {

@@ -2,7 +2,7 @@
   A page viewer's paging: previous, the pages in view ("Pages 1–2 of 4"),
   next. A compact toolbar shows the numbers only, with the full label as the
   tooltip. The label keeps the width of its longest text, so the buttons do
-  not move as it changes.
+  not move as it changes. `item` names something else that is paged through.
 -->
 <script lang="ts">
   import Icon from "./Icon.svelte";
@@ -13,6 +13,7 @@
     total,
     compact = false,
     range = false,
+    item = "page",
     atStart,
     atEnd,
     ongo,
@@ -24,6 +25,7 @@
     compact?: boolean;
     /** The label ends in a range of pages ("of 8–11"). */
     range?: boolean;
+    item?: string;
     atStart: boolean;
     atEnd: boolean;
     /** Go one row of pages back (-1) or on (1). */
@@ -36,8 +38,8 @@
   class="tbtn tbtn-icon pgbtn"
   onclick={() => ongo(-1)}
   disabled={atStart}
-  aria-label="Previous page"
-  title="Previous page"><Icon name="chevron-left" /></button
+  aria-label={`Previous ${item}`}
+  title={`Previous ${item}`}><Icon name="chevron-left" /></button
 >
 <span
   class="pglabel"
@@ -50,6 +52,6 @@
   class="tbtn tbtn-icon pgbtn"
   onclick={() => ongo(1)}
   disabled={atEnd}
-  aria-label="Next page"
-  title="Next page"><Icon name="chevron-right" /></button
+  aria-label={`Next ${item}`}
+  title={`Next ${item}`}><Icon name="chevron-right" /></button
 >

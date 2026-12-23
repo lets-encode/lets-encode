@@ -9,7 +9,8 @@ import {
 } from "../encoding-proposal.ts";
 import { alignEncoding } from "../encoding-merge.ts";
 import { parseFacsimileMei } from "../mei-facsimile.ts";
-import { withProposedValues } from "../setup/segment-definitions.ts";
+import { placedEncoding } from "../encoding-movements.ts";
+import { withEncodingValues } from "../setup/segment-definitions.ts";
 import { clonePages, editPagesFrom } from "../zones/edit-pages.ts";
 import { proposalText, withProposal } from "../zones/proposal.ts";
 import { measure, skeleton, upload } from "./encoding-fixture.ts";
@@ -50,7 +51,7 @@ const align = (file: string, measures: number, pins = []) => {
   });
   return {
     aligned,
-    proposal: encodingProposal(aligned.merged.mei, file, aligned.record),
+    proposal: encodingProposal(file, aligned.record),
   };
 };
 const marks = (proposal: ProposedMeasure[]) =>
@@ -177,10 +178,7 @@ test("encodingProposal: a later <mdiv> is a movement with its own definition", (
 
 test("encodingProposal: a record that cannot be read throws", () => {
   const { aligned } = align(FILE, 8);
-  assert.throws(
-    () => encodingProposal(aligned.merged.mei, FILE, "{}"),
-    /placement cannot be read/,
-  );
+  assert.throws(() => encodingProposal(FILE, "{}"), /placement cannot be read/);
 });
 
 test("sectionNameOf: the label, else an xml:id typed as a name", () => {
@@ -242,7 +240,7 @@ test("withProposal: the encoding's marks replace the task's own, and nothing els
   assert.equal(withProposal(pages, proposal.slice(1), null), null);
 });
 
-test("withProposedValues: only definitions the score has no values for start from the encoding", () => {
+test("withEncodingValues: only definitions the score has no values for start from the encoding", () => {
   const { aligned, proposal } = align(FILE, 8);
   const pages = editPagesFrom({
     model: parseFacsimileMei(aligned.merged.mei),
@@ -277,25 +275,48 @@ test("withProposedValues: only definitions the score has no values for start fro
       })),
     },
   };
-  const model = parseFacsimileMei(aligned.merged.mei);
-  const [m2, c] = withProposedValues([movement, change], model, proposal);
+  const model = parseFacsimileMei(aligned.score);
+  model.pages[0].zones[4].id = "second";
+  const opened = (
+    starts: Parameters<typeof withEncodingValues>[0],
+    recorded = {},
+    proposed: ProposedMeasure[] | null = proposal,
+  ) =>
+    withEncodingValues(
+      starts,
+      model,
+      placedEncoding(FILE, aligned.record),
+      proposed,
+      recorded,
+    ).starts;
+  const [m2, c] = opened([movement, change]);
   assert.ok(m2.kind === "movement" && c.kind === "change");
   assert.equal(m2.scoreDef.keysig, "2s");
-  assert.equal(m2.scoreDef.staves[2].id, "own-2");
+  assert.deepEqual(
+    m2.scoreDef.staves.map((s) => s.source),
+    [1, 2, 3],
+  );
   // The clarinet's key comes with its new transposition.
   assert.deepEqual(c.change, {
     meterCount: "3",
     meterUnit: "4",
     staffKeys: { 2: "1f" },
   });
-  // A value the score holds stays.
-  const [own, set] = withProposedValues(
-    [movement, { ...change, change: { keysig: "4f" } }],
-    { ...model, movementDefs: { 4: movement.scoreDef } },
-    proposal,
+  // Where the movement's staves are recorded, its definition stays, and a
+  // staff's key follows its source.
+  const [own, moved] = opened([movement, change], { second: [2, null, 1] });
+  assert.ok(own.kind === "movement" && moved.kind === "change");
+  assert.equal(own.scoreDef.staves[2].id, "own-2");
+  assert.deepEqual(
+    own.scoreDef.staves.map((s) => s.source),
+    [2, null, 1],
   );
-  assert.equal(own, movement);
+  assert.deepEqual(moved.change.staffKeys, { 1: "1f" });
+  // A value the score holds stays, and none is proposed where none is given.
+  const [, set] = opened([movement, { ...change, change: { keysig: "4f" } }]);
   assert.ok(set.kind === "change" && set.change.keysig === "4f");
+  const [, empty] = opened([movement, change], {}, null);
+  assert.ok(empty.kind === "change" && !Object.keys(empty.change).length);
 });
 
 test("encodingProposal leaves out a repeat start whose measure has no place", () => {

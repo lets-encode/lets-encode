@@ -1,0 +1,454 @@
+// The staves of an uploaded encoding, chosen per movement in the score
+// definition task: the two cases of staff-check.design.md and the guards of
+// the merge (mergeScoreDefinition).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { movementStavesOf, withMovementStaves } from "../encoding-align.ts";
+import { alignEncoding } from "../encoding-merge.ts";
+import {
+  encodingMovement,
+  lostGroups,
+  measurePreview,
+  mergeMovement,
+  movedStaves,
+  placedEncoding,
+  proposedDefinition,
+  sourcesOf,
+  sourcesProblem,
+  withSources,
+  type StaffSources,
+} from "../encoding-movements.ts";
+import {
+  buildFacsimileMei,
+  parseFacsimileMei,
+  type ParsedFacsimile,
+  type ZoneModel,
+} from "../mei-facsimile.ts";
+import { tidyMei } from "../mei-format.ts";
+import { BaseScoreError } from "../mei-page-splice.ts";
+import { divisionContents, scoreSegments } from "../mei-segments.ts";
+import {
+  mergeRepeats,
+  mergeScoreDefinition,
+  type UploadedEncoding,
+} from "../segment-submission.ts";
+import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
+import {
+  loadMeiValidator,
+  validateMei,
+} from "../../../scripts/mei-validate.ts";
+import { HEAD, skeleton, upload } from "./encoding-fixture.ts";
+
+await loadMeiValidator();
+
+const staffDef = (n: number, name: string, clef: string, line: number) =>
+  `<staffDef n="${n}" lines="5" clef.shape="${clef}" clef.line="${line}"><label>${name}</label></staffDef>`;
+const scoreDef = (names: [string, string, number][]) =>
+  `<scoreDef meter.count="4" meter.unit="4"><staffGrp>${names.map(([name, clef, line], i) => staffDef(i + 1, name, clef, line)).join("")}</staffGrp></scoreDef>`;
+
+/** A measure with a note per staff, each staff on an octave of its own, so
+    the staff a note comes from can be told; `marks` are control events. */
+const bar = (id: string, staves: number, marks = "", attrs = "") =>
+  `<measure xml:id="${id}" n="${id}"${attrs}>${Array.from(
+    { length: staves },
+    (_, s) =>
+      `<staff n="${s + 1}"><layer n="1"><note xml:id="${id}-n${s + 1}" pname="c" oct="${s + 1}" dur="1"/></layer></staff>`,
+  ).join("")}${marks}</measure>`;
+
+const VIOLIN: [string, string, number] = ["Violino", "G", 2];
+const VIOLA: [string, string, number] = ["Viola", "C", 3];
+const CONTINUO: [string, string, number] = ["Continuo", "F", 4];
+
+const ONE = upload(
+  bar(
+    "a",
+    3,
+    '<tempo staff="3" tstamp="1">Allegro</tempo><dynam startid="#a-n3">f</dynam>',
+  ) +
+    bar("b", 3, '<slur startid="#b-n1" endid="#c-n1"/>') +
+    bar("c", 3, "", ' right="end"'),
+  scoreDef([VIOLIN, VIOLA, CONTINUO]),
+);
+
+// Two movements, the second with a flute above and a bass below.
+const TWO = upload(
+  bar("a", 3) + bar("b", 3, "", ' right="end"'),
+  scoreDef([VIOLIN, VIOLA, CONTINUO]),
+).replace(
+  "</mdiv>",
+  () =>
+    `</mdiv><mdiv><score>${scoreDef([["Flauto", "G", 2], VIOLIN, VIOLA, CONTINUO, ["Basso", "F", 4]])}<section>${bar("d", 5, '<dynam staff="2" tstamp="1">p</dynam>')}${bar("e", 5, "", ' right="end"')}</section></score></mdiv>`,
+);
+
+const head = buildPieceHead(
+  { title: "T", composer: "" },
+  emptySourceMetadata(),
+);
+
+/** The piece's score with rests as the segmentation leaves it, and the
+    alignment record of `file`. */
+function piece(
+  file: string,
+  measures: number,
+  flags: Record<number, Partial<ZoneModel>> = {},
+) {
+  const score = tidyMei(
+    buildFacsimileMei(
+      parseFacsimileMei(
+        skeleton([measures], 1, flags).replace(HEAD, () => head),
+      ),
+      { withBreaks: true },
+    ),
+  );
+  const { record } = alignEncoding({
+    current: score,
+    corrected: null,
+    upload: file,
+    preparation: "measure-detection",
+    pins: [],
+    division: "segment",
+  });
+  return { score, record };
+}
+
+/** `score` after the score definition task: per movement (by the ordinal of its
+    first measure) the encoding's definition with the staves `sources`. */
+function defined(
+  score: string,
+  file: string,
+  record: string,
+  sources: Record<number, StaffSources>,
+  change: (model: ParsedFacsimile) => void = () => {},
+) {
+  const placed = placedEncoding(file, record);
+  const model = parseFacsimileMei(score);
+  const zones = model.pages.flatMap((page) => page.zones);
+  const starts = Object.keys(sources).map(Number);
+  const staves: UploadedEncoding["staves"] = {};
+  starts.forEach((from, i) => {
+    const movement = encodingMovement(placed, {
+      from,
+      to: starts[i + 1] ?? zones.length,
+    });
+    const full = proposedDefinition(movement);
+    const def = {
+      ...full,
+      groups: [],
+      staves: sources[from].map((s) => ({
+        ...full.staves[(s ?? 1) - 1],
+        ...(s === null ? { label: "Empty" } : {}),
+      })),
+    };
+    if (from === 0) model.scoreDef = def;
+    else model.movementDefs = { ...model.movementDefs, [from]: def };
+    staves[zones[from].id!] = sources[from];
+  });
+  change(model);
+  const mei = tidyMei(
+    mergeScoreDefinition(
+      score,
+      buildFacsimileMei(model, { withBreaks: true }),
+      { upload: file, record, staves },
+    ),
+  );
+  return { mei, record: withMovementStaves(record, staves) };
+}
+
+/** Per measure, the octaves of its notes by staff ("" for an empty staff). */
+const octaves = (mei: string) =>
+  [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(([text]) =>
+    [...text.matchAll(/<staff\b[\s\S]*?<\/staff>/g)]
+      .map(([staff]) => /\boct="(\d)"/.exec(staff)?.[1] ?? "-")
+      .join(""),
+  );
+
+async function assertValid(mei: string) {
+  const check = await validateMei(mei);
+  assert.ok(check.ok, check.error);
+  const ids = [...mei.matchAll(/\bxml:id="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, "an xml:id is held twice");
+}
+
+const segmentText = (mei: string, i: number) => {
+  const read = scoreSegments(mei);
+  assert.ok(read.ok);
+  const [at] = divisionContents(mei, read.segments[i].content);
+  return mei.slice(at.from, at.to);
+};
+
+test("one movement, one staff too many: the staff is left out, then chosen again after requested changes", async () => {
+  const { score, record } = piece(ONE, 3);
+  assert.match(score, /<mRest/);
+
+  const first = defined(score, ONE, record, { 0: [1, 2] });
+  await assertValid(first.mei);
+  assert.deepEqual(octaves(first.mei), ["12", "12", "12"]);
+  // The tempo moves to the violin, the dynamic of the continuo note is gone.
+  assert.match(first.mei, /<tempo\b[^>]*staff="1"[^>]*>Allegro/);
+  assert.doesNotMatch(first.mei, /<dynam/);
+  assert.match(first.mei, /<slur\b[^>]*startid="#b-n1"/);
+  assert.deepEqual(movementStavesOf(first.record), { "measure-1": [1, 2] });
+
+  // A repeat accepted in between.
+  const marked = parseFacsimileMei(first.mei);
+  marked.pages[0].zones[2].rptEnd = true;
+  const repeated = tidyMei(
+    mergeRepeats(first.mei, buildFacsimileMei(marked, { withBreaks: true })),
+  );
+  assert.deepEqual(octaves(repeated), ["12", "12", "12"]);
+
+  const second = defined(repeated, ONE, first.record, { 0: [1, 3] });
+  await assertValid(second.mei);
+  assert.deepEqual(octaves(second.mei), ["13", "13", "13"]);
+  assert.match(second.mei, /<tempo\b[^>]*staff="2"[^>]*>Allegro/);
+  assert.match(second.mei, /<dynam\b[^>]*startid="#a-n3"/);
+  assert.match(second.mei, /right="rptend"/);
+  assert.deepEqual(
+    parseFacsimileMei(second.mei).scoreDef.staves.map((s) => s.label),
+    ["Violino", "Continuo"],
+  );
+});
+
+test("a repeat set and taken back does not count as an edit, and the encoding's barline returns", () => {
+  const { score, record } = piece(ONE, 3);
+  const first = defined(score, ONE, record, { 0: [1, 2, 3] });
+  const with_ = (rptEnd: boolean, mei: string) => {
+    const model = parseFacsimileMei(mei);
+    model.pages[0].zones[2].rptEnd = rptEnd;
+    return tidyMei(
+      mergeRepeats(mei, buildFacsimileMei(model, { withBreaks: true })),
+    );
+  };
+  const back = with_(false, with_(true, first.mei));
+  assert.doesNotMatch(back, /right="/);
+  const again = defined(back, ONE, first.record, { 0: [1, 2, 3] });
+  assert.match(again.mei, /right="end"/);
+});
+
+test("two movements, the second with other staves: each takes its own, a change to one leaves the other", async () => {
+  const { score, record } = piece(TWO, 4, { 2: { division: "mdiv" } });
+  const first = defined(score, TWO, record, {
+    0: [1, 2, 3],
+    2: [2, 1, 3, null, 5],
+  });
+  await assertValid(first.mei);
+  assert.deepEqual(octaves(first.mei), ["123", "123", "213-5", "213-5"]);
+  // The dynamic of the violin follows it.
+  assert.match(first.mei, /<dynam\b[^>]*staff="1"/);
+  const model = parseFacsimileMei(first.mei);
+  assert.deepEqual(
+    model.movementDefs?.[2].staves.map((s) => s.label),
+    ["Violino", "Flauto", "Viola", "Empty", "Basso"],
+  );
+  assert.deepEqual(movementStavesOf(first.record), {
+    "measure-1": [1, 2, 3],
+    "measure-3": [2, 1, 3, null, 5],
+  });
+
+  const second = defined(first.mei, TWO, first.record, {
+    0: [1, 2, 3],
+    2: [1, 2, 3, 4, 5],
+  });
+  await assertValid(second.mei);
+  assert.deepEqual(octaves(second.mei), ["123", "123", "12345", "12345"]);
+  assert.equal(segmentText(second.mei, 0), segmentText(first.mei, 0));
+});
+
+test("a movement edited outside the app is refused", () => {
+  const { score, record } = piece(TWO, 4, { 2: { division: "mdiv" } });
+  const first = defined(score, TWO, record, { 0: [1, 2, 3], 2: [1, 2] });
+  const again = (mei: string) =>
+    defined(mei, TWO, first.record, { 0: [1, 2], 2: [1, 2] });
+  again(first.mei);
+  assert.throws(
+    () => again(first.mei.replace('oct="2"', 'oct="6"')),
+    /holds notation that does not come from the uploaded encoding/,
+  );
+  // Notation in a score whose record names no staves.
+  assert.throws(
+    () => defined(first.mei, TWO, record, { 0: [1, 2], 2: [1, 2] }),
+    /holds notation that does not come from the uploaded encoding/,
+  );
+});
+
+test("the staves chosen have to fit the definition and the encoding", () => {
+  const { score, record } = piece(ONE, 3);
+  const placed = placedEncoding(ONE, record);
+  const movement = encodingMovement(placed, { from: 0, to: 3 });
+  assert.equal(sourcesProblem([3, null, 1], 3, movement), null);
+  assert.match(sourcesProblem([1, 2], 3, movement)!, /for 2 staves.*has 3/);
+  assert.match(sourcesProblem([1, 4], 2, movement)!, /has no staff 4/);
+  assert.match(sourcesProblem([1, 1], 2, movement)!, /staff 1 .* twice/);
+  assert.match(sourcesProblem(undefined, 1, movement)!, /does not say/);
+  assert.throws(
+    () =>
+      mergeScoreDefinition(score, score, { upload: ONE, record, staves: {} }),
+    /does not say which staves/,
+  );
+});
+
+test("a record that does not fit the score or the encoding is the campaign's fault", () => {
+  const { score, record } = piece(ONE, 3);
+  const merge = (changed: string) => () =>
+    mergeScoreDefinition(score, score, {
+      upload: ONE,
+      record: changed,
+      staves: { "measure-1": [1] },
+    });
+  const fields = JSON.parse(record);
+  const refused = (change: object, message: RegExp) =>
+    assert.throws(merge(JSON.stringify({ ...fields, ...change })), (e) => {
+      assert.ok(e instanceof BaseScoreError);
+      assert.match(e.message, message);
+      return true;
+    });
+  refused({ matches: [[0, 0]] }, /places 1 measures, the score has 3/);
+  refused(
+    {
+      matches: [
+        [0, 0],
+        [1, 0],
+        [7, 0],
+      ],
+    },
+    /does not have/,
+  );
+  refused(
+    {
+      fileMeasures: {
+        removed: [],
+        added: [],
+        changed: [{ kind: "divide", id: "gone", beat: 2, newId: "x" }],
+      },
+    },
+    /cannot be merged/,
+  );
+  // The score holds the notation, the files are not given.
+  const { mei } = defined(score, ONE, record, { 0: [1] });
+  assert.throws(() => mergeScoreDefinition(mei, mei), BaseScoreError);
+});
+
+test("proposedDefinition: the encoding's staves, and the choice before where they are the same", () => {
+  const same = TWO.replace(/<mdiv><score><scoreDef[\s\S]*?<\/scoreDef>/g, (x) =>
+    x.replace(
+      /<scoreDef[\s\S]*<\/scoreDef>/,
+      scoreDef([VIOLIN, VIOLA, CONTINUO]),
+    ),
+  );
+  const definitions = (file: string) => {
+    const { record } = piece(file, 4, { 2: { division: "mdiv" } });
+    const placed = placedEncoding(file, record);
+    const one = encodingMovement(placed, { from: 0, to: 2 });
+    const two = encodingMovement(placed, { from: 2, to: 4 });
+    const first = proposedDefinition(one);
+    assert.deepEqual(sourcesOf(first), [1, 2, 3]);
+    const [violin, viola] = first.staves;
+    const def = withSources(
+      { ...first, staves: [violin, { ...violin, label: "Oboe" }, viola] },
+      [1, null, 2],
+    );
+    return { two, second: proposedDefinition(two, { movement: one, def }) };
+  };
+  const { second, two } = definitions(same);
+  assert.deepEqual(sourcesOf(second), [1, null, 2]);
+  assert.deepEqual(
+    second.staves.map((s) => s.label),
+    ["Violino", "Oboe", "Viola"],
+  );
+  // The notes of staves 4 and 5 are there without a definition.
+  assert.deepEqual(
+    two.staves.map(({ n, defined }) => [n, defined]),
+    [
+      [1, true],
+      [2, true],
+      [3, true],
+      [4, false],
+      [5, false],
+    ],
+  );
+  assert.deepEqual(sourcesOf(definitions(TWO).second), [1, 2, 3, 4, 5]);
+});
+
+test("mergeMovement names the measures whose marks change", () => {
+  const { score, record } = piece(ONE, 3);
+  const { changedAt, movedEvents, droppedEvents } = mergeMovement(
+    score,
+    placedEncoding(ONE, record),
+    { from: 0, to: 3 },
+    [1, 2],
+  );
+  assert.deepEqual([movedEvents, droppedEvents], [1, 1]);
+  assert.deepEqual(changedAt, { dropped: [0], moved: [0], crossStaff: [] });
+});
+
+test("movedStaves: the staves outside the longest run in the encoding's order", () => {
+  assert.deepEqual([...movedStaves([1, 2, null, 3])], []);
+  assert.deepEqual([...movedStaves([null, 1, 3, 2, 4])], [3]);
+  assert.deepEqual([...movedStaves([5, 1, 2, 3])], [0]);
+});
+
+test("lostGroups: a group counts as kept where its staves are joined in the definition", () => {
+  const { record } = piece(ONE, 3);
+  const movement = encodingMovement(placedEncoding(ONE, record), {
+    from: 0,
+    to: 3,
+  });
+  const group = {
+    start: 1,
+    end: 2,
+    symbol: "bracket",
+    label: "",
+    barThru: true,
+    oneInstrument: false,
+  };
+  movement.def.groups = [group];
+  const lost = (sources: StaffSources) =>
+    lostGroups(
+      movement,
+      proposedDefinition(movement, {
+        movement,
+        def: withSources(
+          {
+            ...movement.def,
+            staves: sources.map(() => movement.def.staves[0]),
+          },
+          sources,
+        ),
+      }),
+    );
+  assert.equal(lost([1, 2, 3]), 0);
+  assert.equal(lost([3, 1, 2]), 0);
+  assert.equal(lost([1, 3, 2]), 1);
+  assert.equal(lost([1, 3]), 1);
+});
+
+test("measurePreview: one measure with its music, under the clef in force there", async () => {
+  // The continuo changes its clef in the first measure.
+  const file = ONE.replace(
+    'oct="3" dur="1"/>',
+    () => 'oct="3" dur="1"/><clef shape="C" line="4"/>',
+  );
+  const { record } = piece(file, 3);
+  const placed = placedEncoding(file, record);
+  const movement = encodingMovement(placed, { from: 0, to: 3 });
+  const def = withSources(
+    {
+      ...movement.def,
+      staves: [2, 0, 1].map((i) => movement.def.staves[i]),
+    },
+    [3, null, 2],
+  );
+  const clefs = (mei: string) =>
+    parseFacsimileMei(mei).scoreDef.staves.map(
+      (s) => `${s.clefShape}${s.clefLine}`,
+    );
+  const [first, second] = [0, 1].map((at) =>
+    measurePreview(placed, movement, at, def, head),
+  );
+  assert.deepEqual(octaves(first), ["3-2"]);
+  assert.deepEqual(clefs(first), ["F4", "G2", "C3"]);
+  assert.deepEqual(clefs(second), ["C4", "G2", "C3"]);
+  await assertValid(second);
+});

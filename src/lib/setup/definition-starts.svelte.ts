@@ -7,6 +7,11 @@
 // in it is changed. A change keeps the values the score or the volunteer
 // states, and writes those that differ from the key and meter in force before
 // it, or that nothing changes.
+//
+// In a piece with an uploaded encoding each staff names the staff of the
+// encoding its music comes from (StaffModel.source); a movement in which the
+// encoding has the staves of the movement before it follows the choice made
+// there.
 
 import {
   buildFacsimileMei,
@@ -16,7 +21,15 @@ import {
   type ScoreDefModel,
   type StaffModel,
 } from "../mei-facsimile.ts";
-import type { ProposedMeasure } from "../encoding-proposal.ts";
+import {
+  placedEncoding,
+  proposedDefinition,
+  sameStaves,
+  type EncodingMovement,
+  type PlacedEncoding,
+} from "../encoding-movements.ts";
+import { proposalOf, type ProposedMeasure } from "../encoding-proposal.ts";
+import type { UploadedEncoding } from "../segment-submission.ts";
 import type { SegmentRange } from "../mei-segments.ts";
 import { groupsValid as groupsFit } from "../staff-groups.ts";
 import { keysigText } from "../transposition.ts";
@@ -36,7 +49,10 @@ import {
   emptyChangeProblem,
   followedStaffKey,
   keyMeterOf,
+  movementIdOf,
+  proposedStaffKeys,
   settledChange,
+  withEncodingValues,
   withProposedValues,
   type DefinitionStart,
   type DefinitionValue,
@@ -177,6 +193,13 @@ export class DefinitionStarts {
   // Per start, what the transcription reads for a movement that follows the
   // one before it otherwise (readOver); null for none.
   #read = $state.raw<(ScoreDefModel | null)[]>([]);
+  // The piece's uploaded encoding with what it proposes per measure, and per
+  // start of a movement what it has there; null for any other piece.
+  #encoding = $state.raw<{
+    placed: PlacedEncoding;
+    proposal: ProposedMeasure[];
+    movements: (EncodingMovement | null)[];
+  } | null>(null);
   // The start of the movement in the form, and the form's definition as it
   // was loaded.
   #inForm = $state(0);
@@ -198,7 +221,14 @@ export class DefinitionStarts {
       it is changed: that of the movement before it, with what the
       transcription reads here. */
   #followedAt(i: number): ScoreDefModel {
-    const before = withoutIds(this.#definitionOf(this.#movementOf(i - 1)));
+    const at = this.#movementOf(i - 1);
+    const before = withoutIds(this.#definitionOf(at));
+    const movements = this.#encoding?.movements;
+    if (movements)
+      return proposedDefinition(movements[i]!, {
+        movement: movements[at]!,
+        def: before,
+      });
     const read = this.#read[i];
     return read ? readOver(read, before) : before;
   }
@@ -247,12 +277,32 @@ export class DefinitionStarts {
     this.current?.kind === "change" ? this.fields[this.selected] : null,
   );
 
+  /** The uploaded encoding of the piece; null without one. */
+  placed = $derived(this.#encoding?.placed ?? null);
+  /** What the encoding has in the movement the form holds; null without one. */
+  movement = $derived(this.#encoding?.movements[this.#inForm] ?? null);
+
   /** What the preview renders while a change is selected: the movement's
       staves with the key and meter in force after the change, null while
       a value is invalid; undefined while no change is selected. */
-  changeDef = $derived.by((): ScoreDefModel | null | undefined => {
-    const fields = this.change;
-    const after = this.chain[this.selected]?.after;
+  changeDef = $derived.by(() => this.#defAfter(this.selected));
+
+  /** The definition in force at measure `measure` of the movement in the
+      form; null while a value is invalid. */
+  defAt(measure: number): ScoreDefModel | null {
+    let at = this.#inForm;
+    for (let i = at + 1; this.starts[i]?.kind === "change"; i++)
+      if (this.starts[i].measure <= measure) at = i;
+    const changed = this.#defAfter(at);
+    if (changed !== undefined) return changed;
+    return this.#model.meterValid && this.#model.groupsValid
+      ? this.#model.scoreDef
+      : null;
+  }
+
+  #defAfter(i: number): ScoreDefModel | null | undefined {
+    const fields = this.fields[i];
+    const after = this.chain[i]?.after;
     if (!fields || !after) return undefined;
     if (!fields.meterValid || !this.#model.groupsValid) return null;
     const def = this.#model.scoreDef;
@@ -266,16 +316,22 @@ export class DefinitionStarts {
         after.meterUnit,
       ),
     };
-  });
+  }
 
   /** The values the task submits: every change's, and the definition of each
-      movement that has one of its own. */
-  values = $derived.by((): DefinitionValue[] =>
+      movement that has one of its own or takes its music from an uploaded
+      encoding. */
+  values = $derived.by(() => this.#valuesOf(false));
+  /** The values a draft keeps: without the movements that follow the one
+      before them, which follow it again when the draft is loaded. */
+  draftValues = $derived.by(() => this.#valuesOf(true));
+
+  #valuesOf = (draft: boolean): DefinitionValue[] =>
     this.starts.flatMap((start, i): DefinitionValue[] => {
       const { measure } = start;
       if (start.kind === "movement") {
         // A copy is made when the score is built.
-        return this.#follows(i) && !this.#read[i]
+        return this.#follows(i) && !this.#read[i] && (draft || !this.#encoding)
           ? []
           : [{ kind: "movement", measure, scoreDef: this.#definitionOf(i) }];
       }
@@ -289,8 +345,37 @@ export class DefinitionStarts {
             : changeValues(before, after),
         },
       ];
-    }),
-  );
+    });
+
+  /**
+   * The staves of the movement in the form stand in another order: `from`
+   * gives per staff its place before, or null for a new one. The keys of single
+   * staves its changes set go with their staves, and so do those of the later
+   * movements that follow it; a new staff that takes its music from the
+   * encoding has the keys written there.
+   */
+  restaff(from: (number | null)[]) {
+    const proposal = this.#encoding?.proposal;
+    for (let i = this.#inForm + 1; i < this.starts.length; i++) {
+      const start = this.starts[i];
+      if (start.kind === "movement") {
+        if (this.#kept[i]) break;
+        continue;
+      }
+      const own = this.own[i];
+      const { staves } = this.#definitionOf(this.#movementOf(i));
+      const written = proposal
+        ? proposedStaffKeys(proposal, start.measure, staves)
+        : {};
+      if (!own.staffKeys && !Object.keys(written).length) continue;
+      own.staffKeys = Object.fromEntries(
+        from.flatMap((was, k) => {
+          const key = was === null ? written[k + 1] : own.staffKeys?.[was + 1];
+          return key === undefined ? [] : [[k + 1, key]];
+        }),
+      );
+    }
+  }
 
   /** Why the submission is refused, and the start to go to: the first value
       no renderer can read, or change that changes nothing without stating
@@ -372,15 +457,21 @@ export class DefinitionStarts {
   /**
    * Read the definition starts from the loaded score `d` and take the first
    * into the form; false in any other task. With `proposal`, what the piece's
-   * uploaded encoding or transcription holds per measure, a definition the
-   * score has no values for starts from it (withProposedValues); `transcribed`
-   * tells that it is a transcription (readOver). Throws when
-   * the score has no segments or no definition.
+   * transcription holds per measure, a definition the score has no values for
+   * starts from it (withProposedValues); `transcribed` tells that a movement
+   * follows it (readOver). With `encoding`, the piece's
+   * uploaded encoding, each movement whose staves were not chosen yet opens
+   * with those of the encoding, and with `fresh` each change without values
+   * with the encoding's (withEncodingValues). Throws when the score has no
+   * segments or no definition, and when the encoding cannot be read as the
+   * alignment recorded it.
    */
   load(
     d: SetupInput,
     proposal: ProposedMeasure[] | null = null,
     transcribed = false,
+    encoding: UploadedEncoding | null = null,
+    fresh = false,
   ): boolean {
     if (!this.#active()) return false;
     // The score as the builder writes it, which gives the segments and the
@@ -388,9 +479,27 @@ export class DefinitionStarts {
     const mei = buildFacsimileMei(d.model, { withBreaks: true });
     const found = definitionStarts(mei, d.model.pages);
     if ("error" in found) throw new Error(found.error);
-    const starts = proposal
+    let starts = proposal
       ? withProposedValues(found.starts, d.model, proposal)
       : found.starts;
+    this.#encoding = null;
+    if (encoding) {
+      const placed = placedEncoding(encoding.upload, encoding.record);
+      const proposed = proposalOf(placed);
+      const opened = withEncodingValues(
+        found.starts,
+        d.model,
+        placed,
+        fresh ? proposed : null,
+        encoding.staves,
+      );
+      starts = opened.starts;
+      this.#encoding = {
+        placed,
+        proposal: proposed,
+        movements: opened.movements,
+      };
+    }
     this.#input = d;
     this.segments = found.segments;
     this.starts = starts;
@@ -410,13 +519,17 @@ export class DefinitionStarts {
         ? s.scoreDef
         : null,
     );
-    // A definition of its own: the first, one the score holds, one the
-    // uploaded encoding proposes.
+    // A definition of its own: the first, and one the score holds; from an
+    // uploaded encoding one whose staves were chosen, or are not those of the
+    // movement before.
+    const movements = this.#encoding?.movements;
     this.#kept = starts.map((s, i) =>
       s.kind === "movement" &&
       (s.measure === 0 ||
-        d.model.movementDefs?.[s.measure] ||
-        (proposed(s, i) && !transcribed))
+        (movements && encoding
+          ? encoding.staves[movementIdOf(s, d.model)] ||
+            !sameStaves(movements[i]!, movements[this.#movementOf(i - 1)]!)
+          : d.model.movementDefs?.[s.measure]))
         ? s.scoreDef
         : null,
     );

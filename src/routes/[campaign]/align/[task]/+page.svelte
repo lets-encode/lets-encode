@@ -7,10 +7,14 @@
   file staff of each score staff (step 1, AlignStaves), and fixes the
   selected measure to another file measure or to none or adds and removes
   file measures (step 2); the measures between fixed links are aligned
-  again. Where a measure box is wrong, the pages open for correcting the
+  again. In a piece divided by segment there is no step 1: the staves are
+  chosen in the score definition task, which writes the encoding's notation,
+  and the score shown is a preview with every staff of the file. Where a
+  measure box is wrong, the pages open for correcting the
   boxes (AlignBoxes) in place of the score; the measures are aligned again
   when that is done. Opening the view claims the task;
-  the submission commits the merged score and the alignment record.
+  the submission commits the merged score, or by segment the score with its
+  corrected boxes, and the alignment record.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -283,7 +287,7 @@
           systems={null}
           sections={false}
         />
-      {:else}
+      {:else if data.division !== "segment"}
         <AlignSteps
           step={editor.step}
           {aligned}
@@ -398,7 +402,7 @@
         {runner}
         bind:panel={sidePanel}
         {taskBox}
-        {tools}
+        tools={boxing || data.division !== "segment" ? tools : undefined}
         {selection}
         selectionLabel="Alignment"
         selectionActive
