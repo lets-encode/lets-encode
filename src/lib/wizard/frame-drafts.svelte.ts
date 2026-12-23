@@ -10,6 +10,7 @@ import { resumableDrafts } from "$lib/wizard-draft.ts";
 import {
   draftSnapshot,
   draftStatus,
+  leaveForDraft,
   resumeDraft,
   saveDraft,
   wizard,
@@ -54,16 +55,21 @@ export class OtherDrafts {
   resuming = $state<string | null>(null);
   error = $state<string | null>(null);
 
-  async resume(handle: string) {
+  /** Resume a setup, once the open one can be left. */
+  resume(handle: string) {
     if (this.resuming) return;
     this.error = null;
-    this.resuming = handle;
     // The setup being left is saved on a debounce; write it now so its last
     // edits are kept.
-    const owner = auth.user?.login;
+    const owner = auth.user?.login ?? "";
     if (owner) saveDraft(owner, draftSnapshot());
+    leaveForDraft(owner, handle, () => void this.#open(owner, handle));
+  }
+
+  async #open(owner: string, handle: string) {
+    this.resuming = handle;
     try {
-      await resumeDraft(owner ?? "", handle);
+      await resumeDraft(owner, handle);
     } catch (err) {
       this.error = `Could not resume “${handle}”: ${(err as Error).message}`;
     }

@@ -29,6 +29,8 @@
   import { drawnBox, type Box } from "$lib/box-geometry.ts";
   import { BoxEditor } from "$lib/box-editor.svelte.ts";
   import {
+    blockedNote,
+    coverPages,
     overlappingPiece,
     pieceColour,
     type Piece,
@@ -48,12 +50,12 @@
   import { untrack } from "svelte";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
-  import { pieceIdLabel } from "$lib/campaign-tables.ts";
 
   let {
     pieces = $bindable(),
     pages,
     selectedPiece,
+    nameOf,
     onselect,
     selectBlocked,
   }: {
@@ -62,6 +64,8 @@
     pages: { url: string; width: number; height: number }[];
     /** Index into `pieces`; regions are drawn for this piece. */
     selectedPiece: number;
+    /** What a piece is called in labels and messages. */
+    nameOf: (piece: Piece) => string;
     /** Picks the piece to draw for, from the touch toolbar's picker. */
     onselect?: (index: number) => void;
     /** Why another piece cannot be picked right now; disables the picker. */
@@ -342,21 +346,16 @@
     );
   };
 
-  // Give the whole of a page to the selected piece: every region on the page
-  // goes, and one region of the selected piece covers it.
+  // Give the whole of a page to the selected piece: one region takes the place
+  // of the regions it has there. A page with regions of another piece stays as
+  // it is, as with "Assign all pages".
   function giveWholePage(surface: number) {
-    const page = pages[surface];
-    if (!pieces[selectedPiece] || !page) return;
-    for (const piece of pieces)
-      piece.zones = piece.zones.filter((zone) => zone.surface !== surface);
-    pieces[selectedPiece].zones.push({
-      surface,
-      ulx: 0,
-      uly: 0,
-      lrx: page.width,
-      lry: page.height,
-    });
-    notice = null;
+    notice = blockedNote(
+      coverPages(pieces, selectedPiece, [surface], pages),
+      nameOf,
+      labelFor(selectedPiece),
+    );
+    if (notice) return;
     ed.clear();
     ed.commit();
   }
@@ -364,8 +363,7 @@
   const overlapNotice = (clash: number, surface: number) =>
     `Regions cannot overlap: ${labelFor(clash)} already covers part of that area on page ${surface + 1}.`;
 
-  const labelFor = (p: number) =>
-    pieces[p].meta.title.trim() || pieceIdLabel(pieces[p].id);
+  const labelFor = (p: number) => nameOf(pieces[p]);
 
   // Where the pages share the card behind a tab, picking a piece brings its
   // first page into view, so the Pages tab opens where that piece is.
@@ -655,7 +653,7 @@
                 data-control
                 style="--piece: {pieceColour(selectedPiece)}"
                 aria-label={`Give the whole of page ${i + 1} to ${labelFor(selectedPiece)}`}
-                title={`Give the whole page to ${labelFor(selectedPiece)}. Other regions on this page are removed.`}
+                title={`Give the whole page to ${labelFor(selectedPiece)}`}
                 onclick={() => giveWholePage(i)}
                 ><Icon name="page-one" size={14} /></button
               >
@@ -926,8 +924,8 @@
     bottom: 8px;
     z-index: 5;
     box-sizing: border-box;
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     display: grid;
     place-items: center;
     padding: 0;

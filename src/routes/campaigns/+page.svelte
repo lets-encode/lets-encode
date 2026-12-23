@@ -1,10 +1,10 @@
 <!--
   The main screen — the campaign list. Top to bottom, for a logged-in
-  viewer: what needs their attention (unresolved comments on their work),
-  their open work, every campaign as a searchable list of
-  full-width rows (each carrying its suggested next task, claimable in
-  place), and unfinished wizard drafts. Logged out, only the list renders.
-  From 1280px the attention and work sections sit in a side column beside
+  viewer: their unfinished campaign setups, what needs their attention
+  (unresolved comments on their work), their open work, and every campaign as
+  a searchable list of full-width rows (each carrying its suggested next task,
+  claimable in place). Logged out, only the list renders.
+  From 1280px the first three sit in a side column beside
   the list; narrower, the work folds behind a one-line summary bar.
   Campaign creation lives behind the top bar's New campaign button. One stats
   load serves the whole screen.
@@ -266,6 +266,7 @@
   <div class="layout" class:split={auth.user && wide.current}>
     {#if auth.user}
       <aside class="side">
+        <CampaignDrafts />
         <CampaignAttention
           stats={list.stats}
           {viewer}
@@ -397,10 +398,6 @@
       {/if}
     </section>
   </div>
-
-  {#if auth.user}
-    <CampaignDrafts />
-  {/if}
 </div>
 
 <style>

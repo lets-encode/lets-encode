@@ -2,15 +2,18 @@
   The campaign onboarding wizard. One flow across several screens, driven by
   the step index in the wizard store rather than by the URL, so state survives
   moving between steps. Arriving with ?slug=<name> (from the landing's start
-  card) prefills the name step, which reads that query itself. The name "new"
-  is reserved in the slug registry, so no campaign can shadow this route.
+  card) prefills the name. The name "new" is reserved in the slug registry, so
+  no campaign can shadow this route.
 -->
 <script lang="ts">
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
   import { auth, login } from "$lib/auth.svelte.ts";
   import {
     currentSetup,
     draftSnapshot,
     saveDraft,
+    startNewSetup,
     wizard,
   } from "$lib/wizard.svelte.ts";
   import CampaignNameStep from "$lib/components/CampaignNameStep.svelte";
@@ -22,6 +25,19 @@
   import CampaignPiecesStep from "$lib/components/CampaignPiecesStep.svelte";
   import CampaignPreparationStep from "$lib/components/CampaignPreparationStep.svelte";
   import WizardCard from "$lib/components/WizardCard.svelte";
+
+  // A name chosen on another page starts a setup of its own.
+  const chosen = page.url.searchParams.get("slug")?.toLowerCase();
+  if (chosen && chosen !== wizard.handle.trim())
+    startNewSetup(auth.user?.login ?? "", chosen);
+  // The parameter stays until there is a login, which returns to this address,
+  // and is dropped then, so that a return to it does not start another setup.
+  $effect(() => {
+    if (!auth.user || !page.url.searchParams.has("slug")) return;
+    const url = new URL(page.url);
+    url.searchParams.delete("slug");
+    replaceState(url, page.state);
+  });
 
   // Mirror the wizard's entries into the browser as they change, so a setup
   // interrupted here can be continued from the landing's draft list. The draft

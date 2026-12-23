@@ -8,13 +8,14 @@
   campaign keeps. Reading a long
   source is the expensive part of this step, so coming back to it and continuing
   again with the same upload keeps the pages already read. An upload with
-  encodings stays on this step once it is read, with the report on them, and
-  Continue goes on from there.
+  encodings that have something to check stays on this step once it is read,
+  with the report on them, and Continue goes on from there.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import { provider } from "$lib/forge/config.ts";
-  import { encodingReport } from "$lib/encoding-report.ts";
+  import { encodingReport, licenceNote } from "$lib/encoding-report.ts";
+  import { counted } from "$lib/util.ts";
   import {
     EncodingsRefused,
     classifyUpload,
@@ -35,12 +36,17 @@
   import WizardCard from "./WizardCard.svelte";
   import EncodingReports from "./EncodingReports.svelte";
   import FileDropzone from "./FileDropzone.svelte";
+  import Icon from "./Icon.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
 
   let busy = $state(false);
-  let error = $state<string | null>(null);
+  // Why the last read stopped, until the upload changes.
+  let failure = $state.raw<{ text: string; upload: string } | null>(null);
+  // Why the manifest could not be read, until its address changes.
+  let manifestFailure = $state.raw<{ text: string; url: string } | null>(null);
+  let manifestField = $state<HTMLInputElement>();
   // The encodings the last read refused, each with the reason, until they are
   // removed from the upload.
   let lastRefused = $state<EncodingsRefused["files"]>([]);
@@ -61,17 +67,27 @@
   // Without new material the pages chosen earlier (or kept with a continued
   // setup) go on to the next steps.
   const kept = $derived(wizard.images.length);
-  const noMaterial = $derived(!hasUpload && !kept);
-  // The acknowledgement is about material being published, so it only gates
-  // Continue when there is material.
-  const canContinue = $derived(
-    !busy && !noMaterial && (!hasUpload || wizard.copyrightAccepted),
-  );
+  // Why Continue waits. A campaign needs page images, uploaded now or kept
+  // earlier; the acknowledgement is about material being published, so it is
+  // asked for only when there is some.
+  const blocked = $derived.by(() => {
+    if (!hasUpload)
+      return kept ? undefined : "Add page images, a PDF or a IIIF manifest.";
+    if (
+      !manifestUrl &&
+      !kept &&
+      wizard.files.every((f) => classifyUpload(f) === "encoding")
+    )
+      return "Add page images or a PDF: an encoding alone is not enough.";
+    if (!wizard.copyrightAccepted)
+      return "Confirm your right to publish the materials.";
+    return undefined;
+  });
   const continueLabel = $derived(
     busy
       ? "Working…"
       : !hasUpload && kept
-        ? `Continue with ${kept} kept page${kept === 1 ? "" : "s"}`
+        ? `Keep ${counted(kept, "page")}`
         : "Continue",
   );
 
@@ -90,6 +106,10 @@
   // size and modification time, so a changed file of the same name and size
   // is read again.
   const uploadKey = $derived(uploadKeyOf(wizard.files, manifestUrl));
+  const error = $derived(failure?.upload === uploadKey ? failure.text : null);
+  const manifestError = $derived(
+    manifestFailure?.url === manifestUrl ? manifestFailure.text : null,
+  );
 
   // The report on each encoding, until the upload differs from the one read.
   const reported = $derived(
@@ -112,7 +132,8 @@
   }
 
   async function continueToNextStep() {
-    error = null;
+    failure = null;
+    manifestFailure = null;
     lastRefused = [];
     if (!hasUpload) {
       wizard.candidates = [];
@@ -127,27 +148,28 @@
       return;
     }
 
-    if (
-      !manifestUrl &&
-      !kept &&
-      wizard.files.every((f) => classifyUpload(f) === "encoding")
-    ) {
-      error = "The upload contains no page images.";
-      log.clear();
-      return;
-    }
-
     busy = true;
     log.clear();
     // The read belongs to this setup and to the material added when it began.
     const setup = currentSetup();
     const key = uploadKey;
+    const url = manifestUrl;
     try {
       let canvases: IiifCanvas[] = [];
-      if (manifestUrl) {
+      if (url) {
         log.step("Reading the IIIF manifest");
-        canvases = await fetchIiifCanvases(manifestUrl, provider.brokerUrl);
-        log.detail(`${canvases.length} canvas(es)`);
+        try {
+          canvases = await fetchIiifCanvases(url, provider.brokerUrl);
+        } catch (err) {
+          console.error("Reading the manifest failed:", (err as Error).message);
+          manifestFailure = { text: (err as Error).message, url };
+          log.clear();
+          busy = false;
+          await tick();
+          manifestField?.focus();
+          return;
+        }
+        log.detail(counted(canvases.length, "page"));
       }
 
       const prepared = await prepareCandidates(
@@ -161,12 +183,6 @@
       );
       busy = false;
       if (setup !== currentSetup()) return;
-      // An upload of encodings alone adds them to the pages kept earlier.
-      if (!prepared.candidates.length && !kept) {
-        error = "The upload contains no page images.";
-        log.fail();
-        return;
-      }
       // Every page with a preview is kept to begin with, so an upload that is
       // all of the source needs no choosing.
       wizard.candidates = prepared.candidates.map((page) => ({
@@ -191,9 +207,17 @@
       }
 
       log.done();
-      // The reports and warnings are shown before the wizard goes on;
-      // Continue again does.
-      if (!wizard.encodings.some(({ report, warning }) => report || warning)) {
+      // What there is to check is shown before the wizard goes on; Continue
+      // again does.
+      if (
+        !wizard.encodings.some(
+          ({ report, warning }) =>
+            warning ||
+            (report &&
+              (report.check.length ||
+                licenceNote(report.licence, wizard.license))),
+        )
+      ) {
         nextStep();
         return;
       }
@@ -207,7 +231,10 @@
         lastRefused = err.files;
         log.clear();
       } else {
-        error = `Could not read the upload: ${(err as Error).message}`;
+        failure = {
+          text: `Could not read the upload: ${(err as Error).message}`,
+          upload: key,
+        };
         log.fail();
       }
       busy = false;
@@ -227,18 +254,16 @@
   step="upload"
   heading="Add your source"
   intro="{wizardLayout.dropZone
-    ? 'Drop material here'
-    : 'Add files'}, or point at a IIIF manifest. You pick which pages to keep next."
+    ? 'Drop files here'
+    : 'Add files'}, or enter the address of a IIIF manifest. You choose the pages in the next step."
   status={railStatus}
   onBack={previousStep}
   backDisabled={busy}
   onNext={continueToNextStep}
   nextLabel={continueLabel}
   nextIcon={busy ? null : "arrow-right"}
-  nextDisabled={!canContinue}
-  nextReason={!busy && noMaterial
-    ? "Add page images, a PDF or a IIIF manifest."
-    : undefined}
+  nextDisabled={busy || blocked !== undefined}
+  nextReason={busy ? undefined : blocked}
   footnote={hasUpload ? acknowledgement : undefined}
 >
   {#if reported.length}
@@ -247,50 +272,63 @@
     </div>
   {/if}
 
-  <div class="accepts">
-    <div>
-      <p class="note small">
-        <b>Pages</b> — required. JPG, PNG, PDF or a IIIF manifest.
-      </p>
-      <ul class="note small">
-        <li>The pages of one source: one print or one manuscript.</li>
-        <li>A score. Parts are not supported yet.</li>
-        <li>One page per image.</li>
-      </ul>
+  <!-- What the upload takes, until a file is there. -->
+  {#if !wizard.files.length}
+    <div class="accepts">
+      <div>
+        <p class="note small">
+          <b>Pages</b> — required. JPG, PNG, PDF or a IIIF manifest.
+        </p>
+        <ul class="note small">
+          <li>The pages of one source: one print or one manuscript.</li>
+          <li>A score. Parts are not supported yet.</li>
+          <li>One page per image.</li>
+        </ul>
+      </div>
+      <div>
+        <p class="note small"><b>Encodings</b> — optional. MEI or MusicXML.</p>
+        <ul class="note small">
+          <li>One file per piece.</li>
+          <li>
+            A score of the same piece as on the pages. Parts are not supported
+            yet.
+          </li>
+          <li>
+            The encoding is a draft. Where it differs from the pages, the pages
+            decide.
+          </li>
+        </ul>
+      </div>
     </div>
-    <div>
-      <p class="note small"><b>Encodings</b> — optional. MEI or MusicXML.</p>
-      <ul class="note small">
-        <li>One file per piece.</li>
-        <li>
-          A score of the same piece as on the pages. Parts are not supported
-          yet.
-        </li>
-        <li>
-          The encoding is a draft. Where it differs from the pages, the pages
-          decide.
-        </li>
-      </ul>
-    </div>
-  </div>
+  {/if}
 
-  <FileDropzone bind:files={wizard.files} />
+  <!-- The material stays as it is while it is read. -->
+  <FileDropzone bind:files={wizard.files} disabled={busy} />
 
   <div class="divider" aria-hidden="true">
     <span class="grouplabel">or from a IIIF server</span>
   </div>
 
   <label class="field manifest">
-    IIIF manifest URL
+    Address of a IIIF manifest
     <input
       class="input"
+      bind:this={manifestField}
       bind:value={wizard.iiifManifestUrl}
       placeholder="https://…/manifest.json"
       type="url"
+      readonly={busy}
+      aria-invalid={manifestError !== null}
     />
+    {#if manifestError}
+      <span class="hint hint-err" role="alert">
+        <Icon name="warning" size={12} />
+        {manifestError}
+      </span>
+    {/if}
     <span class="hint">
-      Its canvases are downloaded and committed with the campaign, so it keeps
-      working if the source server does not.
+      Its page images are copied into the campaign, so it keeps working if the
+      source server does not.
     </span>
   </label>
 

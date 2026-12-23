@@ -34,7 +34,7 @@ import { releaseClaim, releaseFailedNote } from "./campaign-resolve.ts";
 export const WIZARD_STEPS = [
   { id: "name", label: "Name" },
   { id: "license", label: "Licence" },
-  { id: "tasks", label: "Tasks" },
+  { id: "tasks", label: "Reviews" },
   { id: "upload", label: "Upload" },
   { id: "pages", label: "Pages" },
   { id: "source", label: "Source" },
@@ -135,6 +135,9 @@ export const wizard = $state<{
   images: PageImage[];
   /** The candidate each of `images` was prepared from, by id, in page order. */
   imageCandidates: string[];
+  /** The `uploadKey` those candidates were read from; '' for a setup continued
+      with its images. */
+  imagesUpload: string;
   /**
    * Uploaded encodings, converted to MEI. Held in the browser until the final
    * step, which writes them at their piece paths alongside config and tables.
@@ -172,6 +175,7 @@ export const wizard = $state<{
   repo: null,
   images: [],
   imageCandidates: [],
+  imagesUpload: "",
   encodings: [],
   source: emptySourceMetadata(),
   pieces: [],
@@ -212,6 +216,7 @@ export function piecesSummary(): string {
 export function goToStep(id: WizardStepId): void {
   wizard.step = id;
   draftStatus.resumeNotice = null;
+  leaving.ask = null;
 }
 
 /** Advance to the next step (passing over steps with nothing to do), if there is one. */
@@ -261,6 +266,7 @@ export function resetWizard(): void {
   wizard.repo = null;
   wizard.images = [];
   wizard.imageCandidates = [];
+  wizard.imagesUpload = "";
   wizard.encodings = [];
   wizard.source = emptySourceMetadata();
   wizard.pieces = [];
@@ -268,6 +274,108 @@ export function resetWizard(): void {
   wizard.piecesRedone = false;
   wizard.preparation = "measure-detection";
 }
+
+/**
+ * The question before another setup takes the place of the open one: what
+ * would be lost, the confirming button's label and what it does. The wizard
+ * frame asks it; null without a question.
+ */
+export const leaving = $state<{
+  ask: { lost: string; confirm: string; go: () => void } | null;
+}>({ ask: null });
+
+/** Whether the draft stored for the open setup holds everything entered, or
+    nothing was. With `butName`, a name typed so far does not count. */
+function entriesKept(owner: string, butName: boolean): boolean {
+  const now = draftSnapshot();
+  const { step, title, description } = now.entries;
+  if (savedHandle === null && step === "name" && !now.claim)
+    return !title.trim() && !description.trim() && (butName || !now.handle);
+  const stored = storedHandle ? readDraft(owner, storedHandle) : null;
+  const text = ({ handle, claim, repo, entries }: DraftSnapshot) =>
+    JSON.stringify([butName || handle.trim(), claim, repo, entries]);
+  return stored !== null && text(stored) === text(now);
+}
+
+/** What emptying the wizard would lose, because no draft holds it; "" for
+    nothing. */
+function lostByLeaving(owner: string, butName: boolean): string {
+  const { files, candidates, uploadKey, repo } = wizard;
+  const lost: string[] = [];
+  if (!entriesKept(owner, butName)) lost.push("the latest entries");
+  // A committed campaign holds its pages.
+  if (!repo?.committed) {
+    const read =
+      uploadKey === uploadKeyOf(files, wizard.iiifManifestUrl.trim());
+    // The pages chosen are kept as images once the pages step has prepared
+    // them in this order.
+    const chosen = candidates.filter((page) => page.include);
+    const pagesKept =
+      !candidates.length ||
+      (wizard.imagesUpload === uploadKey &&
+        chosen.map((page) => page.id).join() === wizard.imageCandidates.join());
+    if (files.length && !(read && pagesKept)) lost.push("the picked files");
+    if (!pagesKept) lost.push("the choice of pages");
+    if (draftStatus.imagesError && wizard.images.length)
+      lost.push("the page images");
+  }
+  const last = lost.pop() ?? "";
+  return lost.length ? `${lost.join(", ")} and ${last}` : last;
+}
+
+/** Let `go` replace the open setup, at once where its draft holds all of it,
+    otherwise once the question in the wizard is answered. */
+function leaveSetup(
+  owner: string,
+  confirm: string,
+  go: () => void,
+  butName = false,
+): void {
+  const lost = lostByLeaving(owner, butName);
+  leaving.ask = lost ? { lost, confirm, go } : null;
+  if (!lost) go();
+}
+
+/**
+ * Open the wizard on an empty setup, with `name` filled in. The one open so far
+ * stays as a draft; what the draft does not hold is asked about first
+ * (`leaving`), with that setup still open.
+ */
+export function startNewSetup(owner: string, name = ""): void {
+  leaveSetup(owner, "Start a new campaign", () => {
+    resetWizard();
+    wizard.handle = name;
+  });
+}
+
+/**
+ * Let `go` continue the setup stored under `handle` in place of the open one,
+ * after the same question. `butName`: the open setup's name was only typed to
+ * find the other one.
+ */
+export function leaveForDraft(
+  owner: string,
+  handle: string,
+  go: () => void,
+  butName = false,
+): void {
+  const stored = readDraft(owner, handle);
+  if (stored && inWizard(stored)) {
+    leaving.ask = null;
+    go();
+  } else leaveSetup(owner, "Resume the other setup", go, butName);
+}
+
+/** Whether the wizard holds the setup of this record as it was stored. */
+const inWizard = (stored: WizardDraft): boolean =>
+  storedHandle === stored.handle &&
+  storedAt === stored.updatedAt &&
+  wizard.handle.trim() === stored.handle &&
+  wizard.repo?.id === stored.repo?.id &&
+  wizard.repo?.committed === stored.repo?.committed;
+
+/** Whether the setup in the wizard is the one stored under `name`. */
+export const isOpenSetup = (name: string): boolean => savedHandle === name;
 
 // ---------------------------------------------------------------------------
 // Drafts: the wizard's entries mirrored into the browser, so an interrupted
@@ -328,6 +436,7 @@ function resetDraftStatus(): void {
   draftStatus.imagesError = null;
   draftStatus.savedAt = null;
   draftStatus.resumeNotice = null;
+  leaving.ask = null;
 }
 
 // The name the draft was last stored under. A campaign renamed before its
@@ -474,6 +583,7 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   wizard.encodings = entries.encodings;
   wizard.preparation = entries.preparation;
   wizard.imageCandidates = entries.imageCandidates;
+  wizard.imagesUpload = "";
   wizard.piecesUpload = entries.piecesUpload;
   wizard.piecesRedone = false;
   wizard.images = images;
@@ -515,6 +625,13 @@ export async function resumeDraft(
   const stored = readDraft(owner, handle);
   if (!stored)
     throw new Error("it has since been finished or discarded in this browser");
+  // This tab still holds the setup, with the files picked for it, which a
+  // draft does not keep. Work of a step left unfinished ends with the count.
+  if (inWizard(stored)) {
+    setupCount++;
+    leaving.ask = null;
+    return;
+  }
   const paths = stored.entries.imagePaths;
   // Images that are not stored any more can be uploaded again: applyDraft puts
   // a setup without its images on the upload step. A store that cannot be read

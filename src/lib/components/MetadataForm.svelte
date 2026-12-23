@@ -27,6 +27,11 @@
   import XmlEditor from "./XmlEditor.svelte";
 
   type View = "short" | "long" | "xml";
+  type InheritedField =
+    | "title"
+    | "composer"
+    | "instrumentation"
+    | "compositionDate";
 
   let {
     meta = $bindable(),
@@ -37,6 +42,7 @@
     heading,
     subhead,
     variant = "source",
+    inherited,
   }: {
     meta: SourceMetadata;
     view?: View;
@@ -54,7 +60,12 @@
      * and physical details describe the source, so its variant leaves them out.
      */
     variant?: "source" | "piece";
+    /** For a piece: the values its empty fields take from the source. */
+    inherited?: Pick<SourceMetadata, InheritedField>;
   } = $props();
+  const inherits = $derived(
+    !!inherited && Object.values(inherited).some((value) => value.trim()),
+  );
 
   // The metadata object the XML text was generated from: edits in the XML
   // view are written into it, so a pending edit cannot reach another object
@@ -147,6 +158,29 @@
   });
 </script>
 
+<!-- A field whose value, left empty, is the source's: that value stands in it
+     in grey. -->
+{#snippet inheritable(
+  key: InheritedField,
+  label: string,
+  example: string,
+  size = "",
+)}
+  {@const from = inherited?.[key]?.trim()}
+  <label class="field metafield {size}">
+    {label}
+    <input
+      class="input"
+      class:from
+      bind:value={meta[key]}
+      placeholder={from || example}
+      title={from
+        ? "Grey: from the source, used unless you enter a value."
+        : undefined}
+    />
+  </label>
+{/snippet}
+
 {#if variant === "source"}
   <datalist id={scoreTypeList}>
     {#each SCORE_TYPES as type (type)}
@@ -180,9 +214,8 @@
   {#if view === "xml"}
     {#if externalEditor}
       <p class="hint xml-note">
-        The editor is using the material pane while you write. Fields the form
-        knows are read back as you type; markup it doesn't model is kept as
-        written.
+        Edit the XML in the other pane. The form's fields follow your changes;
+        other markup is not written into the scores.
       </p>
       {#if readBack}
         <div class="read-back">
@@ -213,8 +246,8 @@
             </div>
             {#if keptAsWritten}
               <div class="row">
-                <span class="key">Kept as written</span><span class="val"
-                  >{keptAsWritten}</span
+                <span class="key">Not written into the scores</span><span
+                  class="val">{keptAsWritten}</span
                 >
               </div>
             {/if}
@@ -223,9 +256,8 @@
       {/if}
     {:else}
       <p class="hint xml-note">
-        The header generated from the form. Fields the form knows are read back
-        as you type; other markup inside <code>&lt;meiHead&gt;</code> is kept as you
-        wrote it.
+        The form's fields follow your changes; other markup is not written into
+        the scores.
       </p>
       <XmlEditor bind:value={xml} />
       {#if !xmlValid}
@@ -237,26 +269,21 @@
       {/if}
     {/if}
   {:else}
+    {#if inherits}
+      <p class="hint">
+        Grey values come from the source and apply unless you enter others.
+      </p>
+    {/if}
     <div class="fields">
-      <label class="field metafield">
-        Title
-        <input
-          class="input"
-          bind:value={meta.title}
-          placeholder={variant === "piece"
-            ? "Title of the piece, as printed"
-            : "Title as printed on the source"}
-        />
-      </label>
+      {@render inheritable(
+        "title",
+        "Title",
+        variant === "piece"
+          ? "Title of the piece, as printed"
+          : "Title as printed on the source",
+      )}
       {#if view === "short"}
-        <label class="field metafield">
-          Composer
-          <input
-            class="input"
-            bind:value={meta.composer}
-            placeholder="e.g. L. van Beethoven"
-          />
-        </label>
+        {@render inheritable("composer", "Composer", "e.g. L. van Beethoven")}
         <label class="field metafield">
           Lyricist
           <input
@@ -274,22 +301,18 @@
           />
         </label>
         <div class="pair">
-          <label class="field metafield grow">
-            Instrumentation
-            <input
-              class="input"
-              bind:value={meta.instrumentation}
-              placeholder="e.g. voice, piano"
-            />
-          </label>
-          <label class="field metafield year">
-            Year of composition
-            <input
-              class="input"
-              bind:value={meta.compositionDate}
-              placeholder="e.g. 1815"
-            />
-          </label>
+          {@render inheritable(
+            "instrumentation",
+            "Instrumentation",
+            "e.g. voice, piano",
+            "grow",
+          )}
+          {@render inheritable(
+            "compositionDate",
+            "Year of composition",
+            "e.g. 1815",
+            "year",
+          )}
         </div>
         {#if variant === "source"}
           <label class="field metafield">
@@ -329,14 +352,7 @@
           </div>
         {/if}
       {:else}
-        <label class="field metafield">
-          Composer
-          <input
-            class="input"
-            bind:value={meta.composer}
-            placeholder="e.g. L. van Beethoven"
-          />
-        </label>
+        {@render inheritable("composer", "Composer", "e.g. L. van Beethoven")}
         <label class="field metafield">
           Lyricist
           <input
@@ -354,22 +370,18 @@
           />
         </label>
         <div class="row">
-          <label class="field metafield grow">
-            Instrumentation
-            <input
-              class="input"
-              bind:value={meta.instrumentation}
-              placeholder="e.g. voice, piano"
-            />
-          </label>
-          <label class="field metafield year">
-            Year of composition
-            <input
-              class="input"
-              bind:value={meta.compositionDate}
-              placeholder="e.g. 1815"
-            />
-          </label>
+          {@render inheritable(
+            "instrumentation",
+            "Instrumentation",
+            "e.g. voice, piano",
+            "grow",
+          )}
+          {@render inheritable(
+            "compositionDate",
+            "Year of composition",
+            "e.g. 1815",
+            "year",
+          )}
         </div>
         {#if variant === "source"}
           <label class="field metafield">
@@ -517,6 +529,10 @@
   }
   .metafield {
     margin-top: 14px;
+  }
+  .input.from::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
   }
   /* Fields in a row line up at their inputs when a label wraps. A field
      narrower than 160px moves to the next line, so a placeholder is not cut. */

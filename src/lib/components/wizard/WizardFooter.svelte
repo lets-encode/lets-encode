@@ -1,9 +1,10 @@
 <!--
-  The work card's footer: Back and Continue built from the step's handlers,
-  with the reason Continue waits (or the step's own footnote) on the row
-  left of them; or the step's own `footer` in their place. It sits inside the
-  card (WizardWorkCard), whose `.solo` and the frame's `.short` adjust its
-  spacing.
+  The wizard's bar at the foot of the area, the same in every step: Back and
+  Continue built from the step's handlers at its right end, the step's own
+  `footnote` left of them, and above them a line with the reason Continue
+  waits. The line keeps its height while empty and the bar grows upwards, so
+  the buttons stay where they are; Continue's width is fixed for the same
+  reason. A step's own `footer` takes the place of the buttons.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -12,10 +13,9 @@
   let {
     footer,
     footnote,
-    hasMaterial,
-    reasonId,
     nextReason,
     nextDisabled,
+    nextSubmits,
     onBack,
     onNext,
     nextLabel,
@@ -27,12 +27,10 @@
   }: {
     footer: Snippet | undefined;
     footnote: Snippet | undefined;
-    /** The step has material, so the reason line is kept while empty. */
-    hasMaterial: boolean;
-    /** The reason line's id, for Continue's description. */
-    reasonId: string;
     nextReason: string | undefined;
     nextDisabled: boolean;
+    /** Continue submits the form around the frame. */
+    nextSubmits: boolean;
     onBack: (() => void) | undefined;
     onNext: (() => void) | undefined;
     nextLabel: string;
@@ -43,128 +41,139 @@
     /** The reason line's height. */
     noteH: number;
   } = $props();
-  const reasonShown = $derived(nextDisabled && !!nextReason && !footnote);
+  const reasonId = $props.id();
+  const reason = $derived(
+    navBlocked ?? (nextDisabled ? nextReason : undefined),
+  );
 </script>
 
-<div class="footer">
-  {#if footer}
-    {@render footer()}
-  {:else}
-    <!-- Beside pages fitted to the card's height the line is kept while
-         empty, so the reason coming and going does not rescale them. -->
+<div class="bar">
+  <p class="reason" id={reasonId} role="status" bind:offsetHeight={noteH}>
+    {reason ?? ""}
+  </p>
+  <div class="row">
     {#if footnote}
-      {@render footnote()}
-    {:else if reasonShown || hasMaterial}
-      <span
-        class="footnote"
-        id={reasonId}
-        role="status"
-        title={reasonShown ? nextReason : undefined}
-        bind:offsetHeight={noteH}>{reasonShown ? nextReason : ""}</span
-      >
+      <div class="aside">{@render footnote()}</div>
     {/if}
-    {#if onBack}
-      <button
-        type="button"
-        class="btn press-touch"
-        onclick={onBack}
-        disabled={backDisabled || navBlocked !== undefined}
-        title={navBlocked}
-      >
-        Back
-      </button>
+    {#if footer}
+      {@render footer()}
+    {:else}
+      {#if onBack}
+        <button
+          type="button"
+          class="btn press-touch"
+          onclick={onBack}
+          disabled={backDisabled || navBlocked !== undefined}
+        >
+          Back
+        </button>
+      {/if}
+      {#if onNext || nextSubmits}
+        <button
+          type={nextSubmits ? "submit" : "button"}
+          class="btn btn-primary press-touch next"
+          class:btn-finish={finish}
+          onclick={onNext}
+          disabled={nextDisabled || navBlocked !== undefined}
+          aria-describedby={reason ? reasonId : undefined}
+        >
+          {nextLabel}{#if nextIcon}<Icon name={nextIcon} />{/if}
+        </button>
+      {/if}
     {/if}
-    {#if onNext}
-      <button
-        type="button"
-        class="btn btn-primary press-touch"
-        class:btn-finish={finish}
-        onclick={onNext}
-        disabled={nextDisabled || navBlocked !== undefined}
-        title={navBlocked}
-        aria-describedby={reasonShown ? reasonId : undefined}
-      >
-        {nextLabel}{#if nextIcon}<Icon name={nextIcon} />{/if}
-      </button>
-    {/if}
-  {/if}
+  </div>
 </div>
 
 <style>
-  .footer {
+  .bar {
+    position: relative;
     flex: none;
+    padding: 7px 24px 12px;
+    background: color-mix(in srgb, var(--card) 72%, transparent);
+    border-top: 1px solid var(--line);
+  }
+  .reason {
+    min-height: 17px;
+    margin: 0 0 5px;
+    text-align: right;
+    text-wrap: pretty;
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--ink-soft);
+  }
+  .row {
     display: flex;
     justify-content: flex-end;
     align-items: center;
     gap: 10px;
-    margin-top: 12px;
-    padding: 14px var(--pad-x) 18px;
-    border-top: 1px solid var(--line);
+    min-height: 32px;
   }
-  :global(.card.solo) .footer {
-    margin-top: 18px;
+  .aside {
+    flex: 1;
+    min-width: 0;
   }
+  /* As wide as its longest label, so Back keeps its place too. */
+  .next {
+    min-width: 196px;
+    justify-content: center;
+  }
+
   /* ---- Smaller windows ---------------------------------------------------- */
-  @media (max-width: 999px) {
-    .footer,
-    :global(.card.solo) .footer {
-      margin-top: 0;
-      padding-top: 12px;
-      padding-bottom: 14px;
+  /* Phones, upright or on their side: the reason lies over the foot of the
+     area, in full, and takes no height; the card's body scrolls clear of it
+     (--note-h, WizardWorkCard). */
+  @media (max-width: 599px), (max-height: 500px) {
+    .bar {
+      padding: 10px 12px 12px;
+      background: var(--card);
     }
-  }
-  /* Phones: the primary button takes the row's width, and a step's own line
-     beside the buttons (an acknowledgement) moves above them. */
-  @media (max-width: 599px) {
-    .footer,
-    :global(.card.solo) .footer {
-      padding-top: 10px;
-      padding-bottom: 12px;
-    }
-    .footer {
-      position: relative;
-      flex-wrap: wrap;
-    }
-    .footer > :global(*:not(.btn)) {
-      flex: 1 1 100%;
-    }
-    /* Why Continue waits lies over the foot of the body, in full, so it
-       takes no height: the body keeps its size whether it shows or not, and
-       its content scrolls clear of it (the card pads its body by the
-       reason's height, --note-h). */
-    .footer > .footnote {
+    .reason {
       position: absolute;
-      /* Above the body's fade at its foot. */
       z-index: 2;
       left: 0;
       right: 0;
       bottom: 100%;
-      padding: 6px var(--pad-x);
-      white-space: normal;
+      min-height: 0;
+      margin: 0;
+      padding: 6px 14px;
+      text-align: left;
       background: var(--card);
       border-top: 1px solid var(--line);
     }
-    .footer > .footnote:empty {
+    .reason:empty {
       display: none;
     }
-    .footer > :global(.btn-primary) {
+  }
+  @media (max-height: 500px) {
+    .bar {
+      padding-block: 8px;
+    }
+    /* A second line of text overlaps the bar's padding. */
+    .aside {
+      margin-block: -4px;
+    }
+  }
+  /* Phones: the primary button takes the row's width, and the step's own line
+     moves above the buttons. */
+  @media (max-width: 599px) {
+    .row {
+      flex-wrap: wrap;
+    }
+    .aside {
+      flex: 1 1 100%;
+    }
+    .row > :global(.btn-primary) {
       flex: 1;
     }
   }
-  :global(.short) .footer,
-  :global(.short) :global(.card.solo) .footer {
-    padding-top: 8px;
-    padding-bottom: 10px;
-  }
 
-  /* A window too short to hold the heading, a usable body and the footer:
-     the page scrolls as one, with the footer held at the bottom edge. */
+  /* A window too short to hold the heading, a usable body and the bar: the
+     page scrolls as one, with the bar held at the bottom edge. */
   @media (max-height: 300px) {
-    .footer {
+    .bar {
       position: sticky;
       bottom: 0;
-      background: var(--card);
-      border-radius: 0 0 14px 14px;
+      z-index: 2;
     }
   }
 </style>

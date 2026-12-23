@@ -12,15 +12,19 @@
   import { classifyUpload, imageSize } from "$lib/prepare-images.ts";
   import {
     campaignPieces,
-    copyMetadata,
+    blockedNote,
     coverPages,
     createPiece,
+    fillMetadata,
     formatRanges,
     initialPieces,
     pagesCovered,
     pieceColour,
+    pieceName,
+    pieceTitle,
     startFromEncoding,
     suggestEncoding,
+    type Piece,
   } from "$lib/pieces.ts";
   import { encodingSize } from "$lib/encoding-report.ts";
   import {
@@ -37,7 +41,6 @@
   import Notice, { splitMessage } from "./Notice.svelte";
   import PieceZoneEditor from "./PieceZoneEditor.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
-  import { pieceIdLabel } from "$lib/campaign-tables.ts";
 
   let selected = $state(0);
 
@@ -173,18 +176,13 @@
   );
 
   function assignAllPages() {
-    const { blocked, blockers } = coverPages(
+    const result = coverPages(
       wizard.pieces,
       selected,
       pages.map((_, i) => i),
       pages,
     );
-    const one = blocked.length === 1;
-    const text = blocked.length
-      ? `Page${one ? "" : "s"} ${formatRanges(blocked.map((s) => s + 1))} ${one ? "has" : "have"} ` +
-        `regions of ${blockers.join(", ")}. Remove them first to give ` +
-        `${one ? "the page" : "those pages"} to ${label}.`
-      : null;
+    const text = blockedNote(result, labelOf, label);
     bulkNotice = text ? { text, regions: regionsKey } : null;
   }
 
@@ -194,46 +192,57 @@
     if (piece) piece.zones = [];
   }
 
+  // Copying fills the empty fields; what was entered for the piece stays.
   function copyFromPiece(index: number) {
     const from = wizard.pieces[index];
     if (!from || index === selected) return;
-    // The title names this piece, so it is the one field not carried over.
-    const title = wizard.pieces[selected].meta.title;
-    wizard.pieces[selected].meta = { ...copyMetadata(from.meta), title };
+    const { meta } = wizard.pieces[selected];
+    wizard.pieces[selected].meta = fillMetadata(meta, from.meta);
   }
 
   function copyFromSource() {
-    // The title names this piece, so a title already given stays; an empty one
-    // takes the source's.
-    const title =
-      wizard.pieces[selected].meta.title.trim() || wizard.source.title;
-    wizard.pieces[selected].meta = { ...copyMetadata(wizard.source), title };
+    const { meta } = wizard.pieces[selected];
+    wizard.pieces[selected].meta = {
+      ...fillMetadata(meta, wizard.source),
+      title: meta.title.trim() ? meta.title : wizard.source.title,
+    };
   }
 
   const piece = $derived(wizard.pieces[selected]);
-  const label = $derived(
-    piece ? piece.meta.title.trim() || pieceIdLabel(piece.id) : "",
-  );
-  const covered = $derived(piece ? pagesCovered(piece) : []);
+  const labelOf = (p: Piece) => pieceName(wizard.pieces, p, wizard.source);
+  const label = $derived(piece ? labelOf(piece) : "");
   // A piece with no regions would produce no tasks at all, so it blocks
   // continuing unless marked as having none on purpose.
   const unmarked = $derived(
     wizard.pieces.filter((p) => p.zones.length === 0 && !p.noRegions),
   );
 
-  const labelOf = (p: (typeof wizard.pieces)[number]) =>
-    p.meta.title.trim() || pieceIdLabel(p.id);
-  const rangeOf = (p: (typeof wizard.pieces)[number]) => {
+  const rangeOf = (p: Piece) => {
     const on = pagesCovered(p);
-    if (on.length) return `pages ${formatRanges(on.map((s) => s + 1))}`;
-    return p.noRegions ? "no regions, on purpose" : "no regions";
+    if (on.length)
+      return `page${on.length === 1 ? "" : "s"} ${formatRanges(on.map((s) => s + 1))}`;
+    return p.noRegions ? "left out" : "no regions";
   };
+  // What the selected piece's empty fields take from the source: the title
+  // only where it is the campaign's one piece.
+  const inherited = $derived({
+    title: piece
+      ? pieceTitle(
+          wizard.pieces,
+          { ...piece, meta: { ...piece.meta, title: "" } },
+          wizard.source,
+        )
+      : "",
+    composer: wizard.source.composer,
+    instrumentation: wizard.source.instrumentation,
+    compositionDate: wizard.source.compositionDate,
+  });
 
   // Pieces marked as having no regions are left out of the campaign, which
   // needs at least one.
   const noPiece = $derived(!campaignPieces(wizard.pieces).length);
 
-  // Where the pages are, for the hints that send the user to them.
+  // Where the pages are, for the hint that sends the user to them.
   const wherePages = $derived(
     {
       side: "in the pane on the left",
@@ -263,6 +272,7 @@
     bind:pieces={wizard.pieces}
     {pages}
     selectedPiece={selected}
+    nameOf={labelOf}
     onselect={selectPiece}
     selectBlocked={xmlBlock}
   />
@@ -285,13 +295,17 @@
   navBlocked={xmlBlock}
   onNext={nextStep}
   nextDisabled={noPiece || unmarked.length > 0 || unusedEncodings.length > 0}
-  nextReason={unmarked.length && pages.length
-    ? `${unmarked.map(labelOf).join(", ")} ${unmarked.length === 1 ? "has" : "have"} no regions marked, so ${unmarked.length === 1 ? "it" : "they"} would produce no tasks. Mark regions, or mark the piece as having no regions on purpose, to continue.`
-    : unusedEncodings.length
-      ? `${unusedEncodings.map((e) => e.name).join(", ")} ${unusedEncodings.length === 1 ? "belongs" : "belong"} to no piece. Use ${unusedEncodings.length === 1 ? "it" : "each"} for a piece or remove ${unusedEncodings.length === 1 ? "it" : "them"} to continue.`
-      : noPiece
-        ? "Every piece is marked as having no regions on purpose, so the campaign would have no tasks. Mark regions for at least one piece to continue."
-        : undefined}
+  nextReason={unmarked.length && !pages.length
+    ? pagesError
+      ? "The page images could not be read, so no regions can be marked."
+      : "Loading the pages…"
+    : unmarked.length
+      ? `Mark regions for ${unmarked.map(labelOf).join(", ")}${wizard.pieces.length > 1 ? `, or leave ${unmarked.length === 1 ? "it" : "them"} out of the campaign` : ""}.`
+      : unusedEncodings.length
+        ? `Use ${unusedEncodings.map((e) => e.name).join(", ")} for a piece, or remove ${unusedEncodings.length === 1 ? "it" : "them"}.`
+        : noPiece
+          ? "Every piece is left out. Mark regions for at least one."
+          : undefined}
 >
   <div class="pieces-head">
     <span class="grouplabel pieces-count"
@@ -383,19 +397,22 @@
             >
               Clear regions
             </button>
-            {#if !p.zones.length}
+            {#if !p.zones.length && (wizard.pieces.length > 1 || p.noRegions)}
               <button
                 type="button"
                 class="chip-switch"
                 class:on={p.noRegions}
                 aria-pressed={p.noRegions}
                 onclick={() => (wizard.pieces[i].noRegions = !p.noRegions)}
-                title="This piece covers no regions of the source on purpose; it gets no tasks."
+                title="The piece gets no regions, no score and no tasks."
               >
-                No regions on purpose
+                Leave out of the campaign
               </button>
             {/if}
           </div>
+          {#if !p.zones.length && !p.noRegions}
+            <p class="hint piece-hint">Mark its regions {wherePages}.</p>
+          {/if}
           {#if bulkNotice?.regions === regionsKey}
             <p class="msg-warn bulk-notice" role="status">{bulkNotice.text}</p>
           {/if}
@@ -454,6 +471,7 @@
         bind:meta={wizard.pieces[selected].meta}
         bind:xmlValid
         variant="piece"
+        {inherited}
       >
         {#snippet heading()}
           <span class="meta-for">
@@ -464,7 +482,12 @@
         {/snippet}
         {#snippet subhead()}
           <div class="copy-row">
-            <button type="button" class="btn" onclick={copyFromSource}>
+            <button
+              type="button"
+              class="btn"
+              title="Fills the empty fields only"
+              onclick={copyFromSource}
+            >
               Copy from the source
             </button>
             {#if wizard.pieces.length > 1}
@@ -472,6 +495,7 @@
                 class="ctl copy-select"
                 value=""
                 aria-label="Copy the metadata from another piece"
+                title="Fills the empty fields only"
                 onchange={(e) => {
                   const el = e.currentTarget;
                   copyFromPiece(Number(el.value));
@@ -489,18 +513,6 @@
           </div>
         {/snippet}
       </MetadataForm>
-
-      <p class="covered">
-        <strong style="color: {pieceColour(selected)}">{label}</strong>
-        {#if covered.length}
-          covers page{covered.length === 1 ? "" : "s"}
-          {formatRanges(covered.map((p) => p + 1))}. Adjust its regions {wherePages}.
-        {:else if piece.noRegions}
-          covers no regions on purpose and gets no tasks.
-        {:else}
-          has no regions marked yet. Mark them {wherePages}.
-        {/if}
-      </p>
     </div>
   {:else}
     <p class="covered">Add a piece to describe what this campaign encodes.</p>
@@ -512,7 +524,8 @@
     {/if}
     {#if wizard.piecesRedone}
       <p class="msg-warn" role="status">
-        The upload changed, so the pieces were set up again.
+        The upload changed, so the pieces were reset. Check their regions and
+        enter their details again.
       </p>
     {/if}
   {/snippet}
@@ -609,6 +622,7 @@
     --st-tint: color-mix(in srgb, var(--piece) 16%, var(--card));
     --st-tint-hover: color-mix(in srgb, var(--piece) 24%, var(--card));
   }
+  .piece-hint,
   .bulk-notice {
     margin: 0;
     padding: 0 12px 10px 35px;

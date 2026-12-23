@@ -8,6 +8,10 @@ export const sleep = (ms: number): Promise<void> =>
 /** A random id of 8 hex digits. */
 export const shortId = (): string => crypto.randomUUID().slice(0, 8);
 
+/** A number with its noun: "1 page", "2 pages". */
+export const counted = (n: number, one: string, many = `${one}s`): string =>
+  `${n} ${n === 1 ? one : many}`;
+
 /** The SHA-256 digest of `data` as lowercase hex. */
 export async function sha256Hex(data: BufferSource): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", data);

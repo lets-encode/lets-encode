@@ -48,13 +48,13 @@
 
 <div class="trackbar">
   <div class="thead">
-    {#if wizard.handle.trim()}
+    {#if current > 0}
       <span class="tname">{wizard.handle}</span>
       {#if auth.user}
         <span class="tslug">{auth.user.login}/{wizard.handle}</span>
       {/if}
     {:else}
-      <span class="tname rail-unnamed">Unnamed campaign</span>
+      <span class="tname">New campaign</span>
     {/if}
     <span class="push"></span>
     {#if savedAgo}
@@ -137,9 +137,6 @@
     height: 6px;
     border-radius: 50%;
     background: var(--green);
-  }
-  .rail-unnamed {
-    color: var(--ink-faint);
   }
   /* In the line above the track a button overlaps the line's padding
      rather than making the line taller. The buttons are the ones `links`

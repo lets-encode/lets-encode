@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  blockedNote,
   campaignPieces,
-  copyMetadata,
+  coverPages,
   createPiece,
   followPages,
+  fillMetadata,
   formatRanges,
   initialPieces,
   nextPieceId,
@@ -13,6 +15,9 @@ import {
   pagesToDetect,
   pieceColour,
   pieceForBox,
+  pieceHeader,
+  pieceName,
+  pieceTitle,
   partitionPages,
   startFromEncoding,
   suggestEncoding,
@@ -61,7 +66,7 @@ test("copies only the fields a piece can own, without sharing the contributor ob
   original.date = "1802";
   original.shelfmark = "Mus.Hs.16481";
   original.contributors = [{ name: "A. Editor", role: "editor" }];
-  const copy = copyMetadata(original);
+  const copy = fillMetadata(createPiece([]).meta, original);
   assert.equal(copy.composer, "L. van Beethoven");
   assert.equal(copy.lyricist, "J. W. von Goethe");
   assert.equal(copy.instrumentation, "voice, piano");
@@ -76,6 +81,81 @@ test("copies only the fields a piece can own, without sharing the contributor ob
   copy.contributors[0].name = "B. Editor";
   assert.equal(original.title, "First piece");
   assert.equal(original.contributors[0].name, "A. Editor");
+});
+
+test("fills only the empty fields of a piece", () => {
+  const from = createPiece([]).meta;
+  from.composer = "L. van Beethoven";
+  from.editor = "C. Czerny";
+  from.note = "Shared note.";
+  from.contributors = [{ name: "A. Engraver", role: "engraver" }];
+  const own = createPiece([]).meta;
+  own.title = "Second piece";
+  own.composer = "F. Schubert";
+  own.editor = " ";
+  own.contributors = [{ name: "B. Arranger", role: "arranger" }];
+  own.extraHeadXml = "<extMeta/>";
+  const filled = fillMetadata(own, from);
+  assert.equal(filled.title, "Second piece");
+  assert.equal(filled.composer, "F. Schubert");
+  assert.equal(filled.editor, "C. Czerny");
+  assert.equal(filled.note, "Shared note.");
+  assert.deepEqual(filled.contributors, own.contributors);
+  assert.equal(filled.extraHeadXml, "<extMeta/>");
+  own.contributors = [{ name: "", role: "" }];
+  assert.deepEqual(fillMetadata(own, from).contributors, from.contributors);
+});
+
+test("the only piece of a campaign takes the source's title unless it has its own", () => {
+  const source = { title: " Six Songs " };
+  const zone = { surface: 0, ...box(0, 0, 10, 10) };
+  const first = facsimilePiece("piece-01", [zone]);
+  const second = facsimilePiece("piece-02", []);
+  assert.equal(pieceTitle([first], first, source), "Six Songs");
+  assert.equal(pieceTitle([first, second], first, source), "");
+  assert.equal(pieceName([first, second], first, source), "Piece 1");
+  const left = { ...second, noRegions: true };
+  assert.equal(pieceTitle([first, left], first, source), "Six Songs");
+  assert.equal(pieceTitle([first, left], left, source), "");
+  first.meta.title = "May";
+  assert.equal(pieceTitle([first], first, source), "May");
+});
+
+test("a piece is created with the source's composer unless it has its own", () => {
+  const source = { title: "Six Songs", composer: "G. Meyerbeer " };
+  const zone = { surface: 0, ...box(0, 0, 10, 10) };
+  const first = facsimilePiece("piece-01", [zone]);
+  const second = facsimilePiece("piece-02", [{ ...zone, surface: 1 }]);
+  second.meta.composer = "F. Schubert";
+  const pieces = [first, second];
+  assert.deepEqual(pieceHeader(pieces, first, source), {
+    title: "",
+    composer: "G. Meyerbeer",
+  });
+  assert.equal(pieceHeader(pieces, second, source).composer, "F. Schubert");
+});
+
+test("covering pages leaves those with regions of another piece alone", () => {
+  const sizes = [
+    { width: 10, height: 20 },
+    { width: 10, height: 20 },
+  ];
+  const first = facsimilePiece("piece-01", [
+    { surface: 0, ...box(0, 0, 10, 10) },
+  ]);
+  const second = facsimilePiece("piece-02", []);
+  const pieces = [first, second];
+  const result = coverPages(pieces, 1, [0, 1], sizes);
+  assert.equal(first.zones.length, 1);
+  assert.deepEqual(second.zones, [{ surface: 1, ...box(0, 0, 10, 20) }]);
+  assert.equal(
+    blockedNote(result, (p) => p.id, "Two"),
+    "Page 1 has regions of piece-01. Remove them first to give the page to Two.",
+  );
+  assert.equal(
+    blockedNote(coverPages(pieces, 1, [1], sizes), (p) => p.id, "Two"),
+    null,
+  );
 });
 
 test("lists the pages a piece covers, deduplicated and in order", () => {

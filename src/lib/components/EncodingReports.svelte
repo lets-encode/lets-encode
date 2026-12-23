@@ -62,7 +62,9 @@
   title={single
     ? "The encoding is accepted"
     : `${files.length} encodings are accepted`}
-  detail="The notes are not errors. Continue, or correct a file and add it again."
+  detail={files.some((file) => file.check.length)
+    ? "The notes are not errors. Continue, or correct a file and add it again."
+    : undefined}
 >
   {#each files as { name, size, check, info }, i (i)}
     <details class="file" open={single}>

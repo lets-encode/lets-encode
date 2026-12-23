@@ -319,18 +319,13 @@
     return wizard.candidates.map((page) => (page.include ? ++n : 0));
   });
 
+  const allKept = $derived(chosen.length === wizard.candidates.length);
   // A campaign needs page images to work from.
   const noMaterial = $derived(!chosen.length);
 
   // Only an attempt that stopped part way is a retry.
   const continueLabel = $derived(
-    busy
-      ? "Working…"
-      : failed
-        ? "Try again"
-        : chosen.length
-          ? `Use ${chosen.length} page${chosen.length === 1 ? "" : "s"}`
-          : "Continue",
+    busy ? "Working…" : failed ? "Try again" : "Continue",
   );
 
   // The material toolbar names what the pages came from.
@@ -438,6 +433,7 @@
         wizard.pieces = followPages(wizard.pieces, wizard.imageCandidates, ids);
         wizard.images = images;
         wizard.imageCandidates = ids;
+        wizard.imagesUpload = wizard.uploadKey;
         log.step("Keeping the pages in this browser", { timed: false });
         await keepDraftImages(user.login, wizard.handle);
         if (setup !== currentSetup()) {
@@ -472,15 +468,15 @@
       {#if sourceName}
         <span class="toolbar-name">{sourceName}</span>
       {/if}
-      <PagesPerRow bind:value={perRow} />
-      <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
-      {#snippet end()}
+      <!-- Where the pages take the card's body, there is no other place for
+           the two buttons. -->
+      {#if wizardLayout.materialMode === "switch"}
         <span class="tbtn-pair">
           <button
             type="button"
             class="tbtn tbtn-icon"
-            class:on={chosen.length === wizard.candidates.length}
-            aria-pressed={chosen.length === wizard.candidates.length}
+            class:on={allKept}
+            aria-pressed={allKept}
             aria-label="Keep all"
             title="Keep all"
             onclick={() => setAll(true)}
@@ -501,6 +497,10 @@
             <Icon name="page-none" size={16} />
           </button>
         </span>
+      {/if}
+      {#snippet end()}
+        <PagesPerRow bind:value={perRow} />
+        <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
       {/snippet}
     </ViewerToolbar>
     <div
@@ -643,7 +643,7 @@
       <li>Hold a page, then drag it or tap where it goes</li>
     {:else}
       <li>Click a page to keep or leave it out</li>
-      <li>Shift-click or Shift-drag marks a whole run</li>
+      <li>Shift-click or Shift-drag to do so for several in a row</li>
       <li>
         Drag a page to move it, hold it and click where it goes, or press Alt
         and an arrow key
@@ -672,8 +672,10 @@
 <WizardCard
   step="pages"
   heading="Choose the pages"
-  intro="Keep what gets encoded, in reading order. Only the pages you keep are downloaded at full size and committed."
-  status="{chosen.length} of {wizard.candidates.length} kept"
+  intro="Keep the pages to encode, in reading order."
+  status={wizardLayout.short
+    ? `${chosen.length} of ${wizard.candidates.length} kept`
+    : "choosing the pages"}
   onBack={previousStep}
   backDisabled={busy}
   onNext={prepareAndContinue}
@@ -693,6 +695,20 @@
   <div class="count-row">
     <span class="count">{chosen.length}</span>
     <span class="count-of">of {wizard.candidates.length} pages kept</span>
+    <span class="keep">
+      <button
+        type="button"
+        class="btn btn-small"
+        onclick={() => setAll(true)}
+        disabled={busy || allKept}>Keep all</button
+      >
+      <button
+        type="button"
+        class="btn btn-small"
+        onclick={() => setAll(false)}
+        disabled={busy || !chosen.length}>Keep none</button
+      >
+    </span>
   </div>
   <div class="keptbar">
     <ProgressBar
@@ -741,6 +757,12 @@
   .count-of {
     font-size: 14px;
     color: var(--ink-faint);
+  }
+  .keep {
+    align-self: center;
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
   }
   .keptbar,
   .minibar {

@@ -8,8 +8,6 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import { page } from "$app/state";
-  import { replaceState } from "$app/navigation";
   import { auth } from "$lib/auth.svelte.ts";
   import { provider } from "$lib/forge/config.ts";
   import { searchReposByTopic, repoExists } from "$lib/forge/github-rest.ts";
@@ -20,17 +18,21 @@
     releaseClaim,
     releaseFailedNote,
   } from "$lib/campaign-resolve.ts";
-  import { readDraft } from "$lib/wizard-draft.ts";
+  import { discardDraft, readDraft } from "$lib/wizard-draft.ts";
   import { isValidHandle } from "$lib/campaign-handle.ts";
   import {
     wizard,
     currentSetup,
     draftSnapshot,
+    isOpenSetup,
+    leaveForDraft,
     nextStep,
+    resumeDraft,
     saveDraft,
     MAX_DESCRIPTION_LENGTH,
   } from "$lib/wizard.svelte.ts";
   import type { RepoSummary } from "$lib/forge/types.ts";
+  import ConfirmInline from "./ConfirmInline.svelte";
   import WizardCard from "./WizardCard.svelte";
 
   // Finished campaigns, to catch a name already used by one of them. Setups still
@@ -42,19 +44,6 @@
     searchReposByTopic(provider.repoTopic, auth.token ?? undefined)
       .then((r) => (campaignRepos = r.repos))
       .catch(() => (campaignRepos = []));
-  });
-
-  // Arriving with a chosen name (/new?slug=, from the landing's start card):
-  // prefill the name field unless a name is held already, and drop the
-  // parameter, so a return to this step does not apply it again. Names are
-  // lowercase, so the field lowercases what is entered.
-  $effect(() => {
-    const chosen = page.url.searchParams.get("slug");
-    if (!chosen) return;
-    if (!wizard.claim) wizard.handle = chosen.toLowerCase();
-    const url = new URL(page.url);
-    url.searchParams.delete("slug");
-    replaceState(url, page.state);
   });
 
   // A name the registry may hold for this browser without the setup holding it:
@@ -74,11 +63,16 @@
     | { state: "available" }
     | { state: "held" }
     | { state: "taken"; by: string }
-    /** Reserved by this browser's own unfinished setup of the same name. */
-    | { state: "draft"; resumable: boolean }
+    /** The name of another unfinished setup in this browser, which may have
+        created its repository already. */
+    | { state: "draft"; hasRepo: boolean }
     | { state: "unknown" }
   >({ state: "idle" });
   let handleCheckSeq = 0;
+  // The question before the other setup of this name is discarded is open.
+  let confirmingDiscard = $state(false);
+  // Raised to check the same name again.
+  let recheck = $state(0);
 
   $effect(() => {
     const h = wizard.handle.trim();
@@ -86,6 +80,10 @@
     const token = auth.token ?? undefined;
     const repos = campaignRepos;
     const ownClaim = unsettled?.name === h;
+    void recheck;
+    // Another setup in the wizard can bear the same name: its own.
+    void currentSetup();
+    confirmingDiscard = false;
     const seq = ++handleCheckSeq;
     if (!h) {
       handleCheck = { state: "idle" };
@@ -105,6 +103,13 @@
     }
     if (!user) {
       handleCheck = { state: "idle" };
+      return;
+    }
+    // Another setup is stored under this name: saving this one under it would
+    // replace that one, whether or not its reservation still holds.
+    const draft = isOpenSetup(h) ? null : readDraft(user.login, h);
+    if (draft) {
+      handleCheck = { state: "draft", hasRepo: draft.repo !== null };
       return;
     }
     handleCheck = { state: "checking" };
@@ -133,17 +138,7 @@
           slug.status !== "free" &&
           !(slug.status === "pending" && ownClaim)
         ) {
-          // A pending hold may be this browser's own: an unfinished setup of
-          // the same name keeps its claim token in its draft record.
-          const draft =
-            slug.status === "pending"
-              ? readDraft(auth.user?.login ?? "", h)
-              : null;
-          if (draft?.owner === user.login && draft.claim?.name === h) {
-            handleCheck = { state: "draft", resumable: draft.repo !== null };
-          } else {
-            handleCheck = { state: "taken", by: "an existing campaign" };
-          }
+          handleCheck = { state: "taken", by: "an existing campaign" };
         } else if (exists) {
           handleCheck = { state: "taken", by: `${user.login}/${h}` };
         } else if (!slug) {
@@ -169,19 +164,18 @@
       handleCheck.state !== "checking",
   );
 
-  // Why Continue is disabled, beside it in the footer.
+  // Why Continue is disabled, on the line above it.
   const blockReason = $derived.by(() => {
+    if (claiming) return "";
     const h = wizard.handle.trim();
     const t = wizard.title.trim();
     if (!h && !t) return "Enter a campaign name and a title.";
     if (!h) return "Enter a campaign name.";
     if (!isValidHandle(h)) return "The campaign name is not valid yet.";
     if (handleCheck.state === "checking") return "Checking the name…";
-    if (
-      handleCheck.state === "taken" ||
-      handleCheck.state === "reserved" ||
-      handleCheck.state === "draft"
-    )
+    if (handleCheck.state === "draft")
+      return "Resume that setup, or choose a different campaign name.";
+    if (handleCheck.state === "taken" || handleCheck.state === "reserved")
       return "Choose a different campaign name.";
     if (!t) return "Enter a title.";
     return "";
@@ -234,26 +228,42 @@
         : result.error === "invalid"
           ? `“${name}” cannot be used as a campaign name.`
           : result.error === "limit"
-            ? "You are holding the names of too many unfinished setups. Discard one under Drafts on the campaign list, or wait until a name is released 24 hours after it was reserved."
+            ? "You have too many unfinished setups. Discard one under Drafts in the list of campaigns, or wait: a name is released 24 hours after it was reserved."
             : "detail" in result && result.detail
               ? `The name could not be reserved: ${result.detail}. Try again.`
               : "The name could not be reserved just now. Check your connection and try again.";
   }
 
-  // Take over the name held by this browser's unfinished setup of the same
-  // name. Its record is keyed by the name, so this setup's next save replaces
-  // it. Only while that setup has no repository — once one exists, the name
-  // belongs to it and the setup must be continued instead.
-  function adoptClaim() {
-    const h = wizard.handle.trim();
-    const draft = readDraft(auth.user?.login ?? "", h);
-    if (
-      draft?.owner !== auth.user?.login ||
-      draft?.claim?.name !== h ||
-      draft?.repo
-    )
-      return;
-    wizard.claim = draft.claim;
+  let resuming = $state(false);
+  async function resumeThat() {
+    resuming = true;
+    claimError = null;
+    releaseNote = null;
+    try {
+      await resumeDraft(auth.user?.login ?? "", wizard.handle.trim());
+    } catch (err) {
+      claimError = `The setup could not be resumed: ${(err as Error).message}.`;
+      recheck++;
+    }
+    resuming = false;
+  }
+
+  // Discard the other setup of this name and give the name back, after
+  // asking. A name not given back can still be reserved here, under the same
+  // token. A setup with a repository is only resumed: its name belongs to it.
+  async function discardThat() {
+    confirmingDiscard = false;
+    const owner = auth.user?.login ?? "";
+    const name = wizard.handle.trim();
+    const draft = readDraft(owner, name);
+    if (draft && !draft.repo) {
+      handleCheck = { state: "checking" };
+      discardDraft(owner, name);
+      const { claim } = draft;
+      if (claim && !(await releaseClaim(claim.name, claim.token)))
+        unsettled = { name: claim.name, token: claim.token };
+    }
+    recheck++;
   }
 
   async function changeName() {
@@ -274,8 +284,13 @@
   <WizardCard
     step="name"
     heading="Name your campaign"
-    intro="The name identifies the campaign to volunteers and becomes its address."
+    intro="The name becomes the campaign's address and the name of its GitHub repository."
     status="choosing the name"
+    nextSubmits
+    nextDisabled={!canAdvance || claiming}
+    nextReason={blockReason || undefined}
+    nextLabel={claiming ? "Reserving the name…" : "Continue"}
+    nextIcon={claiming ? null : "arrow-right"}
   >
     <label class="field stepfield">
       Campaign name
@@ -288,7 +303,6 @@
         readonly={wizard.claim !== null || claiming}
         required
       />
-      <span class="hint">Used in the URL and as the Git repository name.</span>
       {#if handleCheck.state === "checking"}
         <span class="hint">Checking availability…</span>
       {:else if handleCheck.state === "held"}
@@ -305,36 +319,57 @@
         >
       {:else if handleCheck.state === "draft"}
         <span class="hint hint-err">
-          <Icon name="warning" size={12} /> Reserved by your unfinished setup of this
-          campaign
+          <Icon name="warning" size={12} /> You have an unfinished setup with this
+          name
         </span>
-        {#if handleCheck.resumable}
-          <a class="hint" href="/campaigns">
-            Continue that setup from the campaign list
-          </a>
-        {:else}
-          <button
-            type="button"
-            class="btn btn-small btn-inline"
-            onclick={adoptClaim}
-          >
-            Use the name here — replaces that setup
-          </button>
-        {/if}
+        <span class="that">
+          {#if confirmingDiscard}
+            <ConfirmInline
+              question="Discard everything entered in that setup?"
+              confirm="Discard for good"
+              onconfirm={discardThat}
+              oncancel={() => (confirmingDiscard = false)}
+            />
+          {:else}
+            <button
+              type="button"
+              class="btn btn-small"
+              onclick={() =>
+                leaveForDraft(
+                  auth.user?.login ?? "",
+                  wizard.handle.trim(),
+                  resumeThat,
+                  true,
+                )}
+              disabled={resuming}
+            >
+              {resuming ? "Working…" : "Resume that setup"}
+            </button>
+            {#if !handleCheck.hasRepo}
+              <button
+                type="button"
+                class="btn btn-small btn-danger"
+                onclick={() => (confirmingDiscard = true)}
+                disabled={resuming}
+              >
+                <Icon name="trash" />Discard that setup
+              </button>
+            {/if}
+          {/if}
+        </span>
       {:else if handleCheck.state === "reserved"}
         <span class="hint hint-err"
           ><Icon name="warning" size={12} /> This name is reserved and cannot be used
           for a campaign</span
         >
-      {:else if handleCheck.state === "invalid"}
-        <span class="hint hint-err">
-          3–40 characters: lowercase letters, digits, and single internal
-          hyphens.
-        </span>
       {:else if handleCheck.state === "unknown"}
         <span class="hint">
-          Couldn't check availability — it will be verified when the name is
-          reserved.
+          The name could not be checked. It is checked again when you continue.
+        </span>
+      {:else}
+        <span class="hint" class:hint-err={handleCheck.state === "invalid"}>
+          3–40 characters: lowercase letters, digits and single hyphens between
+          them.
         </span>
       {/if}
       {#if wizard.claim && nameFixed}
@@ -368,7 +403,7 @@
         required
       />
       <span class="hint">
-        The campaign's readable label, shown wherever it is listed.
+        Shown in the list of campaigns and on the campaign's page.
       </span>
     </label>
 
@@ -387,27 +422,6 @@
           .length}/{MAX_DESCRIPTION_LENGTH} characters.
       </span>
     </label>
-
-    <!-- Continue submits the form, so this step draws its own footer. -->
-    {#snippet footer()}
-      {#if !canAdvance && blockReason}
-        <span class="footnote" id="name-block-reason" title={blockReason}
-          >{blockReason}</span
-        >
-      {/if}
-      <button
-        type="submit"
-        class="btn btn-primary press-touch"
-        disabled={!canAdvance || claiming}
-        aria-describedby={!canAdvance && blockReason
-          ? "name-block-reason"
-          : undefined}
-      >
-        {claiming ? "Reserving the name…" : "Continue"}{#if !claiming}<Icon
-            name="arrow-right"
-          />{/if}
-      </button>
-    {/snippet}
   </WizardCard>
 </form>
 
@@ -429,6 +443,12 @@
     .stepfield:first-child {
       margin-top: 18px;
     }
+  }
+  .that {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
   }
   /* Sits under the field's hints rather than beside the input. */
   .btn-inline {

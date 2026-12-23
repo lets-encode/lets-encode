@@ -64,13 +64,13 @@
 
 <nav class="rail" aria-label="Campaign setup steps">
   <div class="rail-name">
-    {#if wizard.handle.trim()}
+    {#if current > 0}
       {wizard.handle}
       {#if auth.user}
         <span class="rail-slug">{auth.user.login}/{wizard.handle}</span>
       {/if}
     {:else}
-      <span class="rail-unnamed">Unnamed campaign</span>
+      New campaign
     {/if}
   </div>
   {#if savedAgo}
@@ -165,9 +165,6 @@
     height: 6px;
     border-radius: 50%;
     background: var(--green);
-  }
-  .rail-unnamed {
-    color: var(--ink-faint);
   }
   .resume-text {
     white-space: nowrap;

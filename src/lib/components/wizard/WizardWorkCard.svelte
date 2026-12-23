@@ -1,10 +1,10 @@
 <!--
   The wizard's work card: the step's heading (with the info button and the
-  two pane tabs when the card holds the material), the scrolling body, the
-  messages pinned above the footer, and the footer (`foot`).
+  two pane tabs when the card holds the material), the scrolling body, and
+  the messages pinned below it.
 
-  The card fills the height it is given: its heading and footer stay put and
-  the body scrolls between them. On its own (`.solo`, a step without
+  The card fills the height it is given: its heading stays put and the body
+  scrolls under it. On its own (`.solo`, a step without
   material) it ends where its content ends. Holding the material (`shared`),
   both panes stay in the page behind the tabs, or the material takes the
   body alone when the step names no tabs. The frame's `.short` tightens it.
@@ -13,7 +13,12 @@
   import type { Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { markHidden } from "$lib/scroll-edges.ts";
-  import { draftStatus, type WizardStepId } from "$lib/wizard.svelte.ts";
+  import ConfirmInline from "$lib/components/ConfirmInline.svelte";
+  import {
+    draftStatus,
+    leaving,
+    type WizardStepId,
+  } from "$lib/wizard.svelte.ts";
 
   type Tab = "form" | "material";
 
@@ -32,7 +37,6 @@
     onInfo,
     noteH,
     tab = $bindable(),
-    foot,
   }: {
     step: WizardStepId;
     heading: string;
@@ -58,11 +62,11 @@
     infoOpen: boolean;
     /** Opens or closes the info popup from the info button. */
     onInfo: (e: MouseEvent) => void;
-    /** The footer's reason line height, which a phone's body scrolls past. */
+    /** The height of the line saying why Continue waits, which a phone's body
+        scrolls past. */
     noteH: number;
     /** The tab shown when the card holds the material. */
     tab: Tab;
-    foot: Snippet;
   } = $props();
 
   // The default tab comes first.
@@ -85,7 +89,7 @@
   style:--note-h="{noteH}px"
   class:solo={!material}
   class:hug={!material}
-  class:wide={!material && step === "upload"}
+  class:wide={!material && (step === "upload" || step === "preparation")}
   class:shared
   aria-label={heading}
 >
@@ -176,27 +180,42 @@
   <!-- Every step draws the frame, so the one place to report that this setup
        is no longer being kept for later — or why it opened where it did — is
        here. -->
-  {#if draftStatus.resumeNotice || draftStatus.saveError || draftStatus.imagesError || pinned}
+  {#if leaving.ask || draftStatus.resumeNotice || draftStatus.saveError || draftStatus.imagesError || pinned}
     <div class="pinned">
+      {#if leaving.ask}
+        {@const ask = leaving.ask}
+        <div class="leave" role="alert">
+          <ConfirmInline
+            stacked
+            question={`This setup is still open. Leaving it loses ${ask.lost}.`}
+            confirm={ask.confirm}
+            onconfirm={() => {
+              // Read before the question is cleared, which empties `ask`.
+              const { go } = ask;
+              leaving.ask = null;
+              go();
+            }}
+            oncancel={() => (leaving.ask = null)}
+          />
+        </div>
+      {/if}
       {#if draftStatus.resumeNotice}
         <p class="msg-warn" role="status">{draftStatus.resumeNotice}</p>
       {/if}
       {#if draftStatus.saveError}
         <p class="msg-warn" role="status">
-          This setup can't be saved in your browser, so it won't be offered for
-          continuing if you leave: {draftStatus.saveError}
+          This setup can't be saved in your browser, so it can't be resumed
+          later: {draftStatus.saveError}
         </p>
       {:else if draftStatus.imagesError}
         <p class="msg-warn" role="status">
-          The page images can't be kept in your browser, so continuing this
-          setup later needs them uploaded again: {draftStatus.imagesError}
+          The page images can't be kept in your browser. To resume this setup
+          later, upload them again: {draftStatus.imagesError}
         </p>
       {/if}
       {@render pinned?.()}
     </div>
   {/if}
-
-  {@render foot()}
 </section>
 
 <style>
@@ -221,7 +240,8 @@
     align-self: center;
     --pad-x: 42px;
   }
-  /* The upload step's card, sized for the dropzone. */
+  /* The upload step's card, sized for the dropzone, and the preparation
+     step's, sized for its two choices side by side. */
   .card.wide {
     width: 920px;
   }
@@ -282,7 +302,7 @@
     white-space: nowrap;
   }
 
-  /* The body takes what the heading and footer leave and scrolls within it,
+  /* The body takes what the heading leaves and scrolls within it,
      with a fade at the top or the foot while there is more in that
      direction. */
   .body-wrap {
@@ -329,6 +349,9 @@
     flex-direction: column;
     padding: 0 var(--pad-x) 18px;
   }
+  .card.solo .card-body {
+    padding-bottom: 34px;
+  }
   /* 16px: below that, iOS zooms into a field when it gets focus. */
   .card.solo .card-body :global(.input) {
     font-size: 16px;
@@ -365,6 +388,12 @@
     box-shadow: none;
   }
 
+  .leave {
+    margin-top: 10px;
+    padding: 10px 14px;
+    background: var(--warn-wash);
+    border-radius: var(--radius-tile);
+  }
   .pinned {
     flex: none;
     padding: 0 var(--pad-x);
@@ -377,9 +406,9 @@
     margin-top: 10px;
     max-height: 30vh;
   }
-  /* Space between the last message and the footer's divider. */
+  /* Space between the last message and the card's edge. */
   .pinned > :global(:last-child) {
-    margin-bottom: 10px;
+    margin-bottom: 18px;
   }
 
   /* ---- Smaller windows ---------------------------------------------------- */
@@ -410,9 +439,12 @@
     .panes-body {
       margin-top: 8px;
     }
-    /* Why Continue waits lies over the foot of the body (see the footer),
-       which scrolls that much further. */
-    .card-body {
+  }
+  /* Why Continue waits lies over the foot of the body (WizardFooter), which
+     scrolls that much further. */
+  @media (max-width: 599px), (max-height: 500px) {
+    .card-body,
+    .card.solo .card-body {
       padding-bottom: calc(18px + var(--note-h));
     }
     .inpane :global(.material-body) {
@@ -428,7 +460,7 @@
     padding-top: 10px;
   }
 
-  /* A window too short to hold the heading, a usable body and the footer:
+  /* A window too short to hold the heading, a usable body and the bar:
      the page scrolls as one. */
   @media (max-height: 300px) {
     .card {

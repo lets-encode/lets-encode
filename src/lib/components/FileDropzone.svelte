@@ -13,11 +13,19 @@
 -->
 <script lang="ts">
   import { classifyUpload } from "$lib/prepare-images.ts";
+  import { counted } from "$lib/util.ts";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
 
-  let { files = $bindable() }: { files: File[] } = $props();
+  let {
+    files = $bindable(),
+    disabled = false,
+  }: {
+    files: File[];
+    /** The list cannot be changed. */
+    disabled?: boolean;
+  } = $props();
 
   // A window 500px tall or less sets the drop zone beside the file list.
   const shortWindow = new MediaQuery("(max-height: 500px)");
@@ -29,6 +37,7 @@
     "image/png,image/jpeg,application/pdf,.mei,.musicxml,.xml,.mxl";
 
   function add(incoming: File[]) {
+    if (disabled) return;
     const accepted = incoming.filter((f) => classifyUpload(f) !== null);
     const rejected = incoming.length - accepted.length;
     // A repeated drop of the same file is a slip, not a second page.
@@ -40,8 +49,10 @@
     note =
       rejected || skippedDuplicates
         ? [
-            rejected && `${rejected} file(s) skipped — unsupported type.`,
-            skippedDuplicates && `${skippedDuplicates} already added.`,
+            rejected &&
+              `${counted(rejected, "file")} skipped: only JPG, PNG, PDF, MEI and MusicXML can be used.`,
+            skippedDuplicates &&
+              `${counted(skippedDuplicates, "file")} already added.`,
           ]
             .filter(Boolean)
             .join(" ")
@@ -127,7 +138,7 @@
   ondragover={(e) => {
     if (!wizardLayout.dropZone) return;
     e.preventDefault();
-    dragActive = true;
+    dragActive = !disabled;
   }}
   ondragleave={() => (dragActive = false)}
   ondrop={(e) => wizardLayout.dropZone && onDrop(e)}
@@ -147,14 +158,30 @@
         </div>
         <div class="types">You can combine them.</div>
       </div>
-      <label class="picker">
-        <input type="file" accept={ACCEPT} multiple onchange={onPick} />
+      <label class="picker" class:off={disabled}>
+        <input
+          type="file"
+          accept={ACCEPT}
+          multiple
+          {disabled}
+          onchange={onPick}
+        />
         Browse files
       </label>
     </div>
   {:else}
-    <label class="choose" class:flat={files.length > 0 || shortWindow.current}>
-      <input type="file" accept={ACCEPT} multiple onchange={onPick} />
+    <label
+      class="choose"
+      class:off={disabled}
+      class:flat={files.length > 0 || shortWindow.current}
+    >
+      <input
+        type="file"
+        accept={ACCEPT}
+        multiple
+        {disabled}
+        onchange={onPick}
+      />
       <Icon name="upload" size={22} />
       <span class="choose-text">
         <span class="choose-label">Choose files</span>
@@ -182,6 +209,7 @@
               type="button"
               class="btn btn-icon btn-small btn-danger press-touch remove"
               onclick={() => remove(i)}
+              {disabled}
               aria-label="Remove {file.name}"
               title="Remove this file"
             >
@@ -198,7 +226,7 @@
   <div class="drop-overlay" style={overlay} aria-hidden="true">
     <span class="overlay-icon"><Icon name="upload" size={30} /></span>
     <span class="drop-title">Drop to add files</span>
-    <span class="types">Page images, PDFs or MEI encodings</span>
+    <span class="types">Page images, PDFs, MEI or MusicXML</span>
   </div>
 {/if}
 
@@ -265,6 +293,11 @@
     .picker:hover {
       background: var(--bg-tint);
     }
+  }
+  .picker.off,
+  .choose.off {
+    opacity: 0.5;
+    cursor: default;
   }
   .picker input,
   .choose input {

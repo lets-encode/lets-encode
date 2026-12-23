@@ -5,6 +5,9 @@ parentheses.
 
 ## 2026-12-23
 
+- In the wizard Back and Continue keep their place in every step, with the reason why Continue waits above them.
+- New campaign starts an empty setup, and an unfinished one is replaced only after asking.
+- A piece shows the values it takes from the source in grey, and copying fills only its empty fields.
 - The controls of a selected measure and the zoom keep their place in every editor and review while the side panel changes its width.
 - An encoding alignment is submitted once every page was shown, and asks first when placements are uncertain or measures empty.
 - The measure correction marks in red only boxes that share more than half of the smaller one.

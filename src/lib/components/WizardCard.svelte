@@ -1,8 +1,8 @@
 <!--
-  The wizard's shared frame: the step navigation, the work card, and for steps
-  with material (pages, XML) the material pane. This file arranges the parts
-  and holds the layout rules that tie them together; the parts are in
-  components/wizard/.
+  The wizard's shared frame: the step navigation, the work card, for steps
+  with material (pages, XML) the material pane, and the bar with Back and
+  Continue. This file arranges the parts and holds the layout rules that tie
+  them together; the parts are in components/wizard/.
 
   Navigation is the vertical step rail (WizardRail) on wide or landscape
   windows and the horizontal step track (WizardTrack) above the card otherwise
@@ -11,10 +11,9 @@
   summary of what they collected and navigate back on click; upcoming steps
   are disabled; steps with nothing to do for this campaign are left out.
 
-  The work card (WizardWorkCard) fills the height it is given: its heading and
-  footer stay put and the body scrolls between them, so the step's primary
-  action is always in view. Messages a step pins (an error, a progress log) sit
-  between the body and the footer. A step without material gets its card on
+  The work card (WizardWorkCard) fills the height it is given: its heading
+  stays put and the body scrolls under it. Messages a step pins (an error, a
+  progress log) sit below the body. A step without material gets its card on
   its own, ending where its content ends.
 
   A step with material lays it out in one of three ways: the material pane in
@@ -24,10 +23,9 @@
   info button. The first two share one layout, so changing between them keeps
   the material pane as it is.
 
-  The footer (WizardFooter) is built from the handlers a step passes, so the
-  buttons are written once. A step whose controls do not fit that shape — the
-  name step, whose Continue submits a form — passes its own `footer` snippet
-  instead and styles the buttons with the shared .btn classes.
+  The bar (WizardFooter) stands at the foot of the area in every step and is
+  built from the handlers a step passes, so its buttons are written once and
+  keep their place. The login screen passes its own `footer` instead.
 -->
 <script module lang="ts">
   import type { WizardStepId } from "$lib/wizard.svelte.ts";
@@ -42,7 +40,6 @@
     pages: 0.64,
     pieces: 0.56,
     source: 0.38,
-    preparation: 0.34,
   };
 </script>
 
@@ -90,6 +87,7 @@
     nextLabel = "Continue",
     nextIcon = "arrow-right",
     nextDisabled = false,
+    nextSubmits = false,
     nextReason,
     footnote,
     backDisabled = false,
@@ -132,19 +130,20 @@
     /** The icon after the next label; null for none. */
     nextIcon?: "arrow-right" | "check" | null;
     nextDisabled?: boolean;
+    /** Next submits the form around the frame, in place of `onNext`. */
+    nextSubmits?: boolean;
     /**
-     * Why Next is disabled, linked to the button as its description. Shown
-     * above the footer, or at the top of the form tab when the material is
-     * behind the other tab, with the button's tooltip repeating it.
+     * Why Next is disabled, on the line above the buttons and linked to the
+     * button as its description.
      */
     nextReason?: string;
-    /** A control on the footer's row left of the buttons, in place of the reason. */
+    /** A control on the bar, left of the buttons. */
     footnote?: Snippet;
     /** A step's work is under way: Back, Discard and the other setups wait. */
     backDisabled?: boolean;
     /**
      * Why the step cannot be left right now: disables Back, Next and the
-     * rail's steps, with this as their tooltip.
+     * rail's steps, and stands on the line above the buttons.
      */
     navBlocked?: string;
     /** Styles the primary button green, for the step that completes the flow. */
@@ -152,7 +151,6 @@
     /** Controls the Back/Next pair cannot express, in place of it. */
     footer?: Snippet;
   } = $props();
-  const reasonId = $props.id();
   // The reason's height; on a phone it lies over the body, which scrolls
   // that much further.
   let noteH = $state(0);
@@ -303,62 +301,80 @@
     />
   {/if}
 
-  <div class="area" class:stacked={mode === "stacked"} bind:this={area}>
-    {#if material && mode !== "switch"}
-      <div
-        class="material"
-        style={mode === "stacked"
-          ? `flex-basis: ${(stackShare[step] ?? DEFAULT_SHARE[step] ?? 0.5) * 100}%`
-          : undefined}
-      >
-        {@render material()}
-      </div>
+  <div class="main">
+    <div class="area" class:stacked={mode === "stacked"} bind:this={area}>
+      {#if material && mode !== "switch"}
+        <div
+          class="material"
+          style={mode === "stacked"
+            ? `flex-basis: ${(stackShare[step] ?? DEFAULT_SHARE[step] ?? 0.5) * 100}%`
+            : undefined}
+        >
+          {@render material()}
+        </div>
 
-      {#if mode === "stacked"}
-        <PaneDivider
-          label="Resize the material pane"
-          vertical={false}
-          bind:value={
-            () => stackShare[step] ?? DEFAULT_SHARE[step] ?? 0.5,
-            (v) => (stackShare[step] = v)
-          }
-          min={0.2}
-          max={0.8}
-          step={0.05}
-          fraction
-          at={(e) => {
-            const box = area!.getBoundingClientRect();
-            return (e.clientY - box.top) / box.height;
-          }}
-        />
-      {:else}
-        <!-- The card is anchored to the right: it grows as the divider
+        {#if mode === "stacked"}
+          <PaneDivider
+            label="Resize the material pane"
+            vertical={false}
+            bind:value={
+              () => stackShare[step] ?? DEFAULT_SHARE[step] ?? 0.5,
+              (v) => (stackShare[step] = v)
+            }
+            min={0.2}
+            max={0.8}
+            step={0.05}
+            fraction
+            at={(e) => {
+              const box = area!.getBoundingClientRect();
+              return (e.clientY - box.top) / box.height;
+            }}
+          />
+        {:else}
+          <!-- The card is anchored to the right: it grows as the divider
              moves left. -->
-        <PaneDivider
-          label="Resize the work card"
-          bind:value={() => workWidth ?? workW, (v) => (workWidth = v)}
-          min={380}
-          max={Math.min(860, winW * 0.65)}
-          step={24}
-          reverse
-          at={(e) => window.innerWidth - e.clientX}
-        />
-      {/if}
+          <PaneDivider
+            label="Resize the work card"
+            bind:value={() => workWidth ?? workW, (v) => (workWidth = v)}
+            min={380}
+            max={Math.min(860, winW * 0.65)}
+            step={24}
+            reverse
+            at={(e) => window.innerWidth - e.clientX}
+          />
+        {/if}
 
-      <div
-        class="work"
-        bind:clientWidth={workW}
-        style={workWidth === null || mode === "stacked"
-          ? undefined
-          : `--work-width: ${workWidth}px`}
-      >
-        {@render workCard()}
-      </div>
-    {:else}
-      <div class="stage" class:hug={!material}>
-        {@render workCard()}
-      </div>
-    {/if}
+        <div
+          class="work"
+          bind:clientWidth={workW}
+          style={workWidth === null || mode === "stacked"
+            ? undefined
+            : `--work-width: ${workWidth}px`}
+        >
+          {@render workCard()}
+        </div>
+      {:else}
+        <div class="stage" class:hug={!material}>
+          {@render workCard()}
+        </div>
+      {/if}
+    </div>
+
+    <WizardFooter
+      {footer}
+      {footnote}
+      {nextReason}
+      {nextDisabled}
+      {nextSubmits}
+      onBack={committed ? undefined : onBack}
+      {onNext}
+      {nextLabel}
+      {nextIcon}
+      {backDisabled}
+      {navBlocked}
+      {finish}
+      bind:noteH
+    />
   </div>
 
   {#if popup}
@@ -435,26 +451,7 @@
     onInfo={(e) => togglePopup("info", e, 320)}
     {noteH}
     bind:tab
-  >
-    {#snippet foot()}
-      <WizardFooter
-        {footer}
-        {footnote}
-        hasMaterial={!!material}
-        {reasonId}
-        {nextReason}
-        {nextDisabled}
-        onBack={committed ? undefined : onBack}
-        {onNext}
-        {nextLabel}
-        {nextIcon}
-        {backDisabled}
-        {navBlocked}
-        {finish}
-        bind:noteH
-      />
-    {/snippet}
-  </WizardWorkCard>
+  />
 {/snippet}
 
 <style>
@@ -472,6 +469,15 @@
     flex-direction: row;
   }
 
+  /* The area and, at its foot, the bar with Back and Continue. */
+  .main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   /* ---- Area: material pane, divider, work card --------------------------- */
   .area {
     flex: 1;
@@ -481,7 +487,7 @@
   }
   .area.stacked {
     flex-direction: column;
-    padding: 6px 16px 16px;
+    padding: 6px 16px 12px;
   }
   .material {
     flex: 1;
@@ -489,7 +495,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    margin: 24px 0 24px 12px;
+    margin: 20px 0 14px 12px;
   }
   .stacked .material {
     flex: 0 0 50%;
@@ -514,7 +520,7 @@
       max(clamp(340px, 25.6vw + 78px, 472px), min(30vw, 680px))
     );
     box-sizing: border-box;
-    padding: 24px 24px 24px 3px;
+    padding: 20px 24px 14px 3px;
     display: flex;
   }
   .stacked .work {
@@ -548,7 +554,7 @@
     flex-grow: 3;
   }
   .workbench:not(.sidebar) .stage {
-    padding: 6px 16px 16px;
+    padding: 6px 16px 12px;
   }
   .short .stage {
     padding: 8px 12px 8px 4px;
@@ -557,12 +563,12 @@
   /* ---- Smaller windows ---------------------------------------------------- */
   @media (max-width: 599px) {
     .workbench:not(.sidebar) .stage {
-      padding: 0 12px 12px;
+      padding: 0 12px 10px;
     }
   }
 
-  /* A window too short to hold the heading, a usable body and the footer:
-     the page scrolls as one, with the footer held at the bottom edge. */
+  /* A window too short to hold the heading, a usable body and the bar: the
+     page scrolls as one, with the bar held at the bottom edge. */
   @media (max-height: 300px) {
     .workbench {
       overflow: auto;
@@ -570,9 +576,11 @@
     .workbench.sidebar {
       align-items: flex-start;
     }
-    .workbench:not(.sidebar) .area {
+    .workbench:not(.sidebar) .main,
+    .area {
       flex: none;
     }
+    .main,
     .area,
     .stage {
       min-height: auto;

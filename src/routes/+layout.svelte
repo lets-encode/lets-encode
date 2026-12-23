@@ -11,6 +11,7 @@
   import { bugReportHref } from "$lib/bug-report.ts";
   import { campaignTitle } from "$lib/campaign-title.svelte.ts";
   import { writeLocal } from "$lib/local-store.ts";
+  import { startNewSetup } from "$lib/wizard.svelte.ts";
   import "./theme.css";
   import "./ui.css";
 
@@ -53,6 +54,7 @@
   );
   const onHome = $derived(page.route.id === "/campaigns");
   const inCampaign = $derived(page.route.id === "/[campaign]");
+  const inWizard = $derived(page.route.id === "/new");
   // The campaign page's full-page score view (?score=) backs out to the
   // campaign, keeping its open task.
   const inScore = $derived(inCampaign && page.url.searchParams.has("score"));
@@ -104,10 +106,10 @@
       height="400"
     />
   </a>
-  <!-- Closing a screen lands one level up: the campaign view returns to the
-       listing, the corrector to the campaign it belongs to. The label shows
-       only where it fits beside the arrow: otherwise it wraps onto a second
-       line, which the link clips (screen readers still read it). -->
+  <!-- Closing a screen lands one level up: the campaign view and the wizard
+       return to the listing, the corrector to the campaign it belongs to. The
+       label shows only where it fits beside the arrow: otherwise it wraps onto
+       a second line, which the link clips (screen readers still read it). -->
   {#if inScore}
     <a
       class="nav-link back"
@@ -117,7 +119,7 @@
       {#if campaignTitleShown}<span class="backlabel">{campaignTitleShown}</span
         >{/if}</a
     >
-  {:else if inCampaign}
+  {:else if inCampaign || inWizard}
     <a class="nav-link back" href="/campaigns"
       ><Icon name="arrow-left" />
       <span class="backlabel">All campaigns</span></a
@@ -134,8 +136,15 @@
   {/if}
   <div class="topbar-right">
     {#if onHome}
-      <a class="btn newcampaign" href="/new" title="New campaign"
-        ><Icon name="plus" /><span class="newlabel">New campaign</span></a
+      <a
+        class="btn newcampaign"
+        href="/new"
+        title="New campaign"
+        onclick={(e) => {
+          // Opened in another tab, the link leaves this tab's setup alone.
+          if (!e.metaKey && !e.ctrlKey && !e.shiftKey)
+            startNewSetup(auth.user?.login ?? "");
+        }}><Icon name="plus" /><span class="newlabel">New campaign</span></a
       >
     {/if}
     {#if auth.user}

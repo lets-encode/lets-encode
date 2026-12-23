@@ -31,7 +31,7 @@ import { convertOldMei, oldMeiVersion } from "./mei-convert.ts";
 import { startTags, tagAttribute } from "./mei-xml.ts";
 import { scoreOfMxl } from "./mxl.ts";
 import { pad2 } from "./pieces.ts";
-import { sleep } from "./util.ts";
+import { counted, sleep } from "./util.ts";
 import { createToolkit } from "./verovio-toolkit.ts";
 
 /** A page image ready to commit: repo-relative path and its bytes. */
@@ -767,7 +767,9 @@ export async function prepareCandidates(
   if (iiifCanvases.length) {
     if (!options.brokerUrl)
       throw new Error("A broker URL is required to fetch IIIF images.");
-    onProgress?.({ step: `Fetching ${iiifCanvases.length} canvas image(s)` });
+    onProgress?.({
+      step: `Fetching ${counted(iiifCanvases.length, "page image")}`,
+    });
     const pacer = createPacer(options.wait ?? sleep);
     const previews = await fetchInParallel(
       iiifCanvases,
@@ -783,12 +785,12 @@ export async function prepareCandidates(
       if (preview instanceof CanvasFailure) {
         candidates.push({
           id: `page-${candidates.length + 1}`,
-          label: `Canvas ${i + 1}`,
+          label: `Page ${i + 1}`,
           preview: null,
           failure: preview.message,
           source,
         });
-      } else await addCandidate(preview, `Canvas ${i + 1}`, source);
+      } else await addCandidate(preview, `Page ${i + 1}`, source);
     }
   }
 
@@ -845,7 +847,7 @@ export async function resolvePages(
   for (const [file, numbers] of wanted) {
     const ordered = [...new Set(numbers)].sort((a, b) => a - b);
     onProgress?.({
-      step: `Rendering ${ordered.length} page(s) of ${file.name}`,
+      step: `Rendering ${counted(ordered.length, "page")} of ${file.name}`,
     });
     const blobs = await renderPdf(file, {
       scale: PDF_RENDER_SCALE,
@@ -946,11 +948,13 @@ export async function fetchIiifCanvases(
   try {
     manifest = await res.json();
   } catch {
-    throw new Error("The IIIF manifest was not valid JSON.");
+    throw new Error(
+      "This address does not lead to a IIIF manifest. Check the address.",
+    );
   }
   const canvases = parseIiifManifest(manifest);
   if (!canvases.length)
-    throw new Error("No canvas images were found in that IIIF manifest.");
+    throw new Error("This IIIF manifest contains no page images.");
   return canvases;
 }
 

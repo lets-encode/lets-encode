@@ -20,16 +20,16 @@
   import { auth } from "$lib/auth.svelte.ts";
   import {
     CampaignFinisher,
+    PREPARATION_LABELS,
     finishSummary,
     preparationOf,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
-  import { campaignPieces, formatRanges } from "$lib/pieces.ts";
-  import { pieceIdLabel } from "$lib/campaign-tables.ts";
+  import { campaignPieces, formatRanges, pieceName } from "$lib/pieces.ts";
   import WizardCard from "./WizardCard.svelte";
-  import FacsimilePages from "./FacsimilePages.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
+  import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
 
   // How many of the campaign's pieces start from an uploaded encoding; the
   // choice applies to the others.
@@ -37,33 +37,32 @@
   const fromEncoding = $derived(
     pieces.filter((piece) => piece.encodingName).length,
   );
-  const OPTIONS: { id: Preparation; name: string; info: string }[] = $derived([
-    {
-      id: "measure-detection",
-      name: "Measure detection",
-      info:
-        "Measure boxes are detected on the pages of each piece when you create the campaign and corrected by " +
-        "volunteers in a measure-correction task. " +
-        "Volunteers then mark the movements and sections, and there is one encoding task per " +
-        "segment. Encoding starts from empty measures. " +
-        "Page images are sent to the Edirom measure detector (measure-detector.edirom.de).",
-    },
-    {
-      id: "omr-instruments",
-      name: "Encoding starts from a recognised draft",
-      info:
-        "Measures and staves are detected. Volunteers correct the measures, mark the movements and " +
-        "sections, correct the staves and name their instruments. There is one encoding task per segment, " +
-        "which starts from the draft.",
-    },
-  ]);
+  // The two choices, each with the same three facts.
+  const OPTIONS: { id: Preparation; facts: [label: string, text: string][] }[] =
+    [
+      {
+        id: "measure-detection",
+        facts: [
+          ["Volunteers correct", "the detected measures"],
+          ["Encoding starts from", "empty measures"],
+          ["Page images are sent to", "the Edirom measure detector"],
+        ],
+      },
+      {
+        id: "omr-instruments",
+        facts: [
+          [
+            "Volunteers correct",
+            "the detected measures, staves and instrument names",
+          ],
+          ["Encoding starts from", "a draft with the recognised notes"],
+          ["Page images are sent to", "the Musibot AI"],
+        ],
+      },
+    ];
   const choosing = $derived(fromEncoding < pieces.length);
   // The pieces the choice applies to; with several, each can differ from it.
   const choosable = $derived(pieces.filter((piece) => !piece.encodingName));
-  const LABELS: Record<Preparation, string> = {
-    "measure-detection": "Measure detection",
-    "omr-instruments": "Recognised draft (OMR)",
-  };
   function chooseForAll() {
     for (const piece of wizard.pieces) delete piece.preparation;
     finisher.reset();
@@ -77,48 +76,49 @@
   onDestroy(() => finisher.cancel());
 </script>
 
-{#snippet choice(option: { id: Preparation; name: string; info: string })}
-  <label
-    class="option"
-    class:on={wizard.preparation === option.id}
-    title={committed}
-  >
+{#snippet choice({ id, facts }: (typeof OPTIONS)[number])}
+  <label class="option" class:on={wizard.preparation === id} title={committed}>
     <input
       type="radio"
       name="preparation"
-      value={option.id}
+      value={id}
       bind:group={wizard.preparation}
       onchange={chooseForAll}
       disabled={finisher.busy || committed !== undefined}
     />
     <span class="option-text">
-      <span class="option-name">{option.name}</span>
-      <span class="option-info">{option.info}</span>
+      <span class="option-name">{PREPARATION_LABELS[id]}</span>
+      {#each facts as [label, text] (label)}
+        <span class="fact"><span class="key">{label}</span> {text}</span>
+      {/each}
     </span>
   </label>
 {/snippet}
 
-{#snippet material()}
-  <FacsimilePages pages={wizard.images} />
+{#snippet summary()}
+  {#if auth.user}
+    <dl class="summary">
+      {#each finishSummary(auth.user.login) as [label, value] (label)}
+        <div>
+          <dt>{label}</dt>
+          <dd title={value}>{value}</dd>
+        </div>
+      {/each}
+    </dl>
+  {/if}
 {/snippet}
 
 <WizardCard
   step="preparation"
   heading={choosing ? "Prepare the scores" : "Create the campaign"}
   intro={choosing
-    ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
+    ? "How the pages are prepared for encoding. This cannot be changed later."
     : undefined}
   status={committed
     ? "committed"
     : choosing
       ? "choosing the preparation"
       : "measure detection"}
-  {material}
-  panes={{
-    form: choosing ? "Options" : "Summary",
-    material: "Pages",
-    materialCount: wizard.images.length,
-  }}
   onBack={previousStep}
   backDisabled={finisher.busy}
   onNext={() => finisher.run()}
@@ -136,47 +136,16 @@
   finish={!finisher.error}
 >
   {#if choosing}
-    <div class="options" role="radiogroup" aria-label="Preparation">
-      {#each OPTIONS.filter((o) => !o.id.startsWith("omr")) as option (option.id)}
+    <div class="options pair" role="radiogroup" aria-label="Preparation">
+      {#each OPTIONS as option (option.id)}
         {@render choice(option)}
       {/each}
-      <div class="omr-group">
-        <div class="omr-head">
-          <div>
-            <p class="omr-title">Optical music recognition (OMR)</p>
-            <p class="omr-credit">
-              Recognises the notes on the pages, so encoding starts from a
-              draft. Page images are sent to the Musibot AI. Musibot is
-              developed at the Prague Music Computing Group, part of UFAL
-              (Faculty of Mathematics and Physics, Charles University), as part
-              of the project OmniOMR.
-            </p>
-          </div>
-          <div class="omr-logos">
-            <img
-              src="/assets/logos/pmcg.png"
-              alt="Prague Music Computing Group"
-              width="600"
-              height="140"
-            />
-            <img
-              src="/assets/logos/omniomr.png"
-              alt="OmniOMR"
-              width="400"
-              height="305"
-            />
-          </div>
-        </div>
-        {#each OPTIONS.filter( (o) => o.id.startsWith("omr"), ) as option (option.id)}
-          {@render choice(option)}
-        {/each}
-      </div>
     </div>
     {#if choosable.length > 1 || choosable.some((piece) => piece.preparation)}
       <div class="bypiece" role="group" aria-labelledby="bypiece-title">
         <p class="grouplabel" id="bypiece-title">Per piece</p>
         {#each choosable as piece (piece.id)}
-          {@const name = piece.meta.title.trim() || pieceIdLabel(piece.id)}
+          {@const name = pieceName(wizard.pieces, piece, wizard.source)}
           <label class="pieceline" title={committed}>
             <span class="piecename" title={name}>{name}</span>
             <select
@@ -189,7 +158,7 @@
               }}
               disabled={finisher.busy || committed !== undefined}
             >
-              {#each Object.entries(LABELS) as [id, label] (id)}
+              {#each Object.entries(PREPARATION_LABELS) as [id, label] (id)}
                 <option value={id}>{label}</option>
               {/each}
             </select>
@@ -202,15 +171,37 @@
         {fromEncoding === 1
           ? "The piece that starts from an uploaded encoding is"
           : "The pieces that start from an uploaded encoding are"} prepared by measure
-        detection, and every piece has one encoding task per segment.
+        detection.
       </p>
     {/if}
+    <div class="credit">
+      <p class="hint">
+        Musibot is developed at the Prague Music Computing Group, part of UFAL
+        (Faculty of Mathematics and Physics, Charles University), as part of the
+        project OmniOMR.
+      </p>
+      <img
+        src="/assets/logos/pmcg.png"
+        alt="Prague Music Computing Group"
+        width="600"
+        height="140"
+      />
+      <img
+        src="/assets/logos/omniomr.png"
+        alt="OmniOMR"
+        width="400"
+        height="305"
+      />
+    </div>
   {:else if !committed}
     <p class="detection">
-      Measure boxes are detected on the pages of each piece when you create the
-      campaign. Page images are sent to the Edirom measure detector
-      (measure-detector.edirom.de).
+      The measures are detected on the pages, then volunteers correct them. Page
+      images are sent to the Edirom measure detector.
     </p>
+  {/if}
+  <!-- A low window has no room for it below the choices' own scrolling. -->
+  {#if wizardLayout.short && !committed}
+    <div class="inbody">{@render summary()}</div>
   {/if}
   {#snippet pinned()}
     {#if finisher.error}
@@ -222,11 +213,13 @@
         detail="The campaign is not created yet. A page without music can fail and needs no measures. On a page with music, volunteers draw the measure boxes themselves."
         action={{ label: "Detect again", run: () => finisher.detectAgain() }}
       />
-    {:else if !finisher.busy && auth.user}
-      <p class="finish-note">{finishSummary(auth.user.login)}</p>
+    {:else if committed}
+      <p class="finish-note">{committed}</p>
+    {:else if !finisher.busy && !wizardLayout.short}
+      {@render summary()}
     {/if}
-    <!-- The question names the pages; the list beside it would push the
-         buttons out of a low window. -->
+    <!-- The question names the pages; the list beside it would leave a low
+         window no room for the body. -->
     {#if !finisher.failedPages.length}
       <ProgressSteps log={finisher.log} />
     {/if}
@@ -265,60 +258,91 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The optical music recognition options in one box under a shared heading. */
-  .omr-group {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px 16px;
-    background: var(--bg-inset);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+  /* The two choices side by side where the card has room for both. */
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   }
-  .omr-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 1.25rem;
-    margin-bottom: 4px;
-  }
-  .omr-title {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .omr-credit {
-    margin: 3px 0 0;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--ink-soft);
-  }
-  .omr-logos {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.6rem;
-  }
-  .omr-logos img {
+  .fact {
     display: block;
-    width: auto;
-    height: 1.75rem;
+    margin-top: 6px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--ink);
   }
-  .omr-logos img + img {
-    height: 2.5rem;
+  .fact .key {
+    display: block;
+    color: var(--ink-faint);
+  }
+  .credit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    margin-top: 14px;
+  }
+  .credit .hint {
+    flex: 1 1 300px;
+    margin: 0;
+    line-height: 1.5;
+  }
+  .credit img {
+    flex: none;
+    width: auto;
+    height: 24px;
+  }
+  .credit img + img {
+    height: 34px;
+  }
+  /* What is created, above the card's edge so that it stays in view. */
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 8px 18px;
+    margin: 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .inbody {
+    margin-top: 14px;
+  }
+  .summary div {
+    min-width: 0;
+  }
+  .summary dt {
+    font-size: 11.5px;
+    color: var(--ink-faint);
+  }
+  .summary dd {
+    margin: 1px 0 0;
+    overflow-wrap: anywhere;
+  }
+  /* Phones: one line per entry, so the choices above keep their room. */
+  @media (max-width: 599px) {
+    .summary {
+      gap: 3px;
+      padding-top: 10px;
+      font-size: 12.5px;
+    }
+    .summary div {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .summary dt {
+      flex: none;
+    }
+    .summary dd {
+      margin: 0;
+      text-align: right;
+    }
   }
   /* The logos carry fixed colours, black lettering included; on the dark
      theme each is flattened to a cream silhouette. */
-  :global([data-theme="dark"]) .omr-logos img {
+  :global([data-theme="dark"]) .credit img {
     filter: brightness(0) invert(93%) sepia(11%) saturate(360%) hue-rotate(1deg)
       brightness(97%);
-  }
-  @media (max-width: 480px) {
-    .omr-head {
-      flex-direction: column;
-    }
-    .omr-logos {
-      flex-direction: row;
-    }
   }
 </style>

@@ -1,13 +1,10 @@
 <!--
   The campaign's page images, filling the material pane beside the metadata
-  step so the organiser can read the source while describing it. The pages are
-  committed by this point: this view is for reference, nothing here edits
-  them. How many pages a row holds is the zoom: one per row fills the pane
-  with a single page.
+  step so the organiser can read the source while describing it. This view is
+  for reference: nothing here edits the pages, and the zoom is its only
+  control.
 
-  The images are the pages the pages step committed, as object URLs —
-  the committed copies are in the repository, but reading them back would cost
-  a round trip per page for something already in memory. Using the prepared
+  The images are the pages the pages step prepared, as object URLs. Using the prepared
   pages rather than the raw upload also covers PDFs and IIIF canvases, whose
   page images exist nowhere else in the browser. The URLs are revoked when the
   panel goes away.
@@ -18,7 +15,6 @@
 <script lang="ts">
   import { onDestroy, type Snippet } from "svelte";
   import type { PageImage } from "$lib/prepare-images.ts";
-  import PagesPerRow from "./PagesPerRow.svelte";
   import ViewerToolbar from "./ViewerToolbar.svelte";
   import ZoomLevel, {
     fitPageZoom,
@@ -28,11 +24,13 @@
   } from "./ZoomLevel.svelte";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
 
-  // `toolbar` renders extra controls at the end of the toolbar.
+  // `toolbar` renders extra controls before the zoom.
   let { pages, toolbar }: { pages: PageImage[]; toolbar?: Snippet } = $props();
 
   // Two pages per row at the pane's width to begin with; one on a phone.
-  let perRow = $state(window.innerWidth < 600 ? 1 : 2);
+  const perRow = $derived(
+    window.innerWidth < 600 ? 1 : Math.min(2, pages.length),
+  );
   let zoom = $state(100);
   let fit = $state<"width" | "page" | null>("width");
   // The body's inner size and each image's own size, for the page fit.
@@ -72,14 +70,14 @@
 
 {#if pages.length}
   <div class="material-card">
-    <ViewerToolbar end={toolbar}>
-      <span
-        class="toolbar-name"
-        title="The pages kept in the Pages step, shown here to read from while filling the form."
+    <ViewerToolbar>
+      <span class="toolbar-name" title="The pages kept in the step “Pages”"
         >{pages.length} page{pages.length === 1 ? "" : "s"}</span
       >
-      <PagesPerRow bind:value={perRow} />
-      <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
+      {#snippet end()}
+        {@render toolbar?.()}
+        <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
+      {/snippet}
     </ViewerToolbar>
     <div
       class="material-body"

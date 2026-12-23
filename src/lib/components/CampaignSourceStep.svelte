@@ -90,7 +90,7 @@
 <WizardCard
   step="source"
   heading="Describe the source"
-  intro="What the pages were taken from. Every piece inherits this, and can add its own details next."
+  intro="All fields are optional. Pieces take over the composer, the instrumentation and the year of composition, a single piece also the title."
   status={view === "xml" ? "editing the XML" : "describing the source"}
   material={wizard.images.length || (view === "xml" && !inCard)
     ? material

@@ -31,6 +31,7 @@ import {
   textOf,
 } from "./mei-xml.ts";
 import { transpositionFromLabel } from "./transposition.ts";
+import { counted } from "./util.ts";
 
 /** One note on an encoding. */
 export interface ReportNote {
@@ -51,9 +52,6 @@ export interface EncodingReport {
   /** The licence statement of its header; "" for none. */
   licence: string;
 }
-
-const counted = (n: number, one: string, many = `${one}s`) =>
-  `${n} ${n === 1 ? one : many}`;
 
 /**
  * The report on an encoding. `pages` are the addresses of the IIIF images the

@@ -38,6 +38,8 @@ import {
   campaignPieces,
   pagesToDetect,
   partitionPages,
+  pieceHeader,
+  pieceName,
   type DetectedPage,
   type Piece,
 } from "./pieces.ts";
@@ -53,6 +55,7 @@ import {
 } from "./wizard.svelte.ts";
 import { discardDraft, readDraft, writeDraft } from "./wizard-draft.ts";
 import { ProgressLog } from "./progress-log.svelte.ts";
+import { counted } from "./util.ts";
 import type { FileChange } from "./forge/types.ts";
 import {
   COMMENT_PATH,
@@ -61,29 +64,44 @@ import {
   LOCK_PATH,
   STATE_PATH,
   TASK_PATH,
-  pieceIdLabel,
 } from "./campaign-tables.ts";
 
+/** What each preparation is called. */
+export const PREPARATION_LABELS: Record<Preparation, string> = {
+  "measure-detection": "Measure detection",
+  "omr-instruments": "Optical music recognition (OMR)",
+};
+
 /**
- * What finishing does, in one line, for the step that offers it: the public
- * repository it creates or commits to and where the campaign will be reached,
- * or what is left once the campaign is committed.
+ * What finishing creates, for the step that offers it: the public repository,
+ * the address, and what was chosen in the steps before.
  */
-export function finishSummary(owner: string): string {
-  const committed = committedNote();
-  if (committed) return committed;
+export function finishSummary(owner: string): [label: string, value: string][] {
   const name = wizard.handle.trim();
-  const pieces = campaignPieces(wizard.pieces).length;
-  const pages = wizard.images.length;
-  const content = [
-    `${pieces} piece${pieces === 1 ? "" : "s"}`,
-    `${pages} page${pages === 1 ? "" : "s"}`,
-  ].join(" and ");
-  const licence = licenseById(wizard.license).name.split(" — ")[0];
-  const action = wizard.repo
-    ? `Commits ${content} to the public repository ${wizard.repo.full_name}`
-    : `Creates the public repository ${owner}/${name} with ${content}`;
-  return `${action} under ${licence}, and publishes the campaign at ${location.host}/${name}.`;
+  const pieces = campaignPieces(wizard.pieces);
+  const kinds = Object.keys(PREPARATION_LABELS) as Preparation[];
+  const prepared = kinds
+    .map((kind) => ({
+      label: PREPARATION_LABELS[kind],
+      n: pieces.filter((piece) => preparationOf(piece) === kind).length,
+    }))
+    .filter(({ n }) => n > 0);
+  return [
+    ["Public repository", wizard.repo?.full_name ?? `${owner}/${name}`],
+    ["Address", `${location.host}/${name}`],
+    [
+      "Content",
+      `${counted(pieces.length, "piece")}, ${counted(wizard.images.length, "page")}`,
+    ],
+    ["Licence", licenseById(wizard.license).name.split(" — ")[0]],
+    ["Reviews per task", `${wizard.reviews}`],
+    [
+      "Preparation",
+      prepared
+        .map(({ label, n }) => (prepared.length > 1 ? `${label}: ${n}` : label))
+        .join(", "),
+    ],
+  ];
 }
 
 /** The template's text of a selectable licence, named by its SPDX id. */
@@ -176,7 +194,7 @@ export class CampaignFinisher {
       );
       this.log.detail(
         detect.length
-          ? `${skipped} page(s) lie in no region of a piece prepared by measure detection and are not sent to the detector`
+          ? `${counted(skipped, "page lies", "pages lie")} in no region of a piece prepared by measure detection and ${skipped === 1 ? "is" : "are"} not sent to the detector`
           : `No page is sent to the measure detector`,
       );
     }
@@ -212,7 +230,7 @@ export class CampaignFinisher {
       } else
         this.log.detail(
           boxes.length
-            ? `${name(i)}: ${boxes.length} measure(s) found`
+            ? `${name(i)}: ${counted(boxes.length, "measure")} found`
             : `${name(i)}: no measures found`,
         );
       // Detection runs two pages at a time, so how long this await took says
@@ -292,7 +310,7 @@ export class CampaignFinisher {
       sameSetup();
       if (!committed && !campaignPieces(wizard.pieces).length)
         throw new Error(
-          "every piece is marked as having no regions on purpose, so the campaign would have no tasks. Go back to the pieces and mark regions for at least one of them",
+          "every piece is left out, so the campaign would have no tasks. Go back to the pieces and mark regions for at least one of them",
         );
       // The pages are measured before the repository exists, so a detection
       // that fails leaves nothing behind.
@@ -347,7 +365,7 @@ export class CampaignFinisher {
         const scores: FileChange[] = [];
 
         pieces.forEach((piece, i) => {
-          const name = piece.meta.title.trim() || pieceIdLabel(piece.id);
+          const name = pieceName(pieces, piece, wizard.source);
           // Building a score is a string operation: it reports what it did, not
           // how long it took.
           this.log.step(
@@ -358,8 +376,7 @@ export class CampaignFinisher {
           );
           const head = buildPieceHead(
             {
-              title: piece.meta.title,
-              composer: piece.meta.composer,
+              ...pieceHeader(pieces, piece, wizard.source),
               editor: piece.meta.editor,
               lyricist: piece.meta.lyricist,
               instrumentation: piece.meta.instrumentation,
@@ -376,8 +393,8 @@ export class CampaignFinisher {
           const model = initialFacsimileModel(split[i]);
           this.log.detail(
             usesOmr(preparationOf(piece))
-              ? `${split[i].length} page(s); staves and measures are found in the measure correction task`
-              : `${split[i].length} page(s), ${split[i].filter((page) => page.measures.length).length} with measures`,
+              ? `${counted(split[i].length, "page")}; staves and measures are found in the measure correction task`
+              : `${counted(split[i].length, "page")}, ${split[i].filter((page) => page.measures.length).length} with measures`,
           );
           scores.push({
             path: piecePath(piece.id),
@@ -432,10 +449,7 @@ export class CampaignFinisher {
                 lrx: Math.round(zone.lrx),
                 lry: Math.round(zone.lry),
               })),
-              header: {
-                title: piece.meta.title,
-                composer: piece.meta.composer,
-              },
+              header: pieceHeader(pieces, piece, wizard.source),
             })),
           },
           String(user.id),
@@ -475,7 +489,7 @@ export class CampaignFinisher {
           });
         }
         sameSetup();
-        this.log.step(`Committing the campaign (${files.length} file(s))`);
+        this.log.step(`Saving the campaign (${counted(files.length, "file")})`);
         try {
           await f.commitFiles(
             repo.owner,

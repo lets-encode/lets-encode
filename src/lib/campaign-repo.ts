@@ -155,11 +155,17 @@ export async function ensureCampaignRepo(
       html_url: created.html_url,
       id: created.id,
     };
-    // Another setup opened meanwhile: the repository is recorded on this
-    // setup's draft only, and the finish stops.
+    // Another setup, or this one again, was opened meanwhile: the repository
+    // is recorded on this setup, in its draft where it is not the one open,
+    // and the finish stops.
     if (setup !== currentSetup()) {
-      const draft = readDraft(userLogin, claim.name);
-      if (draft) writeDraft({ ...draft, repo });
+      if (wizard.claim?.name === claim.name) {
+        wizard.repo = repo;
+        saveDraft(userLogin, draftSnapshot());
+      } else {
+        const draft = readDraft(userLogin, claim.name);
+        if (draft) writeDraft({ ...draft, repo });
+      }
       throw new Error(
         "another setup was opened while this one was being finished",
       );

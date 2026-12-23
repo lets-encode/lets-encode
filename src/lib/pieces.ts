@@ -72,24 +72,71 @@ export function createPiece(pieces: Piece[]): Piece {
 }
 
 /**
- * A copy of the fields a piece can own — its people, instrumentation, year of
- * composition and note — for the "copy from the source" and "copy from
- * previous piece" controls. The title and the source-level fields
- * (publication, physical description, type of score) are left empty: a
- * piece's header takes those from the whole-source metadata.
+ * `meta` with its empty fields filled from `from`, for the "copy from the
+ * source" and "copy from piece" controls: the fields a piece can own — its
+ * people, instrumentation, year of composition and note. The title and the
+ * source-level fields (publication, physical description, type of score) are
+ * not carried over: a piece's header takes those from the whole-source
+ * metadata.
  */
-export function copyMetadata(meta: SourceMetadata): SourceMetadata {
-  return {
-    ...emptySourceMetadata(),
-    composer: meta.composer,
-    editor: meta.editor,
-    lyricist: meta.lyricist,
-    instrumentation: meta.instrumentation,
-    compositionDate: meta.compositionDate,
-    contributors: meta.contributors.map((person) => ({ ...person })),
-    note: meta.note,
-  };
+export function fillMetadata(
+  meta: SourceMetadata,
+  from: SourceMetadata,
+): SourceMetadata {
+  const filled = { ...meta };
+  for (const key of [
+    "composer",
+    "editor",
+    "lyricist",
+    "instrumentation",
+    "compositionDate",
+    "note",
+  ] as const)
+    if (!filled[key].trim()) filled[key] = from[key];
+  if (!filled.contributors.some(({ name, role }) => name.trim() || role.trim()))
+    filled.contributors = from.contributors.map((person) => ({ ...person }));
+  return filled;
 }
+
+/**
+ * The title a piece is created with: its own, or the source's for the only
+ * piece of the campaign; "" without either.
+ */
+export function pieceTitle(
+  pieces: Piece[],
+  piece: Piece,
+  source: Pick<SourceMetadata, "title">,
+): string {
+  const own = piece.meta.title.trim();
+  const created = campaignPieces(pieces);
+  return (
+    own ||
+    (created.length === 1 && created[0].id === piece.id
+      ? source.title.trim()
+      : "")
+  );
+}
+
+/**
+ * The title and composer a piece is created with, in its score and in the
+ * configuration: its own, else the source's, the title only for a single
+ * piece.
+ */
+export const pieceHeader = (
+  pieces: Piece[],
+  piece: Piece,
+  source: Pick<SourceMetadata, "title" | "composer">,
+): { title: string; composer: string } => ({
+  title: pieceTitle(pieces, piece, source),
+  composer: piece.meta.composer.trim() || source.composer.trim(),
+});
+
+/** What a piece is called on screen: its title, else "Piece 1" by its id. */
+export const pieceName = (
+  pieces: Piece[],
+  piece: Piece,
+  source: Pick<SourceMetadata, "title">,
+): string => pieceTitle(pieces, piece, source) || pieceIdLabel(piece.id);
 
 /** The pages a piece covers, ascending and without repeats. */
 export function pagesCovered(piece: Piece): number[] {
@@ -190,24 +237,24 @@ export function pieceForBox(
  * A page another piece has a region on is left alone: a whole-page region
  * would overlap it. The other pages are still covered, so one shared page does
  * not block the rest. Returns which pages were blocked, and by which pieces,
- * for reporting.
+ * for reporting (blockedNote).
  */
 export function coverPages(
   pieces: Piece[],
   index: number,
   surfaces: number[],
   sizes: Array<{ width: number; height: number }>,
-): { blocked: number[]; blockers: string[] } {
+): { blocked: number[]; blockers: Piece[] } {
   const piece = pieces[index];
   if (!piece) return { blocked: [], blockers: [] };
   const blocked: number[] = [];
-  const blockers = new Set<string>();
+  const blockers = new Set<Piece>();
   for (const surface of surfaces) {
     pieces.forEach((other, p) => {
       if (p === index || !other.zones.some((zone) => zone.surface === surface))
         return;
       if (!blocked.includes(surface)) blocked.push(surface);
-      blockers.add(other.meta.title.trim() || pieceIdLabel(other.id));
+      blockers.add(other);
     });
   }
   const free = surfaces.filter(
@@ -224,6 +271,24 @@ export function coverPages(
     })),
   ];
   return { blocked, blockers: [...blockers] };
+}
+
+/**
+ * Which pages coverPages left alone and what to do about it, for the piece
+ * called `name`; null when it covered every page.
+ */
+export function blockedNote(
+  { blocked, blockers }: ReturnType<typeof coverPages>,
+  nameOf: (piece: Piece) => string,
+  name: string,
+): string | null {
+  if (!blocked.length) return null;
+  const one = blocked.length === 1;
+  return (
+    `Page${one ? "" : "s"} ${formatRanges(blocked.map((s) => s + 1))} ${one ? "has" : "have"} ` +
+    `regions of ${blockers.map(nameOf).join(", ")}. Remove them first to give ` +
+    `${one ? "the page" : "those pages"} to ${name}.`
+  );
 }
 
 /** A detected page: the committed image, its size, and the boxes found on it. */

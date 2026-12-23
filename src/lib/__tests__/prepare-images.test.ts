@@ -294,7 +294,7 @@ test("offers every PDF page, image file and canvas as a candidate, in upload ord
   );
   assert.deepEqual(
     candidates.map((c) => c.label),
-    ["scan.pdf — page 1", "scan.pdf — page 2", "extra.png", "Canvas 1"],
+    ["scan.pdf — page 1", "scan.pdf — page 2", "extra.png", "Page 1"],
   );
   assert.deepEqual(
     candidates.map((c) => c.source.kind),
@@ -775,7 +775,7 @@ test("offers a canvas the source did not deliver as a page without a preview", a
     [false, true, true, true, true, true],
   );
   assert.match(candidates[0].failure ?? "", /source server returned 504/);
-  assert.equal(candidates[0].label, "Canvas 1");
+  assert.equal(candidates[0].label, "Page 1");
   assert.equal(candidates[1].failure, undefined);
 });
 
@@ -1048,7 +1048,7 @@ test("reports a manifest with no canvases rather than committing nothing", async
   await assert.rejects(
     () =>
       fetchIiifCanvases("https://iiif.example/manifest", "/auth", { fetchFn }),
-    /No canvas images were found/,
+    /contains no page images/,
   );
 });
 
