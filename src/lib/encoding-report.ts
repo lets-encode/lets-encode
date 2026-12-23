@@ -12,7 +12,12 @@ import {
 } from "./encoding-align.ts";
 import { measureAt } from "./encoding-check.ts";
 import { unevenMeasures } from "./encoding-durations.ts";
-import { definitionStates, movementStarts } from "./encoding-structure.ts";
+import {
+  definitionStates,
+  meterOf,
+  movementStarts,
+  type DefinitionState,
+} from "./encoding-structure.ts";
 import { encodingSurfaces, matchSurfaces } from "./encoding-surfaces.ts";
 import { licenseById } from "./licenses.ts";
 import type { ScoreDefModel } from "./mei-facsimile.ts";
@@ -56,9 +61,8 @@ const counted = (n: number, one: string, many = `${one}s`) =>
  */
 export function encodingReport(mei: string, pages: string[]): EncodingReport {
   const measures = readMeasures(mei);
-  const definitions = [
-    ...new Set(definitionStates(mei, measures).map(({ def }) => def)),
-  ];
+  const states = definitionStates(mei, measures);
+  const definitions = [...new Set(states.map(({ def }) => def))];
   const present = (notes: (ReportNote | null)[]) =>
     notes.filter((note) => note !== null);
   return {
@@ -67,6 +71,7 @@ export function encodingReport(mei: string, pages: string[]): EncodingReport {
       versionsNote(mei, measures),
       creditsNote(mei),
       transpositionNote(definitions),
+      metersNote(mei, measures, states),
       durationsNote(mei, measures),
       numbersNote(mei, measures),
     ]),
@@ -181,6 +186,96 @@ function durationsNote(
     help: "Pickups and measures divided by a repeat or a break are not counted. The measures can be corrected in the file before the upload or in the encoding tasks.",
     list,
   };
+}
+
+/** A time signature in words: "3/4", "common time". */
+const meterText = ({
+  meterCount,
+  meterUnit,
+  meterSym,
+}: Pick<ScoreDefModel, "meterCount" | "meterUnit" | "meterSym">): string =>
+  meterSym ? `${meterSym} time` : `${meterCount}/${meterUnit}`;
+
+/**
+ * Staves with another time signature than the one the platform keeps for all
+ * of them, at the opening of a movement and at each change. A staff has the
+ * signature of the last definition that states one for it or for the score; a
+ * staff for which none is stated is not named.
+ */
+function metersNote(
+  mei: string,
+  measures: MeasureInfo[],
+  states: DefinitionState[],
+): ReportNote | null {
+  const movements = movementStarts(mei, measures);
+  const list: string[] = [];
+  const named = new Set<number>();
+  let movement = 0;
+  /** The signature stated for the score, and those of single staves. */
+  let score: string | null = null;
+  const own = new Map<number, string>();
+  let before = "";
+  measures.forEach(({ leading, label }, m) => {
+    const opens = m === 0 || movements.has(m);
+    if (opens) {
+      movement++;
+      score = null;
+      own.clear();
+      before = "";
+    }
+    if (!leading.length) return;
+    for (const definition of leading) {
+      const [tag] = /^<[^>]*>/.exec(definition)!;
+      if (tag.startsWith("<scoreDef")) {
+        const staves = definition.search(/<staff(?:Grp|Def)\b/);
+        const stated = meterOf(
+          tag,
+          definition.slice(tag.length, staves < 0 ? undefined : staves),
+        );
+        if (stated) {
+          score = meterText(stated);
+          own.clear();
+        }
+      }
+      for (const staff of elementsNamed(definition, "staffDef", true)) {
+        const stated = meterOf(staff.tag, staff.inner);
+        if (stated)
+          own.set(Number(tagAttribute(staff.tag, "n")), meterText(stated));
+      }
+    }
+    const { def } = states[m];
+    const kept = meterText(def);
+    /** The staves of each signature that is not kept. */
+    const others = new Map<string, number[]>();
+    def.staves.forEach((_, i) => {
+      const meter = own.get(i + 1) ?? score;
+      if (meter === null || meter === kept) return;
+      others.set(meter, [...(others.get(meter) ?? []), i + 1]);
+    });
+    const parts = [...others].map(
+      ([meter, staves]) =>
+        `${staves.length > 1 ? "staves" : "staff"} ${staves.join(", ")} in ${meter}`,
+    );
+    const place = parts.length ? `${parts.join("; ")}; kept: ${kept}` : "";
+    if (place && place !== before) {
+      for (const staves of others.values())
+        for (const n of staves) named.add(n);
+      const at = opens ? "opening" : `measure ${label || m + 1}`;
+      list.push(
+        movements.size > 1
+          ? `Movement ${movement}, ${at}: ${place}`
+          : `${at[0].toUpperCase()}${at.slice(1)}: ${place}`,
+      );
+    }
+    before = place;
+  });
+  return list.length
+    ? {
+        text: `${counted(named.size, "staff has a time signature of its own", "staves have time signatures of their own")}, which ${named.size === 1 ? "is" : "are"} not kept`,
+        help: "The platform keeps one time signature for all staves, the one named as kept; the notes stay as they are. If the file is wrong, correct it and add it again. If it is right, the other time signatures have to be added to the finished score after the campaign.",
+        list,
+      }
+    : null;
 }
 
 /** The names on a staff: those of the groups it stands in, and its own. */

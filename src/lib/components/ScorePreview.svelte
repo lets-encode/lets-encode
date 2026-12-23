@@ -32,6 +32,7 @@
     loadScore,
     renderPage,
   } from "$lib/verovio-render.ts";
+  import { optimizes } from "$lib/empty-staves.ts";
   import { readPreviewPane, writePreviewPane } from "$lib/preview-pane.ts";
   import PageNav from "$lib/components/PageNav.svelte";
   import ViewerToolbar from "$lib/components/ViewerToolbar.svelte";
@@ -111,6 +112,12 @@
   let pvZoom = $state(1);
   // svelte-ignore state_referenced_locally -- an initial value by contract
   let showZones = $state(initialZones);
+  // Whether the systems show their staves without notes; null follows the
+  // score, which hides them where it is marked so (@optimize).
+  let emptyStaves = $state<boolean | null>(null);
+  const showEmptyStaves = $derived(
+    emptyStaves ?? !(score && optimizes(score.document)),
+  );
 
   // Scores without a facsimile only have the render to show.
   const pane = $derived(preview?.facs?.length ? pvPane : "enc");
@@ -555,6 +562,7 @@
         const ok = loadScore(tk, mei, {
           aspect: encAspect,
           encodedBreaks: parsed.hasBreaks,
+          emptyStaves: emptyStaves ?? undefined,
         });
         if (!ok) throw new Error(`Verovio could not parse ${path}.`);
         pageCount = tk.getPageCount();
@@ -594,8 +602,9 @@
   }
 
   // The score loads when the caller hands it over, and again when another
-  // score or new text is put in front of it.
+  // score or new text is put in front of it, or its empty staves are switched.
   $effect(() => {
+    void emptyStaves;
     const given = score;
     const failure = loadError;
     untrack(() => loadPreview(given, failure, startPage));
@@ -683,6 +692,19 @@
         onclick={() => (showZones = !showZones)}
         title="Show or hide the measure zones on the page"
         ><Icon name="eye" /></button
+      >
+    {/if}
+    <!-- Side by side, a narrow toolbar has no room for it beside the zones. -->
+    {#if showEnc && !(pvNarrow && showFacs)}
+      <button
+        type="button"
+        class="tbtn stavesw"
+        class:on={showEmptyStaves}
+        aria-pressed={showEmptyStaves}
+        onclick={() => (emptyStaves = !showEmptyStaves)}
+        title="Show or hide the staves without notes in the rendered encoding. The first system always has all staves; while they are hidden, a system without any notes is blank."
+        ><Icon name="empty-staves" /><span class="lbl">Empty staves</span
+        ></button
       >
     {/if}
     <span class="vline zoomline"></span>
@@ -945,16 +967,31 @@
   .paneseg {
     flex: none;
   }
+  .stavesw {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
   /* Below this the labels no longer fit beside the paging and zoom controls, so
-     the pane buttons keep their icon and hide their label from sight only. */
+     these buttons keep their icon and hide their label from sight only. */
   @container (max-width: 1200px) {
-    .paneseg .lbl {
+    .paneseg .lbl,
+    .stavesw .lbl {
       position: absolute;
       width: 1px;
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+    /* The label is out of the flow, so no gap follows the icon. */
+    .stavesw {
+      box-sizing: border-box;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      justify-content: center;
     }
   }
   /* Compact (PV_COMPACT): the page-count buttons keep their icon, the page
@@ -975,11 +1012,11 @@
     }
   }
   /* Narrow (PV_NARROW, a phone): the toolbar is one row at touch size
-     (ViewerToolbar) in the same order: the pane switch, the zone button,
-     the zoom and the paging. The page-count switch (a phone shows one page)
-     and fit page are left out. On a touch screen the toolbar moves below
-     the pages, within thumb reach, and a pinch zooms: no zoom buttons or
-     readout. */
+     (ViewerToolbar) in the same order: the pane switch, the zone or the
+     empty-staves button, the zoom and the paging. The page-count switch (a
+     phone shows one page) and fit page are left out. On a touch screen the
+     toolbar moves below the pages, within thumb reach, and a pinch zooms: no
+     zoom buttons or readout. */
   @media (pointer: coarse) {
     @container (max-width: 559px) {
       .preview :global(.ptoolbar) {

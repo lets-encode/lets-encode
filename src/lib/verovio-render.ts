@@ -5,6 +5,7 @@
 
 import DOMPurify from "dompurify";
 import type { VerovioToolkit } from "verovio/esm";
+import { optimized } from "./empty-staves.ts";
 import { createToolkit } from "./verovio-toolkit.ts";
 
 export { createToolkit };
@@ -84,6 +85,10 @@ export const A4_ASPECT = 2970 / 2100;
 // Output scale in percent; it zooms the drawing, the page included, and has no
 // bearing on how much fits on a page.
 const SCALE = 40;
+// Leave staves out of a system only where the score asks for it
+// (scoreDef@optimize). "auto" does so in every score with a brace inside or
+// beside a bracket, down to no staves in a system without notes.
+const CONDENSE = "encoded";
 
 /**
  * Load a score for page-by-page rendering. Pages have the given proportions
@@ -92,6 +97,8 @@ const SCALE = 40;
  * the systems are spread over the page. One page size serves the whole score:
  * A4-sized, or grown (in Verovio's units, so the notation gets smaller on the
  * page) until the densest page's content fits, so no page runs over.
+ * `emptyStaves` shows or hides the staves without notes in every system but
+ * the first; without it the score decides (@optimize).
  * Returns false when Verovio cannot parse the MEI.
  */
 export function loadScore(
@@ -100,8 +107,11 @@ export function loadScore(
   {
     aspect = A4_ASPECT,
     encodedBreaks,
-  }: { aspect?: number; encodedBreaks: boolean },
+    emptyStaves,
+  }: { aspect?: number; encodedBreaks: boolean; emptyStaves?: boolean },
 ): boolean {
+  if (emptyStaves === false) mei = optimized(mei);
+  tk.setOptions({ condense: emptyStaves ? "none" : CONDENSE });
   let pageWidth = PAGE_WIDTH;
   let pageHeight = Math.round(PAGE_WIDTH * aspect);
   const breaks = encodedBreaks ? "encoded" : "auto";
@@ -157,6 +167,7 @@ export function loadSnippet(tk: VerovioToolkit, mei: string): boolean {
     justifyVertically: false,
     scale: SCALE,
     breaks: "auto",
+    condense: CONDENSE,
   });
   return tk.loadData(mei);
 }

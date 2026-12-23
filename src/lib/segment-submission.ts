@@ -33,6 +33,7 @@
 // and endings task that follows puts the notation of the score's measures into
 // the score it builds (withNotation), and no segment is refused there.
 
+import { optimizes } from "./empty-staves.ts";
 import {
   movementStavesOf,
   readMeasures,
@@ -282,10 +283,6 @@ type Seed = Pick<
   NonNullable<Parameters<typeof buildFacsimileMei>[1]>,
   "emptyMeasures" | "optimize"
 >;
-
-/** Whether the systems of the score `mei` leave out staves (@optimize). */
-const optimizes = (mei: string): boolean =>
-  /<scoreDef\b[^>]*\soptimize="true"/.test(mei);
 
 const build = (model: ParsedFacsimile, seed: Seed = {}): string =>
   stableIds(buildFacsimileMei(model, { withBreaks: true, ...seed }));

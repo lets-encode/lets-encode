@@ -102,7 +102,7 @@ const keyOf = (tag: string, own: string): string | null =>
   tagAttribute(tag, "keysig") ?? tagAttribute(firstTagOf(own, "keySig"), "sig");
 
 /** The meter a definition writes for itself; null for none. */
-function meterOf(
+export function meterOf(
   tag: string,
   own: string,
 ): Pick<ScoreDefModel, "meterCount" | "meterUnit" | "meterSym"> | null {
