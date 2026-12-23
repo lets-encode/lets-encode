@@ -26,9 +26,9 @@
     canPush: boolean;
   } = $props();
 
-  // With one slot in all, its rows need no slot number.
+  // With one slot in all, its rows need no number.
   const slotName = (slot: number) =>
-    card.slots.length > 1 ? `Slot ${slot + 1} · ` : "";
+    card.slots.length > 1 ? `Review ${slot + 1} · ` : "";
   /** When the claim on a held slot expires; '' for none. */
   const slotExpiry = (sub: string, userId: string) => {
     const lock = locks.find(
@@ -64,19 +64,12 @@
               : r.elapsed}</span
           >
         {/if}
-        <span class="mspacer"></span>
-        {#if r.key === "pass"}
-          <span class="muted small-note">no remarks</span>
-        {/if}
       </div>
     {/each}
   </div>
 {/if}
 
 <style>
-  .mspacer {
-    flex: 1;
-  }
   .rlabel {
     font-size: 12px;
     font-weight: 600;
@@ -101,10 +94,6 @@
   .rwho {
     font-size: 12px;
     color: var(--ink-faint);
-    white-space: nowrap;
-  }
-  .small-note {
-    font-size: 11.5px;
     white-space: nowrap;
   }
 </style>

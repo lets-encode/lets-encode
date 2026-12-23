@@ -104,7 +104,7 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
         ) !== undefined;
       if (!holdsLock)
         return {
-          error: `The draft was not saved: you hold no claim on ${task.task_id}.`,
+          error: "The draft was not saved: you do not hold this task.",
           refused: true,
         };
       const workRepo = await workRepoOf(ctx, task.task_id);

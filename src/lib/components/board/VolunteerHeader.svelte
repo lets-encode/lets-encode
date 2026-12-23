@@ -10,6 +10,7 @@
     standing,
     done,
     total,
+    growing,
     canViewScore,
     scoreHint,
     viewScoreButton = $bindable(),
@@ -21,6 +22,8 @@
     standing: string;
     done: number;
     total: number;
+    /** A segmentation still to come adds tasks to `total` (Board). */
+    growing: boolean;
     canViewScore: boolean;
     scoreHint: string;
     viewScoreButton?: HTMLButtonElement;
@@ -38,6 +41,9 @@
   <span class="volprogress">
     <ProgressBar {done} {total} />
   </span>
+  {#if growing}
+    <span class="grows">the segmentation adds more tasks</span>
+  {/if}
   {#if canViewScore}
     <button
       type="button"
@@ -76,6 +82,15 @@
     flex: none;
     --track-w: 140px;
   }
+  /* At the right end, as on the board. */
+  .scorebtn {
+    flex: none;
+    margin-left: auto;
+  }
+  .grows {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
   /* Narrow column: the header wraps its title over the count. */
   @container (max-width: 700px) {
     /* Two lines: the title beside the score button, the viewer's standing
@@ -101,6 +116,9 @@
     .volstanding {
       grid-area: 2 / 1;
       align-self: center;
+    }
+    .grows {
+      display: none;
     }
     .volprogress {
       grid-area: 2 / 2;

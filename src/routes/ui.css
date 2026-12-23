@@ -199,7 +199,7 @@ a.btn[aria-disabled="true"] {
    open, Show while what it marks is marked. */
 .btn.on,
 .btn.on:hover:not(:disabled) {
-  color: var(--st);
+  color: var(--st-on);
   background: var(--st-tint);
 }
 
@@ -207,7 +207,8 @@ a.btn[aria-disabled="true"] {
    A workspace takes its stage's colour as its accent: the active step, a
    pressed toggle or toolbar button and the status chip use it. --st is the
    text and line colour, --st-solid the fill under white, --st-wash the
-   header band, --st-tint a pressed control's fill. data-stage on an element
+   header band, --st-tint a pressed control's fill and --st-on its text, which
+   keeps 4.5:1 on that fill also while pointed at. data-stage on an element
    sets it for its subtree; the side panel takes the stage of the task box it
    holds. Without a stage the accent blue applies. */
 :root,
@@ -247,6 +248,7 @@ a.btn[aria-disabled="true"] {
 .sp:has(.taskcard[data-stage]) {
   --st-tint: color-mix(in srgb, var(--st) 16%, var(--card));
   --st-tint-hover: color-mix(in srgb, var(--st) 24%, var(--card));
+  --st-on: color-mix(in srgb, var(--st) 80%, var(--ink));
 }
 
 /* On a task's own page the focus rings, sliders and marked rows take the
@@ -326,7 +328,7 @@ a.btn[aria-disabled="true"] {
 }
 .tbtn.on,
 .tbtn.on:hover:not(:disabled) {
-  color: var(--st);
+  color: var(--st-on);
   background: var(--st-tint);
 }
 /* The Draw toggle after a tap on a box while draw mode is off: its fill
@@ -397,9 +399,11 @@ button.chip {
   border-color: var(--info-line);
 }
 /* A count beside a heading or label, tinted from the text colour so it
-   shows on a card, a tinted header and a coloured lane alike. */
+   shows on a card, a tinted header and a coloured lane alike; its own text is a
+   step towards the ink, for 4.5:1 on that tint. */
 .countpill {
   display: inline-block;
+  color: color-mix(in srgb, currentColor 80%, var(--ink));
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -503,7 +507,7 @@ button.chip {
   }
 }
 .chip-switch.on {
-  color: var(--st);
+  color: var(--st-on);
   background: var(--st-tint);
   box-shadow: none;
 }
@@ -1844,7 +1848,7 @@ select.ctl:disabled {
   white-space: nowrap;
 }
 .step.on .stepcount {
-  color: var(--st);
+  color: var(--st-on);
 }
 .stepshort,
 .stepn {

@@ -237,8 +237,12 @@
   $effect(() => {
     if (docked) return;
     const fit = () => {
-      if (!hasStoredPanelWidth())
-        panel.width = defaultPanelWidth(window.innerWidth, window.innerHeight);
+      if (!hasStoredPanelWidth(panel.place))
+        panel.width = defaultPanelWidth(
+          window.innerWidth,
+          window.innerHeight,
+          panel.place,
+        );
     };
     fit();
     window.addEventListener("resize", fit);
@@ -249,6 +253,42 @@
   const count = $derived(
     allThreads.reduce((n, t) => n + 1 + t.replies.length, 0),
   );
+  // Comments sent from this tab that are not in the log yet, as rows of it. A
+  // reply stands in its thread while that is shown, any other at the end.
+  const sending = $derived(
+    pendingVerdicts.sentComments(task, repoId, comments).map((s) => ({
+      row: {
+        ...s.sent,
+        comment_id: `sent-${s.entry.id}`,
+        task_id: task,
+        subtask_id: "",
+        author_id: s.entry.viewer,
+        resolved: "",
+        fragment: "",
+      } satisfies CommentRow,
+      submission: {
+        url: s.entry.prUrl,
+        number: s.entry.prNumber,
+        stuck: s.entry.state === "timeout",
+      },
+    })),
+  );
+  const inThread = (parent: string) =>
+    threads.some((t) => t.root.comment_id === parent);
+  const senderLogins = $derived(
+    auth.user ? { ...logins, [viewer]: auth.user.login } : logins,
+  );
+  // A comment just sent scrolls into view.
+  let sentCount = 0;
+  $effect(() => {
+    if (sending.length > sentCount)
+      void tick().then(() =>
+        [...(aside?.querySelectorAll(".ccard.sending") ?? [])]
+          .at(-1)
+          ?.scrollIntoView({ block: "nearest" }),
+      );
+    sentCount = sending.length;
+  });
   // A thread is resolved with its root comment.
   const resolvedCount = $derived(
     allThreads.filter((t) => t.root.resolved === "true").length,
@@ -258,6 +298,9 @@
       ? allThreads.filter((t) => t.root.resolved !== "true")
       : allThreads,
   );
+
+  // The comments the list holds.
+  const listed = $derived(count + sending.length);
 
   // The unresolved change requests of a task in work: they stand below the
   // task box while the comments, which hold them too, are not shown.
@@ -554,6 +597,20 @@
   {/if}
 {/snippet}
 
+{#snippet sentCard(c: (typeof sending)[number])}
+  <CommentCard
+    comment={c.row}
+    {repoId}
+    logins={senderLogins}
+    {viewer}
+    {canPush}
+    {runner}
+    reply={c.row.kind === "reply"}
+    sending={c.submission}
+    {onresolve}
+  />
+{/snippet}
+
 {#snippet composer()}
   {#if writeShown}
     <div class="composerwrap on-tint">
@@ -700,12 +757,12 @@
     {/if}
     <!-- A task's empty list in a docked or short panel is left out, so it
          adds no gap above the composer. -->
-    {#if listShown && commentsShown && !(task && cramped && count === 0)}
+    {#if listShown && commentsShown && !(task && cramped && listed === 0)}
       <div class="clist on-tint">
         {#if !task}{@render info?.()}{/if}
         <!-- In a docked or short panel, no comments means no list: the
              composer sits right under the task box. -->
-        {#if !(cramped && count === 0 && (task || !info))}
+        {#if !(cramped && listed === 0 && (task || !info))}
           <!-- Below the tabs the heading only carries the resolved filter. -->
           <div
             class="sechead"
@@ -761,8 +818,14 @@
                 {onresolve}
               />
             {/each}
+            {#each sending.filter((c) => c.row.parent_id === t.root.comment_id) as c (c.row.comment_id)}
+              {@render sentCard(c)}
+            {/each}
           {/each}
-          {#if threads.length === 0}
+          {#each sending.filter((c) => !inThread(c.row.parent_id)) as c (c.row.comment_id)}
+            {@render sentCard(c)}
+          {/each}
+          {#if threads.length === 0 && sending.length === 0}
             <span class="cnone"
               >{allThreads.length === 0
                 ? "No comments yet."
@@ -1116,7 +1179,7 @@
     min-height: 0;
     overflow-y: visible;
   }
-  .sphead:not(.bare):not(.hidden) + :is(.empty, .spsel) {
+  .sphead:not(.bare):not(.hidden) + :is(.empty, .spsel, .clist) {
     margin-top: 10px;
   }
   .empty {

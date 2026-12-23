@@ -475,9 +475,11 @@
       >
         {#snippet heading()}
           <span class="meta-for">
-            Metadata for <span style="color: {pieceColour(selected)}"
-              >{label}</span
-            >
+            Metadata for <span
+              class="piecedot"
+              style="--zone: {pieceColour(selected)}"
+            ></span>
+            {label}
           </span>
         {/snippet}
         {#snippet subhead()}
@@ -631,6 +633,10 @@
   .meta-for {
     font-size: 13px;
     font-weight: 600;
+  }
+  .meta-for .piecedot {
+    display: inline-block;
+    margin-inline: 2px 1px;
   }
   .copy-row {
     display: flex;

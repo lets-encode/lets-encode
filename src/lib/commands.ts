@@ -26,6 +26,7 @@ export type {
   PendingKey,
   FollowedPr,
   PendingVerdictSink,
+  SentComment,
 } from "./commands/change-request.ts";
 export type { CampaignTables } from "./commands/tables.ts";
 export type { FailComment } from "./commands/review.ts";

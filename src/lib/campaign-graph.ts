@@ -28,6 +28,8 @@ export interface GraphData {
   passThreshold: number;
   /** validation.allow_self_validation from config.yaml: the encoder may validate their own work. */
   allowSelfValidation?: boolean;
+  /** locking.stale_after_minutes from config.yaml: how long a claim holds. */
+  claimMinutes?: number;
 }
 
 /** Status keys shared by node pills, chips and the tables view. */
@@ -116,8 +118,8 @@ export type PreTaskKind =
   | "scoredef";
 
 /** What the app knows of each kind of pre-task: the route segment of its own
-    editor, its work stage, its name, and what it asks for, briefly (the
-    board's card) and in full (the task box). */
+    editor, its work stage, its name, what it asks for, briefly (the board's
+    card) and in full (the task box), and what its review checks. */
 const PRE_TASKS: Record<
   PreTaskKind,
   {
@@ -126,6 +128,7 @@ const PRE_TASKS: Record<
     name: string;
     brief: string;
     full: string;
+    review: string;
   }
 > = {
   "staff-layout": {
@@ -134,6 +137,8 @@ const PRE_TASKS: Record<
     name: "Staff layout",
     brief: "Check the staff boxes and the grand staves on each page.",
     full: "Check the staff boxes on each page, then the grand staves, and correct the wrong ones.",
+    review:
+      "Check that every staff has one box and that grand staves are joined.",
   },
   "staff-naming": {
     route: "zones",
@@ -141,6 +146,7 @@ const PRE_TASKS: Record<
     name: "Staff naming",
     brief: "Name the instrument of each staff.",
     full: "Name the instruments of the first system, then choose the instrument of every staff in the other systems.",
+    review: "Check that every staff has the right instrument and part.",
   },
   "measure-zones": {
     route: "zones",
@@ -148,6 +154,8 @@ const PRE_TASKS: Record<
     name: "Measure correction",
     brief: "Check the measure boxes on each page and correct the wrong ones.",
     full: "Check the measure boxes on each page and correct the wrong ones.",
+    review:
+      "Check that every measure has one box and that the numbers are right.",
   },
   "encoding-align": {
     route: "align",
@@ -156,6 +164,8 @@ const PRE_TASKS: Record<
     brief:
       "Check that each measure on the pages holds the right measure of the encoding, and correct the wrong ones.",
     full: "Check that each measure on the pages holds the right measure of the encoding, and correct the wrong ones.",
+    review:
+      "Check that each measure on the page holds the same music in the encoding.",
   },
   segmentation: {
     route: "zones",
@@ -163,6 +173,8 @@ const PRE_TASKS: Record<
     name: "Segmentation",
     brief: "Mark where the movements and sections of the piece start.",
     full: "Mark where the movements and sections of the piece start and name them. Each segment is encoded as a separate task.",
+    review:
+      "Check that every movement and section starts at the right measure.",
   },
   repeats: {
     route: "zones",
@@ -170,6 +182,8 @@ const PRE_TASKS: Record<
     name: "Repeats and endings",
     brief: "Mark the barlines, repeats, endings and signs of the piece.",
     full: "Mark the barlines, repeats, endings and signs of the piece.",
+    review:
+      "Check that the barlines, repeats, endings and signs are those of the pages.",
   },
   scoredef: {
     route: "setup",
@@ -178,6 +192,8 @@ const PRE_TASKS: Record<
     brief:
       "Enter the staves, clefs, key signature and time signature of each movement and the changes within it.",
     full: "Enter the staves, clefs, key signature and time signature where each movement starts, and mark where the key signature or time signature changes, with the new values.",
+    review:
+      "Check that the staves, clefs, key signatures and time signatures are those of the pages.",
   },
 };
 
@@ -199,6 +215,10 @@ export function preTaskInstruction(locator: string, full = false): string {
   if (!pre) return "";
   return full ? pre.full : pre.brief;
 }
+
+/** What the review of a pre-task checks; '' for any other locator. */
+export const preTaskReview = (locator: string): string =>
+  preTaskOf(locator)?.review ?? "";
 
 /** The app route segment a pre-task's own editor lives under. */
 export function preTaskRoute(locator: string): string {
@@ -247,6 +267,17 @@ export const claimLabel = (locator: string): string =>
     ? `Claim & open ${workStage(locator)}`
     : "Claim & open in mei-friend";
 
+/** How long a claim of `minutes` holds, in words: "1 day", "36 hours". */
+export function claimTerm(minutes: number): string {
+  const [n, unit] =
+    minutes % 1440 === 0
+      ? [minutes / 1440, "day"]
+      : minutes % 60 === 0
+        ? [minutes / 60, "hour"]
+        : [minutes, "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 /** What the viewer is about to do with a task: claim its encoding (or
     pre-task), continue the one they hold, claim a review, or continue it. */
 export type TaskActionMode =
@@ -271,20 +302,28 @@ export interface TaskAction {
 /**
  * The main button for `task` in `mode`, the same wherever a task is offered.
  * A pre-task is worked on and reviewed in its own editor; an encoding is worked
- * on in mei-friend.
+ * on in mei-friend. A claim's tooltip says how long it holds (`claimMinutes`).
  */
 export function taskAction(
-  task: { locator: string; pre: boolean; threshold: number },
+  task: {
+    locator: string;
+    pre: boolean;
+    threshold: number;
+    claimMinutes?: number;
+  },
   mode: TaskActionMode,
 ): TaskAction {
   const place = workPlace(task.locator);
+  const term = task.claimMinutes
+    ? ` Reserved for you for ${claimTerm(task.claimMinutes)}. You can give it back at any time.`
+    : "";
   if (mode === "claim-review")
     return {
       label: "Claim to review",
       short: "Claim to review",
       title: task.pre
-        ? `Claims a review of this task for you and opens the ${place}.`
-        : "Claims a review of this task for you and opens the review.",
+        ? `Claims a review of this task and opens the ${place}.${term}`
+        : `Claims a review of this task and opens the review.${term}`,
       target: task.pre ? "pre" : "review",
       stage: "review",
     };
@@ -312,7 +351,7 @@ export function taskAction(
       label: claim ? claimLabel(task.locator) : `Continue in ${place}`,
       short,
       title: claim
-        ? `Claims this task for you and opens the ${place}.`
+        ? `Claims this task and opens the ${place}.${term}`
         : `Opens the ${place} of the task you hold.`,
       target: "pre",
       stage: "pre",
@@ -321,7 +360,7 @@ export function taskAction(
     label: claim ? claimLabel(task.locator) : "Continue in mei-friend",
     short,
     title: claim
-      ? "Claims this task for you and opens the score in mei-friend."
+      ? `Claims this task and opens the score in mei-friend.${term}`
       : `Opens the task you hold in mei-friend. Completing it there submits it${isReviewed(task) ? " for review" : ""}.`,
     target: "mei-friend",
     stage: "enc",

@@ -206,7 +206,7 @@ test("a verdict from a coordinator on another contract is reported as an error, 
     );
 
     assert.equal(result.ok, undefined);
-    assert.match(result.error ?? "", /campaign automation of another version/);
+    assert.match(result.error ?? "", /result of submission #31 cannot be read/);
   }
 });
 
@@ -582,10 +582,10 @@ test("a failed automation run surfaces as an error while the PR stays open", asy
     invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
-  assert.match(result.error ?? "", /automation run for submission #21 failed/);
+  assert.match(result.error ?? "", /^Submission #21 could not be processed/);
   assert.match(result.error ?? "", /example\.test\/run\/7/);
   // The PR stays open after the failed run and is followed until it closes.
-  assert.match(result.error ?? "", /next scheduled run processes it/);
+  assert.match(result.error ?? "", /tried again automatically/);
   assert.equal((await withImmediateTimeouts(() => followed)).state, "rejected");
 });
 
@@ -614,7 +614,7 @@ test("one failed read of the run does not end the watching", async () => {
     invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
-  assert.match(result.error ?? "", /automation run for submission #24 failed/);
+  assert.match(result.error ?? "", /^Submission #24 could not be processed/);
   await withImmediateTimeouts(() => followed);
 });
 
@@ -777,9 +777,8 @@ test("a skipped automation run is explained and its PR closed by the console", a
 
   assert.match(
     result.error ?? "",
-    /did not run for submission #22: the campaign's workflow runs only a submission/,
+    /^Submission #22 was closed without being processed/,
   );
-  assert.match(result.error ?? "", /was closed/);
   assert.equal(closed, 1);
 });
 
@@ -1063,7 +1062,7 @@ test("a late accepted release keeps the task branch of a claim made since", asyn
   assert.deepEqual(deleted, []);
 });
 
-test("a verdict on another contract settles as a rejection naming both contracts, not as a failed run", async () => {
+test("a verdict on another contract settles as a rejection, not as a failed run", async () => {
   const forge = claimForge(22, {
     getPullRequestState: async () => "closed",
     getLastIssueComment: async () =>
@@ -1097,7 +1096,7 @@ test("a verdict on another contract settles as a rejection naming both contracts
   assert.equal(settles.length, 1);
   assert.equal(settles[0].state, "rejected");
   assert.ok(!settles[0].runFailed);
-  assert.match(settles[0].message, /contract 999; this app expects contract/);
+  assert.match(settles[0].message, /result of submission #22 cannot be read/);
 });
 
 test("a submission still open past the follow's first wait is followed until it is decided", async () => {
@@ -1274,7 +1273,7 @@ test("saveDraft saves nothing while the viewer holds no claim on the task", asyn
 
   assert.equal(
     result.error,
-    "The draft was not saved: you hold no claim on T0001.",
+    "The draft was not saved: you do not hold this task.",
   );
   assert.equal(wrote, false);
 });
@@ -1537,7 +1536,7 @@ test("openEditor leaves the task branch alone while someone else holds the claim
     context(forge),
   );
 
-  assert.equal(result.error, "Someone else holds the claim on T0001.");
+  assert.equal(result.error, "Someone else holds this task.");
 });
 
 test("openEditor without a configured mei-friend address fails before reading the campaign", async () => {
@@ -1745,7 +1744,10 @@ test("an accepted claim whose old task branch stays reports it", async () => {
   const result = await withImmediateTimeouts(() =>
     invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
   );
-  assert.match(result.error ?? "", /^You hold P0001, but your unsubmitted/);
+  assert.match(
+    result.error ?? "",
+    /^You hold this task, but your changes from an earlier claim/,
+  );
   assert.equal(tries, 3);
 });
 

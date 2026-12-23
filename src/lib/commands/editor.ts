@@ -88,10 +88,10 @@ const openEditor: CommandDef<
           author: viewer,
         });
         if (refusal === "already_locked")
-          return { error: `Someone else holds the claim on ${task_id}.` };
+          return { error: "Someone else holds this task." };
         if (refusal)
           return {
-            error: `${task_id} cannot be claimed: ${REASON_TEXT[refusal] ?? refusal}.`,
+            error: `This task cannot be claimed: ${REASON_TEXT[refusal] ?? refusal}.`,
           };
         const limited = claimLimitError(locks, viewer, configYaml);
         if (limited) return { error: limited };
@@ -116,7 +116,7 @@ const openEditor: CommandDef<
       // A newly accepted claim starts its task branch afresh.
       let startsFresh = false;
       if (claiming) {
-        ctx.progress({ step: "Opening the encoding claim…" });
+        ctx.progress({ step: "Opening the claim…" });
         const pr = await openClaimPr(ctx, task_id, "", "encoding", envelope);
         console.log(
           "[editor] encoding claim PR opened",
@@ -134,7 +134,7 @@ const openEditor: CommandDef<
         if (verdict.state === "run_failed")
           followInBackground(
             ctx,
-            `Encoding claim of ${task_id}`,
+            `Claim of ${task_id}`,
             { kind: "claim", task: task_id },
             { ...pr, headSha: undefined },
             task_id,
@@ -142,7 +142,7 @@ const openEditor: CommandDef<
         if (verdict.state === "timeout") {
           followInBackground(
             ctx,
-            `Encoding claim of ${task_id}`,
+            `Claim of ${task_id}`,
             { kind: "claim", task: task_id },
             pr,
             task_id,
@@ -151,15 +151,10 @@ const openEditor: CommandDef<
             ok: true,
             outcome: "pending",
             prUrl,
-            message: `Encoding claim #${pr.number} is still being processed. Open it in mei-friend once it is accepted.`,
+            message: `Claim #${pr.number} is still being processed. Open the task in mei-friend once it is accepted.`,
           };
         }
-        const res = verdictResult(
-          verdict,
-          pr.number,
-          pr.html_url,
-          `Encoding claim #${pr.number} opened.`,
-        );
+        const res = verdictResult(verdict, pr.number, pr.html_url);
         if (!res.error) {
           startsFresh = true;
           claimMessage = `${res.message} `;
@@ -168,7 +163,7 @@ const openEditor: CommandDef<
           !(await claimedElsewhere(ctx, verdict, task_id, "", "encoding"))
         ) {
           return {
-            error: `The encoding claim was rejected — ${res.error}`,
+            error: res.error,
             prUrl,
           };
         }
@@ -291,7 +286,7 @@ const openEditor: CommandDef<
       }
       if (!downloadUrl) {
         return {
-          error: `Could not get a download URL for ${fragment}.`,
+          error: "The score could not be read from GitHub. Try again.",
           prUrl,
         };
       }

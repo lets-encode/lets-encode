@@ -46,7 +46,7 @@
       </div>
       <p class="overlay-title failed" id="pending-verdicts-title">
         {rejected.every((e) => e.runFailed)
-          ? "Run failed"
+          ? "Not processed"
           : rejected.some(failed)
             ? "Failed"
             : "Rejected"}

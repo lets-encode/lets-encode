@@ -85,7 +85,7 @@
         >
         <span
           >{entry.runFailed
-            ? `run for ${sub}#${entry.prNumber} failed`
+            ? `${sub}#${entry.prNumber} not processed`
             : entry.prNumber
               ? `${sub}#${entry.prNumber} rejected`
               : "submission failed"}</span

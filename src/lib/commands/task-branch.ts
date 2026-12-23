@@ -45,7 +45,7 @@ async function deleteTaskBranch(
 /** What a new claim says when the branch of an earlier one is still there:
     the editors would open its work in place of the current score. */
 const staleBranchError = (task_id: string, failure: string): string =>
-  `You hold ${task_id}, but your unsubmitted work from an earlier claim could not be removed and would open in place of the current score: ${failure.replace(/\.?$/, ".")} Give the task back and claim it again.`;
+  `You hold this task, but your changes from an earlier claim could not be deleted: ${failure.replace(/\.?$/, ".")} Give the task back and claim it again.`;
 
 // The head repo of a claim's pull request, per campaign repo id and number.
 const claimHeadRepos = new Map<

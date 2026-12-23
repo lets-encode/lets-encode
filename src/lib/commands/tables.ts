@@ -9,11 +9,13 @@ import {
   parseLockCsv,
   parseHistoryCsv,
   parseCommentCsv,
+  configNumber,
   configString,
   passThresholdOf,
   configFlag,
   configPieces,
   resolveLogins,
+  DEFAULT_STALE_MINUTES,
   COMMENT_PATH,
   CONFIG_PATH,
   HISTORY_PATH,
@@ -59,6 +61,8 @@ export interface CampaignTables {
   passThreshold: number;
   /** validation.allow_self_validation from config.yaml; false when unreadable. */
   allowSelfValidation: boolean;
+  /** locking.stale_after_minutes from config.yaml: how long a claim holds. */
+  claimMinutes: number;
   /**
    * Numeric account id → current login, for every user referenced by the
    * tables (locks, encoders, history). The tables store the stable numeric id;
@@ -186,6 +190,7 @@ const readTables: CommandDef<Record<string, never>, CampaignTables> = {
         license: "",
         passThreshold: 1,
         allowSelfValidation: false,
+        claimMinutes: DEFAULT_STALE_MINUTES,
         logins: {},
         headSha,
       };
@@ -218,6 +223,11 @@ const readTables: CommandDef<Record<string, never>, CampaignTables> = {
         state.validationColumns.length,
       ),
       allowSelfValidation: configFlag(configYaml, "allow_self_validation"),
+      claimMinutes: configNumber(
+        configYaml,
+        "stale_after_minutes",
+        DEFAULT_STALE_MINUTES,
+      ),
       logins: await resolveLogins((n) => f.getUserLogin(n), {
         rows: state.rows,
         locks,

@@ -12,7 +12,6 @@ import {
   pieceProgressOf,
   previewPiecesOf,
   railCountsOf,
-  railOpenCountOf,
   scopeColumns,
   volStandingOf,
 } from "../campaign-page/board-columns.ts";
@@ -127,7 +126,7 @@ test("attention counts unresolved fails and comments of tasks not done, per piec
   );
 });
 
-test("railCountsOf counts not-done tasks per lane, under the Claimable filter only actionable ones", () => {
+test('railCountsOf counts not-done tasks per lane, waiting ones apart, under the "Open to claim" filter only actionable ones', () => {
   const preview = previewPiecesOf(taskDefs, pieces);
   const index = pieceIndexByTaskOf(preview, taskDefs);
   const cards = [
@@ -138,13 +137,13 @@ test("railCountsOf counts not-done tasks per lane, under the Claimable filter on
   assert.deepEqual(
     [...railCountsOf(cards, "all", preview, index)],
     [
-      ["a.mei", { open: 1, encoding: 1, validation: 0 }],
-      ["b.mei", { open: 1, encoding: 0, validation: 0 }],
+      ["a.mei", { open: 0, waiting: 1, encoding: 1, validation: 0 }],
+      ["b.mei", { open: 1, waiting: 0, encoding: 0, validation: 0 }],
     ],
   );
   assert.deepEqual(
     [...railCountsOf(cards, "open", preview, index)],
-    [["b.mei", { open: 1, encoding: 0, validation: 0 }]],
+    [["b.mei", { open: 1, waiting: 0, encoding: 0, validation: 0 }]],
   );
 });
 
@@ -176,7 +175,7 @@ test("displayColumnsOf leaves the Review lane out of a campaign without reviews"
   );
 });
 
-test("scopeColumns filters by piece and by the Claimable filter, keeping every lane", () => {
+test('scopeColumns filters by piece and by the "Open to claim" filter, keeping every lane', () => {
   const preview = previewPiecesOf(taskDefs, pieces);
   const index = pieceIndexByTaskOf(preview, taskDefs);
   const cols = displayColumnsOf(boardColumns, true);
@@ -191,8 +190,6 @@ test("scopeColumns filters by piece and by the Claimable filter, keeping every l
     [["T3"], [], [], []],
   );
   assert.equal(scopeColumns(cols, "all", "all", preview, index), cols);
-  assert.equal(railOpenCountOf(cols, "all"), 2);
-  assert.equal(railOpenCountOf(cols, "open"), 1);
 });
 
 test("the lane tabs fall back to the first lane with cards: review, encoding, open, done", () => {

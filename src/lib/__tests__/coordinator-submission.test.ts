@@ -744,7 +744,7 @@ test("a submission's comment says what was accepted or why not, with its detail"
       ok: true,
       detail: outsideNote("measures 7–9", "segment-mdiv-1"),
     }),
-    "✅ Submission accepted (encoding). Not taken over: your changes in measures 7–9, outside this task's segment.",
+    "✅ Submission accepted (encoding). Your changes in measures 7–9 were not kept, because they are outside this task's segment.",
   );
   assert.equal(
     submitComment("encoding", {
@@ -752,14 +752,14 @@ test("a submission's comment says what was accepted or why not, with its detail"
       reason: "mei_invalid",
       detail: "sources/score.mei:bad `x`",
     }),
-    "❌ Submission rejected: `mei_invalid` — the submitted MEI failed the machine check. No changes were made. `sources/score.mei:bad 'x'`",
+    "❌ Submission rejected: `mei_invalid` — the automatic check found errors in the score. No changes were made. `sources/score.mei:bad 'x'`",
   );
   assert.match(
     submitComment("encoding", { ok: false, reason: "claim_expired" }),
-    /any unsubmitted work on its task branch was kept\.$/,
+    /any unsubmitted changes were kept\.$/,
   );
   assert.match(
     submitComment("validation", { ok: false, reason: "claim_expired" }),
-    /The claim had run out and has been released\.$/,
+    /The review was given back\.$/,
   );
 });

@@ -578,7 +578,9 @@ export class CampaignFinisher {
       }
       // A failed client-side navigation must not report the finished
       // campaign as failed: the page is loaded afresh instead.
-      await goto(`/${repo.name}`).catch(() => location.assign(`/${repo.name}`));
+      await goto(`/${repo.name}`, { state: { created: true } }).catch(() =>
+        location.assign(`/${repo.name}`),
+      );
       clearFinishedSetup(user.login);
     } catch (err) {
       console.error("Finishing the campaign failed:", (err as Error).message);

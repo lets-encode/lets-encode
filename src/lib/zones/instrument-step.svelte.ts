@@ -283,7 +283,7 @@ export class InstrumentStep {
         if (unread.length === open.length)
           return {
             error:
-              "Reading the instrument names failed: the page images could not be read.",
+              "The instrument names could not be read from the page images. Enter them by hand.",
           };
         let count = 0;
         if (!m.named.fixed) {
@@ -299,7 +299,7 @@ export class InstrumentStep {
         count += this.#followSystems();
         if (count) this.#host.commit();
         const byPlace = this.#byPlace;
-        const summary = `${count} of the unnamed staves and grand staves were named from the printed names and the systems before them. Check every name${byPlace ? `, first the ${byPlace} marked with a warning: no printed name was read for them, so they are named by their place in the system` : ""}.`;
+        const summary = `${count} ${count === 1 ? "staff was" : "staves were"} named automatically. Check every name${byPlace ? `, first the ${byPlace} with a warning: ${byPlace === 1 ? "its" : "their"} printed name was not read` : ""}.`;
         return unread.length
           ? {
               ok: true,
@@ -315,8 +315,10 @@ export class InstrumentStep {
               message: summary,
             };
       } catch (e) {
+        console.error("Reading the instrument names failed:", e);
         return {
-          error: `Reading the instrument names failed: ${(e as Error).message}`,
+          error:
+            "The instrument names could not be read from the pages. Enter them by hand.",
         };
       }
     });

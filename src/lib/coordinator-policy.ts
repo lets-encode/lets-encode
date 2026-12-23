@@ -527,6 +527,11 @@ export function splitContract(comment: string): {
     : { text: comment, contract: null };
 }
 
+/** A verdict comment's text as the app shows it: without the reason's code,
+    which the comment names before its explanation. */
+export const withoutReasonCode = (comment: string): string =>
+  comment.replace(/`[a-z_]+` — /, "");
+
 /**
  * What a rejected operation left changed, for the coordinator's comment: a
  * claim that had run out is released in the same run, with any unsubmitted
@@ -538,8 +543,8 @@ export function rejectionOutcome(
 ): string {
   if (reason !== "claim_expired") return "No changes were made.";
   return encodingClaim
-    ? "The claim had run out and has been released; any unsubmitted work on its task branch was kept."
-    : "The claim had run out and has been released.";
+    ? "The task was given back, and any unsubmitted changes were kept."
+    : "The review was given back.";
 }
 
 /** The campaign branch holding the unsubmitted work of a task's expired claims. */
@@ -724,58 +729,55 @@ export function rejectedSubmission(
 // and the scheduled pass processes it.
 export const MAX_OPEN_PRS_PER_AUTHOR = 10;
 
-// Explanations of the rejection codes, for the pull request comment and the
-// app's task panel. The code itself stays in the comment and in the history
-// row.
+// Explanations of the rejection codes, said to the person who submitted, for
+// the pull request comment and the app's task panel. The code itself stays in
+// the comment and in the history row.
 export const REASON_TEXT: Record<string, string> = {
   malformed_claim:
-    "the submission does not add exactly one lock row or remove exactly one",
-  malformed_validation: "the submission is not a single verdict",
+    "the submission does not contain exactly one claim; report a bug",
+  malformed_validation:
+    "the submission does not contain exactly one review; report a bug",
   malformed_comment:
-    "the submission does not append or resolve exactly one comment row",
+    "the submission does not contain exactly one comment; report a bug",
   malformed_review_edit:
-    "the submission does not remove exactly one review lock and add one comment",
-  out_of_bounds:
-    "the submission changes files outside the ones this operation may touch",
-  invalid_kind: "unknown claim or comment kind",
-  invalid_target: "the claim addresses the wrong row for its kind",
-  unknown_task: "no such task",
+    "the submission does not contain exactly one review and one comment; report a bug",
+  out_of_bounds: "the submission changes files it may not change",
+  invalid_kind: "the kind of claim or comment is unknown; report a bug",
+  invalid_target: "the claim does not fit the task; report a bug",
+  unknown_task: "this task does not exist; reload the page",
   dependency_incomplete:
     "this task opens once the task it depends on is completed",
-  wrong_state: "the task is not in the right state for this operation",
+  wrong_state: "this is not possible now; reload the page",
   already_locked: "someone already holds this claim",
   review_in_progress:
     "someone else is reviewing this task; reviews run one at a time",
   too_many_claims:
-    "you hold as many claims as this campaign allows one person at once; submit or give back one of them first",
-  self_validation: "the encoder cannot review their own work",
-  already_validated: "this person already recorded a verdict on this subtask",
-  no_open_validation_slot: "no review slot is open",
-  not_lock_holder: "the author does not hold the required claim",
-  claim_expired:
-    "the author's claim had run out before the submission was decided",
-  mei_invalid: "the submitted MEI failed the machine check",
+    "you hold as many tasks as this campaign allows one person at once; submit or give back one first",
+  self_validation: "you cannot review your own work",
+  already_validated: "you have already reviewed this task",
+  no_open_validation_slot: "all reviews of this task are given or claimed",
+  not_lock_holder: "you do not hold this task or review",
+  claim_expired: "your claim had run out before the submission was processed",
+  mei_invalid: "the automatic check found errors in the score",
   splice_invalid:
-    "the encoding could not be joined into the campaign's score; this is an error of the platform, not of the encoding",
+    "the encoding could not be joined into the campaign's score; this is an error of the platform, not yours: report a bug",
   segments_unplanned:
-    "the tasks of the piece's segments cannot be planned from this segmentation",
-  invalid_verdict: "a review verdict must approve or request changes",
-  fail_without_comment:
-    "a change request must carry a note saying what needs to change",
+    "the tasks of the segments cannot be created from this segmentation",
+  invalid_verdict: "a review must approve or request changes; report a bug",
+  fail_without_comment: "a change request needs a note saying what to change",
   no_recorded_fail:
     "the task has no recorded change request to send it back for",
   not_permitted:
-    "only a reviewer who requested changes or the campaign owner may do this",
+    "only the comment's author or the campaign's owner can resolve it",
   empty_comment: "the comment is empty",
   comment_too_long: `the comment is longer than ${MAX_COMMENT_LENGTH} characters`,
-  invalid_anchor: `the comment's page or measures are longer than ${MAX_ANCHOR_LENGTH} characters, or its piece is not the path of an MEI file`,
-  unknown_parent: "the reply's parent comment does not exist",
+  invalid_anchor: `the comment's page or measures are longer than ${MAX_ANCHOR_LENGTH} characters, or its piece is not the path of an MEI file; report a bug`,
+  unknown_parent: "the comment you replied to does not exist",
   invalid_parent:
-    "a parent comment must be a top-level comment, and only replies carry one",
-  unknown_comment: "no such comment",
+    "only a comment on the same task can be replied to; report a bug",
+  unknown_comment: "this comment does not exist",
   already_resolved: "the comment is already resolved",
-  tables_busy:
-    "other operations changed the campaign's tables on every attempt to record this one; nothing was changed, try again",
+  tables_busy: "too many other submissions were being processed; try again",
 };
 
 /** The longest detail a rejection comment carries, in characters. */

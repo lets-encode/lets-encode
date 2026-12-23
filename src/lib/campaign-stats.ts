@@ -19,6 +19,7 @@ import type {
 import { cardTitle } from "./campaign-board.ts";
 import {
   configFlag,
+  configNumber,
   configPieces,
   passThresholdOf,
   configString,
@@ -32,6 +33,7 @@ import {
   pieceNamesOf,
   piecePreparationsOf,
   resolveLogins,
+  DEFAULT_STALE_MINUTES,
   COMMENT_PATH,
   CONFIG_PATH,
   HISTORY_PATH,
@@ -54,11 +56,18 @@ import { liveLocks } from "./campaign-reaper.ts";
 import { claimRefusal } from "./campaign-claim.ts";
 import type { RepoSummary } from "./forge/github-rest.ts";
 
-/** A task's one-line title in a campaign (cardTitle). */
+/** A task's one-line title in a campaign (cardTitle), or its review's. */
 const titleOf = (
   stats: Pick<CampaignStats, "pieceNames">,
   def: TaskRow,
-): string => cardTitle(def.fragment, def.locator, stats.pieceNames);
+  review = false,
+): string =>
+  cardTitle(
+    def.fragment,
+    def.locator,
+    stats.pieceNames,
+    review ? "validation" : "ready",
+  );
 
 /** One campaign's tracking tables condensed for the campaign list. */
 export interface CampaignStats {
@@ -88,6 +97,8 @@ export interface CampaignStats {
   createdAt: string;
   /** validation.allow_self_validation from config.yaml. */
   allowSelfValidation: boolean;
+  /** locking.stale_after_minutes from config.yaml: how long a claim holds. */
+  claimMinutes: number;
   /** Fragment path → piece display name, from the config's pieces list. */
   pieceNames: PieceNames;
   /** Fragment path → the piece's preparation, from the config's pieces list. */
@@ -169,6 +180,8 @@ export interface NextTask {
   kind: WorkStage | "review";
   /** How many pass verdicts complete the task; 0 when it gets no reviews. */
   threshold: number;
+  /** How long a claim holds, in minutes. */
+  claimMinutes: number;
 }
 
 /** The button mode (taskAction) of a next task the viewer can act on. */
@@ -203,15 +216,19 @@ export function nextTask(
   const describe = ({
     task,
     threshold,
+    statusKey,
   }: TaskNode): Omit<NextTask, "action" | "subtask" | "kind"> => {
     const def = findRow(stats.taskDefs, task, "");
     const locator = def?.locator ?? "";
     return {
       task,
-      title: def ? titleOf(stats, def) : task,
+      title: def
+        ? titleOf(stats, def, statusKey === "validation_required")
+        : task,
       locator,
       pre: isPreTask(locator),
       threshold,
+      claimMinutes: stats.claimMinutes,
     };
   };
   const mine = nodes.find((n) => n.nextUp);
@@ -481,6 +498,11 @@ async function buildStats(
     lastActivity: history.at(-1)?.timestamp ?? "",
     createdAt: summary.created_at || history[0]?.timestamp || "",
     allowSelfValidation: configFlag(yaml, "allow_self_validation"),
+    claimMinutes: configNumber(
+      yaml,
+      "stale_after_minutes",
+      DEFAULT_STALE_MINUTES,
+    ),
     pieceNames: pieceNamesOf(configPieces(yaml)),
     piecePreparations: piecePreparationsOf(configPieces(yaml)),
     taskDefs,
@@ -623,8 +645,10 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
         expiresAt: lock.expires,
       });
     } else if (lock.kind === "validation") {
+      const def = findRow(stats.taskDefs, lock.task_id, "");
       out.push({
         ...base(lock.task_id),
+        title: def ? titleOf(stats, def, true) : lock.task_id,
         subtask: lock.subtask_id,
         group: "validating",
         claimedAt: lock.timestamp,

@@ -141,7 +141,10 @@ test("only rejections of unparseable operations are audit-free", () => {
 });
 
 test("a rejection reason is explained when its code is mapped", () => {
-  assert.equal(explainReason("unknown_task"), "`unknown_task` — no such task");
+  assert.equal(
+    explainReason("unknown_task"),
+    "`unknown_task` — this task does not exist; reload the page",
+  );
   assert.equal(explainReason("odd_code"), "`odd_code`");
   assert.equal(explainReason(undefined), "`rejected`");
 });
@@ -359,7 +362,7 @@ test("a claim's comment names the lock or the rejection", () => {
   );
   assert.equal(
     claimComment({ ok: false, reason: "unknown_task" }, "bob"),
-    "❌ Claim rejected: `unknown_task` — no such task. No changes were made.",
+    "❌ Claim rejected: `unknown_task` — this task does not exist; reload the page. No changes were made.",
   );
 });
 
@@ -417,11 +420,11 @@ test("a release's comment names the task or what the rejection left", () => {
   const intent = { task_id: "T0001", subtask_id: "", kind: "encoding" };
   assert.equal(
     releaseComment({ ok: true }, intent, "bob"),
-    "✅ Release accepted — bob abandoned `T0001`.",
+    "✅ Release accepted — bob gave back `T0001`.",
   );
   assert.match(
     releaseComment({ ok: false, reason: "claim_expired" }, intent, "bob"),
-    /^❌ Release rejected: `claim_expired` — .* any unsubmitted work on its task branch was kept\.$/,
+    /^❌ Release rejected: `claim_expired` — .* any unsubmitted changes were kept\.$/,
   );
   assert.match(
     releaseComment(
@@ -429,7 +432,7 @@ test("a release's comment names the task or what the rejection left", () => {
       { ...intent, subtask_id: "S0001", kind: "validation" },
       "bob",
     ),
-    /The claim had run out and has been released\.$/,
+    /The review was given back\.$/,
   );
 });
 
@@ -560,7 +563,7 @@ test("a review edit's comment names the task or what the rejection left", () => 
   );
   assert.equal(
     reviewEditComment({ ok: false, reason: "wrong_state" }, "bob"),
-    "❌ Review edit rejected: `wrong_state` — the task is not in the right state for this operation. No changes were made.",
+    "❌ Review edit rejected: `wrong_state` — this is not possible now; reload the page. No changes were made.",
   );
 });
 

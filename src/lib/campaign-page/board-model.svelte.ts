@@ -20,7 +20,6 @@ import {
   pieceProgressOf,
   previewPiecesOf,
   railCountsOf,
-  railOpenCountOf,
   scopeColumns,
   volStandingOf,
   type BoardScope,
@@ -50,6 +49,7 @@ export class BoardModel {
     locks: this.#data.locks,
     passThreshold: this.#data.passThreshold,
     allowSelfValidation: this.#data.allowSelfValidation,
+    claimMinutes: this.#data.claimMinutes,
   }));
   board = $derived.by(() =>
     buildBoard(
@@ -130,9 +130,6 @@ export class BoardModel {
       this.previewPieces,
       this.pieceIndexByTask,
     ),
-  );
-  railOpenCount = $derived(
-    railOpenCountOf(this.displayColumns, this.boardScope),
   );
   firstFilledLane = $derived(firstFilledLaneOf(this.scopedColumns));
 

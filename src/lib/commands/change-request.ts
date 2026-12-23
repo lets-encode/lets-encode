@@ -11,12 +11,14 @@ import {
   HISTORY_PATH,
   LOCK_PATH,
 } from "../campaign-tables.ts";
+import type { CommentRow } from "../campaign-tables.ts";
 import { encodingClaimOf } from "../campaign-claim.ts";
 import {
   AUTOMATION_CONTRACT,
   priorDecision,
   REASON_TEXT,
   splitContract,
+  withoutReasonCode,
 } from "../coordinator-policy.ts";
 import { WorkflowRunWatch } from "../run-watch.ts";
 import type { CommandContext, Result } from "./core.ts";
@@ -287,8 +289,15 @@ async function waitForPrProcessed(
       }
       // A coordinator on another contract may record its decision
       // differently, so neither its row nor its absence can be relied on.
-      if (otherContract(verdict))
+      if (otherContract(verdict)) {
+        console.warn(
+          "[pr] the automation runs on contract",
+          contract,
+          "and the app on",
+          AUTOMATION_CONTRACT,
+        );
         return { state: "contract_mismatch", automation: contract };
+      }
       if (!row && verdict?.startsWith(ACCEPTED_MARK)) {
         console.log(
           "[pr] PR",
@@ -444,7 +453,6 @@ function verdictResult(
   result: PrProcessingResult,
   prNumber: number,
   prUrl: string,
-  fallback: string,
 ): Result {
   if (result.state === "timeout") {
     return {
@@ -452,26 +460,26 @@ function verdictResult(
       outcome: "pending",
       prUrl,
       pr: prNumber,
-      message: `${fallback} Submission #${prNumber} is still being processed. This page shows the result once it is there.`,
+      message: `Submission #${prNumber} is still being processed. This page shows the result once it is there.`,
     };
   }
   if (result.state === "run_failed") {
     return {
       error: result.notStarted
-        ? `This campaign does not process submission #${prNumber} right away. It stays open and is processed later, which can take hours. Every claim and submission is delayed like this until the campaign's owner opens the campaign page.`
-        : `The campaign automation run for submission #${prNumber} failed — see ${result.runUrl}. The submission stays open; the next scheduled run processes it.`,
+        ? `Submission #${prNumber} is delayed. It is processed later, which can take hours. The delays end when the campaign's owner opens the campaign page.`
+        : `Submission #${prNumber} could not be processed. You need not submit again: it is tried again automatically. Details: ${result.runUrl}`,
       prUrl,
     };
   }
   if (result.state === "contract_mismatch") {
     return {
-      error: `Submission #${prNumber} was processed by a campaign automation of another version (${result.automation === null ? "an older one" : `contract ${result.automation}`}; this app expects contract ${AUTOMATION_CONTRACT}), so its result cannot be read. Reload the page; if this stays, the campaign's automation needs updating.`,
+      error: `The result of submission #${prNumber} cannot be read, because the campaign uses another version of the platform. Reload the page. If the message returns, report a bug.`,
       prUrl,
     };
   }
   if (result.state === "run_skipped") {
     return {
-      error: `The campaign automation did not run for submission #${prNumber}: ${RUN_REQUIREMENTS}. The submission was closed.`,
+      error: `Submission #${prNumber} was closed without being processed. Submit again. If it happens again, report a bug.`,
       prUrl,
     };
   }
@@ -487,7 +495,7 @@ function verdictResult(
   if (!result.accepted) {
     return {
       error:
-        result.verdict ??
+        (result.verdict && withoutReasonCode(result.verdict)) ||
         `Submission #${prNumber} was rejected${result.detail ? `: ${REASON_TEXT[result.detail] ?? result.detail}` : ""}.`,
       prUrl,
     };
@@ -515,7 +523,22 @@ export interface PendingKey {
   sub?: string;
   /** The comment a resolution acts on. */
   comment?: string;
+  /** The comment a submission posts, shown until it is in the campaign's log. */
+  sent?: SentComment;
 }
+
+/** A comment on its way into the campaign's log; `timestamp` is when it was
+    sent (ISO). */
+export type SentComment = Pick<
+  CommentRow,
+  | "kind"
+  | "body"
+  | "parent_id"
+  | "page"
+  | "measure_start"
+  | "measure_end"
+  | "timestamp"
+>;
 
 /** Whether two keys name the same action on the same target. */
 export const sameKey = (a: PendingKey, b: PendingKey): boolean =>
@@ -661,7 +684,7 @@ async function settleWhenProcessed(
     // rejection carrying its own text.
     runFailed = outcome.state === "run_failed";
     if (outcome.state === "decided") decidedAt = outcome.at;
-    res = verdictResult(outcome, pr.number, pr.html_url, `${label} processed.`);
+    res = verdictResult(outcome, pr.number, pr.html_url);
   } catch (e) {
     // The poll failed, not necessarily the submission — an indeterminate
     // outcome settles as "still being processed", never as a rejection.
@@ -671,12 +694,7 @@ async function settleWhenProcessed(
       "poll failed:",
       (e as Error).message,
     );
-    res = verdictResult(
-      { state: "timeout" },
-      pr.number,
-      pr.html_url,
-      `${label} processed.`,
-    );
+    res = verdictResult({ state: "timeout" }, pr.number, pr.html_url);
   }
   let state: "accepted" | "rejected" | "timeout" = res.error
     ? "rejected"

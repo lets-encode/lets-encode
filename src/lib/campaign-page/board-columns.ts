@@ -11,13 +11,14 @@ import type {
   TaskRow,
 } from "../campaign-tables.ts";
 
-/** The stats bar's board filter: every task, or only the claimable ones. */
+/** The stats bar's board filter: every task, or only those open to claim. */
 export type BoardScope = "all" | "open";
 
-/** Fragment path → not-done tasks per board category. */
+/** Fragment path → not-done tasks per board category; those that wait for
+    another task are counted apart from the open ones. */
 export type RailCounts = Map<
   string,
-  { open: number; encoding: number; validation: number }
+  { open: number; waiting: number; encoding: number; validation: number }
 >;
 
 /** Fragment path → tasks done / tasks total. */
@@ -99,8 +100,7 @@ export function attentionByPieceOf(
   return by;
 }
 
-// Tasks per board category for each piece, shown on its rail row. Ready and
-// blocked share the board's Open column.
+// Tasks per board category for each piece, for its tooltip.
 export function railCountsOf(
   allCards: BoardCard[],
   boardScope: BoardScope,
@@ -110,12 +110,18 @@ export function railCountsOf(
   const by: RailCounts = new Map();
   for (const c of allCards) {
     if (c.column === "done") continue;
-    // The Claimable filter counts what the board then shows.
+    // The "Open to claim" filter counts what the board then shows.
     if (boardScope === "open" && !actionable(c)) continue;
     const path = previewPieces[pieceIndexByTask.get(c.task) ?? 0]?.path;
     if (!path) continue;
-    const n = by.get(path) ?? { open: 0, encoding: 0, validation: 0 };
+    const n = by.get(path) ?? {
+      open: 0,
+      waiting: 0,
+      encoding: 0,
+      validation: 0,
+    };
     if (c.column === "encoding") n.encoding++;
+    else if (c.column === "blocked") n.waiting++;
     else if (c.column === "validation") n.validation++;
     else n.open++;
     by.set(path, n);
@@ -172,16 +178,6 @@ export function scopeColumns(
     }));
   return cols;
 }
-
-// The Open column across every piece, under the board filter, for the
-// rail's "All pieces" count.
-export const railOpenCountOf = (
-  displayColumns: BoardColumn[],
-  boardScope: BoardScope,
-) =>
-  boardScope === "open"
-    ? displayColumns[0].cards.filter(actionable).length
-    : displayColumns[0].cards.length;
 
 // The lane a card shows in on the narrow board: blocked cards share Open.
 export const laneOf = (c: BoardCard | null): ColumnKey | null =>

@@ -10,7 +10,13 @@
 // stays free of runes so the Node test runner can import it.
 
 import { resumeFollowing, sameKey, setVerdictSink } from "./commands.ts";
-import type { CommandContext, FollowedPr, PendingKey } from "./commands.ts";
+import type {
+  CommandContext,
+  FollowedPr,
+  PendingKey,
+  SentComment,
+} from "./commands.ts";
+import type { CommentRow } from "./campaign-tables.ts";
 import { shortId } from "./util.ts";
 
 export type PendingState =
@@ -194,6 +200,37 @@ class PendingVerdictStore {
     );
   }
 
+  /** The comments on `task` ('' for the campaign) sent from this tab that are
+   * not yet in `log`, the campaign's comments, oldest first. The clocks of
+   * this browser and of GitHub may differ by a minute. */
+  sentComments(
+    task: string,
+    repoId: number,
+    log: CommentRow[],
+  ): { entry: PendingVerdict; sent: SentComment }[] {
+    return this.entries.flatMap((entry) => {
+      const { kind, sent } = entry.key;
+      if (
+        kind !== "comment" ||
+        !sent ||
+        entry.key.task !== task ||
+        entry.repoId !== repoId ||
+        entry.state === "rejected" ||
+        log.some(
+          (c) =>
+            c.task_id === task &&
+            c.author_id === entry.viewer &&
+            c.kind === sent.kind &&
+            c.parent_id === sent.parent_id &&
+            c.body === sent.body &&
+            Date.parse(c.timestamp) > Date.parse(sent.timestamp) - 60_000,
+        )
+      )
+        return [];
+      return [{ entry, sent }];
+    });
+  }
+
   /** The entry for `key` in campaign `repoId` whose wait ran out before its
    * verdict landed, if any. */
   timedOut(key: PendingKey, repoId: number): PendingVerdict | undefined {
@@ -239,7 +276,10 @@ class PendingVerdictStore {
     if (state === "accepted")
       setTimeout(
         () => this.dismiss(id),
-        acceptedNote(message) ? NOTE_LINGER_MS : ACCEPTED_LINGER_MS,
+        // A sent comment shows from its entry until the log holds it.
+        acceptedNote(message) || entry?.key.sent
+          ? NOTE_LINGER_MS
+          : ACCEPTED_LINGER_MS,
       );
   }
 

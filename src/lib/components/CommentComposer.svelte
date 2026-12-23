@@ -1,9 +1,8 @@
 <!--
   The discussion composer: a comment on the task, or a reply to the
-  bound comment (set by the host's Reply buttons). Cancel clears the draft
-  and the reply target, then calls oncancel; without oncancel it is
-  disabled while there is nothing to clear. Renders nothing for a
-  logged-out viewer. The field grows with its text up to a maximum height; with a
+  bound comment (set by the host's Reply buttons). Cancel and Send show once
+  the field is used; Cancel clears the draft and the reply target, then calls
+  oncancel. Renders nothing for a logged-out viewer. The field grows with its text up to a maximum height; with a
   mouse Enter sends and Shift+Enter starts a new line, on a touch screen
   Enter starts a new line.
 -->
@@ -48,32 +47,19 @@
   } = $props();
 
   const uid = $props.id();
-  let sending = $state(false);
-  // Pending from Send until the comment PR's verdict lands: first the
-  // foreground command, then its background entry in the verdict store.
-  const posting = $derived(
-    sending || pendingVerdicts.isProcessing({ kind: "comment", task }, repoId),
-  );
-  // A comment whose verdict did not land within the wait.
-  const stuck = $derived(
-    pendingVerdicts.timedOut({ kind: "comment", task }, repoId),
-  );
+  let focused = $state(false);
+  const used = $derived(focused || !!text || !!replyTo);
 
   async function postComment() {
     if (!text.trim() || text.length > MAX_COMMENT_LENGTH) return;
     const kind = replyTo ? "reply" : "comment";
     const parent_id = replyTo?.comment_id ?? "";
-    sending = true;
-    let result: Result | null;
-    try {
-      result = await oncomment(kind, text, parent_id);
-    } finally {
-      sending = false;
-    }
+    const result = await oncomment(kind, text, parent_id);
     if (result?.ok) {
       if (result.background) sent = { text, replyTo };
       text = "";
       replyTo = null;
+      focused = document.activeElement === field;
     }
   }
 
@@ -102,6 +88,7 @@
   function cancel() {
     text = "";
     replyTo = null;
+    focused = false;
     oncancel?.();
   }
 
@@ -145,7 +132,12 @@
 </script>
 
 {#if auth.user}
-  <div class="composer">
+  <div
+    class="composer"
+    onfocusin={() => (focused = true)}
+    onfocusout={(e) =>
+      (focused = e.currentTarget.contains(e.relatedTarget as Node | null))}
+  >
     {#if replyTo}
       <div class="replying">
         <span>Replying to <strong>{commentLogin(replyTo)}</strong></span>
@@ -153,20 +145,6 @@
           type="button"
           class="btn btn-small"
           onclick={() => (replyTo = null)}>Cancel</button
-        >
-      </div>
-    {/if}
-    {#if posting}
-      <div class="posting">
-        <span class="spinner" aria-hidden="true"></span>
-        Processing comment…
-      </div>
-    {:else if stuck}
-      <div class="posting">
-        <span
-          >Comment <a href={stuck.prUrl} target="_blank" rel="noreferrer"
-            >#{stuck.prNumber}</a
-          > is still being processed</span
         >
       </div>
     {/if}
@@ -191,22 +169,21 @@
         aria-live="polite">{text.length}/{MAX_COMMENT_LENGTH} characters</span
       >
     {/if}
-    <div class="composer-actions">
-      <button
-        type="button"
-        class="btn btn-small"
-        onclick={cancel}
-        disabled={!oncancel && !text && !replyTo}>Cancel</button
-      >
-      <button
-        type="button"
-        class="btn btn-small"
-        onclick={postComment}
-        disabled={runner.busy ||
-          !text.trim() ||
-          text.length > MAX_COMMENT_LENGTH}>Send</button
-      >
-    </div>
+    {#if used}
+      <div class="composer-actions">
+        <button type="button" class="btn btn-small" onclick={cancel}
+          >Cancel</button
+        >
+        <button
+          type="button"
+          class="btn btn-small"
+          onclick={postComment}
+          disabled={runner.busy ||
+            !text.trim() ||
+            text.length > MAX_COMMENT_LENGTH}>Send</button
+        >
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -224,14 +201,6 @@
     gap: 8px;
     align-items: center;
     justify-content: space-between;
-  }
-  .posting {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--ink-faint);
   }
   .composer-actions {
     display: flex;

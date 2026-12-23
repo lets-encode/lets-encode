@@ -88,7 +88,7 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
         const meiError = await checkMei(mei);
         if (meiError) {
           throw new Error(
-            `the encoding fails the MEI schema check (${meiError}). Fix it in mei-friend and complete the task again.`,
+            `the automatic check found an error in the encoding (${meiError}). Correct it in mei-friend and complete the task again.`,
           );
         }
         const body = `Submits the encoding of ${task_id} by ${viewerLogin}, edited in mei-friend. Opened from the app.`;

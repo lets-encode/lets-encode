@@ -8,7 +8,10 @@ import {
   blockedByAll,
   canClaim,
   handle,
+  isPreTask,
+  isSegmentTask,
   preTaskInstruction,
+  preTaskReview,
   taskDescription,
   taskName,
   taskScope,
@@ -18,6 +21,7 @@ import type {
   Logins,
   NodeSlot,
   StatusKey,
+  TaskActionMode,
 } from "./campaign-graph.ts";
 import { findRow, isPassVerdict, pieceIdLabel } from "./campaign-tables.ts";
 import { keptWorkSince, rejectedSubmission } from "./coordinator-policy.ts";
@@ -87,19 +91,38 @@ export const fragmentPieceName = (
     : base;
 };
 
-/** A task's one-line title: its name (description and scope), then its
-    piece. */
-export function cardTitle(
-  fragment: string,
+/** What a card in `column` is called: the task by what it asks for and the part
+    of the piece it covers, a task in review as the review of it. */
+function cardNaming(
   locator: string,
-  names: PieceNames,
-): string {
-  return `${taskName(locator)} · ${fragmentPieceName(fragment, names)}`;
+  column: ColumnKey,
+): Pick<BoardCard, "description" | "scope"> {
+  if (column !== "validation")
+    return {
+      description: taskDescription(locator),
+      scope: taskScope(locator),
+    };
+  return {
+    description: "Review",
+    scope: isPreTask(locator) ? taskDescription(locator) : taskScope(locator),
+  };
 }
 
 /** A card's name without its piece: description, then scope. */
-export const cardName = (card: BoardCard): string =>
+export const cardName = (
+  card: Pick<BoardCard, "description" | "scope">,
+): string =>
   card.scope ? `${card.description} · ${card.scope}` : card.description;
+
+/** A task's one-line title: its name in `column` (cardNaming), then its
+    piece. */
+export const cardTitle = (
+  fragment: string,
+  locator: string,
+  names: PieceNames,
+  column: ColumnKey = "ready",
+): string =>
+  `${cardName(cardNaming(locator, column))} · ${fragmentPieceName(fragment, names)}`;
 
 // ---------------------------------------------------------------------------
 // Comments per task
@@ -187,10 +210,11 @@ export interface BoardCard {
   column: ColumnKey;
   /** The one-line title: description, scope, piece (cardTitle). */
   title: string;
-  /** What the task asks for ("Encode", "Measure correction", "Score definition"). */
+  /** What the task asks for ("Encode", "Measure correction", "Score
+      definition"); "Review" for a task in review. */
   description: string;
-  /** The segment the task covers ("Movement 1 · Section 2"); '' for the whole
-      piece. */
+  /** The segment the task covers ("Movement 1 · Section 2"), or the setup task
+      a review is of ("Staff layout"); '' for the whole piece. */
   scope: string;
   /** The display name of the task's piece. */
   piece: string;
@@ -219,6 +243,8 @@ export interface BoardCard {
   /** Validation column: pass progress. */
   passes: number;
   threshold: number;
+  /** How long a claim holds, in minutes. */
+  claimMinutes?: number;
   counts: TaskCounts;
   /** Done column: the completion line ("3 of 3 reviews"), rendered behind a
       pass icon; '' for a task without reviews. */
@@ -244,10 +270,9 @@ export interface Board {
   total: number;
   /** Tasks not done with unresolved comments or open change requests. */
   attention: number;
-  /** Tasks someone is actively working on (claims and running reviews). */
-  inFlight: number;
-  /** Distinct people the history records within the last 7 days. */
-  contributorsWeek: number;
+  /** A piece's segmentation is still to be submitted, which adds the tasks of
+      its segments to `total`. */
+  growing: boolean;
   /** The task of the first card the viewer can act on, or null. */
   nextUp: string | null;
 }
@@ -278,7 +303,7 @@ export function cardSummary(
   if (card.column === "done") return "";
   if (card.column === "validation")
     return card.pre
-      ? "Check the submitted work and approve it or request changes."
+      ? preTaskReview(card.locator)
       : "Compare the encoding with the facsimile and approve it or request changes.";
   if (card.pre) return preTaskInstruction(card.locator);
   return card.omr
@@ -314,6 +339,22 @@ export function reviewWaitLabel(
     .join(" · ");
 }
 
+/** What the viewer can do next with a card's task; null for nothing. An open
+    task offers its claim to everyone. */
+export function cardAction(
+  card: BoardCard,
+  viewer: string,
+): TaskActionMode | null {
+  if (card.column === "ready") return "claim";
+  if (card.column === "encoding") return card.worker?.mine ? "continue" : null;
+  if (card.column !== "validation") return null;
+  if (card.slots.some((s) => s.claimable)) return "claim-review";
+  return viewer !== "" &&
+    card.slots.some((s) => s.key === "review" && s.user === viewer)
+    ? "continue-review"
+    : null;
+}
+
 /** The stage whose colour a card's surfaces take (data-stage, ui.css). */
 export const stageOf = (
   card: BoardCard,
@@ -342,7 +383,7 @@ export function cardPill(card: BoardCard, viewer: string): string {
     case "encoding": {
       const w = card.worker;
       const who = w ? (w.mine ? "you" : w.login) : "";
-      return `encoding${who ? ` · ${who}` : ""}${w?.expires ? ` · ${w.expires}` : ""}`;
+      return `${card.pre ? "in progress" : "encoding"}${who ? ` · ${who}` : ""}${w?.expires ? ` · ${w.expires}` : ""}`;
     }
     case "validation": {
       const held = card.slots.filter((s) => s.key === "review");
@@ -396,9 +437,8 @@ export function buildBoard(
     columnByKey.get(column)!.cards.push({
       task: n.task,
       column,
-      title: cardTitle(def.fragment, def.locator, names),
-      description: taskDescription(def.locator),
-      scope: taskScope(def.locator),
+      title: cardTitle(def.fragment, def.locator, names, column),
+      ...cardNaming(def.locator, column),
       piece: fragmentPieceName(def.fragment, names),
       pre: n.kind === "pre",
       omr: omr && n.kind !== "pre",
@@ -430,6 +470,7 @@ export function buildBoard(
         : null,
       passes: n.passes,
       threshold: n.threshold,
+      claimMinutes: d.claimMinutes,
       counts,
       doneLine:
         n.kind === "pre" || n.threshold === 0
@@ -459,25 +500,18 @@ export function buildBoard(
       0,
     );
 
-  const reviewTasks = new Set(
-    d.locks.filter((l) => l.kind === "validation").map((l) => l.task_id),
-  );
-  const inFlight = columnByKey.get("encoding")!.cards.length + reviewTasks.size;
-
-  const weekAgo = now - 7 * 24 * 3600_000;
-  const contributorsWeek = new Set(
-    history
-      .filter((h) => Date.parse(h.timestamp) >= weekAgo && h.user_id)
-      .map((h) => h.user_id),
-  ).size;
-
   return {
     columns,
     done: columnByKey.get("done")!.cards.length,
     total: nodes.length,
     attention,
-    inFlight,
-    contributorsWeek,
+    growing: d.taskDefs.some(
+      (t) =>
+        t.locator === "segmentation" &&
+        !d.taskDefs.some(
+          (u) => u.fragment === t.fragment && isSegmentTask(u.locator),
+        ),
+    ),
     nextUp: nodes.find((n) => n.nextUp)?.task ?? null,
   };
 }

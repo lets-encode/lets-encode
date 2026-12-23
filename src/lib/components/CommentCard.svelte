@@ -1,8 +1,9 @@
 <!--
   One discussion comment as a card: avatar, author, elapsed/measure meta, a
   "Change request" label on a fail comment, body, measure anchor and the
-  reply/resolve actions. Replies render indented without actions. Rendered
-  in the side panel's comment list.
+  reply/resolve actions. Replies render indented without actions; a comment
+  still being sent says so and has none either. Rendered in the side panel's
+  comment list.
 -->
 <script lang="ts">
   import { auth } from "$lib/auth.svelte.ts";
@@ -29,6 +30,7 @@
     onreply,
     onresolve,
     replying = false,
+    sending,
   }: {
     /** The campaign's repository id; task ids repeat across campaigns. */
     repoId: number;
@@ -56,6 +58,9 @@
     onresolve: (comment_id: string) => Promise<unknown>;
     /** The comment field holds a reply to this comment. */
     replying?: boolean;
+    /** The submission that posts this comment, which is not in the log yet;
+        `stuck` once it takes longer than expected. */
+    sending?: { url: string; number: number; stuck: boolean };
   } = $props();
 
   const login = $derived(handle(logins, comment.author_id));
@@ -115,12 +120,26 @@
   );
 </script>
 
-<div class="ccard face-tile" class:review class:reply class:resolved class:fail>
+<div
+  class="ccard face-tile"
+  class:review
+  class:reply
+  class:resolved
+  class:fail
+  class:sending
+  role={sending ? "status" : undefined}
+>
   <div class="chead">
     <span class="avatar">{initialOf(login)}</span>
     <span class="cwho">{login}</span>
     <span class="cmeta">
-      {#if reply}
+      {#if sending?.stuck}
+        · <a href={sending.url} target="_blank" rel="noreferrer"
+          >#{sending.number}</a
+        > is still being processed
+      {:else if sending}
+        <span class="spinner" aria-hidden="true"></span> sending…
+      {:else if reply}
         · {elapsed(comment.timestamp)} · ↳ reply
       {:else}
         · {elapsed(comment.timestamp)}{measureLabel
@@ -133,7 +152,7 @@
     {/if}
   </div>
   <span class="cbody">{comment.body}</span>
-  {#if !reply && ((measureLabel && onanchor) || (onreply && auth.user) || (!resolved && canResolve))}
+  {#if !reply && !sending && ((measureLabel && onanchor) || (onreply && auth.user) || (!resolved && canResolve))}
     <div class="cacts">
       {#if measureLabel && onanchor}
         <button
@@ -216,8 +235,24 @@
   .ccard.reply {
     margin-left: 14px;
   }
+  /* Resolved: a grey edge and soft text, no fading, so it stays readable. */
   .ccard.resolved {
-    opacity: 0.55;
+    border-left-color: var(--line-strong);
+    box-shadow: none;
+  }
+  /* On its way into the log. */
+  .ccard.sending {
+    border-left-color: var(--line-strong);
+    background: var(--bg-alt);
+    box-shadow: none;
+  }
+  .ccard.sending .cmeta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ccard:is(.resolved, .sending) :is(.cwho, .cbody) {
+    color: var(--ink-soft);
   }
   .chead {
     display: flex;
@@ -269,7 +304,7 @@
   }
   /* Its text stays in place under the fill. */
   .anchor.on {
-    color: var(--st);
+    color: var(--st-on);
     background: var(--st-tint);
     border-radius: var(--radius-pill);
     padding: 0 10px;

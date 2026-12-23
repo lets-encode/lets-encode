@@ -211,7 +211,7 @@
     }
   }
   .card.col-blocked {
-    opacity: 0.8;
+    background: color-mix(in srgb, var(--card) 60%, var(--bg-alt));
     box-shadow: none;
   }
   .card.col-encoding {
@@ -317,7 +317,7 @@
   }
   .card-foot {
     font-size: 11.5px;
-    color: var(--ink-faint);
+    color: var(--ink-soft);
     margin-top: 5px;
     border-top: 1px solid var(--hairline);
     padding-top: 5px;

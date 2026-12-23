@@ -406,7 +406,7 @@ export function releaseComment(
   authorLabel: string,
 ): string {
   return verdict.ok
-    ? `✅ Release accepted — ${authorLabel} abandoned \`${targetOf(intent)}\`.`
+    ? `✅ Release accepted — ${authorLabel} gave back \`${targetOf(intent)}\`.`
     : `❌ Release rejected: ${explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, intent.subtask_id === "")}`;
 }
 

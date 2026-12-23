@@ -46,6 +46,7 @@
     cardOnPiece,
     cardZone = 0,
     taskBox,
+    footer,
     banner,
     comments,
     logins,
@@ -75,6 +76,8 @@
     cardZone?: number;
     /** The selected task's box. */
     taskBox?: Snippet;
+    /** The selected task's actions, in the side panel's footer. */
+    footer?: Snippet;
     /** A row at the side panel's top. */
     banner?: Snippet;
     comments: CommentRow[];
@@ -109,10 +112,11 @@
         ? null
         : { label, page: preview?.pageOfMeasure(label, at) ?? 0 };
   }
-  // The side panel's tab; selecting a measure shows it.
+  // The side panel's tab: the selected measure, else the comments.
   let panelTab = $state<"selection" | "comments">("comments");
   $effect(() => {
-    if (selected) untrack(() => (panelTab = "selection"));
+    const tab = selected ? "selection" : "comments";
+    untrack(() => (panelTab = tab));
   });
   const task = $derived(card?.task ?? "");
   // A campaign comment names this piece with its anchor; a task comment
@@ -233,6 +237,7 @@
           : ""}
         {banner}
         taskBox={card ? taskBox : undefined}
+        {footer}
         selection={measureSelection}
         bind:tab={panelTab}
         ondeselect={card ? ondeselect : undefined}

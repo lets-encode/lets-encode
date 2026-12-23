@@ -74,12 +74,22 @@ const submitComment: CommandDef<
   async run(input, ctx, envelope) {
     const { forge: f, owner, repo } = ctx;
     if (!input.body.trim())
-      return { error: "The comment is empty — nothing was sent." };
+      return { error: "The comment is empty. Nothing was sent." };
     const target = input.task_id || "the campaign";
+    const { kind, page, measure_start, measure_end, parent_id } = input;
+    const sent = {
+      kind,
+      page,
+      measure_start,
+      measure_end,
+      parent_id,
+      body: input.body.trim(),
+      timestamp: new Date().toISOString(),
+    };
     return openAndFinishInBackground(
       ctx,
       `Comment on ${target}`,
-      { kind: "comment", task: input.task_id },
+      { kind: "comment", task: input.task_id, sent },
       async () => {
         await muteOnce(ctx);
         const {
@@ -92,15 +102,15 @@ const submitComment: CommandDef<
             comment_id: "",
             task_id: input.task_id,
             subtask_id: input.subtask_id,
-            kind: input.kind,
-            page: input.page,
-            measure_start: input.measure_start,
-            measure_end: input.measure_end,
+            kind,
+            page,
+            measure_start,
+            measure_end,
             author_id: "",
             timestamp: "",
             resolved: "",
-            parent_id: input.parent_id,
-            body: input.body.trim(),
+            parent_id,
+            body: sent.body,
             fragment: input.fragment,
           },
         ]);
@@ -138,10 +148,10 @@ const resolveComment: CommandDef<{ comment_id: string }, Result> = {
       ({ sha, treeSha } = read);
       comments = parseCommentCsv(read.files[0] ?? "");
     } catch (e) {
-      return { error: `Resolve failed: ${(e as Error).message}` };
+      return { error: `Resolving the comment failed: ${(e as Error).message}` };
     }
     const row = comments.find((c) => c.comment_id === comment_id);
-    if (!row) return { error: `Unknown comment ${comment_id}.` };
+    if (!row) return { error: "This comment does not exist." };
     if (row.resolved === "true")
       return { ok: true, outcome: "noop", message: "Already resolved." };
     // A resolved comment takes its replies with it (the automation enforces
@@ -151,7 +161,7 @@ const resolveComment: CommandDef<{ comment_id: string }, Result> = {
     // card (CommentCard and friends), not on the task's run state.
     return openAndFinishInBackground(
       ctx,
-      `Resolution of comment ${comment_id}`,
+      `Resolving a comment on ${row.task_id || "the campaign"}`,
       { kind: "resolve", task: row.task_id, comment: comment_id },
       async () => {
         await muteOnce(ctx);

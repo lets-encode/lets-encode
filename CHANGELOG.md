@@ -5,6 +5,10 @@ parentheses.
 
 ## 2026-12-23
 
+- The button of a selected task stands at the bottom of the campaign page's side panel, and the board keeps its form while the panel is resized.
+- Volunteers see a campaign's description, licence and number of reviews, and a campaign of one piece has one list of tasks.
+- A sent comment shows at once, and pressed toggles, counts and resolved comments are easier to read.
+- The messages about claims, submissions and reviews are shorter and say what to do.
 - In the wizard Back and Continue keep their place in every step, with the reason why Continue waits above them.
 - New campaign starts an empty setup, and an unfinished one is replaced only after asking.
 - A piece shows the values it takes from the source in grey, and copying fills only its empty fields.

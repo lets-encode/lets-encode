@@ -466,7 +466,6 @@
           readForge().changeRequestWebUrl(owner, repo, n)}
         {headAction}
         onclaim={claim}
-        onabandon={abandon}
       />
     {/snippet}
     <div class="scorecol">

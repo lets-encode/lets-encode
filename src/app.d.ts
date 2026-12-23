@@ -7,6 +7,10 @@ declare global {
       /** A sentence below the message, on the error page. */
       detail?: string;
     }
+    interface PageState {
+      /** The campaign page was opened by the wizard that created it. */
+      created?: boolean;
+    }
   }
   /** Build date for the footer, injected by Vite's define. */
   const __BUILD_DATE__: string;

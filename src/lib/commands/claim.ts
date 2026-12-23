@@ -47,7 +47,7 @@ function claimLimitError(
     DEFAULT_MAX_CLAIMS,
   );
   return claimLimitReached(locks, viewer, max)
-    ? `You hold ${max} claims, as many as this campaign allows one person at once. Submit or give back one of them first.`
+    ? `You hold ${max} tasks, as many as this campaign allows one person at once. Submit or give back one of them first.`
     : null;
 }
 
@@ -159,18 +159,17 @@ async function claimAndWait(
       console.warn("[claim] verdict poll failed:", (e as Error).message);
       verdict = { state: "timeout" };
     }
-    const target = subtask_id ? `${task_id}/${subtask_id}` : task_id;
     if (await claimedElsewhere(ctx, verdict, task_id, subtask_id, kind))
       return {
         ok: true,
         outcome: "noop",
         prUrl: pr.html_url,
-        message: `You already hold the claim on ${target}.`,
+        message: `You already hold this ${kind === "validation" ? "review" : "task"}.`,
       };
     if (verdict.state === "timeout" || verdict.state === "run_failed")
       followInBackground(
         ctx,
-        `${kind === "validation" ? "Review" : "Encoding"} claim of ${target}`,
+        `${kind === "validation" ? "Review claim" : "Claim"} of ${task_id}`,
         { kind: "claim", task: task_id, sub: subtask_id },
         verdict.state === "run_failed" ? { ...pr, headSha: undefined } : pr,
         kind === "encoding" ? task_id : undefined,
@@ -184,12 +183,7 @@ async function claimAndWait(
           prUrl: pr.html_url,
         };
     }
-    return verdictResult(
-      verdict,
-      pr.number,
-      pr.html_url,
-      `Claim #${pr.number} opened for ${target} (${kind === "validation" ? "review" : kind}).`,
-    );
+    return verdictResult(verdict, pr.number, pr.html_url);
   } catch (e) {
     return { error: `Claim failed: ${(e as Error).message}` };
   }
@@ -219,8 +213,9 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
     const { forge: f, owner, repo, viewer, viewerLogin } = ctx;
     const kind = subtask_id ? "validation" : "encoding";
     const target = subtask_id ? `${task_id}/${subtask_id}` : task_id;
+    const held = subtask_id ? "review" : "task";
     try {
-      ctx.progress({ step: "Giving the task back…" });
+      ctx.progress({ step: `Giving the ${held} back…` });
       await muteOnce(ctx);
       const {
         sha,
@@ -230,7 +225,7 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
       const locks = parseLockCsv(lockCsv ?? "");
       const { removed } = reapLocks({ locks, now: new Date().toISOString() });
       if (claimRanOut(removed, { task_id, subtask_id, kind }, viewer))
-        return { error: `Your claim on ${target} has run out.` };
+        return { error: `Your claim on this ${held} has run out.` };
       const kept = locks.filter(
         (l) =>
           !(
@@ -241,7 +236,7 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
           ),
       );
       if (kept.length === locks.length)
-        return { error: `You hold no claim on ${target}.` };
+        return { error: `You do not hold this ${held}.` };
       const work = kind === "validation" ? "review" : kind;
       const body = `Abandons ${target} (${work}) by ${viewerLogin}. Opened from the app.`;
       const pr = await f.openChangePr(owner, repo, {
@@ -261,25 +256,22 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
         console.warn("[abandon] verdict poll failed:", (e as Error).message);
         verdict = { state: "timeout" };
       }
-      const res = verdictResult(
-        verdict,
-        pr.number,
-        pr.html_url,
-        `Release #${pr.number} opened for ${target}.`,
-      );
+      const res = verdictResult(verdict, pr.number, pr.html_url);
       if (verdict.state === "timeout" || verdict.state === "run_failed")
         followInBackground(
           ctx,
-          `Release of ${target}`,
+          `Giving back ${task_id}`,
           { kind: "release", task: task_id, sub: subtask_id },
           verdict.state === "run_failed" ? { ...pr, headSha: undefined } : pr,
           kind === "encoding" ? task_id : undefined,
         );
       if (!res.ok || res.outcome === "pending") return res;
       if (kind === "encoding") await deleteTaskBranch(ctx, task_id);
-      return { ...res, message: `You abandoned ${target}.` };
+      return { ...res, message: `You gave the ${held} back.` };
     } catch (e) {
-      return { error: `Giving the task back failed: ${(e as Error).message}` };
+      return {
+        error: `Giving the ${held} back failed: ${(e as Error).message}`,
+      };
     }
   },
 };

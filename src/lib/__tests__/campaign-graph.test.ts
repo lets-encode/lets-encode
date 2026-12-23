@@ -5,6 +5,7 @@ import {
   blockedBy,
   canClaim,
   claimLabel,
+  claimTerm,
   isOldCampaign,
   isPreTask,
   preTaskInstruction,
@@ -355,8 +356,15 @@ test("taskAction: one button per task and mode, wherever the task is offered", (
   assert.equal(taskAction(encode, "continue-review").label, "Continue review");
   assert.equal(
     taskAction(encode, "claim-review").title,
-    "Claims a review of this task for you and opens the review.",
+    "Claims a review of this task and opens the review.",
   );
+  assert.equal(
+    taskAction({ ...pre, claimMinutes: 1440 }, "claim").title,
+    "Claims this task and opens the measure correction. Reserved for you for 1 day. You can give it back at any time.",
+  );
+  assert.equal(claimTerm(2880), "2 days");
+  assert.equal(claimTerm(720), "12 hours");
+  assert.equal(claimTerm(90), "90 minutes");
   assert.equal(
     taskActionHref("c", { task: "P0001", ...pre }, taskAction(pre, "continue")),
     "/c/zones/P0001",

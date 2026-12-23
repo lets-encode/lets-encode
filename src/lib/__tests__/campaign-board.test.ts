@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import {
   buildBoard,
+  cardAction,
+  cardPill,
   cardSummary,
   cardTitle,
   doneLabel,
@@ -14,6 +16,7 @@ import {
 import {
   parseCommentCsv,
   parseHistoryCsv,
+  parseLockCsv,
   parseStateCsv,
   parseTaskCsv,
 } from "../campaign-tables.ts";
@@ -223,6 +226,67 @@ test("a card in review knows whether the viewer submitted it", () => {
   );
 });
 
+test("a task in review is titled as its review, with the action the viewer has", () => {
+  const board = (status: string, locks = "") =>
+    buildBoard(
+      {
+        taskDefs: parseTaskCsv(
+          "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+            "P0001,,sources/a.mei,measure-zones,,,\n" +
+            "P0001,S0001,sources/a.mei,measure-zones,,,\n" +
+            "P0002,,sources/a.mei,segmentation,,,P0001\n",
+        ),
+        rows: parseStateCsv(
+          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+            `P0001,,${status},7,2026-08-01T00:00:00Z,\n` +
+            "P0001,S0001,validation_required,,,\n" +
+            "P0002,,encoding_required,,,\n",
+        ).rows,
+        validationColumns: ["validate_status_1"],
+        locks: parseLockCsv(
+          `task_id,subtask_id,user_id,timestamp,kind,expires\n${locks}`,
+        ),
+        passThreshold: 1,
+      },
+      [],
+      [],
+      "9",
+    );
+  const card = (b: ReturnType<typeof board>) =>
+    b.columns.flatMap((c) => c.cards).find((c) => c.task === "P0001")!;
+
+  const open = card(board("encoding_required"));
+  assert.equal(open.title, "Measure correction · a");
+  assert.equal(cardAction(open, "9"), "claim");
+  const held = card(
+    board(
+      "encoding_required",
+      "P0001,,9,2026-08-01T00:00:00Z,encoding,2126-08-02T00:00:00Z\n",
+    ),
+  );
+  assert.match(cardPill(held, "9"), /^in progress · you · expires in/);
+  assert.equal(cardAction(held, "9"), "continue");
+  assert.equal(cardAction({ ...held, worker: null }, "9"), null);
+
+  const review = card(board("validation_required"));
+  assert.equal(review.title, "Review · Measure correction · a");
+  assert.equal(cardAction(review, "9"), "claim-review");
+  assert.equal(
+    cardAction(
+      card(
+        board(
+          "validation_required",
+          "P0001,S0001,9,2026-08-01T00:00:00Z,validation,2126-08-02T00:00:00Z\n",
+        ),
+      ),
+      "9",
+    ),
+    "continue-review",
+  );
+  // No task of a segment yet: the segmentation will add them.
+  assert.equal(board("encoding_required").growing, true);
+});
+
 test("a card carries the viewer's rejected submission under the claim they hold", () => {
   const d = {
     taskDefs: parseTaskCsv(
@@ -285,7 +349,7 @@ test("cardSummary describes the task by kind and stage", () => {
       locator: "scoredef",
       pre: true,
     }),
-    "Check the submitted work and approve it or request changes.",
+    "Check that the staves, clefs, key signatures and time signatures are those of the pages.",
   );
   assert.equal(
     cardSummary({ ...card, column: "validation" }),

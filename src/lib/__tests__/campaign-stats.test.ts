@@ -85,6 +85,7 @@ const stats: CampaignStats = {
   lastActivity: "",
   createdAt: "",
   allowSelfValidation: false,
+  claimMinutes: 1440,
   pieceNames: {},
   piecePreparations: {},
   taskDefs,
@@ -198,7 +199,7 @@ test("nextTask: an open validation slot the viewer may take → review", () => {
   assert.equal(next?.task, "T0003");
   assert.equal(next?.action, "review");
   assert.equal(next?.subtask, "S0001");
-  assert.equal(next?.title, "Encode · Movement 3 · a");
+  assert.equal(next?.title, "Review · Movement 3 · a");
   assert.equal(next?.kind, "review");
 });
 

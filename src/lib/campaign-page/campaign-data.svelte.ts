@@ -59,6 +59,8 @@ export class CampaignData {
   /** Whether the campaign's tasks get reviews. */
   reviewed = $derived(this.validationColumns.length > 0);
   allowSelfValidation = $state(false);
+  /** How long a claim holds, in minutes. */
+  claimMinutes = $state<number>();
 
   // The clock the board's claim expiries count against, a minute at a time.
   now = $state(Date.now());
@@ -118,6 +120,7 @@ export class CampaignData {
       this.license = tables.license;
       this.passThreshold = tables.passThreshold;
       this.allowSelfValidation = tables.allowSelfValidation;
+      this.claimMinutes = tables.claimMinutes;
       this.loaded = true;
     } catch (e) {
       if (seq !== this.#loadSeq) return;

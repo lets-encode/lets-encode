@@ -3,8 +3,8 @@
   review view and the pre-task editors: one continuous card — piece-tinted
   header with the task's name over its piece, status pill, submission and the
   viewer's own review slot (docked, DOCKED_QUERY, the submission and others'
-  reviews fold behind a disclosure), and the action footer. Commands run through
-  callbacks the host page passes in.
+  reviews fold behind a disclosure). The task's actions are in the panel's
+  footer (TaskActions, ReviewActions).
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -12,33 +12,25 @@
   import { DOCKED_QUERY } from "$lib/side-panels.ts";
   import Icon from "$lib/components/Icon.svelte";
   import Notice, { splitMessage } from "$lib/components/Notice.svelte";
-  import { auth } from "$lib/auth.svelte.ts";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import { findRow } from "$lib/campaign-tables.ts";
   import type { LockRow, StateRow } from "$lib/campaign-tables.ts";
-  import {
-    handle,
-    preTaskHref,
-    preTaskInstruction,
-    reviewViewHref,
-    taskAction,
-    type TaskAction,
-    taskActionHref,
-    workPlace,
-  } from "$lib/campaign-graph.ts";
+  import { handle, preTaskInstruction } from "$lib/campaign-graph.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import { REASON_TEXT } from "$lib/coordinator-policy.ts";
   import { encodingClaimOf } from "$lib/campaign-claim.ts";
   import {
     buildRecord,
+    cardAction,
     cardPill,
+    cardSummary,
     timeAgo,
     initialOf,
     stageOf,
   } from "$lib/campaign-board.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
   import type { WorkMode } from "$lib/work-mode.ts";
-  import AbandonButton from "./AbandonButton.svelte";
+  import TaskActions from "./TaskActions.svelte";
   import TaskHeading from "./TaskHeading.svelte";
   import TaskRunState from "./TaskRunState.svelte";
   import ValidationRecord from "./ValidationRecord.svelte";
@@ -61,8 +53,6 @@
     tools,
     headAction,
     onclaim,
-    oneditor,
-    onabandon,
   }: {
     /** The campaign's repository id; task ids repeat across campaigns. */
     repoId: number;
@@ -91,9 +81,7 @@
         link of a rejected submission. */
     changeRequestUrl?: (number: number) => string;
     /** What the viewer does in the task's own view (the review view or the
-        pre-task's editor), where the box sits in it: the footer leaves out the
-        links to that view, and Give back task goes to the view's side panel
-        footer (ReviewActions), beside the verdict controls. */
+        pre-task's editor), where the box sits in it. */
     mode?: WorkMode;
     /** The view's own controls, below the status row. */
     tools?: Snippet;
@@ -101,31 +89,18 @@
         button). */
     headAction?: Snippet;
     onclaim: (task_id: string, subtask_id: string) => Promise<unknown>;
-    /** Claim or open the task in mei-friend; not used in the review view. */
-    oneditor?: (task_id: string) => Promise<void>;
-    /** Abandon the viewer's claim: the task's encoding ('' subtask) or a review slot. */
-    onabandon: (task_id: string, subtask_id: string) => Promise<unknown>;
   } = $props();
 
   const inView = $derived(mode !== undefined);
-  // A submission on this task still being processed: every action in the
-  // footer holds until it lands.
-  const processing = $derived(
-    pendingVerdicts.taskProcessing(card.task, repoId),
-  );
   // A submission's run state takes the status pill's place while it shows.
   const runState = $derived(pendingVerdicts.forTask(card.task, repoId));
   /** The viewer's encoding claim on the task, if any. */
   const myEncodingLock = $derived(encodingClaimOf(locks, card.task, viewer));
-  const mineEncoding = $derived(myEncodingLock !== undefined);
   const record = $derived(buildRecord(card, viewer, logins));
-  /** The validation slot the viewer may claim right now, if any. */
-  const claimableSub = $derived(
-    record.find((r) => r.key === "open" && r.claimable)?.sub,
-  );
-  /** The review slot the viewer holds a lock on, if any. */
-  const myReviewSub = $derived(record.find((r) => r.mine)?.sub);
-  const myReview = $derived(myReviewSub !== undefined);
+  /** The viewer may claim a review of the task right now. */
+  const claimableReview = $derived(cardAction(card, viewer) === "claim-review");
+  /** The viewer holds a review of the task. */
+  const myReview = $derived(record.some((r) => r.mine));
   /** What the side record shows: the viewer's own slot, and for the owner
       the slots held and passed. */
   const hasRecord = $derived(
@@ -137,8 +112,6 @@
   // away, leaving the task's comments room in the docked panel.
   const compact = new MediaQuery(DOCKED_QUERY, false);
   const foldRecord = $derived(compact.current && hasRecord && !myReview);
-  const editorRoute = $derived(preTaskHref(campaign, card.locator, card.task));
-  const editorName = $derived(workPlace(card.locator));
 
   // The submitted encoding behind the card, for the Submission section.
   const taskState = $derived(findRow(rows, card.task, ""));
@@ -160,18 +133,10 @@
   // view a viewer who only reads it has nothing to do; the mode says why.
   const help = $derived.by(() => {
     if (card.column === "done" || mode?.kind === "read") return "";
-    if (card.column === "validation") {
-      const piece = pieceName ? `“${pieceName}”` : "";
-      const what = [card.scope, piece].filter(Boolean).join(" of ");
-      const encoding = what ? `the encoding of ${what}` : "the encoding";
-      return taskState?.encoder === viewer && !claimableSub && !myReview
+    if (card.column === "validation")
+      return taskState?.encoder === viewer && !claimableReview && !myReview
         ? "Another volunteer reviews your submission."
-        : card.pre
-          ? `Check the submitted work${inView ? "" : ` in the ${editorName}`} and approve it or request changes.`
-          : inView
-            ? `Compare ${encoding} with the facsimile and approve it or request changes.`
-            : `Compare ${encoding} with the facsimile in the review view and approve it or request changes.`;
-    }
+        : cardSummary(card);
     if (card.pre) return preTaskInstruction(card.locator, true);
     return card.omr
       ? "Correct the notes of this segment's draft, read automatically from the scan, in the mei-friend editor."
@@ -181,12 +146,6 @@
   // The stage whose colour the box and its side panel take (ui.css).
   const stage = $derived(mode?.stage ?? stageOf(card));
 </script>
-
-<!-- A main button's label: in full, or without the place where the footer
-     is too narrow for it beside another button. The button's aria-label
-     carries the full label. -->
-{#snippet actLabel(act: TaskAction)}<span class="actlong">{act.label}</span
-  ><span class="actshort">{act.short}</span>{/snippet}
 
 <div
   class="taskcard on-tint"
@@ -289,116 +248,12 @@
     {#if encoderLogin}{@render submission()}{/if}
     {#if hasRecord}{@render reviewRecord()}{/if}
   {/if}
-  <!-- The one action the viewer can take on this task in its current
-           state; a task the viewer cannot work on gets no footer. -->
-  {#if inView && card.column !== "validation"}
-    <!-- The review view offers no work actions. -->
-  {:else if card.column === "ready"}
-    {@const act = taskAction(card, "claim")}
-    <div class="tspfoot">
-      {#if act.target === "mei-friend"}
-        <button
-          aria-label={act.label}
-          type="button"
-          class="btn press-touch btn-primary btn-{act.stage}"
-          onclick={() => oneditor?.(card.task)}
-          disabled={runner.busy || !auth.user || processing}
-          title={auth.user ? act.title : "Log in with GitHub to claim a task."}
-          >{@render actLabel(act)} <Icon name="external" /></button
-        >
-      {:else}
-        <a
-          aria-label={act.label}
-          class="btn press-touch btn-primary btn-{act.stage}"
-          href={processing
-            ? undefined
-            : (taskActionHref(campaign, card, act) ?? undefined)}
-          aria-disabled={processing}
-          title={act.title}>{@render actLabel(act)}</a
-        >
-      {/if}
-    </div>
-  {:else if card.column === "encoding"}
-    {#if (card.pre && card.worker?.mine) || (!card.pre && mineEncoding)}
-      {@const act = taskAction(card, "continue")}
-      <div class="tspfoot">
-        <AbandonButton
-          small
-          disabled={runner.busy || processing}
-          onabandon={() => onabandon(card.task, "")}
-        />
-        {#if act.target === "mei-friend"}
-          <button
-            aria-label={act.label}
-            type="button"
-            class="btn press-touch btn-primary"
-            onclick={() => oneditor?.(card.task)}
-            disabled={runner.busy || processing}
-            title={act.title}
-            >{@render actLabel(act)} <Icon name="external" /></button
-          >
-        {:else}
-          <a
-            aria-label={act.label}
-            class="btn press-touch btn-primary"
-            href={processing
-              ? undefined
-              : (taskActionHref(campaign, card, act) ?? undefined)}
-            aria-disabled={processing}
-            title={act.title}>{@render actLabel(act)}</a
-          >
-        {/if}
-      </div>
-    {/if}
-  {:else if card.column === "validation"}
-    {#if claimableSub !== undefined}
-      {@const act = taskAction(card, "claim-review")}
-      <div class="tspfoot">
-        {#if !card.pre && !inView}
-          <a
-            class="btn btn-small press-touch"
-            href={reviewViewHref(campaign, card.task)}
-            title="Open the full-screen review view: score and facsimile side by side, with the Approve and Request changes buttons."
-            >Open review</a
-          >
-        {/if}
-        <button
-          aria-label={act.label}
-          type="button"
-          class="btn press-touch btn-primary btn-{act.stage}"
-          onclick={() => onclaim(card.task, claimableSub)}
-          disabled={runner.busy || processing}
-          title={act.title}>{@render actLabel(act)}</button
-        >
-      </div>
-    {:else if myReview && !inView}
-      {@const act = taskAction(card, "continue-review")}
-      <div class="tspfoot">
-        <AbandonButton
-          small
-          review
-          disabled={runner.busy || processing}
-          onabandon={() => onabandon(card.task, myReviewSub ?? "")}
-        />
-        <a
-          aria-label={act.label}
-          class="btn press-touch btn-primary btn-{act.stage}"
-          href={processing
-            ? undefined
-            : (taskActionHref(campaign, card, act) ?? undefined)}
-          aria-disabled={processing}
-          title={act.title}>{@render actLabel(act)}</a
-        >
-      </div>
-    {/if}
-  {:else if card.column === "done" && card.pre}
-    <div class="tspfoot">
-      <a
-        class="btn btn-small press-touch"
-        href={editorRoute}
-        title={`Open the accepted work in the ${editorName}, read-only.`}
-        >View {editorName}</a
-      >
+  <!-- The task's own view keeps its actions in its panel's footer
+       (ReviewActions), but for a review still to claim; the campaign page has
+       all of them there (TaskActions). -->
+  {#if inView && claimableReview}
+    <div class="actions">
+      <TaskActions {repoId} {card} {campaign} {viewer} {runner} {onclaim} />
     </div>
   {/if}
 </div>
@@ -504,38 +359,9 @@
   .subtext b {
     color: var(--ink);
   }
-  .tspfoot {
-    container: tspfoot / inline-size;
+  .actions {
     padding: 12px 16px;
     background: var(--band);
     border-top: 1px solid var(--line);
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  /* The secondary button keeps its width on the left; the primary fills the
-     rest of the row on the right, and its label wraps when the row is too
-     narrow for it. */
-  .tspfoot .btn {
-    flex: none;
-  }
-  .tspfoot .btn-primary {
-    flex: 1 1 0;
-    white-space: normal;
-  }
-  .actshort {
-    display: none;
-  }
-  /* Beside another button in a footer narrower than the longest pair of
-     labels ("Give back task" and "Continue in encoding alignment", 348px)
-     the main button shows its short label; its aria-label keeps the full
-     one. */
-  @container tspfoot (max-width: 347px) {
-    .btn-primary:not(:only-child) .actlong {
-      display: none;
-    }
-    .btn-primary:not(:only-child) .actshort {
-      display: inline;
-    }
   }
 </style>

@@ -42,5 +42,4 @@
   {tools}
   {headAction}
   onclaim={(_, sub) => session.claimValidation(sub)}
-  onabandon={(_, sub) => session.abandon(sub)}
 />

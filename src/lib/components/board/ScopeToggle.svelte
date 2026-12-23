@@ -1,5 +1,5 @@
 <!--
-  The board filter: every task, or only the claimable ones.
+  The board filter: every task, or only those open to claim.
 -->
 <script lang="ts">
   import type { BoardScope } from "$lib/campaign-page/board-columns.ts";
@@ -27,7 +27,7 @@
     aria-pressed={scope === "open"}
     onclick={() => (scope = "open")}
     title={reviewed
-      ? "Only tasks with something to do right now: open encodings and free review slots."
-      : "Only tasks open to claim right now."}>Claimable</button
+      ? "Only open tasks and tasks that still need a reviewer."
+      : "Only open tasks."}>Open to claim</button
   >
 </div>

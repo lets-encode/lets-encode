@@ -35,6 +35,7 @@ import {
   shouldCleanupSubmission,
   validationIntentFromPatch,
   validationVerdict,
+  withoutReasonCode,
 } from "../coordinator-policy.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import { checkValidation } from "../campaign-submit.ts";
@@ -818,12 +819,22 @@ test("a rejection says when an expired claim was released", () => {
   assert.equal(rejectionOutcome("mei_invalid", true), "No changes were made.");
   assert.match(
     rejectionOutcome("claim_expired", true),
-    /released; any unsubmitted work on its task branch was kept/,
+    /given back, and any unsubmitted changes were kept/,
   );
   assert.equal(
     rejectionOutcome("claim_expired", false),
-    "The claim had run out and has been released.",
+    "The review was given back.",
   );
+});
+
+test("the app shows a verdict without the reason's code", () => {
+  assert.equal(
+    withoutReasonCode(
+      "❌ Claim rejected: `already_locked` — someone already holds this claim. No changes were made.",
+    ),
+    "❌ Claim rejected: someone already holds this claim. No changes were made.",
+  );
+  assert.equal(withoutReasonCode("✅ Claim accepted."), "✅ Claim accepted.");
 });
 
 test("a campaign operation is told from any other pull request", () => {

@@ -598,7 +598,7 @@ async function submitFacsimile(
     const meiError = await checkMei(content);
     if (meiError)
       return {
-        error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
+        error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,
       };
     const title =
       task.locator === "staff-layout"
@@ -898,7 +898,7 @@ const submitEncodingAlignment: CommandDef<
       const meiError = await checkMei(content);
       if (meiError)
         return {
-          error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
+          error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,
         };
       const title = alignmentMessage(task_id, aligned.layout, aligned.merged);
       const body = `${title}. Opened from the encoding alignment editor.`;

@@ -455,9 +455,9 @@
         title={`Drag on a page, or click two corners, to give a region to ${labelFor(selectedPiece)}. ${/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+"}drag a region to copy it. Shift+click a region to add it to the selection, or Shift+drag to select every region the rectangle touches; the selected regions move and copy together.`}
       >
         Drag on a page, or click two corners, to give a region to
-        <strong style="color: {pieceColour(selectedPiece)}"
-          >{labelFor(selectedPiece)}</strong
-        >
+        <span class="piecedot" style="--zone: {pieceColour(selectedPiece)}"
+        ></span>
+        <strong>{labelFor(selectedPiece)}</strong>
       </span>
     {/if}
     {#snippet end()}
@@ -754,6 +754,13 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
+  }
+  .drag-hint .piecedot {
+    display: inline-block;
+    margin-inline: 2px 1px;
+  }
+  .drag-hint strong {
+    color: var(--ink);
   }
   /* The piece picker: a chip over a transparent native select. */
   .pchip {

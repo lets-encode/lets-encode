@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { replaceState } from "$app/navigation";
   import { auth, login } from "$lib/auth.svelte.ts";
   import {
     CommandRunner,
@@ -8,12 +9,9 @@
   } from "$lib/command-runner.svelte.ts";
   import type { ForgeClient } from "$lib/forge/types.ts";
   import type { CommandContext } from "$lib/commands.ts";
+  import { cardAction } from "$lib/campaign-board.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
-  import {
-    DOCKED_QUERY,
-    clampPanelWidth,
-    readSidePanel,
-  } from "$lib/side-panels.ts";
+  import { DOCKED_QUERY, readSidePanel } from "$lib/side-panels.ts";
   import { MediaQuery } from "svelte/reactivity";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
@@ -23,6 +21,7 @@
   import PageState from "$lib/components/PageState.svelte";
   import ScoreView from "$lib/components/ScoreView.svelte";
   import SidePanel from "$lib/components/SidePanel.svelte";
+  import TaskActions from "$lib/components/TaskActions.svelte";
   import TaskBox from "$lib/components/TaskBox.svelte";
   import VolunteerView from "$lib/components/VolunteerView.svelte";
   import BoardLanes from "$lib/components/board/BoardLanes.svelte";
@@ -55,6 +54,14 @@
   const owner = $derived(address.owner);
   const repo = $derived(address.repo);
   const repoId = $derived(address.repoId);
+  // The campaign the wizard has just created and opened, announced once.
+  let created = $state<string | null>(null);
+  $effect(() => {
+    if (!page.state.created) return;
+    created = campaign;
+    // Back and forward to this entry do not announce it again.
+    replaceState("", {});
+  });
   // The acting user's stable numeric id (written to the tables); login is display-only.
   const viewer = $derived(viewerId());
 
@@ -81,34 +88,14 @@
   // UI-only state — the board, with the score view (?score=) over it, and the
   // side panel showing the ?task= task or the campaign. Everything else derives
   // from the tracking tables.
-  // The side panel's size (side-panels.ts).
-  let sidePanel = $state(readSidePanel());
-  // The board row's rail takes its wide form only while four lanes fit
-  // beside it and the side panel, at the panel's rendered width (its stored
-  // width, capped by clampPanelWidth).
-  let instrowBox = $state<DOMRectReadOnly | null>(null);
-  const instrowWidth = $derived(instrowBox?.width ?? 0);
-  let windowWidth = $state(0);
+  // The side panel's size (side-panels.ts), the board's and the score view's.
+  let boardPanel = $state(readSidePanel("board"));
+  let scorePanel = $state(readSidePanel());
   // In a narrow portrait window (DOCKED_QUERY) and in a short window the view
   // is split: the content scrolls as one region and the side panel takes the
   // lower part of the screen (docked) or its right half (a short window).
   const panelOutQuery = new MediaQuery(`${DOCKED_QUERY}, (max-height: 500px)`);
   const panelOut = $derived(panelOutQuery.current);
-  /** Four 200px lanes with 1px borders and three 12px gaps. */
-  const LANES_WIDTH = 844;
-  const ROW_GAP = 14;
-  /** The rail's wide width (PieceRail.svelte). */
-  const RAIL_WIDE = 168;
-  // With the panel outside the board row (panelOut) the row is already
-  // narrowed by it.
-  const rowBesidePanel = $derived(
-    panelOut
-      ? instrowWidth
-      : instrowWidth - clampPanelWidth(sidePanel.width, windowWidth) - ROW_GAP,
-  );
-  const railChips = $derived(
-    instrowWidth > 0 && rowBesidePanel < RAIL_WIDE + ROW_GAP + LANES_WIDTH,
-  );
 
   const scoreHead = new ScoreHead(
     data,
@@ -127,6 +114,12 @@
     () => repo,
   );
   const selection = new TaskSelection(model, () => campaign);
+  /** The selected task offers the viewer an action (TaskActions). */
+  const actionable = $derived(
+    !!selection.detailCard &&
+      (cardAction(selection.detailCard, viewer) !== null ||
+        (selection.detailCard.column === "done" && selection.detailCard.pre)),
+  );
   const nav = new ScoreNav(
     model,
     selection,
@@ -171,7 +164,6 @@
 </svelte:head>
 
 <svelte:window
-  bind:innerWidth={windowWidth}
   onkeydown={(e) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     // Escape in a text field belongs to the field; closing here would
@@ -222,9 +214,23 @@
       ? editorReturn.editorError
       : null}
     changeRequestUrl={(n) => readForge().changeRequestWebUrl(owner, repo, n)}
-    oneditor={actions.editor}
-    onabandon={actions.abandon}
   />
+{/snippet}
+
+<!-- What the viewer can do with the selected task, in the panel's footer. -->
+{#snippet taskActions()}
+  {#if selection.detailCard}
+    <TaskActions
+      {repoId}
+      card={selection.detailCard}
+      {campaign}
+      {viewer}
+      {runner}
+      onclaim={actions.claimValidate}
+      oneditor={actions.editor}
+      onabandon={actions.abandon}
+    />
+  {/if}
 {/snippet}
 
 <!-- The side panel of the board and the volunteer view: the selected task,
@@ -242,7 +248,8 @@
       {viewer}
       canPush={data.canPush}
       {runner}
-      bind:panel={sidePanel}
+      bind:panel={boardPanel}
+      footer={actionable ? taskActions : undefined}
       ondeselect={selection.closeTask}
       onanchor={nav.showCommentInScore}
       oncomment={(kind, body, parent_id) =>
@@ -256,13 +263,13 @@
       {repoId}
       task=""
       {emptyLine}
-      info={data.canPush ? campaignInfo : undefined}
+      info={campaignInfo}
       comments={data.comments}
       logins={data.logins}
       {viewer}
       canPush={data.canPush}
       {runner}
-      bind:panel={sidePanel}
+      bind:panel={boardPanel}
       banner={panelResult}
       onanchor={nav.showCommentInScore}
       oncomment={(kind, body, parent_id) =>
@@ -272,17 +279,16 @@
   {/if}
 {/snippet}
 
-<!-- The campaign's details in the owner's side panel, above the campaign
-     comments. -->
+<!-- The campaign's details in the side panel, above the campaign comments. -->
 {#snippet campaignInfo()}
   <CampaignInfo
+    full={data.canPush}
     {scoreHead}
     history={data.history}
     logins={data.logins}
     {owner}
     {repo}
     description={data.description}
-    isPrivate={data.isPrivate}
     license={data.license}
     passThreshold={data.passThreshold}
   />
@@ -309,6 +315,15 @@
         title={`${editorReturn.returnedGone} no longer exists in this campaign`}
         detail="The outcome from mei-friend was not recorded."
         ondismiss={() => (editorReturn.returnedGone = null)}
+      />
+    {/if}
+    {#if created === campaign}
+      <Notice
+        tone="ok"
+        surface="strip"
+        title="Campaign created"
+        detail="Volunteers find it under All campaigns."
+        ondismiss={() => (created = null)}
       />
     {/if}
     {#if branch.hint}
@@ -376,7 +391,8 @@
               {viewer}
               canPush={data.canPush}
               {runner}
-              bind:panel={sidePanel}
+              bind:panel={scorePanel}
+              footer={actionable ? taskActions : undefined}
               ondeselect={selection.closeTask}
               onopenanchor={nav.showCommentInScore}
               oncomment={actions.postComment}
@@ -397,6 +413,7 @@
                   standing={model.volStanding}
                   done={model.board.done}
                   total={model.board.total}
+                  growing={model.board.growing}
                   canViewScore={nav.canViewScore}
                   scoreHint={nav.scoreHint}
                   bind:viewScoreButton={nav.viewScoreButton}
@@ -448,8 +465,6 @@
             <div class="boardscroll">
               <BoardHero
                 name={data.title || repo}
-                repoLabel={`${owner}/${repo}`}
-                repoUrl={readForge().repoWebUrl(owner, repo)}
                 canViewScore={nav.canViewScore}
                 scoreHint={nav.scoreHint}
                 bind:viewScoreButton={nav.viewScoreButton}
@@ -462,46 +477,29 @@
                 onopen={selection.openTask}
               />
 
-              <div class="instrow" bind:contentRect={instrowBox}>
-                {#if model.previewPieces.length > 0 && !railChips}
-                  <div class="railslot">
-                    <PieceRail
-                      pieces={model.previewPieces}
-                      chips={false}
+              <div class="instrow">
+                <div class="boardcol">
+                  <!-- On a phone the board filter follows the pieces; the
+                       header keeps it elsewhere. -->
+                  <div
+                    class="boardtools"
+                    class:lone={model.previewPieces.length < 2}
+                  >
+                    {#if model.previewPieces.length > 1}
+                      <PieceRail
+                        pieces={model.previewPieces}
+                        progress={model.pieceProgress}
+                        counts={model.railCounts}
+                        attention={model.attentionByPiece}
+                        selected={model.selectedPiece}
+                        onselect={(sel) => (model.selectedPiece = sel)}
+                      />
+                    {/if}
+                    <ScopeToggle
+                      bind:scope={model.boardScope}
                       reviewed={data.reviewed}
-                      progress={model.pieceProgress}
-                      counts={model.railCounts}
-                      attention={model.attentionByPiece}
-                      openCount={model.railOpenCount}
-                      selected={model.selectedPiece}
-                      onselect={(sel) => (model.selectedPiece = sel)}
                     />
                   </div>
-                {/if}
-                <div class="boardcol">
-                  {#if railChips}
-                    <!-- On a phone the board filter joins the piece dots;
-                         the header keeps it elsewhere. -->
-                    <div class="boardtools">
-                      {#if model.previewPieces.length > 0}
-                        <PieceRail
-                          pieces={model.previewPieces}
-                          chips
-                          reviewed={data.reviewed}
-                          progress={model.pieceProgress}
-                          counts={model.railCounts}
-                          attention={model.attentionByPiece}
-                          openCount={model.railOpenCount}
-                          selected={model.selectedPiece}
-                          onselect={(sel) => (model.selectedPiece = sel)}
-                        />
-                      {/if}
-                      <ScopeToggle
-                        bind:scope={model.boardScope}
-                        reviewed={data.reviewed}
-                      />
-                    </div>
-                  {/if}
                   {#if model.railPiece}
                     <PieceStrip
                       piece={model.railPiece.piece}
@@ -569,7 +567,7 @@
   /* Banner styles are shared app-wide in ui.css. */
 
   /* --------------------------------------------------------------- main */
-  /* The view fills the window — the rail, board and side panel share every
+  /* The view fills the window — the board and side panel share every
      available column. Its minimum height is its content's. The width minimum
      is explicit: the inline-size containment below makes the content's own
      width invisible to sizing, and the board's stacking reacts to the
@@ -691,7 +689,7 @@
     }
   }
 
-  /* ---------------------------------------- rail · board · side panel row */
+  /* ----------------------------------------------- board · side panel row */
   .instrow {
     flex: 1;
     min-height: 0;
@@ -699,13 +697,6 @@
     gap: 14px;
     /* Clear of the footer. */
     padding: 0 32px 14px;
-  }
-  .railslot {
-    flex: none;
-    display: flex;
-    min-height: 0;
-    align-self: flex-start;
-    max-height: 100%;
   }
   @media (max-width: 1100px) {
     .instrow {
@@ -719,33 +710,36 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    /* The board's stacking query measures this column, which the rail and
-       the side panel narrow independently of the window. */
+    /* The lane tabs' query measures this column, which the side panel narrows
+       independently of the window. */
     container-type: inline-size;
   }
-  /* The piece dots and, in a phone-width view, the board filter beside them
-     (the header's own filter then hides); with many pieces the filter moves
-     to its own line and the dots take the full width. The board filter is
+  /* The pieces, none for a single one; in a phone-width view the board filter
+     below them (the header's own filter then hides). The board filter is
      ScopeToggle's root. */
   .boardtools {
+    flex: none;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-width: 0;
   }
+  .boardtools.lone,
   .boardtools > :global(.seg) {
     display: none;
-    margin-left: auto;
-    flex: none;
   }
   @container view (max-width: 700px) {
+    .boardtools.lone {
+      display: flex;
+    }
+    .boardtools > :global(.pieces) {
+      flex-basis: 100%;
+    }
     .boardtools > :global(.seg) {
       display: inline-flex;
-    }
-    /* The Open lane tab below carries the open count. */
-    .boardtools :global(.dotlabel) {
-      display: none;
+      margin-left: auto;
+      flex: none;
     }
   }
   /* A narrow view column (a phone): the side margins shrink. */
