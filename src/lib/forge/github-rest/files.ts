@@ -10,6 +10,7 @@ import {
   ghSend,
   githubFetch,
 } from "./request.ts";
+import { keepLargeText, keptLargeText } from "./caches.ts";
 import type { ErrorResponse } from "./shapes.ts";
 
 // Decode GitHub's base64 file content to a UTF-8 string without Node's Buffer, so
@@ -42,7 +43,13 @@ export async function getRepoFile(
 ): Promise<string | null> {
   const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
   const { status, ok, data } = await ghGet<
-    | { content?: string; encoding?: string; size?: number; message?: string }
+    | {
+        content?: string;
+        encoding?: string;
+        size?: number;
+        sha?: string;
+        message?: string;
+      }
     | Array<unknown>
   >(
     `${apiRoot(token)}/repos/${owner}/${repo}/contents/${encodeRepoPath(path)}${query}`,
@@ -57,10 +64,17 @@ export async function getRepoFile(
     return decodeBase64Utf8(data.content);
   // Files over the Contents API's 1 MB inline limit come back with
   // `encoding: "none"` and no content; read the bytes via the raw media type.
-  const blob = await getRepoFileBytes(token, owner, repo, path, ref);
-  if (blob === null)
+  const sha = data?.sha;
+  const kept = sha ? keptLargeText(sha) : undefined;
+  if (kept !== undefined) return kept;
+  const res = await rawContents(token, owner, repo, path, ref);
+  if (res === null)
     throw new Error(`Failed to fetch ${path}: content unavailable`);
-  return await blob.text();
+  const text = await res.text();
+  // The raw answer's ETag names the blob it carries. It differs from `sha`
+  // when the file changed between the two requests.
+  if (sha && res.headers.get("ETag")?.includes(sha)) keepLargeText(sha, text);
+  return text;
 }
 
 /** Text files of one repo, read at its default branch's head commit. */
@@ -222,6 +236,17 @@ export async function getRepoFileBytes(
   path: string,
   ref?: string,
 ): Promise<Blob | null> {
+  const res = await rawContents(token, owner, repo, path, ref);
+  return res && (await res.blob());
+}
+
+async function rawContents(
+  token: string,
+  owner: string,
+  repo: string,
+  path: string,
+  ref?: string,
+): Promise<Response | null> {
   const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
   const res = await githubFetch(
     `${apiRoot(token)}/repos/${owner}/${repo}/contents/${encodeRepoPath(path)}${query}`,
@@ -236,7 +261,7 @@ export async function getRepoFileBytes(
   );
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to fetch ${path} (${res.status})`);
-  return await res.blob();
+  return res;
 }
 
 /**
@@ -264,21 +289,8 @@ export async function getRepoFileDownloadUrl(
     token,
     { cache: false },
   );
-  if (status === 404) {
-    console.log("[getRepoFileDownloadUrl] path or ref absent", {
-      owner,
-      repo,
-      path,
-      ref,
-    });
-    return null;
-  }
+  if (status === 404) return null;
   if (!ok) throw new Error(data?.message || `Failed to fetch ${path}`);
-  console.log("[getRepoFileDownloadUrl] temporary URL available", {
-    path,
-    ref: ref ?? "(default)",
-    status,
-  });
   return data?.download_url ?? null;
 }
 

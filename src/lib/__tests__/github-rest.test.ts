@@ -32,6 +32,7 @@ import {
   getAuthenticatedUser,
   brokerFetch,
   onSessionRejected,
+  clearRequestCaches,
 } from "../forge/github-rest.ts";
 
 before(() => routeSessionVia("/auth/proxy/api.github.com"));
@@ -233,6 +234,62 @@ test("getRepoFile falls back to the raw media type when inline content is unavai
     "large file text",
   );
   assert.equal(accepts.at(-1), "application/vnd.github.raw");
+});
+
+/** A large file's two answers; `raw` is the version the second one carries. */
+const largeFileFetch =
+  (
+    downloads: string[],
+    file: () => { sha: string; raw?: string },
+  ): typeof fetch =>
+  async (input, init) => {
+    const { sha, raw = sha } = file();
+    if (
+      new Headers(init?.headers).get("Accept") !== "application/vnd.github.raw"
+    )
+      return Response.json({ content: "", encoding: "none", sha });
+    downloads.push(String(input));
+    return new Response(`text of ${raw}`, { headers: { ETag: `"${raw}"` } });
+  };
+
+test("getRepoFile downloads a large file again only when its content changed", async (t) => {
+  clearRequestCaches();
+  const downloads: string[] = [];
+  let sha = "v1";
+  t.mock.method(
+    globalThis,
+    "fetch",
+    largeFileFetch(downloads, () => ({ sha })),
+  );
+  const read = (ref: string) =>
+    getRepoFile("token", "owner", "kept", "big.mei", ref);
+  assert.equal(await read("main"), "text of v1");
+  assert.equal(await read("main"), "text of v1");
+  // The same content on another branch.
+  assert.equal(await read("task"), "text of v1");
+  assert.equal(downloads.length, 1);
+  sha = "v2";
+  assert.equal(await read("main"), "text of v2");
+  assert.equal(downloads.length, 2);
+  clearRequestCaches();
+  assert.equal(await read("main"), "text of v2");
+  assert.equal(downloads.length, 3);
+});
+
+test("getRepoFile does not keep a large file that changed between its two requests", async (t) => {
+  clearRequestCaches();
+  const downloads: string[] = [];
+  let file: { sha: string; raw?: string } = { sha: "v1", raw: "v2" };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    largeFileFetch(downloads, () => file),
+  );
+  const read = () => getRepoFile("token", "owner", "raced", "big.mei");
+  assert.equal(await read(), "text of v2");
+  file = { sha: "v1" };
+  assert.equal(await read(), "text of v1");
+  assert.equal(downloads.length, 2);
 });
 
 test("getRepoFile encodes each path segment and keeps the separators", async (t) => {

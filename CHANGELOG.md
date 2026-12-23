@@ -9,6 +9,7 @@ parentheses.
 - The staves of an uploaded encoding are checked with their music in the score definition, per movement.
 - The script that copies a campaign mutes the GitHub notifications of the new one.
 - A comment on a selected measure names the right page in later movements and is linked to its measure in the encoding alignment.
+- A large score is downloaded again only when it has changed.
 
 ## 2026-12-22
 

@@ -24,6 +24,24 @@ export const repoHeadInfoCache = new Map<
   { value: { branch: string; canPush: boolean }; expires: number }
 >();
 
+// Texts of files over the Contents API's inline limit, keyed by the hash of
+// their content (the blob SHA), the most recently read last.
+const LARGE_TEXTS_KEPT = 4;
+const largeTexts = new Map<string, string>();
+
+export function keptLargeText(sha: string): string | undefined {
+  const text = largeTexts.get(sha);
+  if (text !== undefined) keepLargeText(sha, text);
+  return text;
+}
+
+export function keepLargeText(sha: string, text: string): void {
+  largeTexts.delete(sha);
+  largeTexts.set(sha, text);
+  if (largeTexts.size > LARGE_TEXTS_KEPT)
+    largeTexts.delete(largeTexts.keys().next().value!);
+}
+
 export function memoGet<K, T>(
   cache: Map<K, { value: T; expires: number }>,
   key: K,
@@ -36,11 +54,12 @@ export function memoGet<K, T>(
 
 /**
  * Forget what was read with the session's account: response bodies kept for
- * conditional requests, push permissions and forks. Run when the account
- * logs out, so the reads that follow are made afresh.
+ * conditional requests, large files, push permissions and forks. Run when the
+ * account logs out, so the reads that follow are made afresh.
  */
 export function clearRequestCaches(): void {
   etagCache.clear();
+  largeTexts.clear();
   repoHeadInfoCache.clear();
   knownForks.clear();
 }
