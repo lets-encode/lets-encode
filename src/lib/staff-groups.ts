@@ -160,6 +160,69 @@ export function moveStaffInGroups(
   return keepFitting(groups);
 }
 
+type GroupRange = { g: StaffGroupModel; start: number; end: number };
+const rangesOf = (groups: StaffGroupModel[]): GroupRange[] =>
+  groups.map((g) => ({ g, start: g.start, end: g.end }));
+
+/**
+ * The staff `staff` moved over several rows, by a drag or by steps in a row: at each row
+ * the groups are those after a single move (moveStaffInGroups) from the row
+ * the staff began on. A group it only passes does not take it in, and back on
+ * its first row the groups are as before.
+ */
+export class StaffMove {
+  readonly #staff: StaffModel;
+  readonly #before: GroupRange[];
+  readonly #staffCount: number;
+  readonly #origin: number;
+  #at: number;
+  #after: GroupRange[];
+
+  constructor(groups: StaffGroupModel[], staves: StaffModel[], origin: number) {
+    this.#staff = staves[origin];
+    this.#before = this.#after = rangesOf(groups);
+    this.#staffCount = staves.length;
+    this.#origin = this.#at = origin;
+  }
+
+  /** The groups with the staff at index `to` (0-based). */
+  to(to: number): StaffGroupModel[] {
+    for (const { g, start, end } of this.#before) {
+      g.start = start;
+      g.end = end;
+    }
+    const groups = moveStaffInGroups(
+      this.#before.map(({ g }) => g),
+      this.#staffCount,
+      this.#origin,
+      to,
+    );
+    this.#at = to;
+    this.#after = rangesOf(groups);
+    return groups;
+  }
+
+  /** Whether a step of the staff at `from` goes on with this move: it is the
+      staff moved, still there, and the number of staves and the groups are as
+      the move left them. */
+  goesOn(
+    groups: StaffGroupModel[],
+    staves: StaffModel[],
+    from: number,
+  ): boolean {
+    return (
+      from === this.#at &&
+      staves[from] === this.#staff &&
+      staves.length === this.#staffCount &&
+      groups.length === this.#after.length &&
+      this.#after.every(
+        ({ g, start, end }) =>
+          groups.includes(g) && g.start === start && g.end === end,
+      )
+    );
+  }
+}
+
 /** The groups after the staff at index `index` (0-based) is removed. */
 export function removeStaffFromGroups(
   groups: StaffGroupModel[],

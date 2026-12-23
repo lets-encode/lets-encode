@@ -153,19 +153,10 @@ export function readMeasures(mei: string): MeasureInfo[] {
   return measures;
 }
 
-/**
- * How many measures an encoding has (a multi-measure rest counted as the
- * measures it stands for) and how many staves its score definition gives.
- */
-export function encodingSize(mei: string): {
-  measures: number;
-  staves: number;
-} {
-  return {
-    measures: readMeasures(mei).reduce((sum, m) => sum + m.span, 0),
-    staves: parseScoreDef(mei).staves.length,
-  };
-}
+/** How many measures an encoding has, a multi-measure rest counted as the
+    measures it stands for. */
+export const measuresIn = (measures: MeasureInfo[]): number =>
+  measures.reduce((sum, m) => sum + m.span, 0);
 
 /** Whether a measure holds no events on any staff. */
 export const isEmpty = (measure: MeasureInfo): boolean =>

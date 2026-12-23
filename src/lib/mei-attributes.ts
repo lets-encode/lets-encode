@@ -16,7 +16,7 @@
 // A clef change inside a layer has no attribute form and is not touched.
 // Pure string handling, no DOM.
 
-import { elementsNamed, tagsIn, type TagAt } from "./mei-xml.ts";
+import { elementsNamed, tagAttribute, tagsIn, type TagAt } from "./mei-xml.ts";
 
 interface Child {
   name: string;
@@ -179,3 +179,17 @@ export function preferAttributes(xml: string): string {
   out = moveChildren(out, "staffDef", [CLEF, KEY, METER], referenced);
   return moveChildren(out, "scoreDef", [KEY, METER], referenced);
 }
+
+/**
+ * MEI written by Verovio without each @accid.ges that repeats the @accid of
+ * the same element. Verovio writes it for every printed accidental it converts
+ * from MusicXML; MEI's guidelines advise against it, and editors that check
+ * them warn at each.
+ */
+export const withoutRepeatedAccidGes = (mei: string): string =>
+  mei.replace(/<(?:accid|note)\b[^>]*>/g, (tag) => {
+    const sounding = tagAttribute(tag, "accid.ges");
+    return sounding !== null && sounding === tagAttribute(tag, "accid")
+      ? tag.replace(/\saccid\.ges\s*=\s*(?:"[^"]*"|'[^']*')/, "")
+      : tag;
+  });

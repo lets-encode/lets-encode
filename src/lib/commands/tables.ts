@@ -31,8 +31,9 @@ import type {
 } from "../campaign-tables.ts";
 import { isOldCampaign, OLD_CAMPAIGN } from "../campaign-graph.ts";
 import { liveLocks } from "../campaign-reaper.ts";
+import { priorDecision } from "../coordinator-policy.ts";
 import type { CommandContext, CommandDef } from "./core.ts";
-import { verdictSink } from "./change-request.ts";
+import { decidedPr, verdictSink } from "./change-request.ts";
 
 /** The parsed campaign tables (and privacy/config) the campaign page renders. */
 export interface CampaignTables {
@@ -101,7 +102,8 @@ const tableReadsInFlight = new WeakMap<
 function readTableFiles(ctx: CommandContext): Promise<TableFiles> {
   let reads = tableReadsInFlight.get(ctx.forge);
   if (!reads) tableReadsInFlight.set(ctx.forge, (reads = new Map()));
-  const key = `${ctx.owner}/${ctx.repo}`;
+  // A read begun before a decision was read is not shared after it.
+  const key = `${ctx.owner}/${ctx.repo}#${decidedPr(ctx.owner, ctx.repo) ?? ""}`;
   const pending = reads.get(key);
   if (pending) return pending;
   const read = fetchTableFiles(ctx)
@@ -123,7 +125,15 @@ async function fetchTableFiles({
   try {
     const [read] =
       (await f.getRepoFilesBatch([{ owner, repo }], TABLE_PATHS)) ?? [];
-    if (read) return { ...read, headSha: read.headSha || null };
+    // The batch read can lag behind the commit that recorded a decision the
+    // history was already read with; the files are then read at the head.
+    const decided = decidedPr(owner, repo);
+    if (
+      read &&
+      (decided === undefined ||
+        priorDecision(parseHistoryCsv(read.files[HISTORY_PATH] ?? ""), decided))
+    )
+      return { ...read, headSha: read.headSha || null };
   } catch (err) {
     // The per-file reads pass through the broker too.
     if (err instanceof RateLimitError && err.source === "broker") throw err;

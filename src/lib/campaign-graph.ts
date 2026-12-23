@@ -168,8 +168,8 @@ const PRE_TASKS: Record<
     route: "zones",
     stage: "repeats and endings",
     name: "Repeats and endings",
-    brief: "Mark the repeat barlines, endings and signs of every segment.",
-    full: "Mark the repeat barlines, endings and signs, segment by segment.",
+    brief: "Mark the repeat barlines, endings and signs of the piece.",
+    full: "Mark the repeat barlines, endings and signs of the piece.",
   },
   scoredef: {
     route: "setup",

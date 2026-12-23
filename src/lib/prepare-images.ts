@@ -26,6 +26,7 @@ import {
 } from "./forge/github-rest.ts";
 import type { EncodingReport } from "./encoding-report.ts";
 import { checkEncoding, checkWellFormed } from "./mei-check.ts";
+import { withoutRepeatedAccidGes } from "./mei-attributes.ts";
 import { convertOldMei, oldMeiVersion } from "./mei-convert.ts";
 import { startTags, tagAttribute } from "./mei-xml.ts";
 import { scoreOfMxl } from "./mxl.ts";
@@ -522,7 +523,8 @@ async function encodingToMei(file: File): Promise<string> {
   if ([...startTags(text, "mei")].length) return text;
   const toolkit = await createToolkit();
   try {
-    if (toolkit.loadData(withPlainPedals(text))) return toolkit.getMEI();
+    if (toolkit.loadData(withPlainPedals(text)))
+      return withoutRepeatedAccidGes(toolkit.getMEI());
   } catch (e) {
     console.warn("[prepare-images] Verovio failed:", String(e));
   }

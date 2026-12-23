@@ -162,3 +162,37 @@ test("a run of measures takes its staves, clefs, key and meter from its movement
     [2, -1],
   );
 });
+
+test("a staff box that starts later than its system is read from its first measure on", () => {
+  const { pages, record } = piece([G, G]);
+  // Page 2 has three measures, its staff box the last two of them.
+  const zone = (ulx: number, label: string, pb = false) => ({
+    box: { ulx, uly: 80, lrx: ulx + 200, lry: 180 },
+    label,
+    pb,
+    sb: false,
+  });
+  pages[1].zones = [zone(100, "2", true), zone(300, "3"), zone(500, "4")];
+  const box = { ulx: 310, uly: 100, lrx: 700, lry: 160 };
+  pages[1].staves = [box];
+  record.pages[1].staves[0].box = box;
+  record.pages[1].staves[0].musicxml = staffXml(G, e4).replace(
+    "</part>",
+    "<measure><note><rest/></note></measure></part>",
+  );
+  const parsed = { pages, scoreDef: def("G", 2) };
+  const measures = scoreMeasures(parsed);
+  const staves = pieceStaves(parsed, record, PLACED);
+  assert.deepEqual(
+    staves.map((s) => s.starts),
+    [[[0]], [[1]]],
+  );
+  const [part] = stavesBetween(parsed, staves, measures, 1, 4);
+  assert.deepEqual(part.systems, [
+    { system: 0, from: 1, opens: true, boxes: 3, transcribed: [2], late: [2] },
+  ]);
+  const [before] = stavesBetween(parsed, staves, measures, 1, 2);
+  assert.equal(before.staves.transcriptions[0][0], null);
+  const [from] = stavesBetween(parsed, staves, measures, 2, 3);
+  assert.match(from.staves.transcriptions[0][0]!, /<step>E<\/step>/);
+});

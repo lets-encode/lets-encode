@@ -55,6 +55,7 @@ import {
   startTags,
   tagAttribute,
   tagsIn,
+  textOf,
   withAttr,
   xmlUnescape,
   type Child,
@@ -75,11 +76,12 @@ export interface MergeResult {
   /** File measures placed in no layout measure. */
   droppedMeasures: number;
   /**
-   * Measure-level elements dropped: a control event none of whose staves has
-   * a place and which points to a note, or one an element it points to is
-   * gone from; an `<ossia>` whose staff has no place.
+   * The names of the measure-level elements dropped, one for each: a control
+   * event that holds for its staff only and none of whose staves has a place,
+   * or one an element it points to is gone from; an `<ossia>` whose staff has
+   * no place.
    */
-  droppedEvents: number;
+  droppedEvents: string[];
   /**
    * Score-definition changes between measures that could not be carried,
    * staff definitions of staves without a place among them.
@@ -96,8 +98,8 @@ export interface MergeResult {
    */
   neighbourRemoved: number;
   /**
-   * Control events without a pointer to a note moved to the first score
-   * staff from the file because none of their staves has a place.
+   * Control events that hold for the whole score (holdsForScore) moved to the
+   * first score staff from the file because none of their staves has a place.
    */
   movedEvents: number;
   /**
@@ -234,6 +236,37 @@ export function mergedScoreDef(
   return { ...file, staves, groups: keepFitting(placed) };
 }
 
+/** The control events that hold for the whole score, on whatever staff they
+    are written. */
+const SCORE_EVENTS = new Set(["tempo", "reh", "repeatMark", "mNum"]);
+
+/** The words by which a `<dir>` is a navigation sign, a tempo or a general
+    pause. */
+const SCORE_WORDS =
+  /[𝄋𝄌]|(?<!\p{L})(?:D\.\s?[CS]\.|G\.\s?P\.|(?:da capo|dal segno|fine|coda|tempo|rit(?:ard(?:ando)?|en(?:uto)?)?|rall(?:entando)?|accel(?:erando)?|string(?:endo)?|allarg(?:ando)?)(?!\p{L}))/iu;
+
+/**
+ * Whether a control event holds for the whole score and not only for the
+ * staff it is written on: a tempo, a rehearsal mark, a navigation sign, a
+ * measure number, or a `<dir>` with the words of one of these.
+ */
+const holdsForScore = ({ name, text }: Child): boolean =>
+  SCORE_EVENTS.has(name) || (name === "dir" && SCORE_WORDS.test(textOf(text)));
+
+/** The editorial elements that can stand around control events in a measure. */
+const EDITORIAL = new Set(
+  "add app choice corr damage del lem orig rdg reg restore sic subst supplied unclear".split(
+    " ",
+  ),
+);
+/** Those whose children are alternatives, of which an empty one says that
+    nothing stands there. */
+const ALTERNATIVES = new Set(["app", "choice", "subst"]);
+
+/** The elements directly inside `element`. */
+const childrenOf = ({ tag, text }: Child): Child[] =>
+  children(text.slice(tag.length).replace(/<\/[^>]*>$/, ""));
+
 /** The whitespace a line holding the element at `start` begins with. */
 function indentAt(xml: string, start: number): string {
   const lineStart = xml.lastIndexOf("\n", start) + 1;
@@ -251,9 +284,11 @@ function indentAt(xml: string, start: number): string {
  * `@stem.with`, removed where the neighbouring staff changes; `@staff` on
  * control events, which keep the staves that have a place. A control event
  * none of whose staves has a place moves to the first score staff from the
- * file when it points to no note, else it is dropped. Staff definitions
- * between measures and the staves of an `<ossia>` are renumbered; those
- * without a place are dropped, and an ossia with them.
+ * file when it holds for the whole score (holdsForScore) and points to no
+ * note, else it is dropped. An editorial element around control events, such
+ * as `<app>` or `<supplied>`, is dropped when none of them is left. Staff
+ * definitions between measures and the staves of an `<ossia>` are renumbered;
+ * those without a place are dropped, and an ossia with them.
  *
  * The file's changes of key and meter and its navigation signs are left out:
  * the tasks after the alignment set them (encoding-proposal.ts). Its final
@@ -387,7 +422,7 @@ export function mergeEncoding(
     ...idsIn(skeleton),
     ...plans.flatMap((plan) => plan.staves.flatMap(idsIn)),
   ]);
-  let droppedEvents = 0;
+  const droppedEvents: string[] = [];
   let droppedDefinitions = 0;
   // Per file measure, the control events of the measures that repeat it which
   // lead to an element of the score, with their references in it.
@@ -486,6 +521,55 @@ export function mergeEncoding(
             : mapStaffAttr(tag),
         );
 
+  /**
+   * A measure-level element of the file at layout measure `i` with its staves
+   * mapped; empty when it is dropped or is a sign the score's tasks set.
+   */
+  const placeEvent = (child: Child, i: number): string[] => {
+    const drop = () => {
+      droppedEvents.push(child.name);
+      droppedAt.add(i);
+      return [];
+    };
+    if (EDITORIAL.has(child.name)) {
+      const inside = childrenOf(child);
+      if (!inside.length) return [child.text];
+      let rest = child.text.slice(child.tag.length);
+      let out = child.tag;
+      let left = false;
+      for (const event of inside) {
+        const at = rest.indexOf(event.text);
+        const placed = placeEvent(event, i);
+        const empty =
+          ALTERNATIVES.has(child.name) && EDITORIAL.has(event.name)
+            ? [`${event.tag.replace(/\s*\/?>$/, "")}/>`]
+            : [];
+        left ||=
+          placed.length > 0 &&
+          (!EDITORIAL.has(event.name) || childrenOf(event).length > 0);
+        out += rest.slice(0, at) + (placed.length ? placed : empty).join("");
+        rest = rest.slice(at + event.text.length);
+      }
+      return left ? [out + rest] : [];
+    }
+    if (fileSignOf(child.text)) return [];
+    if (child.name === "ossia") {
+      const ossia = ossiaOf(child.text);
+      return ossia === null ? drop() : [ossia];
+    }
+    const references = referencesOf(child.tag);
+    if (references.some((id) => !present.has(id))) return drop();
+    const staves = tagAttribute(child.tag, "staff");
+    if (!staves) return [child.text];
+    const mapped = mapList(staves);
+    if (mapped.length) return [withAttr(child.text, "staff", mapped.join(" "))];
+    if (references.length || top === null || !holdsForScore(child))
+      return drop();
+    movedEvents++;
+    movedAt.add(i);
+    return [withAttr(child.text, "staff", String(top))];
+  };
+
   let out = "";
   let last = 0;
   for (const plan of plans) {
@@ -496,37 +580,7 @@ export function mergeEncoding(
     const events =
       measure && slot!.part === 0
         ? [...plan.fileChildren, ...(onward.get(slot!.measure) ?? [])].flatMap(
-            (child) => {
-              if (child.name === "staff") return [];
-              if (fileSignOf(child.text)) return [];
-              if (child.name === "ossia") {
-                const ossia = ossiaOf(child.text);
-                if (ossia === null) {
-                  droppedEvents++;
-                  droppedAt.add(i);
-                }
-                return ossia === null ? [] : [ossia];
-              }
-              const references = referencesOf(child.tag);
-              if (references.some((id) => !present.has(id))) {
-                droppedEvents++;
-                droppedAt.add(i);
-                return [];
-              }
-              const staves = tagAttribute(child.tag, "staff");
-              if (!staves) return [child.text];
-              const mapped = mapList(staves);
-              if (mapped.length)
-                return [withAttr(child.text, "staff", mapped.join(" "))];
-              if (!references.length && top !== null) {
-                movedEvents++;
-                movedAt.add(i);
-                return [withAttr(child.text, "staff", String(top))];
-              }
-              droppedEvents++;
-              droppedAt.add(i);
-              return [];
-            },
+            (child) => (child.name === "staff" ? [] : placeEvent(child, i)),
           )
         : [];
     const pad = indentAt(skeleton, box.start);

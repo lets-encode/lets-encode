@@ -50,6 +50,7 @@ import {
   withoutEdits,
   type MeasureChoices,
 } from "./measure-edits.ts";
+import { movementNames, numberingText, sharedLabels } from "./labels.ts";
 import { alignmentProblems } from "./problems.ts";
 
 /** What is aligned: the campaign's score and the uploaded file. */
@@ -219,21 +220,22 @@ export class AlignEditor {
   // The empty measures added to the file.
   addedIds = $derived(new Set(this.aligned?.fileAdded.map((a) => a.id)));
 
-  // The labels several of the file's measures carry.
-  #sharedLabels = $derived.by(() => {
-    const seen = new Set<string>();
-    const shared = new Set<string>();
-    for (const { label } of this.aligned?.file ?? [])
-      if (seen.has(label)) shared.add(label);
-      else seen.add(label);
-    return shared;
-  });
-  /** A file measure's label, with its place in the file before the edits
-      where others carry the label too; that place alone without a label. */
+  // Per measure of the file its movement's name; null with one movement.
+  #movements = $derived.by(() =>
+    this.aligned ? movementNames(this.aligned.upload, this.aligned.file) : null,
+  );
+  #sharedLabels = $derived.by(() =>
+    sharedLabels(this.aligned?.file ?? [], this.#movements),
+  );
+  /** A file measure's label; where others carry it too, with its movement or,
+      in one movement, with its place in the file before the edits; that place
+      alone without a label. */
   #placedLabel = (id: string, label: string) => {
     const place = (this.aligned?.fileIds.indexOf(id) ?? 0) + 1;
     if (!label) return String(place);
-    return this.#sharedLabels.has(label) ? `${label} (no. ${place})` : label;
+    return this.aligned?.file.some((m) => m.label === label && m.id !== id)
+      ? `${label} (${this.#sharedLabels.get(id) ?? `no. ${place}`})`
+      : label;
   };
   /** The same, for a divided or merged measure as measureName words it. */
   ownLabel = (id: string, label: string) => {
@@ -551,13 +553,6 @@ export class AlignEditor {
     const movements = new Set(parts.map((s) => s.mdiv)).size;
     const count = (n: number, word: string) =>
       `${n} ${word}${n === 1 ? "" : "s"}`;
-    const numbered = aligned.alignment.matches.flatMap((slot, i) =>
-      slot?.part === 0 &&
-      file[slot.measure].label &&
-      layout[i].label !== file[slot.measure].label
-        ? [i]
-        : [],
-    );
     return {
       file: [
         ...(movements > 1 ? [count(movements, "movement")] : []),
@@ -569,10 +564,7 @@ export class AlignEditor {
         .map((s, i) => `${s.label || `Part ${i + 1}`}: ${s.measures}`)
         .join(" · "),
       // Past a passage taken out, every number differs.
-      numbers:
-        numbered.length && !repeated.size
-          ? `Numbered differently: ${labelRanges(layout, numbered)}`
-          : "",
+      numbers: repeated.size ? "" : numberingText(aligned, this.#movements),
     };
   });
 

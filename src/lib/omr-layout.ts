@@ -470,6 +470,8 @@ export function staffCrops(
   });
 }
 
+type SystemZone = Pick<ZoneModel, "box" | "sb"> & { pb?: boolean };
+
 /**
  * A page's systems as its layout correction defines them: the measure zones in
  * order, a new system at each zone that starts a page or a system (`pb`/`sb`),
@@ -477,22 +479,26 @@ export function staffCrops(
  * most, top to bottom. A staff box that overlaps none, as beside measure boxes
  * drawn too low or too short, belongs to the nearest system no further away
  * than its own height, where the next one is at least twice as far. A system
- * may hold fewer staves than another, or none. `unplaced` counts the staff
- * boxes on no system.
+ * may hold fewer staves than another, or none. `measures` are each system's
+ * measure boxes. `unplaced` counts the staff boxes on no system.
  */
 export function pageSystems<B extends MeasureBox>(page: {
-  zones: ZoneModel[];
+  zones: SystemZone[];
   staves?: B[];
 }): {
   systems: B[][];
+  measures: MeasureBox[][];
   unplaced: number;
 } {
   const rows: { uly: number; lry: number }[] = [];
+  const measures: MeasureBox[][] = [];
   for (const [i, zone] of page.zones.entries()) {
     const row = rows[rows.length - 1];
-    if (i === 0 || zone.pb || zone.sb)
+    if (i === 0 || zone.pb || zone.sb) {
       rows.push({ uly: zone.box.uly, lry: zone.box.lry });
-    else {
+      measures.push([zone.box]);
+    } else {
+      measures[measures.length - 1].push(zone.box);
       row.uly = Math.min(row.uly, zone.box.uly);
       row.lry = Math.max(row.lry, zone.box.lry);
     }
@@ -516,7 +522,55 @@ export function pageSystems<B extends MeasureBox>(page: {
   }
   for (const system of systems)
     system.sort((a, b) => a.uly - b.uly || a.ulx - b.ulx);
-  return { systems, unplaced };
+  return { systems, measures, unplaced };
+}
+
+/**
+ * The measures of its system (`measures`, left to right) a staff box covers:
+ * the index of the first, and of the one after the last. A measure of which it
+ * covers a quarter of the width or less is not among them; a box beside all of
+ * them covers the first.
+ */
+export function measuresCovered(
+  staff: MeasureBox,
+  measures: MeasureBox[],
+): { from: number; to: number } {
+  const covered = measures.map(
+    (box) => sharedWidth(staff, box) > (box.lrx - box.ulx) / 4,
+  );
+  const from = Math.max(0, covered.indexOf(true));
+  return { from, to: Math.max(from, covered.lastIndexOf(true)) + 1 };
+}
+
+/** The staff boxes of a page that cover fewer measures than their system: each
+    one's index among the page's staves, and the measures (indices on the page)
+    it covers and its system has, each up to but excluding `to`. */
+export function shortStaves(page: {
+  zones: SystemZone[];
+  staves?: MeasureBox[];
+}): {
+  staff: number;
+  covers: { from: number; to: number };
+  system: { from: number; to: number };
+}[] {
+  const { systems, measures } = pageSystems(page);
+  let start = 0;
+  return systems.flatMap((staves, s) => {
+    const from = start;
+    const to = (start += measures[s].length);
+    return staves.flatMap((box) => {
+      const own = measuresCovered(box, measures[s]);
+      return own.to - own.from < to - from
+        ? [
+            {
+              staff: page.staves!.indexOf(box),
+              covers: { from: from + own.from, to: from + own.to },
+              system: { from, to },
+            },
+          ]
+        : [];
+    });
+  });
 }
 
 /**

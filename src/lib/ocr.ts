@@ -8,13 +8,42 @@ import type { MeasureBox } from "./mei-facsimile.ts";
 import { OCR_DATA_DIR, OCR_LANGUAGES } from "./ocr-data.ts";
 
 /** A word read, with its box in image pixels: left, top, right, bottom. */
-interface OcrWord {
+export interface OcrWord {
   text: string;
   box: [number, number, number, number];
 }
 
 /** The smallest part of a word's confidence kept; lower readings are noise. */
 const MIN_WORD_CONF = 30;
+
+/**
+ * The words of a reading that can belong to a label: those with a letter, and
+ * a number that follows one on its line ("Violin 1", "Horn 1. 2."), close to it
+ * and no higher. Any other word without a letter is a measure number, or a
+ * brace or bracket read as text.
+ */
+export function labelWords(words: OcrWord[]): OcrWord[] {
+  const height = ({ box }: OcrWord) => box[3] - box[1];
+  const kept = words.filter((word) => /\p{L}/u.test(word.text));
+  const numbers = words
+    .filter((word) => /^\d+(?:[.,]\d*)*$/.test(word.text))
+    .sort((a, b) => a.box[0] - b.box[0]);
+  for (const word of numbers) {
+    const middle = (word.box[1] + word.box[3]) / 2;
+    const follows = kept.some((before) => {
+      const gap = word.box[0] - before.box[2];
+      return (
+        middle > before.box[1] &&
+        middle < before.box[3] &&
+        gap >= 0 &&
+        gap <= 1.5 * height(before) &&
+        height(word) <= 1.25 * height(before)
+      );
+    });
+    if (follows) kept.push(word);
+  }
+  return kept;
+}
 
 async function createWorker() {
   const [tesseract, worker, core] = await Promise.all([
@@ -49,7 +78,7 @@ async function createWorker() {
  * system's margin ends where its own staves begin, so a system indented
  * further than the others (an introduction) keeps the label in its indent.
  * A word outside every system's height, such as a page foot, right of its
- * system's margin, or without a letter is given to none. '' for a box with
+ * system's margin, or that no label holds (labelWords) is given to none. '' for a box with
  * no label.
  *
  * With `again`, the boxes left without a label in a system that has one are
@@ -114,7 +143,7 @@ export async function readStaffLabels(
         ),
       );
     };
-    const read = await wordsOn(canvas);
+    const read = labelWords(await wordsOn(canvas));
     const words = systems.map((system) => system.map(() => [] as OcrWord[]));
     for (const word of read) {
       const middle = (word.box[1] + word.box[3]) / 2;
@@ -124,9 +153,7 @@ export async function readStaffLabels(
           middle >= Math.min(...system.map((box) => box.uly)) &&
           middle <= Math.max(...system.map((box) => box.lry)),
       );
-      // A word without a letter is a brace or bracket read as text.
-      if (s < 0 || word.box[2] > margins[s] || !/\p{L}/u.test(word.text))
-        continue;
+      if (s < 0 || word.box[2] > margins[s]) continue;
       let best = -1;
       let distance = Infinity;
       systems[s].forEach((box, i) => {
@@ -185,13 +212,12 @@ export async function readStaffLabels(
         );
       // Page segmentation 6: one block of text lines.
       await worker.setParameters({ tessedit_pageseg_mode: "6" as never });
-      for (const word of await wordsOn(canvas)) {
+      for (const word of labelWords(await wordsOn(canvas))) {
         const middle = (word.box[1] + word.box[3]) / 2;
         const strip = at.find(
           ({ top, height }) => middle >= top && middle <= top + height,
         );
-        if (strip && /\p{L}/u.test(word.text))
-          words[strip.s][strip.i].push(word);
+        if (strip) words[strip.s][strip.i].push(word);
       }
     }
     // A label may take two printed lines: its words in line order, left to

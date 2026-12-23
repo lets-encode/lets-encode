@@ -16,12 +16,15 @@ import {
   placedEncoding,
   proposedDefinition,
   sourcesOf,
+  staffKeyOf,
+  takenBackPlace,
   sourcesProblem,
   withSources,
   type StaffSources,
 } from "../encoding-movements.ts";
 import {
   buildFacsimileMei,
+  DEFAULT_SCORE_DEF,
   parseFacsimileMei,
   type ParsedFacsimile,
   type ZoneModel,
@@ -376,7 +379,7 @@ test("mergeMovement names the measures whose marks change", () => {
     { from: 0, to: 3 },
     [1, 2],
   );
-  assert.deepEqual([movedEvents, droppedEvents], [1, 1]);
+  assert.deepEqual([movedEvents, droppedEvents], [1, ["dynam"]]);
   assert.deepEqual(changedAt, { dropped: [0], moved: [0], crossStaff: [] });
 });
 
@@ -448,4 +451,32 @@ test("measurePreview: one measure with its music, under the clef in force there"
   assert.deepEqual(clefs(first), ["F4", "G2", "C3"]);
   assert.deepEqual(clefs(second), ["C4", "G2", "C3"]);
   await assertValid(second);
+});
+
+test("takenBackPlace: where the staff stood before, else as in the encoding", () => {
+  const staff = (source: number | null) => ({
+    ...DEFAULT_SCORE_DEF.staves[0],
+    source,
+  });
+  const [one, two, three, four, empty] = [1, 2, 3, 4, null].map(staff);
+  /** The place of the staff at `i` of `staves` in `left`, once removed. */
+  const back = (staves: (typeof one)[], i: number, left: (typeof one)[]) => {
+    const keys = staves.map(staffKeyOf);
+    return takenBackPlace(staves[i].source!, left, {
+      above: keys.slice(0, i).reverse(),
+      below: keys.slice(i + 1),
+    });
+  };
+  assert.equal(takenBackPlace(2, [one, three]), 1);
+  assert.equal(takenBackPlace(1, [three, two]), 0);
+  // Moved to the end and removed there; first, and removed there.
+  assert.equal(back([one, three, four, two], 3, [one, three, four]), 3);
+  assert.equal(back([four, one, two], 0, [one, two]), 0);
+  // Beside an empty staff.
+  assert.equal(back([one, empty, two], 2, [one, empty]), 2);
+  assert.equal(back([one, two, empty], 1, [one, empty]), 1);
+  // A neighbour is gone; both are gone; they stand the other way round.
+  assert.equal(back([three, one, two], 1, [two]), 0);
+  assert.equal(back([one, two, three], 1, [four]), 0);
+  assert.equal(back([one, three, two], 1, [two, four, one]), 3);
 });

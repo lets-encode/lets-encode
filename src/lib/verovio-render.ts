@@ -5,7 +5,7 @@
 
 import DOMPurify from "dompurify";
 import type { VerovioToolkit } from "verovio/esm";
-import { optimized } from "./empty-staves.ts";
+import { optimized, withBreaksBeforeMovements } from "./empty-staves.ts";
 import { createToolkit } from "./verovio-toolkit.ts";
 
 export { createToolkit };
@@ -98,7 +98,7 @@ const CONDENSE = "encoded";
  * A4-sized, or grown (in Verovio's units, so the notation gets smaller on the
  * page) until the densest page's content fits, so no page runs over.
  * `emptyStaves` shows or hides the staves without notes in every system but
- * the first; without it the score decides (@optimize).
+ * the first of each movement; without it the score decides (@optimize).
  * Returns false when Verovio cannot parse the MEI.
  */
 export function loadScore(
@@ -111,6 +111,7 @@ export function loadScore(
   }: { aspect?: number; encodedBreaks: boolean; emptyStaves?: boolean },
 ): boolean {
   if (emptyStaves === false) mei = optimized(mei);
+  if (!emptyStaves) mei = withBreaksBeforeMovements(mei);
   tk.setOptions({ condense: emptyStaves ? "none" : CONDENSE });
   let pageWidth = PAGE_WIDTH;
   let pageHeight = Math.round(PAGE_WIDTH * aspect);

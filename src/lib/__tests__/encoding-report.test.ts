@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   encodingReport,
+  encodingSize,
   licenceName,
   licenceNote,
   type EncodingReport,
@@ -30,6 +31,25 @@ test("an encoding with nothing to note has its size only", () => {
     info: [],
     licence: "",
   });
+});
+
+test("the size counts multi-measure rests as their measures, and the staves per movement", () => {
+  const rest = `<measure n="2"><staff n="1"><layer n="1"><multiRest num="3"/></layer></staff></measure>`;
+  const mei = file(measure(1) + rest);
+  assert.deepEqual(encodingSize(mei), ["4 measures", "1 staff"]);
+  const def = (staves: number) =>
+    `<scoreDef><staffGrp>${Array.from({ length: staves }, (_, i) => `<staffDef n="${i + 1}"/>`).join("")}</staffGrp></scoreDef>`;
+  const second = (staves: number) =>
+    file(three, { def: def(5) }).replace(
+      "</mdiv>",
+      `</mdiv><mdiv><score>${def(staves)}<section>${measure(1)}</section></score></mdiv>`,
+    );
+  assert.deepEqual(encodingReport(second(3), []).counts, [
+    "2 movements",
+    "4 measures",
+    "3 to 5 staves",
+  ]);
+  assert.deepEqual(encodingSize(second(5)), ["4 measures", "5 staves"]);
 });
 
 test("U10 counts the innermost sections and the pages the breaks give", () => {

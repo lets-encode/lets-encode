@@ -6,7 +6,7 @@
 // access.
 
 import {
-  encodingSize,
+  measuresIn,
   readMeasures,
   type MeasureInfo,
 } from "./encoding-align.ts";
@@ -66,7 +66,7 @@ export function encodingReport(mei: string, pages: string[]): EncodingReport {
   const present = (notes: (ReportNote | null)[]) =>
     notes.filter((note) => note !== null);
   return {
-    counts: counts(mei, measures),
+    counts: counts(mei, measures, states),
     check: present([
       versionsNote(mei, measures),
       creditsNote(mei),
@@ -84,8 +84,33 @@ export function encodingReport(mei: string, pages: string[]): EncodingReport {
   };
 }
 
+/** How many measures and staves an encoding has: "33 measures", "3 to 5
+    staves" where its movements open with different numbers of staves. */
+export function encodingSize(mei: string): string[] {
+  const measures = readMeasures(mei);
+  return sizeOf(mei, measures, definitionStates(mei, measures));
+}
+function sizeOf(
+  mei: string,
+  measures: MeasureInfo[],
+  states: DefinitionState[],
+): string[] {
+  const opening = [0, ...movementStarts(mei, measures).keys()].flatMap((m) =>
+    states[m] ? [states[m].def.staves.length] : [],
+  );
+  const [few, many] = [Math.min(...opening), Math.max(...opening)];
+  return [
+    counted(measuresIn(measures), "measure"),
+    few < many ? `${few} to ${many} staves` : counted(many, "staff", "staves"),
+  ];
+}
+
 /** U10: movements, sections, measures, staves, and pages where breaks give them. */
-function counts(mei: string, measures: MeasureInfo[]): string[] {
+function counts(
+  mei: string,
+  measures: MeasureInfo[],
+  states: DefinitionState[],
+): string[] {
   // The movements and the innermost sections that hold measures.
   const movements = new Set<number>();
   const sections = new Set<number>();
@@ -105,14 +130,12 @@ function counts(mei: string, measures: MeasureInfo[]): string[] {
     }
   }
   const pages = measures.filter((measure) => measure.pageStart).length;
-  const { measures: size, staves } = encodingSize(mei);
   return [
     counted(movements.size, "movement"),
     ...(sections.size > movements.size
       ? [counted(sections.size, "section")]
       : []),
-    counted(size, "measure"),
-    counted(staves, "staff", "staves"),
+    ...sizeOf(mei, measures, states),
     ...(pages > 1 ? [counted(pages, "page")] : []),
   ];
 }

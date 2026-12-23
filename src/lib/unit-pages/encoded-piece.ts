@@ -43,7 +43,7 @@ function bar(m: number, staves: [string, string, number][]): string {
     m === 1
       ? `<tempo staff="${last}" tstamp="1">Allegretto</tempo>`
       : m === 2
-        ? `<dynam startid="#m2s${last}n1">p</dynam>`
+        ? `<dynam startid="#m2s${last}n1">p</dynam><supplied><hairpin staff="${last}" tstamp="1" tstamp2="0m+3" form="cres"/></supplied>`
         : "";
   return `<measure n="${m}">${music
     .map(

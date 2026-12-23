@@ -483,16 +483,17 @@ test("table reads started together share one batch read", async () => {
     getUserLogin: async () => null,
   });
 
+  const ctx = { ...context(forge), repo: "shared" };
   const [first, second] = await Promise.all([
-    invoke(commands.readTables, {}, context(forge)),
-    invoke(commands.readTables, {}, context(forge)),
+    invoke(commands.readTables, {}, ctx),
+    invoke(commands.readTables, {}, ctx),
   ]);
 
   assert.equal(batches, 1);
   assert.equal(first.headSha, "head1");
   assert.equal(first.canPush, true);
   assert.deepEqual(second.taskDefs, first.taskDefs);
-  await invoke(commands.readTables, {}, context(forge));
+  await invoke(commands.readTables, {}, ctx);
   assert.equal(batches, 2);
 });
 
@@ -815,6 +816,50 @@ test("an accepted PR whose record is read late counts as accepted", async () => 
   assert.equal(result.outcome, undefined);
   // History is read at the head, not at the default branch.
   assert.ok(refs.every((ref) => ref === "head1"));
+});
+
+test("tables read after a decision hold it, also where the batch read lags behind", async () => {
+  const files: Record<string, string> = {
+    "tracking/task.csv":
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nP0001,,sources/score.mei,segmentation,,,\n",
+    "tracking/state.csv":
+      "task_id,subtask_id,status,encoder,encoded_at\nP0001,,encoding_required,,\n",
+    "tracking/lock.csv": lockHeader,
+    [HISTORY_PATH]: `${HISTORY_COLUMNS.join(",")}\n`,
+  };
+  const forge = withDecision(
+    claimForge(47, {
+      getPullRequestState: async () => "closed",
+      getLastIssueComment: async () => bot("✅ Claim accepted."),
+      getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+      getRepoAccess: async () => ({ isPrivate: false, canPush: true }),
+      getUserLogin: async () => null,
+      getRepoFilesBatch: async (_repos, paths) => [
+        {
+          headSha: "before",
+          treeSha: "tree0",
+          branch: "main",
+          isPrivate: false,
+          canPush: true,
+          files: Object.fromEntries(paths.map((p) => [p, files[p] ?? null])),
+        },
+      ],
+    }),
+    47,
+  );
+  const ctx = { ...context(forge), repo: "lagging" };
+  const before = await invoke(commands.readTables, {}, ctx);
+  assert.equal(before.headSha, "before");
+
+  await withImmediateTimeouts(() =>
+    invoke(commands.claimTask, { task_id: "P0001" }, ctx),
+  );
+  const after = await invoke(commands.readTables, {}, ctx);
+  assert.equal(after.headSha, "head1");
+  assert.deepEqual(
+    after.history.map((row) => row.pr),
+    ["47"],
+  );
 });
 
 test("an accepted PR without a readable record is still being processed, not rejected", async () => {

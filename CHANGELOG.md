@@ -5,6 +5,10 @@ parentheses.
 
 ## 2026-12-23
 
+- When a staff of an uploaded encoding is left out, its dynamics and hairpins are left out with it, and a staff taken back returns to its place.
+- A staff moved past a group with the arrow keys or the move buttons no longer joins it.
+- The staff layout names staff boxes that cover only a part of their system, and their music starts at the right measure.
+- The staff naming reads the numbers behind instrument names and marks fewer staves for checking.
 - Every task page states on its first line whether one is editing, reviewing or only reading, in the colour of the stage.
 - Every campaign is divided by segment; the division by page is removed.
 - The Upload step names the staves whose own time signature is not kept.

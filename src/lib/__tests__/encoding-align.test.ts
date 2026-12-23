@@ -10,7 +10,6 @@ import {
   pinsOf,
   pinTo,
   withoutAddedMeasure,
-  encodingSize,
   labelRanges,
   readMeasures,
   summariseAlignment,
@@ -258,18 +257,6 @@ test("labelRanges joins neighbouring measures", () => {
   const layout = readMeasures(skeleton([6]));
   assert.equal(labelRanges(layout, [0, 1, 2, 4]), "1–3, 5");
   assert.equal(labelRanges(layout, []), "");
-});
-
-test("encodingSize counts measures, multi-measure rests included, and staves", () => {
-  assert.deepEqual(
-    encodingSize(
-      upload(
-        measure(1) +
-          `<measure n="2"><staff n="1"><layer n="1"><multiRest num="3"/></layer></staff></measure>`,
-      ),
-    ),
-    { measures: 4, staves: 1 },
-  );
 });
 
 test("a pinned link holds, and the measures on either side align around it", () => {

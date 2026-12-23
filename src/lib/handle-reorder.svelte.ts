@@ -17,8 +17,6 @@ export interface HandleReorderOptions {
   keyOf: (i: number) => string;
   /** Move item `from` to `to`, by a click or a key. */
   move: (from: number, to: number) => void;
-  /** A drag begins on item `i`. */
-  dragStart?: (i: number) => void;
   /** A drag moves its item from `from` to `to`, `origin` being the row it
       began on; `move` when absent. */
   dragMove?: (origin: number, from: number, to: number) => void;
@@ -61,7 +59,6 @@ export class HandleReorder {
     if (e.button !== 0) return;
     this.#gesture = { x: e.clientX, y: e.clientY, moved: false, origin: i };
     this.dragging = i;
-    this.#o.dragStart?.(i);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
 

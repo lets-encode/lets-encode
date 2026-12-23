@@ -50,6 +50,15 @@ async function muteOnce(ctx: CommandContext): Promise<void> {
   }
 }
 
+// Per campaign repo, the last pull request whose decision a read of the
+// history held.
+const lastDecided = new Map<string, number>();
+
+/** The last pull request of `owner/repo` this tab has read the decision of;
+    tables read later hold it. */
+export const decidedPr = (owner: string, repo: string): number | undefined =>
+  lastDecided.get(`${owner}/${repo}`);
+
 type PrProcessingResult =
   | {
       state: "decided";
@@ -294,6 +303,7 @@ async function waitForPrProcessed(
         "processed:",
         row?.outcome ?? "no record",
       );
+      if (row) lastDecided.set(`${owner}/${repo}`, pr.number);
       const result = decided(row, verdict);
       if (
         pr.cleanup !== "accepted" ||

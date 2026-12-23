@@ -38,6 +38,7 @@
     oncompose,
     segmentation = false,
     repeats = false,
+    several = false,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -62,6 +63,8 @@
     /** One segment's repeats and endings: measures are selected, not
         edited. */
     repeats?: boolean;
+    /** The piece has several segments. */
+    several?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
@@ -222,7 +225,7 @@
         ? "the first measure of a movement or section"
         : "a measure to see its movement and section"}.
     {:else if repeats}
-      {coarse ? "Tap" : "Click"} a measure of this segment to {canEdit
+      {coarse ? "Tap" : "Click"} a measure{several ? " of this segment" : ""} to {canEdit
         ? "set"
         : "see"} its repeats, ending and signs.
     {:else if coarse && canEdit && ed.pickMode}

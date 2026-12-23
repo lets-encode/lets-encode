@@ -40,6 +40,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
   }
   .wsum {
@@ -51,7 +52,6 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    min-width: 0;
   }
   .abcount {
     font-size: 12.5px;

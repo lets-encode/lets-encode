@@ -9,6 +9,7 @@ import {
   layoutRecord,
   layoutSource,
   pageSystems,
+  shortStaves,
   withDetectedStaves,
   staffCrops,
   withCorrectedLayout,
@@ -316,8 +317,41 @@ test("pageSystems keeps a system without staves in its place", () => {
   );
   assert.deepEqual(pageSystems({ zones: [], staves: [staff(0)] }), {
     systems: [],
+    measures: [],
     unplaced: 1,
   });
+});
+
+test("a staff box that covers fewer measures than its system is named", () => {
+  const zone = (ulx: number, uly: number, sb = false) => ({
+    box: { ulx, uly, lrx: ulx + 100, lry: uly + 200 },
+    label: "",
+    pb: false,
+    sb,
+  });
+  const box = (ulx: number, uly: number, lrx: number) => ({
+    ulx,
+    uly,
+    lrx,
+    lry: uly + 40,
+  });
+  const page = {
+    zones: [
+      ...[0, 100, 200].map((x) => zone(x, 0)),
+      ...[0, 100, 200, 300].map((x) => zone(x, 300, x === 0)),
+    ],
+    staves: [
+      box(0, 20, 300),
+      // A little over the edges at both ends.
+      box(80, 320, 320),
+      box(-10, 420, 390),
+      box(120, 120, 300),
+    ],
+  };
+  assert.deepEqual(shortStaves(page), [
+    { staff: 3, covers: { from: 1, to: 3 }, system: { from: 0, to: 3 } },
+    { staff: 1, covers: { from: 4, to: 6 }, system: { from: 3, to: 7 } },
+  ]);
 });
 
 test("layoutRecord marks the raw layouts as uncorrected and names the model", () => {

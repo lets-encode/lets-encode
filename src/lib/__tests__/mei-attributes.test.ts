@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { preferAttributes } from "../mei-attributes.ts";
+import {
+  preferAttributes,
+  withoutRepeatedAccidGes,
+} from "../mei-attributes.ts";
 
 test("preferAttributes moves accid and artic children into their note or chord", () => {
   const xml =
@@ -51,4 +54,15 @@ test("preferAttributes keeps an element that says more than the attribute can", 
 test("preferAttributes leaves a document without such children unchanged", () => {
   const xml = '<mei><note pname="c"/><note pname="d"><dot/></note></mei>';
   assert.equal(preferAttributes(xml), xml);
+});
+
+test("withoutRepeatedAccidGes leaves out only what repeats the accid beside it", () => {
+  assert.equal(
+    withoutRepeatedAccidGes(
+      '<note><accid xml:id="a" accid="s" accid.ges="s"/></note><note accid.ges="n" accid="n"/>' +
+        '<note><accid accid.ges="s"/></note><note accid="n" accid.ges="f"/><note accid.ges="f"><accid accid="f"/></note>',
+    ),
+    '<note><accid xml:id="a" accid="s"/></note><note accid="n"/>' +
+      '<note><accid accid.ges="s"/></note><note accid="n" accid.ges="f"/><note accid.ges="f"><accid accid="f"/></note>',
+  );
 });

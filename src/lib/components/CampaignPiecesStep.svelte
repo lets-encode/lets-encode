@@ -22,7 +22,7 @@
     startFromEncoding,
     suggestEncoding,
   } from "$lib/pieces.ts";
-  import { encodingSize } from "$lib/encoding-align.ts";
+  import { encodingSize } from "$lib/encoding-report.ts";
   import {
     wizard,
     nextStep,
@@ -151,9 +151,7 @@
   // "N measures, M staves" for an uploaded encoding; "" when it is gone.
   function factsOf(name: string): string {
     const encoding = wizard.encodings.find((e) => e.name === name);
-    if (!encoding) return "";
-    const { measures, staves } = encodingSize(encoding.mei);
-    return `${measures} measure${measures === 1 ? "" : "s"}, ${staves} ${staves === 1 ? "staff" : "staves"}`;
+    return encoding ? encodingSize(encoding.mei).join(", ") : "";
   }
 
   // Removing a piece is confirmed in place: the button turns into a question

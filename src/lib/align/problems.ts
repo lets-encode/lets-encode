@@ -73,6 +73,40 @@ export function alignmentProblems(
   return out;
 }
 
+const ORNAMENT: [string, string] = ["ornament", "ornaments"];
+const MARKS: Record<string, [one: string, more: string]> = {
+  arpeg: ["arpeggio", "arpeggios"],
+  dir: ["direction", "directions"],
+  dynam: ["dynamic", "dynamics"],
+  fermata: ["fermata", "fermatas"],
+  hairpin: ["hairpin", "hairpins"],
+  mordent: ORNAMENT,
+  octave: ["octave line", "octave lines"],
+  ornam: ORNAMENT,
+  ossia: ["ossia", "ossias"],
+  pedal: ["pedal mark", "pedal marks"],
+  reh: ["rehearsal mark", "rehearsal marks"],
+  slur: ["slur", "slurs"],
+  tempo: ["tempo mark", "tempo marks"],
+  tie: ["tie", "ties"],
+  trill: ORNAMENT,
+  turn: ORNAMENT,
+};
+
+/** The marks left out of a merged score, by the names of their elements
+    (MergeResult.droppedEvents), as "3 marks left out: 1 dynamic, 2 hairpins". */
+export function leftOutText(names: string[]): string {
+  const count = (words: [string, string] | undefined) => {
+    const n = names.filter((name) => MARKS[name] === words).length;
+    const [one, more] = words ?? ["other mark", "other marks"];
+    return n ? [`${n} ${n === 1 ? one : more}`] : [];
+  };
+  const listed = [...new Set(Object.values(MARKS)), undefined]
+    .flatMap(count)
+    .join(", ");
+  return `${names.length} ${names.length === 1 ? "mark" : "marks"} left out: ${listed}`;
+}
+
 /**
  * What the choice of staves changes in a merged score: the marks moved to the
  * first staff that takes music from the file (`first`), the cross-staff notes
@@ -96,7 +130,7 @@ export function staffProblems(
     out.push({
       text: `${movedEvents} ${movedEvents === 1 ? "mark" : "marks"} moved to ${first}`,
       title:
-        "Tempo, rehearsal marks, directions and dynamics on staves that are left out now stand on the first staff that comes from the file.",
+        "Tempo and rehearsal marks hold for the whole score. Those on staves that are left out now stand on the first staff that comes from the file.",
       measures: changedAt.moved,
     });
   const crossStaff = crossStaffRemoved + neighbourRemoved;

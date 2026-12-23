@@ -1263,7 +1263,8 @@ function slotBoxes(
  * instrument in the system, shows all the instrument's parts; one whose label
  * names some of its parts shows those. `byPlace` tells that no printed name was
  * read for the unit, its own or one it shares with a neighbour of its
- * instrument.
+ * instrument; not in a system that prints no names, one with as many staves as
+ * the first system in which none is read.
  */
 export function suggestFromList(
   pages: NamingPage[],
@@ -1322,6 +1323,11 @@ export function suggestFromList(
         const k = shown ? slotOf(shown) : -1;
         return k < 0 ? [] : [{ k, box: unitBox(pages, unit) }];
       }),
+  );
+  const staffCount = (units: NamingUnit[]) =>
+    units.reduce((n, unit) => n + unit.staves.length, 0);
+  const firstCount = staffCount(
+    namingUnits(pages).filter((unit) => inSystem(first, unit)),
   );
   const out: ReturnType<typeof suggestFromList> = [];
   let previous: number[] = [];
@@ -1435,6 +1441,9 @@ export function suggestFromList(
           ? instrument.parts.map((_, i) => i)
           : parts;
       };
+      const unnamed =
+        staffCount(units) === firstCount &&
+        units.every((unit) => read(unit) === null);
       units.forEach((unit, i) => {
         const k = chosen.get(unit);
         if (k === undefined || unitName(named, page, unit)) return;
@@ -1443,9 +1452,11 @@ export function suggestFromList(
           unit,
           instrument,
           parts: partsOf(unit, k),
-          byPlace: ![units[i - 1], unit, units[i + 1]].some(
-            (u) => read(u) === instrument,
-          ),
+          byPlace:
+            !unnamed &&
+            ![units[i - 1], unit, units[i + 1]].some(
+              (u) => read(u) === instrument,
+            ),
         });
       });
     }

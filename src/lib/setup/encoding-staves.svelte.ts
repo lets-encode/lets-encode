@@ -3,14 +3,21 @@
 // the encoding not used in the movement, what the choice of staves changes,
 // and the staff picked in the preview on a phone.
 
-import { staffProblems, type AlignmentProblem } from "../align/problems.ts";
+import {
+  leftOutText,
+  staffProblems,
+  type AlignmentProblem,
+} from "../align/problems.ts";
 import {
   lostGroups,
   measurePreview,
   mergeMovement,
   movedStaves,
   sourcesOf,
+  staffKeyOf,
+  takenBackPlace,
   type EncodingMovement,
+  type StaffNeighbours,
 } from "../encoding-movements.ts";
 import { buildFacsimileMei, type StaffModel } from "../mei-facsimile.ts";
 import type { DefinitionStarts } from "./definition-starts.svelte.ts";
@@ -39,6 +46,9 @@ export class EncodingStaves {
   shown = $state(0);
   /** The staff (0-based) picked in the preview; null for none. */
   picked = $state<number | null>(null);
+  // Where the removed staves of the encoding stood, by the movement's first
+  // measure and the staff's number.
+  #stood = new Map<string, StaffNeighbours>();
 
   constructor(
     model: SetupModel,
@@ -50,6 +60,15 @@ export class EncodingStaves {
     this.#defs = defs;
     this.#list = list;
     this.#host = host;
+    list.onremove = (i) => {
+      const { source } = model.staves[i];
+      if (!source || !this.movement) return;
+      const keys = model.staves.map(staffKeyOf);
+      this.#stood.set(`${this.movement.from}:${source}`, {
+        above: keys.slice(0, i).reverse(),
+        below: keys.slice(i + 1),
+      });
+    };
     // The movement is merged once a drag has ended, not at each row it crosses.
     $effect(() => {
       const sources = this.#sources;
@@ -88,18 +107,17 @@ export class EncodingStaves {
         )
       : "Empty · filled in the encoding task";
 
-  /** Take staff `n` of the encoding back: below the last staff that stands
-      before it in the encoding. */
+  /** Take staff `n` of the encoding back: to the place it was removed from,
+      else below the last staff that stands before it in the encoding. */
   use(n: number) {
     const found = this.movement?.staves.find((staff) => staff.n === n);
     if (!found || this.#model.staves.length >= MAX_STAVES) return;
-    let place = 0;
-    this.#model.staves.forEach(({ source }, i) => {
-      if (source && source < n) place = i + 1;
-    });
-    const last = this.#model.staves.length;
-    this.#list.addStaff({ ...found.staff, source: n });
-    this.#list.moveStaff(last, place);
+    const place = takenBackPlace(
+      n,
+      this.#model.staves,
+      this.#stood.get(`${this.movement!.from}:${n}`),
+    );
+    this.#list.addStaff({ ...found.staff, source: n }, place);
   }
 
   /** Move the picked staff by one place. */
@@ -142,12 +160,12 @@ export class EncodingStaves {
     const top = this.#model.staves.findIndex((staff) => staff.source);
     const { droppedEvents: dropped } = merged;
     return [
-      ...(dropped
+      ...(dropped.length
         ? [
             {
-              text: `${dropped} ${dropped === 1 ? "mark" : "marks"} left out`,
+              text: leftOutText(dropped),
               title:
-                "They belong to a note of a staff that is not used, or lead to a note of another movement.",
+                "They belong to a staff that is not used, or lead to a note of another movement.",
               measures: merged.changedAt.dropped,
             },
           ]

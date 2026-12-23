@@ -515,6 +515,18 @@ test("accepts MusicXML whose pedal lines are discontinued and resumed", async ()
   assert.deepEqual(await directions("no"), ["down", "up"]);
 });
 
+test("a printed accidental of a MusicXML file is written once", async () => {
+  const { mei } = await readEncoding(
+    "accidental.musicxml",
+    `<!DOCTYPE score-partwise>${MUSICXML}`.replace(
+      "</measure></part>",
+      `<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type><accidental>sharp</accidental></note></measure></part>`,
+    ),
+  );
+  assert.match(mei, /\saccid="s"/);
+  assert.doesNotMatch(mei, /accid\.ges/);
+});
+
 test("converts MEI before version 5 with a warning, whatever its file is called", async () => {
   const old = upload(measure(1)).replace('"5.1"', '"4.0.1"');
   for (const name of ["old.mei", "old.xml"]) {

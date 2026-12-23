@@ -385,7 +385,11 @@
     top: 6px;
     right: 6px;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 6px;
+    /* In a narrow pane the buttons take a second row. */
+    max-width: calc(100% - 12px);
   }
   .fftools .tbtn-icon {
     box-sizing: border-box;

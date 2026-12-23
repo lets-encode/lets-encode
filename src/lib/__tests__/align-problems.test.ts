@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { alignmentProblems } from "../align/problems.ts";
+import { alignmentProblems, leftOutText } from "../align/problems.ts";
 import type { AlignedEncoding } from "../encoding-merge.ts";
 
 const measures = (n: number) =>
@@ -86,4 +86,12 @@ test("alignmentProblems counts the moved marks and the cross-staff notes", () =>
       ["Measure 2 names a missing element", [1]],
     ],
   );
+});
+
+test("leftOutText names what is left out", () => {
+  assert.equal(
+    leftOutText(["hairpin", "annot", "trill", "dynam", "hairpin", "turn"]),
+    "6 marks left out: 1 dynamic, 2 hairpins, 2 ornaments, 1 other mark",
+  );
+  assert.equal(leftOutText(["dynam"]), "1 mark left out: 1 dynamic");
 });

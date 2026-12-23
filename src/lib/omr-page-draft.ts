@@ -402,7 +402,8 @@ export function partScoreDef(
  * What does not line up in a segment's part of a page: the staves of a system
  * transcribed with another number of measures than it has measure boxes, by
  * their names (`staffName`, of the staff `n` of the score) where not all of
- * them are, and the measures
+ * them are, with the measure a staff box starts in where that is not the
+ * system's first, and the measures
  * where the transcription reads another key or meter than the score's
  * (`changes`, from stitching with the score's given), by their numbers.
  */
@@ -416,19 +417,21 @@ export function partWarnings(
   // A staff without a transcription is reported on its own.
   const uneven = part.systems.flatMap((s, i) => {
     const read = s.transcribed.flatMap((count, box) =>
-      count ? [{ count, n: part.staves.assigned[i][box] }] : [],
+      count
+        ? [{ count, n: part.staves.assigned[i][box], late: s.late[box] }]
+        : [],
     );
     const other = read.filter(({ count }) => count !== s.boxes);
     if (!other.length) return [];
     const [first] = other;
     const which =
       other.length === read.length &&
-      other.every(({ count }) => count === first.count)
+      other.every(({ count, late }) => count === first.count && late === null)
         ? `${first.count} measure(s) transcribed`
         : `another number of measures transcribed on ${other
             .map(
-              ({ n, count }) =>
-                `staff ${n}${staffName(n) && ` (${staffName(n)})`}: ${count}`,
+              ({ n, count, late }) =>
+                `staff ${n}${staffName(n) && ` (${staffName(n)})`}: ${count}${late === null ? "" : `, from measure ${label(late)} on`}`,
             )
             .join(", ")}`;
     return [

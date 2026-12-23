@@ -6,6 +6,7 @@ import {
   measureSlice,
   stitchPage,
   tiesInto,
+  withLateStart,
   type PageSignatures,
   type SystemTranscriptions,
 } from "../omr-stitch.ts";
@@ -498,4 +499,50 @@ test("a note tied into a slice keeps the alteration it is tied from", () => {
     [[ties]],
   );
   assert.match(musicxml, /<step>F<\/step><alter>1<\/alter>/);
+});
+
+test("a staff that starts later than its system keeps the measures before it empty", () => {
+  const note =
+    "<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration></note>";
+  const systems = (clef: string): SystemTranscriptions[] => [
+    [staff(G, [rest, rest, rest]), withLateStart(staff(clef, [note, rest]), 1)],
+  ];
+  const measures = (page: { musicxml: string }) =>
+    partOf(page.musicxml, 2).match(/<measure\b[\s\S]*?<\/measure>/g)!;
+  assert.equal(measureCount(systems(F)[0][1]), 2);
+
+  // The clef in force is not written again where the box starts.
+  const page = stitch(systems(F), ["G2", "F4"], [[0, 1]]);
+  assert.deepEqual(page.measuresPerSystem, [3]);
+  assert.deepEqual(page.openingClefs, [null, null]);
+  const [first, second, third] = measures(page);
+  assert.match(first, /<sign>F<\/sign>/);
+  assert.doesNotMatch(first, /<note>/);
+  assert.match(second, /<step>D<\/step>/);
+  assert.doesNotMatch(second, /<clef>/);
+  assert.match(third, /<rest/);
+
+  // Another clef changes there, not at the start of the page.
+  const other = stitch(systems(F), ["G2", "G2"], [[0, 1]]);
+  assert.deepEqual(other.openingClefs, [null, null]);
+  assert.deepEqual(other.changes, [{ system: 0, kind: "clef", part: 1 }]);
+  assert.match(measures(other)[0], /<sign>G<\/sign>/);
+  assert.match(measures(other)[1], /<sign>F<\/sign>/);
+  assert.deepEqual(other.clefs, ["G2", "F4"]);
+
+  // A key the score changes before it starts moves nothing.
+  const changed = stitchPage(
+    systems(F),
+    ["G2", "F4"],
+    [[0, 1]],
+    [[PLAIN, { fifths: 2, time: null }, { fifths: -1, time: null }]],
+  );
+  assert.match(measures(changed)[1], /<step>D<\/step>/);
+  assert.match(measures(changed)[2], /<fifths>-1<\/fifths>/);
+
+  // A slice before it starts holds none of it.
+  const [, late] = systems(F)[0];
+  assert.equal(measureSlice(late, 0, 1), null);
+  assert.equal(measureCount(measureSlice(late, 0, 2)), 1);
+  assert.equal(measureCount(measureSlice(late, 2, 3)), 1);
 });

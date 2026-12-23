@@ -646,6 +646,37 @@ test("suggestFromList: a staff whose name was not read is placed by the gaps bet
   );
 });
 
+test("suggestFromList: a complete system without printed names is not marked as named by place", () => {
+  const rows = (ys: number[]) => ys.map((y) => box(y, y + 60));
+  const pages: NamingPage[] = [
+    [110, 210, 310],
+    [110, 210, 310],
+    [110, 210],
+  ].map((ys) => ({ zones: [zone(100, 400, true, false)], staves: rows(ys) }));
+  const named = {
+    ...nameAll(pages, [
+      [0, "Violino", ""],
+      [1, "Viola", ""],
+      [2, "Basso", ""],
+    ]),
+    fixed: true,
+  };
+  const marks = (second: string[], third: string[]) =>
+    suggestFromList(pages, named, [[], [second], [third]]).map(
+      (x) => x.byPlace,
+    );
+  // The third system leaves out a staff, so its place does not tell which.
+  assert.deepEqual(marks([], []), [false, false, false, true, true]);
+  // One name is read, the others are illegible.
+  assert.deepEqual(marks(["Vl.", "", ""], ["Vl.", "Bas."]), [
+    false,
+    true,
+    true,
+    false,
+    false,
+  ]);
+});
+
 test("suggestFromList: a name printed between two staves of an instrument is read for both", () => {
   const pages = [pageA()];
   const named = nameAll(pages, [

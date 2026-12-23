@@ -41,6 +41,7 @@ export class DeepLink {
       const task = page.url.searchParams.get("task");
       if (task && findRow(data.taskDefs, task, "")) {
         selection.detailTask = task;
+        writeLastTask(h.campaign(), task);
         const status = page.url.searchParams.get("mf_status");
         if (status) {
           // Logged out, the outcome waits in the URL; logging in returns here

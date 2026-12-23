@@ -278,6 +278,48 @@ export const mergeMovements = (
     score,
   );
 
+/** A staff of a score definition by the encoding's staff its music comes from;
+    one without music by itself. */
+export type StaffKey = number | StaffModel;
+export const staffKeyOf = (staff: StaffModel): StaffKey =>
+  staff.source ?? staff;
+
+/** The staves that stood above and below a staff when it was removed, each
+    from the nearest one on. */
+export interface StaffNeighbours {
+  above: StaffKey[];
+  below: StaffKey[];
+}
+
+/**
+ * The place (0-based) at which staff `n` of the encoding is taken back into
+ * `staves`: between the staves nearest to it when it was removed (`stood`) that
+ * are still there and, as far as these leave it open, below the last staff that
+ * stands before it in the encoding.
+ */
+export function takenBackPlace(
+  n: number,
+  staves: StaffModel[],
+  stood?: StaffNeighbours,
+): number {
+  const keys = staves.map(staffKeyOf);
+  let inEncoding = 0;
+  keys.forEach((key, i) => {
+    if (typeof key === "number" && key < n) inEncoding = i + 1;
+  });
+  const nearest = (from: StaffKey[] = []) => {
+    const key = from.find((k) => keys.includes(k));
+    return key === undefined ? null : keys.indexOf(key);
+  };
+  const above = nearest(stood?.above);
+  const below = nearest(stood?.below);
+  const first = above === null ? 0 : above + 1;
+  const last = below ?? keys.length;
+  return first > last
+    ? inEncoding
+    : Math.min(Math.max(inEncoding, first), last);
+}
+
 /** The staves (0-based) whose sources stand in another order than in the
     encoding: those outside the longest run of staves that keeps it. */
 export function movedStaves(sources: StaffSources): Set<number> {

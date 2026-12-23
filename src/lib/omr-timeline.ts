@@ -16,7 +16,7 @@ import type {
   ParsedFacsimile,
   ScoreDefModel,
 } from "./mei-facsimile.ts";
-import { pageSystems } from "./omr-layout.ts";
+import { measuresCovered, pageSystems } from "./omr-layout.ts";
 import {
   correctClef,
   fifthsFor,
@@ -31,6 +31,7 @@ import {
   measureSlice,
   stitchPage,
   tiesInto,
+  withLateStart,
   type PageSignatures,
   type Ties,
 } from "./omr-stitch.ts";
@@ -45,7 +46,10 @@ export interface PageStaves {
   entries: (OmrStaffEntry | null)[][];
   /** The score staff (1-based) each box shows; 0 for none. */
   assigned: number[][];
-  /** Each box's transcription with the clef corrections applied; null for none. */
+  /** The measure of its system (0-based) each box starts in. */
+  starts: number[][];
+  /** Each box's transcription with the clef corrections applied, with empty
+      measures up to the one the box starts in; null for none. */
   transcriptions: (string | null)[][];
 }
 
@@ -76,7 +80,10 @@ export function pieceStaves(
     const page = p + 1;
     const staves = pg.staves ?? [];
     const recorded = record.pages.find((r) => r.n === page)?.staves ?? [];
-    const { systems, unplaced } = pageSystems(pg);
+    const { systems, measures, unplaced } = pageSystems(pg);
+    const starts = systems.map((system, s) =>
+      system.map((box) => measuresCovered(box, measures[s]).from),
+    );
     // Each box's key (`staff-zone-P-K`, see OmrStaffEntry.zone).
     const zones = systems.map((system) =>
       system.map((box) => `staff-zone-${page}-${staves.indexOf(box) + 1}`),
@@ -108,7 +115,7 @@ export function pieceStaves(
             xml = result.musicxml;
             correcting.set(correction.staff, result.state);
           }
-          return xml;
+          return xml && withLateStart(xml, starts[s][i]);
         }),
       );
     });
@@ -118,6 +125,7 @@ export function pieceStaves(
       unplaced,
       entries,
       assigned,
+      starts,
       transcriptions,
     };
   });
@@ -188,15 +196,17 @@ export interface StavesPart {
   /** The page's staves, limited to the systems and measures of the run. */
   staves: PageStaves;
   /** Per system of `staves`: its index on the page, the ordinal of its first
-      measure in the run, whether that measure starts the system, and how
-      many measures the whole system has as boxes, and per staff box as
-      transcribed (0 for a staff without a transcription). */
+      measure in the run, whether that measure starts the system, how many
+      measures the whole system has as boxes, and per staff box as transcribed
+      (0 for a staff without a transcription), and the ordinal of the measure
+      each box starts in where that is not the system's first, else null. */
   systems: {
     system: number;
     from: number;
     opens: boolean;
     boxes: number;
     transcribed: number[];
+    late: (number | null)[];
   }[];
   /** Per system of `staves`, the key and meter the score sets at each measure. */
   given: PageSignatures[][];
@@ -242,6 +252,7 @@ export function stavesBetween(
           systems: kept.map((k) => staves.systems[k.system]),
           entries: kept.map((k) => staves.entries[k.system]),
           assigned: kept.map((k) => staves.assigned[k.system]),
+          starts: kept.map((k) => staves.starts[k.system]),
           transcriptions: kept.map((k) =>
             staves.transcriptions[k.system].map((xml) =>
               measureSlice(xml, k.first - k.start, k.last - k.start),
@@ -254,6 +265,7 @@ export function stavesBetween(
           opens: k.first === k.start,
           boxes: k.count,
           transcribed: staves.transcriptions[k.system].map(measureCount),
+          late: staves.starts[k.system].map((at) => (at ? k.start + at : null)),
         })),
         given: kept.map((k) =>
           measures.slice(k.first, k.last).map((m) => m.signatures),

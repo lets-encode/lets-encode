@@ -138,7 +138,7 @@ test("control events keep their ends, are mapped to their staff, or are dropped"
     /<slur\b/,
     "its end is in a dropped measure",
   );
-  assert.equal(result.droppedEvents, 1);
+  assert.deepEqual(result.droppedEvents, ["slur"]);
 });
 
 test("ids the skeleton already uses are renamed in the file, with their references", () => {
@@ -333,13 +333,16 @@ test("rule 3: an event on several staves keeps the staves that remain", () => {
   );
   const result = mergeWith(skeleton([1], 1), fileMei, [1, null], 1);
   assert.match(firstMeasure(result.mei), /<hairpin\b[^>]*staff="1"/);
-  assert.deepEqual([result.droppedEvents, result.movedEvents], [0, 0]);
+  assert.deepEqual([result.droppedEvents, result.movedEvents], [[], 0]);
 });
 
-test("rule 4: events without a pointer move to the first staff from the file, others are dropped", () => {
+test("rule 4: events that hold for the whole score move to the first staff from the file, others are dropped", () => {
   const fileMei = upload(
     `<measure n="1">${staffWith(1, note("a") + note("a2"))}${staffWith(2, note("b"))}` +
       `<tempo staff="1" tstamp="1">Allegro</tempo><dynam staff="1" tstamp="1">p</dynam>` +
+      `<reh staff="1" tstamp="1">A</reh><hairpin staff="1" tstamp="1" tstamp2="0m+2" form="cres"/>` +
+      `<dir staff="1" tstamp="1">poco rit.</dir><dir staff="1" tstamp="1">pizz.</dir>` +
+      `<dir staff="1" tstamp="4">Polka D.C. al Fine</dir><fermata staff="1" tstamp="4"/>` +
       `<slur staff="1" startid="#a" endid="#a2"/><dir staff="1" startid="#b">dolce</dir></measure>`,
     scoreDefXml(["G2", "F4"]),
   );
@@ -347,9 +350,59 @@ test("rule 4: events without a pointer move to the first staff from the file, ot
   const result = mergeWith(skeleton([1], 2), fileMei, [null, 2], 2);
   const inner = firstMeasure(result.mei);
   assert.match(inner, /<tempo\b[^>]*staff="2"/);
-  assert.match(inner, /<dynam\b[^>]*staff="2"/);
-  assert.doesNotMatch(inner, /<slur\b|<dir\b/);
-  assert.deepEqual([result.movedEvents, result.droppedEvents], [2, 2]);
+  assert.match(inner, /<reh\b[^>]*staff="2"/);
+  assert.match(inner, /<dir\b[^>]*staff="2"[^>]*>poco rit\./);
+  assert.match(inner, /<dir\b[^>]*staff="2"[^>]*>Polka D\.C\. al Fine/);
+  assert.doesNotMatch(inner, /<(?:slur|dynam|hairpin|fermata)\b|pizz\.|dolce/);
+  assert.equal(result.movedEvents, 4);
+  assert.deepEqual(result.droppedEvents, [
+    "dynam",
+    "hairpin",
+    "dir",
+    "fermata",
+    "slur",
+    "dir",
+  ]);
+});
+
+test("rule 4: events inside editorial elements are placed like those outside", () => {
+  const fileMei = upload(
+    `<measure n="1">${staffWith(1, note("a"))}${staffWith(2, note("b"))}` +
+      `<supplied><dynam staff="1" tstamp="1">p</dynam><tempo staff="1" tstamp="1">Largo</tempo></supplied>` +
+      `<supplied><dynam staff="2" tstamp="1">f</dynam></supplied>` +
+      `<supplied><slur startid="#a" endid="#a"/></supplied>` +
+      `<app><lem><dynam staff="2" tstamp="1">mf</dynam></lem><rdg><dynam staff="1" tstamp="1">mp</dynam></rdg></app>` +
+      `<app><lem><hairpin staff="1" tstamp="1" form="cres"/></lem><rdg/></app>` +
+      `<choice><sic><supplied><dir staff="1" tstamp="1">arco</dir></supplied></sic><corr><dir staff="1 2" tstamp="1">solo</dir></corr></choice></measure>`,
+    scoreDefXml(["G2", "F4"]),
+  );
+  const swapped = mergeWith(skeleton([1], 2), fileMei, [2, 1], 2);
+  const placed = firstMeasure(swapped.mei);
+  assert.match(placed, /<supplied\b[^>]*>\s*<dynam\b[^>]*staff="2"[^>]*>p</);
+  assert.match(placed, /<dynam\b[^>]*staff="1"[^>]*>f</);
+  assert.match(placed, /<rdg\b[^>]*>\s*<dynam\b[^>]*staff="2"[^>]*>mp</);
+  assert.match(placed, /<dir\b[^>]*staff="2 1"[^>]*>solo</);
+  assert.deepEqual([swapped.droppedEvents, swapped.movedEvents], [[], 0]);
+
+  const alone = mergeWith(skeleton([1], 1), fileMei, [null, 1], 1);
+  const inner = firstMeasure(alone.mei).replace(/ xml:id="[^"]*"/g, "");
+  assert.deepEqual(
+    inner.match(/<(?:supplied|app|choice)>.*<\/(?:supplied|app|choice)>/g),
+    [
+      '<supplied><tempo staff="1" tstamp="1">Largo</tempo></supplied>',
+      '<supplied><dynam staff="1" tstamp="1">f</dynam></supplied>',
+      '<app><lem><dynam staff="1" tstamp="1">mf</dynam></lem><rdg/></app>',
+      '<choice><sic/><corr><dir staff="1" tstamp="1">solo</dir></corr></choice>',
+    ],
+  );
+  assert.deepEqual(alone.droppedEvents, [
+    "dynam",
+    "slur",
+    "dynam",
+    "hairpin",
+    "dir",
+  ]);
+  assert.deepEqual(checkScore(alone.mei, 1), []);
 });
 
 test("rule 5: staff definitions in a score definition change are renumbered or dropped", () => {
@@ -423,7 +476,7 @@ test("rule 7: an ossia's staves are renumbered, or the ossia is dropped with its
   );
   const alone = mergeWith(skeleton([1], 1), fileMei, [1, null], 1);
   assert.doesNotMatch(firstMeasure(alone.mei), /<ossia\b/);
-  assert.equal(alone.droppedEvents, 1);
+  assert.deepEqual(alone.droppedEvents, ["ossia"]);
 });
 
 test("rule 8: checkScore names staves out of range and pointers to missing elements", () => {

@@ -264,9 +264,10 @@ const openEditor: CommandDef<
             prUrl,
           };
         }
-        // The note is a step of the overlay. With warnings, the overlay
-        // stays up until Continue before the hand-off (holdHandOff).
-        ctx.progress({ step: draft.note });
+        // The note is a step of the overlay. With warnings it is the text
+        // under "Partly done" instead, and the overlay stays up until
+        // Continue before the hand-off (holdHandOff).
+        if (!draft.warnings.length) ctx.progress({ step: draft.note });
       }
 
       // The branch ref was created or moved a moment ago, and GitHub's
@@ -324,8 +325,15 @@ const openEditor: CommandDef<
         ok: true,
         meiFriendUrl: url,
         prUrl,
-        message: `${claimMessage}${draft ? `${draft.note} ` : ""}Opening the score in mei-friend.`,
-        ...(draft?.warnings.length ? { holdHandOff: true } : {}),
+        ...(draft?.warnings.length
+          ? {
+              outcome: "partial" as const,
+              message: `${draft.note} Continue opens the score in mei-friend.`,
+              holdHandOff: true,
+            }
+          : {
+              message: `${claimMessage}${draft ? `${draft.note} ` : ""}Opening the score in mei-friend.`,
+            }),
       };
     } catch (e) {
       return { error: `Open in mei-friend failed: ${(e as Error).message}` };

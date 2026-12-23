@@ -38,6 +38,7 @@
   import EncodingBoxes from "$lib/components/zones/EncodingBoxes.svelte";
   import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
   import SegmentOutline from "$lib/components/zones/SegmentOutline.svelte";
+  import ShortStaves from "$lib/components/zones/ShortStaves.svelte";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
   import { SegmentSteps } from "$lib/segment-steps.svelte.ts";
@@ -450,7 +451,10 @@
           onstep={setLayoutStep}
           {systems}
         />
-        {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}{/if}
+        {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}
+        {#if layoutSteps.includes(1) && steps.layoutStep === 1}
+          <ShortStaves editor={ed} {model} {view} {canEdit} />
+        {/if}{/if}
     {/snippet}
 
     {#snippet selection()}
@@ -468,6 +472,7 @@
         oncompose={auth.user ? () => compose++ : undefined}
         {segmentation}
         {repeats}
+        several={segSteps.steps.length > 1}
       />
     {/snippet}
 

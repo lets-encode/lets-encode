@@ -36,7 +36,9 @@
 // them by the key the model read on the staff.
 //
 // Staves of one system may disagree on their measure count; the shorter ones
-// are padded with empty measures so the parts stay aligned, and the count
+// are padded with empty measures so the parts stay aligned. A staff box that
+// starts later than its system has empty measures before those transcribed
+// (withLateStart); its opening clef is written where it starts. The count
 // each system ends up with is reported for the draft insertion to check
 // against the measure boxes.
 
@@ -125,14 +127,32 @@ function measuresOf(musicxml: string): string[] {
   );
 }
 
-/** How many measures a staff's transcription holds; 0 for none. */
-export const measureCount = (musicxml: string | null): number =>
-  musicxml ? measuresOf(musicxml).length : 0;
+/** How many of `measures` stand empty before the first with content. */
+const lateStart = (measures: string[]): number =>
+  Math.max(
+    0,
+    measures.findIndex((measure) => inner(measure) !== ""),
+  );
+
+/** How many measures a staff's transcription holds, from where it starts; 0
+    for none. */
+export const measureCount = (musicxml: string | null): number => {
+  const measures = musicxml ? measuresOf(musicxml) : [];
+  return measures.length - lateStart(measures);
+};
+
+/** A staff's transcription that starts at measure `late` (0-based) of its
+    system, with an empty measure for each one before it. */
+export const withLateStart = (musicxml: string, late: number): string =>
+  musicxml.replace(
+    /<part(?=[\s>])[^>]*>/,
+    (tag) => tag + "<measure></measure>".repeat(late),
+  );
 
 /**
  * A staff's transcription limited to its measures from index `from` up to but
  * excluding `to`, the first of them with the divisions in force there; null
- * when it holds none of them.
+ * when it holds none of them, or only some before it starts.
  */
 export function measureSlice(
   musicxml: string | null,
@@ -141,7 +161,7 @@ export function measureSlice(
 ): string | null {
   const measures = musicxml ? measuresOf(musicxml) : [];
   const kept = measures.slice(from, to);
-  if (!kept.length) return null;
+  if (!kept.length || to <= lateStart(measures)) return null;
   const opening = openingAttributes(kept[0]);
   const divisions = measures
     .slice(0, from)
@@ -444,6 +464,7 @@ export function stitchPage(
       if (ties[s]?.[i]) tiesOf.set(p, ties[s][i]);
     });
     let staffMeasures = byPart.map((xml) => (xml ? measuresOf(xml) : []));
+    const late = staffMeasures.map(lateStart);
     const count = Math.max(0, ...staffMeasures.map((m) => m.length));
     measuresPerSystem.push(count);
     const opens: boolean = !opened && count > 0;
@@ -472,14 +493,20 @@ export function stitchPage(
         tiesOf.get(k),
       );
       const inForce = clefs[k];
-      const clefRead = measures[0]
-        ? element(openingAttributes(measures[0]) ?? "", "clef")
+      const first = late[k];
+      const clefRead = measures[first]
+        ? element(openingAttributes(measures[first]) ?? "", "clef")
         : null;
       const token = clefRead ? staffClefToken(clefRead) : null;
       let clef: string | null | undefined;
       if (token && token !== inForce)
         changes.push({ system: s, kind: "clef", part: k });
-      if (opens) {
+      if (first) {
+        // The clef it starts with stands there; a repeated one is dropped.
+        if (token === inForce)
+          measures[first] = editAttributes(measures[first], { clef: null });
+        clef = opens ? clefXml(inForce) : undefined;
+      } else if (opens) {
         if (token && token !== inForce) openingClefs[k] = token;
         clef = token ? clefRead : clefXml(inForce);
       } else {

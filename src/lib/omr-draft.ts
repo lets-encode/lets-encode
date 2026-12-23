@@ -17,10 +17,12 @@
 // numbered by the parts it carries, and a system can open with a
 // `<scoreDef>` of its own (which staves it shows, under which names).
 // Verovio's @dur.ppq is left out: it counts in each staff's own MusicXML
-// divisions, and the score declares no @ppq to read it by.
+// divisions, and the score declares no @ppq to read it by. So is an @accid.ges
+// that repeats the @accid (withoutRepeatedAccidGes).
 // Regex over the document text, no DOM.
 
 import { readMeasures } from "./encoding-align.ts";
+import { withoutRepeatedAccidGes } from "./mei-attributes.ts";
 import { segmentSpan } from "./mei-page-splice.ts";
 import { elementsNamed } from "./mei-xml.ts";
 
@@ -230,7 +232,7 @@ export function insertPageDraft(
 
   const { staffCount } = segment;
   const convertedMeasures = measuresOf(
-    converted.replace(/\s+dur\.ppq="[^"]*"/g, ""),
+    withoutRepeatedAccidGes(converted.replace(/\s+dur\.ppq="[^"]*"/g, "")),
   );
   if (systems.length !== measuresPerSystem.length) {
     throw new Error(
