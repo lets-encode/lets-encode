@@ -234,19 +234,10 @@ export interface DetectedPage {
   boxes: Array<{ ulx: number; uly: number; lrx: number; lry: number }>;
 }
 
-/** One piece's share of the source: the pages it covers and the boxes on them. */
-export interface PiecePages {
-  pages: Array<DetectedPage & { measures: DetectedPage["boxes"] }>;
-  /**
-   * 1-based indices into `pages` that carry at least one measure — the tasks
-   * this piece is split into.
-   *
-   * These are the piece's OWN surface numbers, not the source's page numbers:
-   * a piece MEI numbers its surfaces from 1, so a task locator addressing the
-   * source's page 3 would miss. Callers pass these to buildTaskCsv.
-   */
-  measuredSurfaces: number[];
-}
+/** One piece's share of the source: the pages it covers and the measures on them. */
+export type PiecePages = Array<
+  DetectedPage & { measures: DetectedPage["boxes"] }
+>;
 
 /**
  * Split detected pages between the pieces: each piece keeps the pages it covers
@@ -274,7 +265,7 @@ export function partitionPages(
   );
   return pieces.map((piece, p) => {
     const covered = pagesCovered(piece);
-    const pages = covered
+    return covered
       .filter((surface) => detected[surface])
       .map((surface) => {
         const page = detected[surface];
@@ -283,10 +274,6 @@ export function partitionPages(
         );
         return { ...page, boxes: measures, measures };
       });
-    const measuredSurfaces = pages.flatMap((page, i) =>
-      page.measures.length ? [i + 1] : [],
-    );
-    return { pages, measuredSurfaces };
   });
 }
 

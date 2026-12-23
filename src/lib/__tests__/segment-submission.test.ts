@@ -710,7 +710,6 @@ test("assembleSubmission joins each kind of task by its locator", () => {
     assembleSubmission({
       task: row("P0002", locator),
       tasks: [row("P0001", "measure-zones"), row("P0002", locator)],
-      configYaml: null,
       baseMei,
       forkMei,
       contributions: [],
@@ -759,7 +758,6 @@ test("assembleSubmission joins each kind of task by its locator", () => {
       assembleSubmission({
         task: row("P0001", "measure-zones"),
         tasks: [row("P0001", "measure-zones"), row("T0001", "segment-mdiv-2")],
-        configYaml: null,
         baseMei: segmented,
         forkMei: measures,
         contributions: [],
@@ -894,7 +892,7 @@ test("a segmentation whose plan is refused is rejected with the reason in words"
   assert.equal(decision.files, undefined);
 });
 
-test("an accepted measure correction of a piece without page tasks keeps the task table", () => {
+test("an accepted measure correction of a piece keeps the task table", () => {
   const decision = accept(segmentTasks[0], segmentTasks, corrected);
   assert.equal(decision.ok, true);
   assert.equal(
@@ -909,9 +907,7 @@ test("the tasks of a segment are named, joined and credited by their kind", () =
     ["repeats", "the repeats and endings", true, undefined],
     ["scoredef", "the score definition", true, undefined],
     ["segment-section-2-1", "Movement 2 · Section 1", true, "mei-friend"],
-    ["surface-3", "page surface-3", true, "mei-friend"],
     ["measure-zones", "the encoding", false, undefined],
-    ["", "the encoding", false, "mei-friend"],
   ] as const;
   for (const [locator, part, joins, application] of kinds) {
     assert.equal(submissionPart(locator), part);

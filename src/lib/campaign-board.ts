@@ -9,7 +9,6 @@ import {
   canClaim,
   handle,
   preTaskInstruction,
-  segmentOfLocator,
   taskDescription,
   taskName,
   taskScope,
@@ -21,11 +20,7 @@ import type {
   StatusKey,
 } from "./campaign-graph.ts";
 import { findRow, isPassVerdict, pieceIdLabel } from "./campaign-tables.ts";
-import {
-  checksOpening,
-  keptWorkSince,
-  rejectedSubmission,
-} from "./coordinator-policy.ts";
+import { keptWorkSince, rejectedSubmission } from "./coordinator-policy.ts";
 import { usesOmr } from "./campaign-init.ts";
 import type {
   CommentRow,
@@ -194,16 +189,14 @@ export interface BoardCard {
   title: string;
   /** What the task asks for ("Encode", "Measure correction", "Score definition"). */
   description: string;
-  /** The part of the piece the task covers ("p. 3"); '' for the whole piece. */
+  /** The segment the task covers ("Movement 1 · Section 2"); '' for the whole
+      piece. */
   scope: string;
   /** The display name of the task's piece. */
   piece: string;
   pre: boolean;
-  /** A page task of an OMR-prepared piece: it starts from the OMR draft. */
+  /** An encoding task of an OMR-prepared piece: it starts from the OMR draft. */
   omr: boolean;
-  /** The task checks the piece's opening score definition in the app's
-      check view before its draft (checksOpening). */
-  checksOpening: boolean;
   /** The task's locator, for routing a pre-task to its own editor. */
   locator: string;
   statusKey: StatusKey;
@@ -280,7 +273,7 @@ export function doneLabel(
 /** A card's one-sentence description of what the task asks for; '' for a
     finished task. */
 export function cardSummary(
-  card: Pick<BoardCard, "column" | "locator" | "pre" | "omr" | "scope">,
+  card: Pick<BoardCard, "column" | "locator" | "pre" | "omr">,
 ): string {
   if (card.column === "done") return "";
   if (card.column === "validation")
@@ -288,15 +281,9 @@ export function cardSummary(
       ? "Check the submitted work and approve it or request changes."
       : "Compare the encoding with the scan and approve it or request changes.";
   if (card.pre) return preTaskInstruction(card.locator);
-  if (card.omr)
-    return card.scope
-      ? "Correct the notes read automatically from this page."
-      : "Correct the notes read automatically from the pages of the piece.";
-  if (segmentOfLocator(card.locator) !== null)
-    return "Encode the music of this segment.";
-  return card.scope
-    ? "Encode the music of this page."
-    : "Encode the music of the piece.";
+  return card.omr
+    ? "Correct the notes read automatically from this segment."
+    : "Encode the music of this segment.";
 }
 
 /** A card in review's line: the viewer's claimed reviews, other people's,
@@ -415,7 +402,6 @@ export function buildBoard(
       piece: fragmentPieceName(def.fragment, names),
       pre: n.kind === "pre",
       omr: omr && n.kind !== "pre",
-      checksOpening: checksOpening(def, d.taskDefs, preparations[def.fragment]),
       locator: def.locator,
       statusKey: n.statusKey,
       waitsFor: deps

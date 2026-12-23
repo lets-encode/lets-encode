@@ -42,7 +42,6 @@ import type { CommandEnvelope } from "../src/lib/command-envelope.ts";
 import { checkRelease } from "../src/lib/campaign-claim.ts";
 import { sideFilesOf } from "../src/lib/campaign-submit.ts";
 import type { ReapLocksResult } from "../src/lib/campaign-reaper.ts";
-import { pageOfLocator } from "../src/lib/campaign-graph.ts";
 import { alignmentPath } from "../src/lib/encoding-align.ts";
 import {
   acceptedRecord,
@@ -703,17 +702,13 @@ async function decideEncoding(
   pastHistory: HistoryRow[],
   held: LockRow[],
 ): Promise<SubmitDecision> {
-  // A page task (locator `surface-N`) contributes only its page: we splice the
-  // fork's page into the base score, leaving other pages as they stand: the
-  // page's span is taken from the fork wholesale. The first page task of an
-  // 'omr-instruments' piece also brings the opening score definition's
-  // clefs, keys, meter and transpositions. A segment task (`segment-<id>`)
-  // contributes its segment in the same way; a segmentation, repeats and
-  // endings or score definition task is merged through the score's model,
-  // the latter with the piece's uploaded encoding, which is read from the
-  // campaign; of the fork's alignment record only the chosen staves count.
-  // Whole-file tasks (empty locator) and the other pre-tasks take the fork's
-  // file with the campaign's header (assembleSubmission).
+  // A segment task (`segment-<id>`) contributes only its segment: we splice the
+  // fork's segment into the base score, leaving the others as they stand. A
+  // segmentation, repeats and endings, staff layout, staff naming or score
+  // definition task is merged through the score's model, the last with the
+  // piece's uploaded encoding, which is read from the campaign; of the fork's
+  // alignment record only the chosen staves count. The other pre-tasks take the
+  // fork's file with the campaign's header (assembleSubmission).
   //
   // Failing to assemble the MEI at all and assembling one the schema rejects
   // are both `mei_invalid` submissions; which of the two it was survives only
@@ -721,10 +716,11 @@ async function decideEncoding(
   // part (joinsParts) whose file passes the schema on its own while the
   // assembled score fails is `splice_invalid`: the join is at fault, not the
   // encoding. So is every submission the campaign's side fails
-  // (baseFailed): its score is missing, a page task's config.yaml is
-  // missing, or the join fails on the campaign's score (BaseScoreError).
-  // Everything but the MEI check is decided before the fork's file is read:
-  // a submitter who holds no claim cannot make the run parse their file.
+  // (baseFailed): its score is missing, a score definition's config.yaml,
+  // upload or alignment record is missing, or the join fails on the campaign's
+  // score (BaseScoreError). Everything but the MEI check is decided before the
+  // fork's file is read: a submitter who holds no claim cannot make the run
+  // parse their file.
   const precheck = encodingPrecheck({
     tasks,
     state,
@@ -739,10 +735,9 @@ async function decideEncoding(
   if ("rejected" in precheck) return precheck.rejected;
   const { task } = precheck;
 
-  const isPageTask = pageOfLocator(task.locator) !== null;
   const readStart = Date.now();
   const definesScore = task.locator === "scoredef";
-  const configText = isPageTask || definesScore ? tableConfig : null;
+  const configText = definesScore ? tableConfig : null;
   const uploadPath = definesScore
     ? pieceFieldForPath(configText, task.fragment, "encoding")
     : null;
@@ -764,7 +759,7 @@ async function decideEncoding(
     forkMei,
     baseMei,
     configText,
-    needsConfig: isPageTask || definesScore,
+    needsConfig: definesScore,
     others: uploadPath ? { [uploadPath]: upload, [recordPath]: record } : {},
   });
   const encoding =
@@ -785,7 +780,6 @@ async function decideEncoding(
     const assembled = assembleEncoding({
       task,
       tasks,
-      configYaml: configText,
       baseMei,
       forkMei: forkMei!,
       contributions: encodingContributions({

@@ -1,8 +1,6 @@
 // The recognition record of an OMR-prepared piece, committed as `omr.xml`
-// next to the score by the score setup: what the staff pipeline and the OCR
-// produced for every staff box, keyed to the staff boxes of
-// `layout-corrected.json`, and the corrections volunteers made to what is
-// computed from it (opening clefs).
+// next to the score by the staff naming: what the staff pipeline produced for
+// every staff box, keyed to the staff boxes of `layout-corrected.json`.
 // Everything derivable (systems, clef/key/meter timelines,
 // the stitched page, the converted MEI) is recomputed from it. Each staff's
 // MusicXML is embedded as an element, its XML declaration and DOCTYPE
@@ -10,7 +8,7 @@
 
 import type { MeasureBox } from "./mei-facsimile.ts";
 import type { OmrPipeline } from "./omr-client.ts";
-import { tagAttribute, xmlEscape, xmlUnescape } from "./mei-xml.ts";
+import { tagAttribute, xmlEscape } from "./mei-xml.ts";
 
 const OMR_RECORD_SCHEMA = 1;
 
@@ -19,8 +17,6 @@ export interface OmrStaffEntry {
   zone: string;
   /** The staff box the crop was cut from. */
   box: MeasureBox;
-  /** The instrument label read in front of the staff; '' when nothing was read. */
-  label: string;
   /** The staff pipeline's MusicXML, with its declaration; null for a failed staff. */
   musicxml: string | null;
   /** Why the staff has no transcription; '' when it has one. */
@@ -35,12 +31,6 @@ export interface OmrPageEntry {
   staves: OmrStaffEntry[];
 }
 
-export interface OcrEngine {
-  engine: string;
-  version: string;
-  language: string;
-}
-
 export interface OmrRecord {
   /** Multiple of the staff height the crops were cut with. */
   cropMargin: number;
@@ -49,10 +39,7 @@ export interface OmrRecord {
   staffModel: OmrPipeline | null;
   /** The day the record's transcriptions were collected (YYYY-MM-DD); '' when the record does not say. */
   transcribed: string;
-  ocr: OcrEngine;
   pages: OmrPageEntry[];
-  /** Opening-clef corrections: the score staff, the clef the model read and the clef it should be. */
-  clefs: { staff: number; read: string; corrected: string }[];
 }
 
 /** The record's path for a score: `omr.xml` in the score's directory. */
@@ -82,38 +69,20 @@ export function serializeOmrRecord(record: OmrRecord): string {
           `    <staffModel name="${xmlEscape(record.staffModel.name)}" version="${xmlEscape(record.staffModel.version)}"/>`,
         ]
       : []),
-    `    <ocr engine="${xmlEscape(record.ocr.engine)}" version="${xmlEscape(record.ocr.version)}" language="${xmlEscape(record.ocr.language)}"/>`,
     "  </models>",
   ];
   for (const page of record.pages) {
     lines.push(`  <page n="${page.n}" image="${xmlEscape(page.image)}">`);
     for (const staff of page.staves) {
       const open = `    <staff zone="${xmlEscape(staff.zone)}" ${boxAttributes(staff.box)}`;
-      const label = staff.label
-        ? `      <label>${xmlEscape(staff.label)}</label>`
-        : "";
       if (!staff.musicxml) {
         const error = ` error="${xmlEscape(staff.error || "not transcribed")}"`;
-        lines.push(
-          label
-            ? `${open}${error}>\n${label}\n    </staff>`
-            : `${open}${error}/>`,
-        );
+        lines.push(`${open}${error}/>`);
       } else {
-        lines.push(
-          `${open}>`,
-          ...(label ? [label] : []),
-          bare(staff.musicxml),
-          "    </staff>",
-        );
+        lines.push(`${open}>`, bare(staff.musicxml), "    </staff>");
       }
     }
     lines.push("  </page>");
-  }
-  for (const c of record.clefs) {
-    lines.push(
-      `  <clef staff="${c.staff}" read="${xmlEscape(c.read)}" corrected="${xmlEscape(c.corrected)}"/>`,
-    );
   }
   lines.push("</omr>");
   return lines.join("\n") + "\n";
@@ -128,7 +97,6 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
   if (!xml || !root || num(root, "schema") !== OMR_RECORD_SCHEMA) return null;
   const pipeline = /<staffPipeline\b[^>]*>/.exec(xml)?.[0] ?? "";
   const model = /<staffModel\b[^>]*>/.exec(xml)?.[0];
-  const ocr = /<ocr\b[^>]*>/.exec(xml)?.[0] ?? "";
   // Pages and staff entries are found by their attributes: the embedded
   // MusicXML has <staff>, <staff-details> and <page-layout> elements of its own.
   const pages: OmrPageEntry[] = [];
@@ -141,9 +109,6 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
       const open = /^<staff\b[^>]*>/.exec(staff)![0];
       const score =
         /<score-partwise\b[\s\S]*<\/score-partwise>/.exec(staff)?.[0] ?? null;
-      const label = /^<staff\b[^>]*[^/]>\s*<label>([\s\S]*?)<\/label>/.exec(
-        staff,
-      )?.[1];
       staves.push({
         zone: tagAttribute(open, "zone") ?? "",
         box: {
@@ -152,7 +117,6 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
           lrx: num(open, "lrx"),
           lry: num(open, "lry"),
         },
-        label: label === undefined ? "" : xmlUnescape(label),
         musicxml: score ? XML_DECLARATION + score : null,
         error: score ? "" : (tagAttribute(open, "error") ?? "not transcribed"),
       });
@@ -163,8 +127,6 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
       staves,
     });
   }
-  // Assignments and clef corrections sit after the pages, outside every staff's MusicXML.
-  const tail = xml.slice(xml.lastIndexOf("</page>") + 1);
   return {
     cropMargin: num(root, "cropMargin"),
     staffPipeline: {
@@ -178,19 +140,7 @@ export function parseOmrRecord(xml: string | null): OmrRecord | null {
         }
       : null,
     transcribed: tagAttribute(pipeline, "isodate") ?? "",
-    ocr: {
-      engine: tagAttribute(ocr, "engine") ?? "",
-      version: tagAttribute(ocr, "version") ?? "",
-      language: tagAttribute(ocr, "language") ?? "",
-    },
     pages,
-    clefs: (tail.match(/<clef\b[^>]*\bcorrected="[^"]*"[^>]*>/g) ?? []).map(
-      (tag) => ({
-        staff: num(tag, "staff"),
-        read: tagAttribute(tag, "read") ?? "",
-        corrected: tagAttribute(tag, "corrected") ?? "",
-      }),
-    ),
   };
 }
 

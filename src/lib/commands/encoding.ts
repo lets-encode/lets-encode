@@ -2,13 +2,7 @@
 // assembled score before it opens the submission pull request.
 
 import { sleep } from "../util.ts";
-import {
-  parseTaskCsv,
-  findRow,
-  CONFIG_PATH,
-  TASK_PATH,
-} from "../campaign-tables.ts";
-import { pageOfLocator } from "../campaign-graph.ts";
+import { parseTaskCsv, findRow, TASK_PATH } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import { assembleSubmission, submissionPart } from "../coordinator-policy.ts";
 import { checkMei } from "../mei-check.ts";
@@ -46,12 +40,11 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
         const head = inCampaign ? branch : `${workRepo.owner}:${branch}`;
         const forkHead = inCampaign ? undefined : { ...workRepo, branch };
         // The branch holds mei-friend's commits. The score is assembled the way
-        // the automation assembles it (assembleSubmission) — a page or
-        // segment task contributes only its page or segment, spliced into
-        // the campaign's score — and
-        // checked against the schema,
-        // so a failing submission is refused before a pull request is opened.
-        // GitHub's Contents API can briefly lag a push, so the read is retried.
+        // the automation assembles it (assembleSubmission) — the task
+        // contributes only its segment, spliced into the campaign's score — and
+        // checked against the schema, so a failing submission is refused before
+        // a pull request is opened. GitHub's Contents API can briefly lag a
+        // push, so the read is retried.
         let forkMei: string | null = null;
         for (let attempt = 1; attempt <= 5 && forkMei == null; attempt++) {
           if (attempt > 1) await sleep(1500);
@@ -66,11 +59,7 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
           throw new Error(
             `${task.fragment} is missing from the submitted encoding.`,
           );
-        const isPageTask = pageOfLocator(task.locator) !== null;
-        const [baseMei, configYaml] = await Promise.all([
-          f.getRepoFile(owner, repo, task.fragment),
-          isPageTask ? f.getRepoFile(owner, repo, CONFIG_PATH) : null,
-        ]);
+        const baseMei = await f.getRepoFile(owner, repo, task.fragment);
         // The automation records the contribution in the header before its
         // check; this one stands in for it, so the header checked has the
         // same shape.
@@ -79,7 +68,6 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
           mei = assembleSubmission({
             task,
             tasks,
-            configYaml,
             baseMei,
             forkMei,
             contributions: [

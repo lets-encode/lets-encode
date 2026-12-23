@@ -2,11 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { type TaskRow } from "../campaign-tables.ts";
-import {
-  buildFacsimileMei,
-  initialFacsimileModel,
-  parseScoreDef,
-} from "../mei-facsimile.ts";
+import { buildFacsimileMei, initialFacsimileModel } from "../mei-facsimile.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import { applicationsIn, recordApplications } from "../mei-provenance.ts";
 import {
@@ -14,12 +10,10 @@ import {
   appendedCommentsFromPatch,
   assembleSubmission,
   AUTOMATION_CONTRACT,
-  checksOpening,
   contractMarker,
   isCampaignOperation,
   rejectionOutcome,
   splitContract,
-  spliceTaskPart,
   claimPullRequest,
   classifyPullRequest,
   heldByOpenOperation,
@@ -43,7 +37,6 @@ import {
   validationVerdict,
 } from "../coordinator-policy.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { splicePage, spliceSegment } from "../mei-page-splice.ts";
 import { checkValidation } from "../campaign-submit.ts";
 
 const STATE_HEADER = [
@@ -255,19 +248,6 @@ test("a resolve patch flips resolved on one top-level comment (replies may ride 
   assert.equal(resolvedCommentFromPatch(undefined), null);
 });
 
-test("a resolve patch that rewrites a table without the fragment column still names its root", () => {
-  const oldHeader =
-    "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body";
-  const c1 = "c1,T0001,,comment,,,,carol,t1,,,Question?";
-  const c3 = "c3,T0001,,comment,,,,erin,t3,,,A note";
-  assert.deepEqual(
-    resolvedCommentFromPatch(
-      `@@\n-${oldHeader}\n-${c1}\n-${c3}\n+${oldHeader},fragment\n+c1,T0001,,comment,,,,carol,t1,true,,Question?,\n+${c3},`,
-    ),
-    { comment_id: "c1" },
-  );
-});
-
 test("rejected encoding branches are retained for correction", () => {
   assert.equal(shouldCleanupSubmission("encoding", false), false);
   assert.equal(shouldCleanupSubmission("encoding", true), true);
@@ -284,7 +264,10 @@ test("an encoding submission resolves by its envelope, else its task branch", ()
     blocklist: "",
     depends_on: "",
   });
-  const tasks = [task("P0001", "omr-layout"), task("T0001", "surface-1")];
+  const tasks = [
+    task("P0001", "measure-zones"),
+    task("T0001", "segment-mdiv-1"),
+  ];
   const envelope = (task_id: string) => ({
     command: "campaign.submitZones",
     version: 2,
@@ -556,46 +539,6 @@ test("a rejection detail is one capped line of inline code", () => {
   );
 });
 
-test("checksOpening: the encoding task of an omr-instruments piece that waits for its layout task", () => {
-  const row = (task_id: string, locator: string, depends_on = ""): TaskRow => ({
-    task_id,
-    subtask_id: "",
-    fragment: "sources/piece-01/score.mei",
-    locator,
-    allowlist: "",
-    blocklist: "",
-    depends_on,
-  });
-  const tasks = [
-    row("P0001", "omr-layout"),
-    row("T0001", "surface-1", "P0001"),
-    row("T0002", "surface-2", "T0001"),
-  ];
-  assert.equal(checksOpening(tasks[1], tasks, "omr-instruments"), true);
-  assert.equal(checksOpening(tasks[2], tasks, "omr-instruments"), false);
-  assert.equal(checksOpening(tasks[1], tasks, "omr"), false);
-  assert.equal(checksOpening(tasks[0], tasks, "omr-instruments"), false);
-  const aligned = [
-    row("P0001", "omr-layout"),
-    row("P0002", "encoding-align", "P0001"),
-    row("T0001", "surface-1", "P0002"),
-  ];
-  assert.equal(
-    checksOpening(aligned[2], aligned, "omr-instruments"),
-    true,
-    "after the encoding alignment",
-  );
-  assert.equal(
-    checksOpening(aligned[1], aligned, "omr-instruments"),
-    false,
-    "the alignment itself is a pre-task",
-  );
-  // The whole-file task of a piece that is not divided by page.
-  const whole = [row("P0001", "omr-layout"), row("T0001", "", "P0001")];
-  assert.equal(checksOpening(whole[1], whole, "omr-instruments"), true);
-  assert.equal(checksOpening(whole[1], whole, "omr"), false);
-});
-
 test("isLeftoverOperationBranch takes old operation branches without an open pull request", () => {
   const now = Date.parse("2026-10-29T12:00:00Z");
   const old = "2026-10-29T10:00:00Z";
@@ -738,24 +681,27 @@ test("a pull request is decided against the locks in force when it was opened", 
   assert.equal(!late.verdict.ok && late.verdict.reason, "claim_expired");
 });
 
-test("assembleSubmission splices the page, takes a checked opening and records the contribution", () => {
+/** A score of two movements, two measures and one, each on its own page. */
+const twoMovements = () => {
   const box = (i: number) => ({
     ulx: 100 * i,
     uly: 10,
     lrx: 100 * i + 90,
     lry: 90,
   });
-  const base = buildFacsimileMei(
+  const model = initialFacsimileModel([
     {
-      ...initialFacsimileModel([
-        {
-          image: "img/01.jpg",
-          width: 400,
-          height: 200,
-          measures: [box(0), box(1)],
-        },
-        { image: "img/02.jpg", width: 400, height: 200, measures: [box(0)] },
-      ]),
+      image: "img/01.jpg",
+      width: 400,
+      height: 200,
+      measures: [box(0), box(1)],
+    },
+    { image: "img/02.jpg", width: 400, height: 200, measures: [box(0)] },
+  ]);
+  model.pages[1].zones[0].division = "mdiv";
+  return buildFacsimileMei(
+    {
+      ...model,
       headXml: buildPieceHead(
         { title: "Lied", composer: "" },
         emptySourceMetadata(),
@@ -764,149 +710,96 @@ test("assembleSubmission splices the page, takes a checked opening and records t
     },
     { withBreaks: true },
   );
-  // The volunteer encoded every page and changed the opening clef.
-  const fork = base
-    .replace(/<mRest\b[^>]*\/>/g, '<note dur="4" oct="4" pname="c"/>')
-    .replace('clef.shape="G" clef.line="2"', 'clef.shape="F" clef.line="4"');
-  const row = (task_id: string, locator: string, depends_on = ""): TaskRow => ({
-    task_id,
-    subtask_id: "",
-    fragment: "sources/piece-01/score.mei",
-    locator,
-    allowlist: "",
-    blocklist: "",
-    depends_on,
-  });
-  const tasks = [
-    row("P0001", "omr-layout"),
-    row("T0001", "surface-1", "P0001"),
-  ];
-  const config =
-    "pieces:\n" +
-    '  - id: "piece-01"\n' +
-    '    kind: "facsimile"\n' +
-    '    preparation: "omr-instruments"\n' +
-    '    path: "sources/piece-01/score.mei"\n' +
-    "    zones: []\n";
+};
+const encodedEverywhere = (mei: string) =>
+  mei.replace(/<mRest\b[^>]*\/>/g, '<note dur="4" oct="4" pname="c"/>');
+const T0001: TaskRow = {
+  task_id: "T0001",
+  subtask_id: "",
+  fragment: "sources/piece-01/score.mei",
+  locator: "segment-mdiv-1",
+  allowlist: "",
+  blocklist: "",
+  depends_on: "",
+};
+const contributions = [
+  { name: "volunteer", message: "Encoding of T0001", isodate: "2026-11-06" },
+];
 
+test("assembleSubmission splices the segment and records the contribution", () => {
+  const base = twoMovements();
   const mei = assembleSubmission({
-    task: tasks[1],
-    tasks,
-    configYaml: config,
+    task: T0001,
+    tasks: [T0001],
     baseMei: base,
-    forkMei: fork,
-    contributions: [
-      {
-        name: "volunteer",
-        message: "Encoding of T0001",
-        isodate: "2026-11-06",
-      },
-    ],
+    forkMei: encodedEverywhere(base),
+    contributions,
   });
-
-  // Page 1's two measures come from the fork, page 2 stays as in the base.
+  // The first movement's two measures come from the fork, the second stays as
+  // in the base.
   assert.equal((mei.match(/<note /g) ?? []).length, 2);
   assert.equal((mei.match(/<mRest\b/g) ?? []).length, 1);
-  assert.equal(parseScoreDef(mei).staves[0].clefShape, "F");
   assert.match(mei, /volunteer/);
   assert.match(mei, /Encoding of T0001/);
 });
 
-test("assembleSubmission keeps the campaign's header for a whole-file task", () => {
-  const base = buildFacsimileMei(
-    {
-      ...initialFacsimileModel([
-        {
-          image: "img/01.jpg",
-          width: 400,
-          height: 200,
-          measures: [{ ulx: 0, uly: 10, lrx: 90, lry: 90 }],
-        },
-      ]),
-      headXml: buildPieceHead(
-        { title: "Lied", composer: "" },
-        emptySourceMetadata(),
-        { date: "2026-11-06" },
+test("assembleSubmission keeps the campaign's header and takes over the app's own applications", () => {
+  const base = twoMovements();
+  // The fork renames the piece and adds three applications.
+  const input = {
+    task: T0001,
+    tasks: [T0001],
+    forkMei: recordApplications(
+      encodedEverywhere(base).replace(
+        ">Lied</title>",
+        ">Mallory's Lied</title>",
       ),
-    },
-    { withBreaks: true },
-  );
-  // The fork renames the piece, credits someone and adds three applications.
-  const fork = recordApplications(
-    base
-      .replace(/<mRest\b[^>]*\/>/g, '<note dur="4" oct="4" pname="c"/>')
-      .replace(">Lied</title>", ">Mallory's Lied</title>"),
-    [
+      [
+        { name: "Uploaded encoding" },
+        { name: "Other tool" },
+        {
+          name: "Musibot mzk-staff 2",
+          isodate: "2026-11-20",
+          description: "Staff transcription by the pipeline mzk-staff 2.",
+        },
+      ],
+    ),
+    contributions,
+  };
+  for (const locator of ["segment-mdiv-1", "measure-zones"]) {
+    const mei = assembleSubmission({
+      ...input,
+      task: { ...T0001, locator },
+      tasks: [{ ...T0001, locator }],
+      baseMei: base,
+    });
+    assert.match(mei, /<note /);
+    assert.match(mei, />Lied<\/title>/);
+    assert.doesNotMatch(mei, /Mallory/);
+    // The template's own entry, then the two the coordinator carries over.
+    assert.deepEqual(applicationsIn(mei), [
+      { name: "Let's Encode!" },
       { name: "Uploaded encoding" },
-      { name: "Other tool" },
       {
         name: "Musibot mzk-staff 2",
         isodate: "2026-11-20",
         description: "Staff transcription by the pipeline mzk-staff 2.",
       },
-    ],
-  );
-  const task: TaskRow = {
-    task_id: "T0001",
-    subtask_id: "",
-    fragment: "sources/piece-01/score.mei",
-    locator: "",
-    allowlist: "",
-    blocklist: "",
-    depends_on: "",
-  };
-  const input = {
-    task,
-    tasks: [task],
-    configYaml: null,
-    forkMei: fork,
-    contributions: [
-      {
-        name: "volunteer",
-        message: "Encoding of T0001",
-        isodate: "2026-11-06",
-      },
-    ],
-  };
-
-  const mei = assembleSubmission({ ...input, baseMei: base });
-  assert.match(mei, /<note /);
-  assert.match(mei, />Lied<\/title>/);
-  assert.doesNotMatch(mei, /Mallory/);
-  const apps = applicationsIn(mei);
-  // The template's own entry, then the two the coordinator carries over.
-  assert.deepEqual(apps, [
-    { name: "Let's Encode!" },
-    { name: "Uploaded encoding" },
-    {
-      name: "Musibot mzk-staff 2",
-      isodate: "2026-11-20",
-      description: "Staff transcription by the pipeline mzk-staff 2.",
-    },
-  ]);
-  assert.match(mei, /Encoding of T0001/);
+    ]);
+    assert.match(mei, /Encoding of T0001/);
+  }
   assert.throws(
     () => assembleSubmission({ ...input, baseMei: null }),
     /missing from the campaign/,
   );
-  // The whole file would replace the work of the piece's page tasks.
   assert.throws(
     () =>
       assembleSubmission({
         ...input,
-        tasks: [task, { ...task, task_id: "T0002", locator: "surface-1" }],
+        task: { ...T0001, locator: "surface-1" },
         baseMei: base,
       }),
-    /would replace their work/,
-  );
-  assert.throws(
-    () =>
-      assembleSubmission({
-        ...input,
-        task: { ...task, locator: "suface-1" },
-        baseMei: base,
-      }),
-    /addresses no part of the score/,
+    /The locator "surface-1" of T0001 addresses no part of the score/,
   );
 });
 
@@ -937,35 +830,4 @@ test("a campaign operation is told from any other pull request", () => {
   assert.equal(isCampaignOperation(["tracking/lock.csv"], null, "x"), true);
   assert.equal(isCampaignOperation(["README.md"], null, "encode-T0001"), true);
   assert.equal(isCampaignOperation(["README.md"], null, "fix-typo"), false);
-});
-
-test("spliceTaskPart splices a page for a page locator and a segment for a segment locator", () => {
-  const measure = (n: number) =>
-    `<measure xml:id="m${n}"><staff><layer><mRest/></layer></staff></measure>`;
-  const base =
-    `<mei><music><body><mdiv xml:id="mv"><score>` +
-    `<section xml:id="A"><pb facs="#surface-1"/>${measure(1)}${measure(2)}</section>` +
-    `<section xml:id="B">${measure(3)}<pb facs="#surface-2"/>${measure(4)}</section>` +
-    `</score></mdiv></body></music></mei>`;
-  const fork = base.replaceAll("<mRest/>", "<note/>");
-  const notesIn = (mei: string | null) =>
-    [...(mei ?? "").matchAll(/<measure xml:id="(m\d)"><staff><layer><note/g)]
-      .map((m) => m[1])
-      .join(" ");
-  assert.equal(notesIn(spliceTaskPart(base, fork, "surface-1")), "m1 m2 m3");
-  assert.equal(
-    spliceTaskPart(base, fork, "surface-1"),
-    splicePage(base, fork, "surface-1"),
-  );
-  assert.equal(notesIn(spliceTaskPart(base, fork, "segment-B")), "m3 m4");
-  assert.equal(
-    spliceTaskPart(base, fork, "segment-B"),
-    spliceSegment(base, fork, "B"),
-  );
-  for (const other of ["", "score-setup", "repeats"])
-    assert.equal(spliceTaskPart(base, fork, other), null);
-  assert.throws(
-    () => spliceTaskPart(base, fork, "segment-C"),
-    /The score has no C\./,
-  );
 });

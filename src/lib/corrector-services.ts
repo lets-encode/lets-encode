@@ -1,6 +1,6 @@
-// The network work of the measure and layout correction and of the score
-// setup for a task of a campaign repository: page images through the forge API, the layout model and the
-// staff transcription through the broker's relay, the detected layouts kept
+// The network work of the measure and layout correction for a task of a
+// campaign repository: page images through the forge API, the layout model and
+// the staff transcription through the broker's relay, the detected layouts kept
 // in this browser per task.
 
 import type { FacsimileTaskData } from "./commands.ts";
@@ -21,7 +21,6 @@ import {
 } from "./omr-piece-recognition.ts";
 import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
 import { withinUploadLimit } from "./omr-transcribe.ts";
-import type { SetupServices } from "./setup/host.ts";
 import type { CorrectorServices } from "./zones/host.ts";
 
 export interface CorrectorServicesOptions {
@@ -36,7 +35,7 @@ export interface CorrectorServicesOptions {
 }
 
 /**
- * Transcribe the staves of `pages`, reading their labels with `readLabels`.
+ * Transcribe the staves of `pages`.
  * `known` is the record of this session; without one, the record saved with
  * the work, or kept from an expired claim, comes before the campaign's.
  */
@@ -45,7 +44,6 @@ export async function recogniseStaves(
   pages: PageModel[],
   known: OmrRecord | null,
   progress: (step: string) => void,
-  readLabels: boolean,
 ): Promise<PieceRecognition> {
   const from = o.data.workSource ?? {
     owner: o.owner,
@@ -73,7 +71,6 @@ export async function recogniseStaves(
     existing,
     pipeline: omrModels.staffPipeline,
     progress,
-    readLabels,
   });
 }
 
@@ -126,14 +123,7 @@ export function correctorServices(
       return layout;
     },
     transcribeStaves: (pages, known, progress) =>
-      recogniseStaves(o, pages, known, progress, false),
+      recogniseStaves(o, pages, known, progress),
     pageImage,
   };
 }
-
-export const setupServices = (
-  o: Omit<CorrectorServicesOptions, "taskId">,
-): SetupServices => ({
-  recogniseStaves: (pages, known, progress) =>
-    recogniseStaves(o, pages, known, progress, true),
-});

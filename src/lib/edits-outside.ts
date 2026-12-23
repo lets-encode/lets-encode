@@ -2,9 +2,9 @@
 // changes are not taken over (mei-page-splice.ts); the acceptance names them.
 // Pure functions: MEI text and a unified diff in, text out.
 
-import { pageOfLocator, segmentOfLocator } from "./campaign-graph.ts";
+import { segmentOfLocator } from "./campaign-graph.ts";
 import { labelRanges, readMeasures } from "./encoding-align.ts";
-import { pageSpan, segmentSpan } from "./mei-page-splice.ts";
+import { segmentSpan } from "./mei-page-splice.ts";
 import { segmentName } from "./mei-segments.ts";
 import { startTags, tagAttribute } from "./mei-xml.ts";
 
@@ -60,12 +60,11 @@ export function editsOutside(
   locator: string,
 ): string {
   const segment = segmentOfLocator(locator);
-  if (segment === null && pageOfLocator(locator) === null) return "";
+  if (segment === null) return "";
   const start = patch ? beforePatch(fork, patch) : null;
   if (start === null) return "";
   const outside = (mei: string) => {
-    const span =
-      segment === null ? pageSpan(mei, locator) : segmentSpan(mei, segment);
+    const span = segmentSpan(mei, segment);
     return readMeasures(mei).map((measure) => ({
       measure,
       movement: movementAt(mei, measure.start),

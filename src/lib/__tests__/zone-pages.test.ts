@@ -227,7 +227,7 @@ test("markNames and zoneTitle name a measure's marks and breaks", () => {
   assert.deepEqual(markNames(zone), ["Repeat start", "Ending 1", "Segno"]);
   assert.equal(
     zoneTitle([editPage([zone])], 0, 0),
-    "Starts a section · First measure on the page: starts a system · Repeat start · Ending 1 · Segno",
+    "First measure on the page: starts a system · Repeat start · Ending 1 · Segno",
   );
 });
 
@@ -312,7 +312,7 @@ test("the divisions, their names and the score definition changes pass from the 
   );
 });
 
-test("toPageModels marks each page's first measure as the page break and adds staves for a layout task", () => {
+test("toPageModels marks each page's first measure as the page break and adds staves for an OMR-prepared piece", () => {
   const pages = [
     editPage(
       [

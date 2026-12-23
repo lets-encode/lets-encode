@@ -15,13 +15,10 @@ const aligned = (over: Record<string, unknown> = {}): AlignedEncoding =>
     layout: measures(4),
     file: measures(4),
     alignment: { ambiguous: [], conflicts: [null, null, null, null] },
-    staffMap: [1, 2],
-    staffCount: 2,
     merged: {
       movedEvents: 0,
       crossStaffRemoved: 0,
       neighbourRemoved: 0,
-      droppedGroups: 0,
     },
     problems: [],
     ...over,
@@ -64,15 +61,13 @@ test("alignmentProblems lists uncertain, differing and unplaced measures with th
   );
 });
 
-test("alignmentProblems counts the staves, the moved marks, the cross-staff notes and the braces", () => {
+test("alignmentProblems counts the moved marks and the cross-staff notes", () => {
   const out = alignmentProblems(
     aligned({
-      staffMap: [1, 2, 3],
       merged: {
         movedEvents: 1,
         crossStaffRemoved: 1,
         neighbourRemoved: 1,
-        droppedGroups: 2,
         changedAt: { dropped: [], moved: [2], crossStaff: [0, 1] },
       },
       problems: [
@@ -85,10 +80,8 @@ test("alignmentProblems counts the staves, the moved marks, the cross-staff note
   assert.deepEqual(
     out.map((p) => [p.text, p.measures]),
     [
-      ["The file has 3 staves, the pages 2", []],
       ["1 mark moved to the first staff from the file", []],
       ["2 cross-staff notes returned to their own staff", []],
-      ["2 braces or brackets left out", []],
       ["Staff 3 is named but missing", []],
       ["Measure 2 names a missing element", [1]],
     ],

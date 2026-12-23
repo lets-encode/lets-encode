@@ -1,10 +1,10 @@
 <!--
-  The score setup's two steps: the staves with the key and time signature,
-  then the groups, each with its count. Where several score definitions start
-  they are listed, and while the movement's definition is selected its two
-  steps follow it as substeps (below the list when docked); while a change is
-  selected they are left out. As the parts of a segment's step (`nested`) the
-  two steps and the changes are one list of substeps.
+  The score definition editor's two steps: the staves with the key and time
+  signature, then the groups, each with its count. Where several score
+  definitions start they are listed, and while the movement's definition is
+  selected its two steps follow it as substeps (below the list when docked);
+  while a change is selected they are left out. As the parts of a segment's step
+  (`nested`) the two steps and the changes are one list of substeps.
 -->
 <script lang="ts">
   import StepGlyph from "$lib/components/StepGlyph.svelte";

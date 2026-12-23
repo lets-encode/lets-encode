@@ -1,17 +1,15 @@
 // Recognition of every staff box of an OMR-prepared piece, run by the claim
-// holder of the score setup or of the layout task that names the
-// instruments: each staff is transcribed by the staff pipeline and, unless
-// turned off, its instrument label read (OCR) in front of it, and the results
-// form the piece's recognition record (`omr.xml`). A staff the record at the head
-// already holds for the same box and pipeline, or this browser kept from an
-// earlier run, is not transcribed again; a failed staff always is. Pages are
-// transcribed two at a time, on one Musibot page. Browser only: canvas crops,
-// the OCR worker and IndexedDB.
+// holder of the staff naming: each staff is transcribed by the staff pipeline,
+// and the results form the piece's recognition record (`omr.xml`). A staff the
+// record at the head already holds for the same box and pipeline, or this
+// browser kept from an earlier run, is not transcribed again; a failed staff
+// always is. Pages are transcribed two at a time, on one Musibot page. Browser
+// only: canvas crops and IndexedDB.
 
 import type { ForgeClient } from "./forge/types.ts";
 import type { PageModel } from "./mei-facsimile.ts";
 import type { OmrClient, OmrStaffPipeline } from "./omr-client.ts";
-import { pageSystems, STAFF_CROP_MARGIN, staffCrops } from "./omr-layout.ts";
+import { STAFF_CROP_MARGIN, staffCrops } from "./omr-layout.ts";
 import {
   entryFor,
   type OmrPageEntry,
@@ -24,7 +22,6 @@ import {
   writeCachedStaves,
 } from "./omr-staff-cache.ts";
 import { cropStaves, transcribeStaves } from "./omr-transcribe.ts";
-import { OCR_ENGINE, readStaffLabels } from "./ocr.ts";
 import { resolveRepoRelativeTarget } from "./facsimile-images.ts";
 
 export interface PieceRecognitionOptions {
@@ -40,8 +37,6 @@ export interface PieceRecognitionOptions {
   existing: OmrRecord | null;
   pipeline: OmrStaffPipeline;
   progress: (step: string) => void;
-  /** Whether the labels in front of the staves are read; default true. */
-  readLabels?: boolean;
 }
 
 export interface PieceRecognition {
@@ -50,8 +45,6 @@ export interface PieceRecognition {
   failed: { page: number; staff: number }[];
   /** Staves taken from this browser's earlier runs. */
   fromCache: number;
-  /** Pages whose labels could not be read, with the reason. */
-  labelErrors: { page: number; error: string }[];
   /** Why staff pipeline runs failed, each reason once. */
   runErrors: string[];
 }
@@ -97,7 +90,6 @@ export async function recognisePiece(
         entries[p][k] = {
           zone: zoneOf(p + 1, k),
           box,
-          label: hit.label,
           musicxml: hit.musicxml,
           error: "",
         };
@@ -116,7 +108,6 @@ export async function recognisePiece(
     o.progress("Checking the recognition service");
     await o.client.requirePipelines([o.pipeline]);
   }
-  const labelErrors: PieceRecognition["labelErrors"] = [];
   const runErrors: string[] = [];
   let failedSoFar = 0;
   for (let i = 0; i < todo.length; i += PAGES_PER_RUN) {
@@ -159,31 +150,14 @@ export async function recognisePiece(
     );
     if (runError && !runErrors.includes(runError)) runErrors.push(runError);
     let at = 0;
-    const kept: [string, { musicxml: string; label: string }][] = [];
+    const kept: [string, { musicxml: string }][] = [];
     for (const w of work) {
       const results = xmls.slice(at, (at += w.crops.length));
-      // Labels for the whole page; a failed reading leaves them blank.
-      let labels = new Map<number, string>();
-      if (o.readLabels !== false)
-        try {
-          const { systems } = pageSystems(w.pg);
-          const read = await readStaffLabels(w.image, systems);
-          systems.forEach((system, s) =>
-            system.forEach((box, i) =>
-              labels.set(w.pg.staves!.indexOf(box), read[s][i]),
-            ),
-          );
-        } catch (e) {
-          labels = new Map();
-          labelErrors.push({ page: w.p + 1, error: (e as Error).message });
-        }
       w.missing.forEach((k, j) => {
         const musicxml = results[j];
-        const label = labels.get(k) ?? "";
         entries[w.p][k] = {
           zone: zoneOf(w.p + 1, k),
           box: w.pg.staves![k],
-          label,
           musicxml,
           error: musicxml
             ? ""
@@ -191,7 +165,7 @@ export async function recognisePiece(
               ? `The staff pipeline failed: ${runError}`
               : "The staff pipeline returned no transcription.",
         };
-        if (musicxml) kept.push([keyOf(w.p + 1, k, w.pg), { musicxml, label }]);
+        if (musicxml) kept.push([keyOf(w.p + 1, k, w.pg), { musicxml }]);
         else failedSoFar++;
       });
     }
@@ -214,9 +188,7 @@ export async function recognisePiece(
       transcribed: fromRecord
         ? fromRecord.transcribed
         : new Date().toISOString().slice(0, 10),
-      ocr: OCR_ENGINE,
       pages,
-      clefs: o.existing?.clefs ?? [],
     },
     failed: pages.flatMap((page) =>
       page.staves.flatMap((s, k) =>
@@ -224,7 +196,6 @@ export async function recognisePiece(
       ),
     ),
     fromCache,
-    labelErrors,
     runErrors,
   };
 }

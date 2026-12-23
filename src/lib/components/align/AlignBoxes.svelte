@@ -31,7 +31,6 @@
     coarse={c.coarse}
     boxName={c.boxName}
     omr={false}
-    sections={false}
     bind:helpOpen={c.helpOpen}
     bind:viewOpen={c.viewOpen}
   />
@@ -45,7 +44,6 @@
     step4={false}
     canEdit
     coarse={c.coarse}
-    sections={false}
     marks={false}
   />
 </div>

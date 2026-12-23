@@ -6,11 +6,7 @@
 // rewired; every started task must be carried over verbatim. No GitHub.
 
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
-import {
-  isSegmentTask,
-  pageOfLocator,
-  segmentLocator,
-} from "./campaign-graph.ts";
+import { isSegmentTask, segmentLocator } from "./campaign-graph.ts";
 import type {
   HistoryRow,
   LockRow,
@@ -184,73 +180,6 @@ export function nextTaskId(
 }
 
 /**
- * Rebuild one piece's page tasks (locator `surface-N`) for the pages that
- * carry measures, in page order: a page that already has a task keeps its
- * task id, so its comments and history stay with it; a page without one gets
- * the next free id (nextTaskId, past the ids `history` names); the tasks of pages
- * without measures are dropped. Each rebuilt task keeps the first existing
- * page task's dependency and subtask rows, except where the later page tasks
- * depend on the first one: then every rebuilt task after the first depends on
- * the first rebuilt task. A task outside the pages that depends on a dropped
- * page task depends on the first rebuilt task. Returns null — the tables stay
- * as they are — when the piece has no page tasks, when they already match, or
- * when the rewrite is not allowed (a page task has started, or a started task
- * depends on a dropped one).
- */
-export function replanPageTasks(
-  current: TaskRow[],
-  state: ParsedState,
-  locks: LockRow[],
-  history: HistoryRow[],
-  fragment: string,
-  measuredSurfaces: string[],
-): { tasks: TaskRow[]; stateRows: StateRow[] } | null {
-  const isPageRow = (r: TaskRow) =>
-    r.fragment === fragment && pageOfLocator(r.locator) !== null;
-  const pageTasks = current.filter((r) => isPageRow(r) && r.subtask_id === "");
-  if (pageTasks.length === 0 || measuredSurfaces.length === 0) return null;
-  if (
-    pageTasks.length === measuredSurfaces.length &&
-    pageTasks.every((t, i) => t.locator === measuredSurfaces[i])
-  )
-    return null;
-
-  const template = rowsOf(current, pageTasks[0].task_id);
-  const ids = pageTasks.map((t) => t.task_id);
-  const chained = pageTasks.slice(1).some((t) => t.depends_on === ids[0]);
-  const idOf = new Map(pageTasks.map((t) => [t.locator, t.task_id]));
-  const rebuilt: TaskRow[] = [];
-  const used = history.map((h) => h.task_id);
-  let firstId = "";
-  measuredSurfaces.forEach((locator, i) => {
-    const id = idOf.get(locator) ?? nextTaskId([...current, ...rebuilt], used);
-    if (i === 0) firstId = id;
-    for (const row of template) {
-      const dependsOn =
-        chained && i > 0 && row.subtask_id === "" ? firstId : row.depends_on;
-      rebuilt.push({ ...row, task_id: id, locator, depends_on: dependsOn });
-    }
-  });
-
-  const first = current.findIndex((r) => r.task_id === ids[0]);
-  // A task outside the pages that depends on a dropped page task depends on
-  // the first rebuilt task instead.
-  const rebuiltIds = new Set(rebuilt.map((r) => r.task_id));
-  const dropped = new Set(ids.filter((id) => !rebuiltIds.has(id)));
-  const kept = current
-    .filter((r) => !ids.includes(r.task_id))
-    .map((r) =>
-      dropped.has(r.depends_on) ? { ...r, depends_on: firstId } : r,
-    );
-  const at = current
-    .slice(0, first)
-    .filter((r) => !ids.includes(r.task_id)).length;
-  const tasks = [...kept.slice(0, at), ...rebuilt, ...kept.slice(at)];
-  const result = checkPlan(current, state, locks, history, tasks);
-  return result.ok ? { tasks, stateRows: result.stateRows } : null;
-}
-
-/**
  * The task the score definition of a piece waits for: the staff naming
  * where the piece has one, which gives the score its staves, else the
  * segmentation; '' without either. `tasks` are the piece's task rows.
@@ -285,9 +214,7 @@ export interface PlannedSegment {
  * names). Every new or rebuilt task gets the subtask rows of the segmentation
  * task.
  *
- * The piece's other tasks after the segmentation are dropped: its page tasks
- * (`surface-N`), its whole-file task (empty locator), its `score-setup`
- * task and the encoding tasks of segments that no longer exist. The tasks
+ * The encoding tasks of segments that no longer exist are dropped. The tasks
  * stand after the piece's remaining rows: the repeats and endings, the score
  * definition, then the encoding tasks in score order.
  *
@@ -323,22 +250,13 @@ export function planSegmentTasks(
     )
   )
     return { ok: false, reason: "unknown_dependency" };
-  const isSegmentRow = (r: TaskRow) => isSegmentTask(r.locator);
-  // What goes: the piece's score setup, its encoding tasks by page or whole
-  // file, and its segment tasks, which are built again below.
-  const isReplaced = (r: TaskRow) =>
-    r.fragment === fragment &&
-    (isSegmentRow(r) ||
-      r.locator === "" ||
-      r.locator === "score-setup" ||
-      pageOfLocator(r.locator) !== null);
-  const kept = current.filter((r) => !isReplaced(r));
+  // The piece's segment tasks, which are built again below.
+  const isSegmentRow = (r: TaskRow) =>
+    r.fragment === fragment && isSegmentTask(r.locator);
+  const kept = current.filter((r) => !isSegmentRow(r));
   const existing = new Map(
     current
-      .filter(
-        (r) =>
-          r.fragment === fragment && isSegmentRow(r) && r.subtask_id === "",
-      )
+      .filter((r) => isSegmentRow(r) && r.subtask_id === "")
       .map((r) => [r.locator, r.task_id]),
   );
   const subtasks = rowsOf(current, segmentationTask).filter(

@@ -39,10 +39,6 @@ export interface MeasureInfo {
   systemStart: boolean;
   /** Whether a `<pb>` precedes it; true for the first measure. */
   pageStart: boolean;
-  /** A repeat start at its left barline, or a double repeat at the previous measure's right. */
-  rptStart: boolean;
-  /** A repeat end at its right barline (`rptend` or `rptboth`). */
-  rptEnd: boolean;
   /** The `@n` of the `<ending>` it stands in; null outside endings. */
   ending: string | null;
   /** `@metcon="false"`: a pickup. */
@@ -106,7 +102,6 @@ export function readMeasures(mei: string): MeasureInfo[] {
   let pageStart = true;
   let ending: string | null = null;
   let leading: string[] = [];
-  let previousRight = "";
   let at = bodyAt;
   scan: for (;;) {
     for (const tag of tagsIn(mei, at)) {
@@ -131,7 +126,6 @@ export function readMeasures(mei: string): MeasureInfo[] {
           tag.kind === "empty" ? tag.end : elementEnd(mei, "measure", tag.end);
         const inner = tag.kind === "empty" ? "" : mei.slice(tag.end, end - 10);
         const multiRest = [...startTags(inner, "multiRest")][0]?.tag;
-        const right = tagAttribute(text, "right") ?? "";
         measures.push({
           id: tagAttribute(text, "xml:id") ?? "",
           label: tagAttribute(text, "n") ?? "",
@@ -139,10 +133,6 @@ export function readMeasures(mei: string): MeasureInfo[] {
           end,
           systemStart,
           pageStart,
-          rptStart:
-            tagAttribute(text, "left") === "rptstart" ||
-            previousRight === "rptboth",
-          rptEnd: right === "rptend" || right === "rptboth",
           ending,
           pickup: tagAttribute(text, "metcon") === "false",
           span: Math.max(
@@ -152,7 +142,6 @@ export function readMeasures(mei: string): MeasureInfo[] {
           events: staffEvents(inner),
           leading,
         });
-        previousRight = right;
         systemStart = pageStart = false;
         leading = [];
         at = end;
@@ -166,26 +155,15 @@ export function readMeasures(mei: string): MeasureInfo[] {
 
 /**
  * How many measures an encoding has (a multi-measure rest counted as the
- * measures it stands for), how many staves its score definition gives, and
- * how many of the measures leave one of those staves without events.
+ * measures it stands for) and how many staves its score definition gives.
  */
 export function encodingSize(mei: string): {
   measures: number;
   staves: number;
-  withEmptyStaff: number;
 } {
-  const measures = readMeasures(mei);
-  const staves = parseScoreDef(mei).staves.length;
-  const gap = (m: MeasureInfo) =>
-    Array.from({ length: staves }, (_, s) => m.events.get(s + 1) ?? 0).some(
-      (count) => count === 0,
-    );
-  const count = (list: MeasureInfo[]) =>
-    list.reduce((sum, m) => sum + m.span, 0);
   return {
-    measures: count(measures),
-    staves,
-    withEmptyStaff: count(measures.filter(gap)),
+    measures: readMeasures(mei).reduce((sum, m) => sum + m.span, 0),
+    staves: parseScoreDef(mei).staves.length,
   };
 }
 
@@ -246,8 +224,6 @@ interface Features {
   breaks: boolean;
   pages: boolean;
   labels: boolean;
-  /** Compare the repeats and endings. */
-  repeats: boolean;
 }
 
 /**
@@ -269,18 +245,10 @@ function matchScore(
 } {
   const measure = file[slot.measure];
   const first = slot.part === 0;
-  const last = slot.part === measure.span - 1;
   let score = MATCH;
   let conflict = false;
   let breaks = 0;
   let breakConflict = false;
-  const compare = (a: boolean, b: boolean, weight: number) => {
-    if (a && b) score += weight;
-    else if (a !== b) {
-      score -= weight;
-      conflict = true;
-    }
-  };
   const compareBreak = (a: boolean, b: boolean, weight: number) => {
     if (a && b) breaks += weight;
     else if (a !== b) {
@@ -293,14 +261,6 @@ function matchScore(
     compareBreak(box.systemStart, first && measure.systemStart, 1);
   if (features.pages)
     compareBreak(box.pageStart, first && measure.pageStart, 0.5);
-  if (features.repeats) {
-    compare(box.rptStart, first && measure.rptStart, 1);
-    compare(box.rptEnd, last && measure.rptEnd, 1);
-    if (box.ending !== measure.ending) {
-      score -= 0.5;
-      conflict = true;
-    } else if (box.ending !== null) score += 0.5;
-  }
   if (box.pickup !== (first && measure.pickup)) {
     score -= 0.5;
     conflict = true;
@@ -523,46 +483,6 @@ export function withoutAddedMeasure(edits: FileEdits, id: string): FileEdits {
 }
 
 /**
- * The score staves (file staff per score staff, null for an empty staff)
- * with file staff `staff`, or none, at score staff `row`; where that file
- * staff stood at another score staff, the two swap their file staves.
- */
-export function chooseScoreStaff(
-  list: (number | null)[],
-  row: number,
-  staff: number | null,
-): (number | null)[] {
-  const next = [...list];
-  const other = staff === null ? -1 : next.indexOf(staff);
-  if (other >= 0) next[other] = next[row];
-  next[row] = staff;
-  return next;
-}
-
-/** The file staves (1-based, of `count`) the score staves leave out. */
-export const unusedFileStaves = (
-  list: (number | null)[],
-  count: number,
-): number[] =>
-  Array.from({ length: count }, (_, s) => s + 1).filter(
-    (s) => !list.includes(s),
-  );
-
-/**
- * The score staves with file staff `staff` in the first empty score staff,
- * else, with `append`, as a new last one; null when it has no place.
- */
-export function placeFileStaff(
-  list: (number | null)[],
-  staff: number,
-  append: boolean,
-): (number | null)[] | null {
-  const empty = list.indexOf(null);
-  if (empty >= 0) return chooseScoreStaff(list, empty, staff);
-  return append ? [...list, staff] : null;
-}
-
-/**
  * The optimal alignment of `boxes` (layout measure indices) with `slots`
  * (slot indices), both in order, under `score`: per box the slot index it
  * holds, traced twice, with gaps placed as late (`late`) and as early
@@ -622,24 +542,22 @@ function alignStretch(
  * most one file slot and every slot at most one layout measure, in order.
  * `pins` fix links: a pinned pair is kept and the stretches between pinned
  * pairs are aligned on their own; a box pinned empty takes no slot. A pin
- * out of order with an earlier one is ignored. With `repeats` false the
- * repeats and endings are not compared: the layout has none yet. `labels`
- * says whether the measures' numbers are compared; for an edited file it
- * comes from the file before the edits, as a removed measure leaves a gap in
- * the numbers that says nothing about the pages. The file measures of
- * `repeated` (repeatedMeasures) repeat an earlier one and stand where that one
- * does: they are no slots of their own, and are unplaced when it has no place.
+ * out of order with an earlier one is ignored. The repeats and endings are not
+ * compared: the layout has none yet. `labels` says whether the measures'
+ * numbers are compared; for an edited file it comes from the file before the
+ * edits, as a removed measure leaves a gap in the numbers that says nothing
+ * about the pages. The file measures of `repeated` (repeatedMeasures) repeat an
+ * earlier one and stand where that one does: they are no slots of their own,
+ * and are unplaced when it has no place.
  */
 export function alignMeasures(
   layout: MeasureInfo[],
   file: MeasureInfo[],
   pins: Pin[] = [],
   {
-    repeats = true,
     labels = labelsHaveJumps(file),
     repeated = new Map(),
   }: {
-    repeats?: boolean;
     labels?: boolean;
     repeated?: ReadonlyMap<number, number>;
   } = {},
@@ -652,7 +570,6 @@ export function alignMeasures(
     breaks: file.slice(1).some((measure) => measure.systemStart),
     pages: file.slice(1).some((measure) => measure.pageStart),
     labels,
-    repeats,
   };
   const n = layout.length;
   const m = slots.length;
@@ -739,12 +656,10 @@ export const alignmentPath = (fragment: string): string =>
   `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}alignment.json`;
 
 export const ALIGNMENT_RECORD_NOTE =
-  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure. In a campaign divided by page, staves is the score staff (1-based) per file staff, and scoreStaves, where chosen by hand, the file staff (1-based) per score staff, null for an empty staff. In a campaign divided by segment, movementStaves, written by the score definition task, gives that list per movement, by the xml:id of the movement's first measure. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
+  "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure. movementStaves, written by the score definition task, gives per movement, by the xml:id of its first measure, the file staff (1-based) of each of its staves, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
 
 /** What the volunteer chose besides the pins, as the alignment record keeps it. */
 export interface AlignmentChoices {
-  /** The file staff per score staff, where chosen by hand. */
-  scoreStaves?: (number | null)[];
   fileEdits?: FileEdits;
   /** The passages written out again, where chosen by hand; absent: found automatically. */
   passages?: Passage[];
@@ -752,13 +667,12 @@ export interface AlignmentChoices {
   pages?: PageModel[];
 }
 
-/** The alignment record as `alignment.json` is written; without a `staffMap`
-    it says nothing of the staves. */
+/** The alignment record as `alignment.json` is written by the alignment, without
+    `movementStaves`. */
 export function alignmentRecord(
   pins: Pin[],
   alignment: Alignment,
-  staffMap: (number | null)[] | null,
-  { scoreStaves, fileEdits, passages: chosen }: AlignmentChoices = {},
+  { fileEdits, passages: chosen }: AlignmentChoices = {},
   passages: Passage[] = chosen ?? [],
   boxes: BoxChanges = { changed: [], removed: [] },
 ): string {
@@ -769,8 +683,6 @@ export function alignmentRecord(
         note: ALIGNMENT_RECORD_NOTE,
         pins: pins.map((pin) => [pin.box, slot(pin.slot)]),
         matches: alignment.matches.map(slot),
-        ...(staffMap ? { staves: staffMap } : {}),
-        ...(scoreStaves ? { scoreStaves } : {}),
         ...(fileEdits &&
         (fileEdits.removed.length ||
           fileEdits.added.length ||
@@ -887,25 +799,6 @@ export function withMovementStaves(
       "\t",
     ) + "\n"
   );
-}
-
-/**
- * The score staves an alignment record keeps as chosen by hand; undefined
- * when the record is absent or holds none. Throws when the record is there
- * but it or its list cannot be read.
- */
-export function scoreStavesOf(
-  record: string | null,
-): (number | null)[] | undefined {
-  if (record === null) return undefined;
-  const list = recordFields(record).scoreStaves;
-  if (list === undefined) return undefined;
-  if (
-    !Array.isArray(list) ||
-    !list.every((s) => s === null || Number.isInteger(s))
-  )
-    throw new Error("the alignment record's score staves cannot be read");
-  return list as (number | null)[];
 }
 
 /**
@@ -1061,79 +954,6 @@ export function summariseAlignment(
         ? "complete"
         : "partial";
   return { kind, filled, empty: boxes - filled, unplaced, conflicts };
-}
-
-/**
- * A staff's key for mapStaves: its clef (`G2`), followed for a staff in a
- * brace by its place there (`G2|1/2`: the first of two braced staves).
- */
-export function staffKey(
-  staff: { clefShape: string; clefLine: number },
-  n: number,
-  groups: { start: number; end: number; symbol: string }[],
-): string {
-  const brace = groups.find(
-    (g) => g.symbol === "brace" && g.start <= n && n <= g.end,
-  );
-  const clef = `${staff.clefShape}${staff.clefLine}`;
-  return brace
-    ? `${clef}|${n - brace.start + 1}/${brace.end - brace.start + 1}`
-    : clef;
-}
-
-/**
- * Which layout staff each file staff goes to (by position, 0-based in, 1-based
- * out), or null for a file staff with no place. With the layout's staff keys
- * (staffKey), staves with equal clefs are paired in order, as many as
- * possible with the same place in a brace too, and the staves between two
- * pairs are paired in order as far as both sides have them; without, staff k
- * goes to staff k.
- */
-export function mapStaves(
-  fileKeys: string[],
-  layoutCount: number,
-  layoutKeys?: string[],
-): (number | null)[] {
-  if (!layoutKeys || layoutKeys.length !== layoutCount)
-    return fileKeys.map((_, s) => (s < layoutCount ? s + 1 : null));
-  const a = fileKeys.length;
-  const b = layoutCount;
-  const clefOf = (key: string) => key.split("|")[0];
-  // A pair of equal keys weighs 2, of equal clefs only 1; others do not pair.
-  const weight = (s: number, t: number) =>
-    fileKeys[s] === layoutKeys[t]
-      ? 2
-      : clefOf(fileKeys[s]) === clefOf(layoutKeys[t])
-        ? 1
-        : 0;
-  const best = Array.from({ length: a + 1 }, () => new Array(b + 1).fill(0));
-  for (let s = a - 1; s >= 0; s--)
-    for (let t = b - 1; t >= 0; t--) {
-      const w = weight(s, t);
-      best[s][t] = Math.max(
-        best[s + 1][t],
-        best[s][t + 1],
-        w > 0 ? w + best[s + 1][t + 1] : 0,
-      );
-    }
-  const anchors: [number, number][] = [];
-  for (let s = 0, t = 0; s < a && t < b; ) {
-    const w = weight(s, t);
-    if (w > 0 && best[s][t] === w + best[s + 1][t + 1])
-      anchors.push([s++, t++]);
-    else if (best[s + 1][t] >= best[s][t + 1]) s++;
-    else t++;
-  }
-  const map: (number | null)[] = new Array(a).fill(null);
-  let s0 = 0;
-  let t0 = 0;
-  for (const [s, t] of [...anchors, [a, b] as [number, number]]) {
-    for (let k = 0; s0 + k < s && t0 + k < t; k++) map[s0 + k] = t0 + k + 1;
-    if (s < a) map[s] = t + 1;
-    s0 = s + 1;
-    t0 = t + 1;
-  }
-  return map;
 }
 
 /**

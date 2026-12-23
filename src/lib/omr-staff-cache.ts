@@ -1,4 +1,4 @@
-// Staff transcriptions kept per browser while a score setup's recognition
+// Staff transcriptions kept per browser while a piece's recognition
 // runs, so that leaving the editor or a failed run does not require the
 // staves already transcribed to run again. One record per campaign repo,
 // staff box key and box, for one staff pipeline version and crop margin, in
@@ -9,10 +9,9 @@ import { storeOpener } from "./idb-store.ts";
 import type { MeasureBox } from "./mei-facsimile.ts";
 import type { OmrPipeline } from "./omr-client.ts";
 
-/** What is kept for a staff: its MusicXML and the label read in front of it. */
+/** What is kept for a staff: its MusicXML. */
 export interface CachedStaff {
   musicxml: string;
-  label: string;
 }
 
 const DB = "lets-encode-omr";

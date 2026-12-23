@@ -8,12 +8,7 @@
   import AbandonButton from "$lib/components/AbandonButton.svelte";
   import type { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
 
-  // The stage whose colour the claim button takes: preparation, or encoding
-  // for the score check, the first step of an encoding task.
-  let {
-    session,
-    stage = "pre",
-  }: { session: PreTaskSession; stage?: "pre" | "enc" } = $props();
+  let { session }: { session: PreTaskSession } = $props();
   const d = $derived(session.data!);
 </script>
 
@@ -27,14 +22,14 @@
   >
   <button
     type="button"
-    class="btn btn-{stage}"
+    class="btn btn-pre"
     onclick={() => session.claim()}
     disabled={session.busy}>Claim task</button
   >
 {:else if d.status === "encoding_required" && !d.blockedBy && !d.encodingLockUser}
   <button
     type="button"
-    class="btn btn-{stage}"
+    class="btn btn-pre"
     onclick={() => session.claim()}
     disabled={session.busy}>Claim task</button
   >

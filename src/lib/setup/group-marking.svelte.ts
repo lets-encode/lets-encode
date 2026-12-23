@@ -1,4 +1,4 @@
-// The score setup's staff groups, step 2.
+// The score definition editor's staff groups, step 2.
 //
 // A group is made in step 2 by marking its staves in the preview (the
 // first staff, then the last: a click or tap on each, or a mouse drag from

@@ -36,9 +36,6 @@
   const fromEncoding = $derived(
     pieces.filter((piece) => piece.encodingName).length,
   );
-  // The encoding is divided by segment unless the setup is divided by page.
-  const bySegment = $derived(wizard.divisionOverride !== "page");
-
   const OPTIONS: { id: Preparation; name: string; info: string }[] = $derived([
     {
       id: "measure-detection",
@@ -46,23 +43,17 @@
       info:
         "Measure boxes are detected on the pages of each piece when you create the campaign and corrected by " +
         "volunteers in a measure-correction task. " +
-        (bySegment
-          ? "Volunteers then mark the movements and sections, and there is one encoding task per " +
-            "segment. Encoding starts from empty measures. "
-          : "Encoding starts from empty measures, with one encoding task per page. ") +
+        "Volunteers then mark the movements and sections, and there is one encoding task per " +
+        "segment. Encoding starts from empty measures. " +
         "Page images are sent to the Edirom measure detector (measure-detector.edirom.de).",
     },
     {
       id: "omr-instruments",
       name: "Encoding starts from a recognised draft",
-      info: bySegment
-        ? "Measures and staves are detected. Volunteers correct the measures, mark the movements and " +
-          "sections, correct the staves and name their instruments. There is one encoding task per segment, " +
-          "which starts from the draft."
-        : "Staves and measures are detected and corrected in a measure correction task, which also names the " +
-          "instrument of every staff and transcribes the staves. " +
-          "There is one encoding task per page. The first starts with a check of the clefs, key and " +
-          "meter, and encoding starts from the draft.",
+      info:
+        "Measures and staves are detected. Volunteers correct the measures, mark the movements and " +
+        "sections, correct the staves and name their instruments. There is one encoding task per segment, " +
+        "which starts from the draft.",
     },
   ]);
   const choosing = $derived(fromEncoding < pieces.length);
@@ -115,11 +106,7 @@
   heading="Prepare the scores"
   intro={choosing
     ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
-    : `The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign and corrected by volunteers, who then align the encoding with them. ${
-        bySegment
-          ? "They mark the movements and sections, and there is one encoding task per segment."
-          : "There is one encoding task per page."
-      } Page images are sent to the Edirom measure detector (measure-detector.edirom.de).`}
+    : `The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign and corrected by volunteers, who then align the encoding with them. They mark the movements and sections, and there is one encoding task per segment. Page images are sent to the Edirom measure detector (measure-detector.edirom.de).`}
   status={committed
     ? "committed"
     : choosing
@@ -214,9 +201,7 @@
         {fromEncoding === 1
           ? "The piece that starts from an uploaded encoding is"
           : "The pieces that start from an uploaded encoding are"} prepared by measure
-        detection, and every piece has one encoding task per {bySegment
-          ? "segment"
-          : "page"}.
+        detection, and every piece has one encoding task per segment.
       </p>
     {/if}
   {/if}

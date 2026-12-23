@@ -167,27 +167,7 @@ test("encoding: side files are accepted only for the locator that owns them", ()
     );
   // [locator, changed paths, expected reason or undefined for accepted]
   const cases: [string, string[], string | undefined][] = [
-    ["omr-layout", ["sources/score.mei", "sources/layout.json"], undefined],
-    [
-      "omr-layout",
-      [
-        "sources/score.mei",
-        "sources/layout-corrected.json",
-        "sources/layout.json",
-      ],
-      undefined,
-    ],
-    ["omr-layout", ["sources/layout-corrected.json"], undefined],
-    [
-      "omr-layout",
-      [
-        "sources/score.mei",
-        "sources/layout-corrected.json",
-        "sources/layout.json",
-        "sources/omr.xml",
-      ],
-      undefined,
-    ],
+    ["measure-zones", ["sources/layout-corrected.json"], undefined],
     [
       "measure-zones",
       [
@@ -209,17 +189,16 @@ test("encoding: side files are accepted only for the locator that owns them", ()
       ["sources/score.mei", "sources/layout-corrected.json", "sources/omr.xml"],
       undefined,
     ],
-    ["", ["sources/score.mei", "sources/layout.json"], "out_of_bounds"],
-    ["score-setup", ["sources/score.mei", "sources/omr.xml"], undefined],
-    ["score-setup", ["sources/omr.xml"], undefined],
+    ["scoredef", ["sources/score.mei", "sources/alignment.json"], undefined],
+    ["scoredef", ["sources/score.mei", "sources/omr.xml"], "out_of_bounds"],
     [
-      "score-setup",
+      "segment-mdiv-1",
       ["sources/score.mei", "sources/layout.json"],
       "out_of_bounds",
     ],
   ];
   for (const [locator, changedPaths, reason] of cases) {
-    const label = `${locator || "(none)"}: ${changedPaths.join(", ")}`;
+    const label = `${locator}: ${changedPaths.join(", ")}`;
     const v = enc({
       ...encBase,
       tasks: tasksWithLocator(locator),

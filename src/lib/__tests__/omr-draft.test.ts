@@ -79,6 +79,43 @@ function converted(measures: number, staves = 2): string {
   );
 }
 
+/** Insert a page as insertPageDraft does, by default for the only segment of
+    skeleton()'s score. */
+const insert = (
+  score: string,
+  page: number,
+  mei: string,
+  measuresPerSystem: number[],
+  printed: Set<number>[],
+  {
+    openingClefs = [],
+    unprinted = [],
+    layerParts = [],
+    systemScoreDefs = [],
+    segment = "mdiv-1",
+    staffCount = (score.match(/<staffDef\b/g) ?? []).length,
+  }: {
+    openingClefs?: (string | null)[];
+    unprinted?: Map<number, UnprintedStaff>[];
+    layerParts?: Map<number, number[]>[];
+    systemScoreDefs?: string[];
+    segment?: string;
+    staffCount?: number;
+  } = {},
+) =>
+  insertPageDraft(
+    score,
+    page,
+    mei,
+    measuresPerSystem,
+    printed,
+    openingClefs,
+    unprinted,
+    layerParts,
+    systemScoreDefs,
+    { id: segment, staffCount },
+  );
+
 /** Per system, every staff 1…staffCount printed. */
 const allPrinted = (systems: number, staffCount = 2) =>
   Array.from(
@@ -87,15 +124,14 @@ const allPrinted = (systems: number, staffCount = 2) =>
   );
 
 test("each skeleton measure of the page takes the converted measure of the same system and position", () => {
-  const result = insertPageDraft(
+  const result = insert(
     skeleton([2, 2]),
-    "surface-1",
+    1,
     converted(4),
     [2, 2],
     allPrinted(2),
   );
   assert.equal(result.filled, 4);
-  assert.deepEqual(result.warnings, []);
   // Skeleton tags stay; the content is the converted one, control events included.
   assert.match(
     result.mei,
@@ -119,13 +155,7 @@ test("a filled measure keeps its repeat barline and its navigation signs", () =>
     /(<measure xml:id="measure-1" n="1") (facs="#zone-1-1">[\s\S]*?)(\s*<\/measure>)/,
     '$1 left="rptstart" $2\n                  <repeatMark xml:id="repeatMark-1-1" func="segno" staff="1" tstamp="0" place="above"/>\n                  <dir xml:id="dir-1-2" staff="1" tstamp="5" place="above">To Coda</dir>$3',
   );
-  const result = insertPageDraft(
-    base,
-    "surface-1",
-    converted(4),
-    [2, 2],
-    allPrinted(2),
-  );
+  const result = insert(base, 1, converted(4), [2, 2], allPrinted(2));
   const first = /<measure xml:id="measure-1"[\s\S]*?<\/measure>/.exec(
     result.mei,
   )![0];
@@ -135,20 +165,16 @@ test("a filled measure keeps its repeat barline and its navigation signs", () =>
   assert.match(first, />To Coda<\/dir>/);
 });
 
-test("mismatched systems are filled as far as they go and reported", () => {
+test("mismatched systems are filled as far as they go", () => {
   // Skeleton: 3 + 1 boxes; transcribed: 2 + 2 measures.
-  const result = insertPageDraft(
+  const result = insert(
     skeleton([3, 1]),
-    "surface-1",
+    1,
     converted(4),
     [2, 2],
     allPrinted(2),
   );
   assert.equal(result.filled, 3);
-  assert.deepEqual(result.warnings, [
-    "Page 1, system 1: 3 measure box(es), 2 measure(s) transcribed.",
-    "Page 1, system 2: 1 measure box(es), 2 measure(s) transcribed.",
-  ]);
   // The third box of system 1 stays empty; system 2's box takes the first measure of transcribed system 2.
   assert.match(
     result.mei,
@@ -161,39 +187,27 @@ test("mismatched systems are filled as far as they go and reported", () => {
 });
 
 test("a differing system count or a page the skeleton does not have is refused", () => {
-  const cases: [string, Parameters<typeof insertPageDraft>, RegExp][] = [
+  const cases: [string, Parameters<typeof insert>, RegExp][] = [
     [
       "system count",
-      [
-        skeleton([2], 1),
-        "surface-1",
-        converted(2, 2),
-        [1, 1],
-        allPrinted(2, 1),
-      ],
+      [skeleton([2], 1), 1, converted(2, 2), [1, 1], allPrinted(2, 1)],
       /Page 1: 1 system\(s\) of measure boxes, 2 transcribed\./,
     ],
     [
       "missing page",
-      [skeleton([1]), "surface-9", converted(1), [1], allPrinted(1)],
-      /No page break found for surface-9/,
+      [skeleton([1]), 9, converted(1), [1], allPrinted(1)],
+      /No page break found for page 9/,
     ],
   ];
   for (const [label, args, error] of cases) {
-    assert.throws(() => insertPageDraft(...args), error, label);
+    assert.throws(() => insert(...args), error, label);
   }
 });
 
 test("a staff the system does not print rests; a printed staff takes the converted staff", () => {
   // System 2 prints staff 2 only.
   const printed = [new Set([1, 2]), new Set([2])];
-  const result = insertPageDraft(
-    skeleton([1, 1]),
-    "surface-1",
-    converted(2),
-    [1, 1],
-    printed,
-  );
+  const result = insert(skeleton([1, 1]), 1, converted(2), [1, 1], printed);
   const measure = (n: number) =>
     new RegExp(`<measure[^>]* n="${n}"[^>]*>([\\s\\S]*?)</measure>`).exec(
       result.mei,
@@ -211,13 +225,7 @@ test("a staff the system does not print rests; a printed staff takes the convert
 test("a self-closing converted staff does not swallow the staff after it", () => {
   const converted =
     '<mei><section><measure n="1"><staff n="1"/><staff n="2"><layer n="1"><note xml:id="x2" pname="c" oct="4" dur="1"/></layer></staff></measure></section></mei>';
-  const result = insertPageDraft(
-    skeleton([1]),
-    "surface-1",
-    converted,
-    [1],
-    allPrinted(1),
-  );
+  const result = insert(skeleton([1]), 1, converted, [1], allPrinted(1));
   assert.match(result.mei, /<staff n="1"><layer n="1"\/><\/staff>/);
   assert.match(result.mei, /<staff n="2"><layer n="1"><note xml:id="x2"/);
 });
@@ -226,78 +234,28 @@ test("a clef verovio put inside a tremolo follows the tremolo", () => {
   const converted =
     '<mei><section><measure n="1"><staff n="1"><layer n="1"><bTrem><note xml:id="t1" pname="c" oct="4" dur="2"/>' +
     '<clef shape="F" line="4"/></bTrem></layer></staff></measure></section></mei>';
-  const result = insertPageDraft(
-    skeleton([1], 1),
-    "surface-1",
-    converted,
-    [1],
-    allPrinted(1, 1),
-  );
+  const result = insert(skeleton([1], 1), 1, converted, [1], allPrinted(1, 1));
   assert.match(
     result.mei,
     /<bTrem><note xml:id="t1" pname="c" oct="4" dur="2"\/><\/bTrem><clef shape="F" line="4"\/><\/layer>/,
   );
 });
 
-test("the page opening puts its clefs first in the page's first layers and its key and meter before the first measure", () => {
-  const result = insertPageDraft(
-    skeleton([1, 1]),
-    "surface-1",
-    converted(2),
-    [1, 1],
-    allPrinted(2),
-    {
-      clefs: [null, "G2-1"],
-      fifths: -3,
-      time: { beats: "6", beatType: "8", symbol: "" },
-    },
-  );
-  assert.match(
-    result.mei,
-    /<scoreDef><keySig sig="3f"\/><meterSig count="6" unit="8"\/><\/scoreDef><measure xml:id="measure-1"/,
-  );
-  assert.match(
-    result.mei,
-    /<staff n="2"><layer n="1"><clef shape="G" line="2" dis="8" dis.place="below"\/><note xml:id="n1-2"/,
-  );
-  assert.equal((result.mei.match(/<clef /g) ?? []).length, 1);
-  assert.equal((result.mei.match(/<scoreDef>/g) ?? []).length, 1);
-});
-
-test("a key change at the page opening restates the key of a staff written in another", () => {
-  const result = insertPageDraft(
-    skeleton([1]),
-    "surface-1",
-    converted(1),
-    [1],
-    allPrinted(1),
-    { clefs: [], fifths: 4, keys: [4, 1], time: null },
-  );
-  assert.match(
-    result.mei,
-    /<scoreDef><keySig sig="4s"\/><staffGrp><staffDef n="2"><keySig sig="1s"\/><\/staffDef><\/staffGrp><\/scoreDef><measure xml:id="measure-1"/,
-  );
-});
-
-test("a key or meter change verovio writes before a measure goes before the skeleton measure it fills", () => {
+test("the score definitions verovio writes are left out", () => {
   const converted =
     '<mei><score><scoreDef><keySig sig="0"/></scoreDef><section>' +
     '<measure n="1"><staff n="1"><layer n="1"/></staff></measure><sb/>' +
     '<scoreDef ppq="8"/><scoreDef ppq="4"><keySig sig="1f"/></scoreDef><measure n="2"><staff n="1"><layer n="1"/></staff></measure>' +
     "</section></score></mei>";
-  const result = insertPageDraft(
+  const result = insert(
     skeleton([1, 1], 1),
-    "surface-1",
+    1,
     converted,
     [1, 1],
     allPrinted(2, 1),
   );
-  // The document's own scoreDef is not taken; the change lands between the system break and measure 2.
-  assert.doesNotMatch(result.mei, /keySig sig="0"/);
-  assert.match(
-    result.mei,
-    /<sb [^>]*\/>\s*<scoreDef><keySig sig="1f"\/><\/scoreDef><measure xml:id="measure-2"/,
-  );
+  assert.equal(result.filled, 2);
+  assert.doesNotMatch(result.mei, /keySig sig="(0|1f)"/);
 });
 
 test("the draft leaves out verovio's dur.ppq", () => {
@@ -306,13 +264,7 @@ test("the draft leaves out verovio's dur.ppq", () => {
     '<note xml:id="q1" pname="c" oct="4" dur="4" dur.ppq="2"/><rest xml:id="r1" dur.ppq="1" dur="8"/>' +
     '<chord xml:id="c1" dur.ppq="4" dur="2"><note pname="e" oct="4"/></chord>' +
     "</layer></staff></measure></section></mei>";
-  const result = insertPageDraft(
-    skeleton([1]),
-    "surface-1",
-    converted,
-    [1],
-    allPrinted(1),
-  );
+  const result = insert(skeleton([1]), 1, converted, [1], allPrinted(1));
   assert.doesNotMatch(result.mei, /dur\.ppq/);
   assert.match(result.mei, /<note xml:id="q1" pname="c" oct="4" dur="4"\/>/);
   assert.match(result.mei, /<rest xml:id="r1" dur="8"\/>/);
@@ -323,13 +275,7 @@ test("a staff the system does not print keeps the clef change verovio placed on 
   const converted =
     '<mei><section><measure n="1"><staff n="1"><layer n="1"><note xml:id="c1" pname="c" oct="4" dur="1"/></layer></staff>' +
     '<staff n="2"><layer n="1"><clef shape="C" line="3"/></layer></staff></measure></section></mei>';
-  const result = insertPageDraft(
-    skeleton([1]),
-    "surface-1",
-    converted,
-    [1],
-    [new Set([1])],
-  );
+  const result = insert(skeleton([1]), 1, converted, [1], [new Set([1])]);
   assert.match(
     result.mei,
     /<staff n="2"><layer n="1"><mRest\/><clef shape="C" line="3"\/><\/layer><\/staff>/,
@@ -346,14 +292,13 @@ test("an unprinted staff rests in the layers given, or holds an mSpace", () => {
       [2, [2, 3]],
     ]),
   ];
-  const result = insertPageDraft(
+  const result = insert(
     skeleton([1, 1], 3),
-    "surface-1",
+    1,
     converted(2, 3),
     [1, 1],
     printed,
-    undefined,
-    unprinted,
+    { unprinted },
   );
   const second = /<measure[^>]* n="2"[^>]*>([\s\S]*?)<\/measure>/.exec(
     result.mei,
@@ -386,17 +331,11 @@ test("a printed staff's layers are numbered by its parts, and a system opens wit
     /(<staff n="1"><layer n="1">[\s\S]*?<\/layer>)/g,
     '$1<layer n="2"><note pname="e" oct="4" dur="4"/></layer>',
   );
-  const result = insertPageDraft(
-    skeleton([1, 1]),
-    "surface-1",
-    twoLayers,
-    [1, 1],
-    printed,
-    undefined,
-    [new Map(), new Map<number, UnprintedStaff>([[2, "space"]])],
+  const result = insert(skeleton([1, 1]), 1, twoLayers, [1, 1], printed, {
+    unprinted: [new Map(), new Map<number, UnprintedStaff>([[2, "space"]])],
     layerParts,
-    ["", change],
-  );
+    systemScoreDefs: ["", change],
+  });
   const first = /<measure[^>]* n="1"[^>]*>([\s\S]*?)<\/measure>/.exec(
     result.mei,
   )![1];
@@ -428,68 +367,52 @@ test("a segment's draft fills its own measures of the page only", () => {
     '</section><section xml:id="section-1-2" type="section">' +
     whole.slice(at, end) +
     whole.slice(end);
-  const { mei, filled, warnings } = insertPageDraft(
+  const { mei, filled } = insert(
     divided,
-    "surface-1",
+    1,
     converted(3),
     [1, 2],
     allPrinted(2),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { id: "section-1-2", staffCount: 2 },
+    { segment: "section-1-2" },
   );
   assert.equal(filled, 3);
-  assert.deepEqual(warnings, []);
   const notes = [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(
     ([m]) => /xml:id="n(\d)-1"/.exec(m)?.[1] ?? null,
   );
   assert.deepEqual(notes, [null, "1", "2", "3", null]);
   assert.throws(
     () =>
-      insertPageDraft(
-        divided,
-        "surface-1",
-        converted(1),
-        [1],
-        allPrinted(1),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        { id: "section-9", staffCount: 2 },
-      ),
+      insert(divided, 1, converted(1), [1], allPrinted(1), {
+        segment: "section-9",
+      }),
     /no segment section-9/,
   );
 });
 
 test("the opening clefs go to the first system with transcribed measures", () => {
-  const { mei } = insertPageDraft(
+  const { mei } = insert(
     skeleton([1, 2]),
-    "surface-1",
+    1,
     converted(2),
     [0, 2],
     allPrinted(2),
-    { clefs: ["F4", null], fifths: null, time: null },
+    { openingClefs: ["F4", "G2-1"] },
   );
   const measures = mei.match(/<measure\b[\s\S]*?<\/measure>/g)!;
   assert.deepEqual(
     measures.map((m) => /<clef\b[^>]*shape="F"/.test(m)),
     [false, true, false, false],
   );
+  assert.match(
+    measures[1],
+    /<staff n="2"><layer n="1"><clef shape="G" line="2" dis="8" dis.place="below"\/><note /,
+  );
 });
 
 test("holdsEncoding: only measures with content in a layer hold an encoding", () => {
   const empty = skeleton([2, 2]);
   assert.equal(holdsEncoding(empty, 0, 5), false);
-  const { mei } = insertPageDraft(
-    empty,
-    "surface-1",
-    converted(4),
-    [2, 2],
-    allPrinted(2),
-  );
+  const { mei } = insert(empty, 1, converted(4), [2, 2], allPrinted(2));
   assert.equal(holdsEncoding(mei, 0, 4), true);
   assert.equal(holdsEncoding(mei, 3, 5), true);
   assert.equal(holdsEncoding(mei, 4, 5), false, "page 2 is not drafted");

@@ -152,8 +152,8 @@ test("filterCampaigns filters, then sorts by the chosen order", () => {
 test("filterCampaigns by activity puts held work, then claims, then tasks open to others first", () => {
   const TASKS =
     "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-    "T0001,,sources/a.mei,surface-1,,,\n" +
-    "T0001,S0001,sources/a.mei,surface-1,,,\n";
+    "T0001,,sources/a.mei,segment-mdiv-1,,,\n" +
+    "T0001,S0001,sources/a.mei,segment-mdiv-1,,,\n";
   const STATE =
     "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
   const LOCKS = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
@@ -238,7 +238,7 @@ test("doneGroups groups by campaign in list order and filters", () => {
       task: "D1",
       campaignSlug: "a",
       campaign: "Alpha",
-      title: "Encode p. 1",
+      title: "Encode Movement 1",
     }),
     task({
       task: "D2",
@@ -250,7 +250,7 @@ test("doneGroups groups by campaign in list order and filters", () => {
       task: "D3",
       campaignSlug: "a",
       campaign: "Alpha",
-      title: "Encode p. 2",
+      title: "Encode Movement 2",
     }),
   ];
   assert.deepEqual(
@@ -261,7 +261,7 @@ test("doneGroups groups by campaign in list order and filters", () => {
     ],
   );
   assert.deepEqual(
-    doneGroups(done, " P. 2 ").map((g) => g.tasks.map((t) => t.task)),
+    doneGroups(done, " MOVEMENT 2 ").map((g) => g.tasks.map((t) => t.task)),
     [["D3"]],
   );
   assert.deepEqual(

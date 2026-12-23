@@ -1,9 +1,7 @@
 <!--
   The selected measure's properties in the side panel: its breaks, repeats,
   ending and signs as toggles; read-only, the ones that apply as one line.
-  Without `sections` (a campaign divided by segment, whose movements are set
-  in the segmentation) the movement start is not shown; `breaks` and
-  `marks` show the breaks and the repeats, ending and signs.
+  `breaks` and `marks` show the breaks and the repeats, ending and signs.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -12,10 +10,8 @@
     markNames,
     pbAt,
     sbActive,
-    sectionLocked,
     SIGN_NAME,
     SIGN_TITLE,
-    startsMovement,
   } from "$lib/zones/measures.ts";
   import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
 
@@ -24,7 +20,6 @@
     p,
     z,
     canEdit,
-    sections = true,
     breaks = true,
     marks = true,
   }: {
@@ -34,8 +29,6 @@
     /** The measure's index on its page. */
     z: number;
     canEdit: boolean;
-    /** The measure correction sets movement starts. */
-    sections?: boolean;
     /** The group "Breaks": system start, movement start, pickup. */
     breaks?: boolean;
     /** The groups "Repeats" and "Signs". */
@@ -64,27 +57,13 @@
             >System</span
           ></button
         >
-        {#if sections}<button
-            type="button"
-            class="chip-switch"
-            class:on={startsMovement(pages, p, z)}
-            aria-pressed={startsMovement(pages, p, z)}
-            onclick={() => model.toggleSection(p, z)}
-            disabled={sectionLocked(p, z)}
-            title={sectionLocked(p, z)
-              ? "The first measure always starts the first section"
-              : "This measure starts a new movement or section"}
-            ><span class="sellong">Starts a section</span><span class="selshort"
-              >Section</span
-            ></button
-          >{/if}
         <button
           type="button"
           class="chip-switch"
           class:on={pages[p].zones[z].pickup}
           aria-pressed={pages[p].zones[z].pickup}
           onclick={() => model.togglePickup(p, z)}
-          title={`An incomplete measure that is not counted: numbered 0 at the start of ${sections ? "a section" : "a movement"}, otherwise it and the measure before it are numbered as halves, e.g. 12a and 12b`}
+          title={`An incomplete measure that is not counted: numbered 0 at the start of a movement, otherwise it and the measure before it are numbered as halves, e.g. 12a and 12b`}
           >Pickup</button
         >
       </div>
@@ -167,7 +146,6 @@
   <!-- Read-only, the toggles give way to the breaks that apply. -->
   {@const flags = [
     breaks && sbActive(pages, p, z) ? "Starts a system" : "",
-    breaks && sections && startsMovement(pages, p, z) ? "Starts a section" : "",
     breaks && pages[p].zones[z].pickup ? "Pickup" : "",
     ...(marks ? markNames(pages[p].zones[z]) : []),
   ].filter(Boolean)}

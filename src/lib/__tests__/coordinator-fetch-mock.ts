@@ -7,8 +7,7 @@
 // Each answer comes 20 ms after its request. A file of o/r is answered only at
 // the head last read. MOCK_SCENARIO (JSON) varies the answers:
 // - kind: the operation PR #5 carries, "claim" (default), "validation" (a
-//   pass on T0001/S0001) or "encoding" (page task T0001, claimed by the
-//   author).
+//   pass on T0001/S0001) or "encoding" (task T0001, claimed by the author).
 // - graphqlError: the GraphQL read answers with an `errors` array and no data.
 // - tablesFail: also the repository read through REST fails.
 // - movedOnce: the first commit to main is refused because main moved.
@@ -27,6 +26,8 @@ const scenario: {
   graphqlError?: boolean;
   tablesFail?: boolean;
   movedOnce?: boolean;
+  /** The task's locator; absent: a segment's. */
+  locator?: string;
   mutationRefused?: boolean;
   mutationLost?: boolean;
   mutationEmpty?: boolean;
@@ -46,7 +47,7 @@ const REVIEW_ROW = "T0001,S0001,validation_required,,,";
 const TABLES: Record<string, string> = {
   "tracking/task.csv":
     "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-    `T0001,,sources/score.mei,${scenario.kind === "encoding" ? "surface-1" : ""},,,\nT0001,S0001,sources/score.mei,,,,\n`,
+    `T0001,,sources/score.mei,${scenario.locator ?? "segment-mdiv-1"},,,\nT0001,S0001,sources/score.mei,,,,\n`,
   "tracking/state.csv":
     STATE_HEADER +
     (scenario.kind === "validation"

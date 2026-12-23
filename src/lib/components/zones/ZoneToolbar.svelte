@@ -22,7 +22,6 @@
     omr,
     segmentation = false,
     repeats = false,
-    sections = true,
     helpOpen = $bindable(),
     viewOpen = $bindable(),
   }: {
@@ -42,8 +41,6 @@
     segmentation?: boolean;
     /** The task sets the repeats and endings. */
     repeats?: boolean;
-    /** The measure correction sets movement starts and the marks. */
-    sections?: boolean;
     helpOpen: boolean;
     viewOpen: boolean;
   } = $props();
@@ -58,7 +55,6 @@
       omr,
       segmentation,
       repeats,
-      sections,
     }),
   );
 </script>

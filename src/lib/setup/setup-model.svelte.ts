@@ -1,4 +1,4 @@
-// The score setup form's working copy of the score definition: the staves,
+// The score definition form's working copy of the score definition: the staves,
 // the staff groups, the key and the time signature, with their validity and
 // the definition they make.
 
@@ -6,13 +6,10 @@ import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { SetupInput } from "./host.ts";
 import {
-  DEFAULT_SCORE_DEF,
-  withoutIds,
   type ScoreDefModel,
   type StaffGroupModel,
   type StaffModel,
 } from "../mei-facsimile.ts";
-import { staffCountOf } from "../omr-layout.ts";
 import {
   groupsValid as groupsFit,
   guessOneInstrument,
@@ -24,7 +21,6 @@ import {
   meterFields,
   meterTypeOf,
   meterValidOf,
-  plainStaff,
   type MeterType,
 } from "./score-def.ts";
 
@@ -41,8 +37,6 @@ export class SetupModel {
   meterType = $state<MeterType>("numeric");
   meterCount = $state("4");
   meterUnit = $state("4");
-  /** Whether the file still carries the default definition (set on load). */
-  unset = $state(false);
   /** Groups whose one-instrument value the volunteer set or the file holds;
       the others follow the guess from the labels and clefs. */
   readonly instrChosen = new SvelteSet<StaffGroupModel>();
@@ -88,32 +82,6 @@ export class SetupModel {
     this.meterType = meterTypeOf(def.meterSym);
     this.meterCount = def.meterCount;
     this.meterUnit = def.meterUnit;
-    // An OMR-prepared piece still at the default definition opens with the
-    // staff count its layout has; the clefs, key and meter follow from the
-    // recognition once the task is held.
-    this.unset =
-      JSON.stringify(withoutIds(def)) === JSON.stringify(DEFAULT_SCORE_DEF);
-    if (d.preparation === "omr" && this.unset) {
-      this.staves = Array.from(
-        { length: staffCountOf(d.model.pages) },
-        plainStaff,
-      );
-    }
-  }
-
-  applyProposal(proposal: ScoreDefModel) {
-    // A clef per staff the layout has; a staff beyond the recognised system
-    // keeps its own. Labels stay.
-    this.staves = this.staves.map((s, i) =>
-      proposal.staves[i] ? { ...proposal.staves[i], label: s.label } : s,
-    );
-    this.keysig = proposal.keysig;
-    this.meterType =
-      proposal.meterSym === ""
-        ? "numeric"
-        : (proposal.meterSym as "common" | "cut");
-    this.meterCount = proposal.meterCount;
-    this.meterUnit = proposal.meterUnit;
   }
 
   /** Run inside an `$effect`: a group whose one-instrument value nobody

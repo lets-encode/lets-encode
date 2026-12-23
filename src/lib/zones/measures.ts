@@ -185,20 +185,12 @@ export const markNames = (zone: EditZone) => {
   ].filter(Boolean);
 };
 
-// Hover tooltip naming a measure's breaks and pickup flag, if it has any;
-// without `sections` (a campaign whose movements are set in the
-// segmentation) no section start. On the page a system start shows as a
-// blue bracket in the label, a section start as a double bar there, repeats
+// Hover tooltip naming a measure's breaks, pickup flag and marks, if it has
+// any. On the page a system start shows as a blue bracket in the label, repeats
 // as their signs in the label or a label at the top right, an ending as a
 // bracket over its measures and the signs as tags at the bottom right.
-export const zoneTitle = (
-  pages: EditPage[],
-  p: number,
-  z: number,
-  sections = true,
-) =>
+export const zoneTitle = (pages: EditPage[], p: number, z: number) =>
   [
-    sections && startsMovement(pages, p, z) ? "Starts a section" : "",
     pages[p].zones[z].pickup ? "Pickup" : "",
     pbAt(z)
       ? "First measure on the page: starts a system"

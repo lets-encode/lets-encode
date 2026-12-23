@@ -10,7 +10,6 @@ import {
 } from "../omr-record.ts";
 
 const PIPELINE = { name: "mzk-staff", version: "1" };
-const OCR = { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" };
 // A staff transcription with the elements whose names the record's own share a prefix with.
 const MUSICXML =
   `<?xml version='1.0' encoding='utf-8'?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n` +
@@ -23,7 +22,6 @@ const record = (): OmrRecord => ({
   staffPipeline: PIPELINE,
   staffModel: { name: "musvit-e2e", version: "2026-11-12-130358-e219" },
   transcribed: "2026-11-20",
-  ocr: OCR,
   pages: [
     {
       n: 3,
@@ -32,21 +30,18 @@ const record = (): OmrRecord => ({
         {
           zone: "staff-zone-3-1",
           box: { ulx: 212, uly: 388, lrx: 1810, lry: 452 },
-          label: 'Vl. I & "II"',
           musicxml: MUSICXML,
           error: "",
         },
         {
           zone: "staff-zone-3-2",
           box: { ulx: 212, uly: 540, lrx: 1810, lry: 604 },
-          label: "",
           musicxml: null,
           error: "pipeline execution failed",
         },
         {
           zone: "staff-zone-3-3",
           box: { ulx: 212, uly: 700, lrx: 1810, lry: 764 },
-          label: "Vc.",
           musicxml: null,
           error: "pipeline execution failed",
         },
@@ -54,7 +49,6 @@ const record = (): OmrRecord => ({
     },
     { n: 4, image: "../pages/p004.jpg", staves: [] },
   ],
-  clefs: [{ staff: 3, read: "G2", corrected: "F4" }],
 });
 
 test("a record survives writing and reading", () => {
@@ -93,13 +87,10 @@ test("another schema or no file reads as no record", () => {
 test("an entry is reused only for the same zone, box, pipeline and crop margin", () => {
   const r = record();
   const box = { ulx: 212, uly: 388, lrx: 1810, lry: 452 };
+  assert.equal(entryFor(r, "staff-zone-3-1", box, PIPELINE, 0.9)?.error, "");
   assert.equal(
-    entryFor(r, "staff-zone-3-1", box, PIPELINE, 0.9)?.label,
-    'Vl. I & "II"',
-  );
-  assert.equal(
-    entryFor(r, "staff-zone-3-1", { ...box, lry: 452.4 }, PIPELINE, 0.9)?.label,
-    'Vl. I & "II"',
+    entryFor(r, "staff-zone-3-1", { ...box, lry: 452.4 }, PIPELINE, 0.9)?.error,
+    "",
   );
   assert.equal(
     entryFor(r, "staff-zone-3-1", { ...box, lry: 453 }, PIPELINE, 0.9),

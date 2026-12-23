@@ -1,8 +1,8 @@
 <!--
-  The score setup's preview column, beside the source: the rendered setup on
-  its sheet with the staff numbers in the sheet's left gutter. With the music
-  of an uploaded encoding, the staves without any say so, and on a phone a tap
-  picks a staff.
+  The score definition editor's preview column, beside the source: the rendered
+  setup on its sheet with the staff numbers in the sheet's left gutter. With the
+  music of an uploaded encoding, the staves without any say so, and on a phone a
+  tap picks a staff.
 -->
 <script lang="ts">
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";

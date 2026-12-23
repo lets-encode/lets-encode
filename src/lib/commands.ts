@@ -45,7 +45,6 @@ import {
   submitOmrLayout,
   submitSegmentation,
   submitRepeats,
-  submitScoreSetup,
   submitEncodingAlignment,
 } from "./commands/pre-task.ts";
 import { saveDraft } from "./commands/drafts.ts";
@@ -68,7 +67,6 @@ export const commands = {
   submitOmrLayout,
   submitSegmentation,
   submitRepeats,
-  submitScoreSetup,
   submitScoreDefinition,
   submitEncodingAlignment,
   saveDraft,

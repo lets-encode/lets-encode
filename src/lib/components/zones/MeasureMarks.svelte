@@ -1,14 +1,13 @@
 <!--
   A measure box's marks on the page, in its SVG: the label with the measure
-  number, a system start's bracket, a section start's double bar and a repeat
-  start's sign before it; a repeat end or double repeat in a label at the
-  box's top right; the navigation signs as tags along its bottom edge. The
-  label repeats the box's name for the eye. Without `marks`, and in the
-  segmentation (`seg`), the repeats and signs are not drawn. In the
-  segmentation a movement start has a double bar at the box's left edge and
-  a filled label above the box, a section start a single bar and a label on
-  paper (a movement start also its first section's name, when it has one),
-  and a change of the key or time signature a smaller label with a dashed
+  number, a system start's bracket and a repeat start's sign before it; a repeat
+  end or double repeat in a label at the box's top right; the navigation signs
+  as tags along its bottom edge. The label repeats the box's name for the eye.
+  Without `marks`, and in the segmentation (`seg`), the repeats and signs are
+  not drawn. In the segmentation a movement start has a double bar at the box's
+  left edge and a filled label above the box, a section start a single bar and a
+  label on paper (a movement start also its first section's name, when it has
+  one), and a change of the key or time signature a smaller label with a dashed
   edge beside them.
 -->
 <svelte:options namespace="svg" />
@@ -22,7 +21,6 @@
     zone,
     fs,
     system,
-    section,
     on,
     marks = true,
     seg = null,
@@ -32,8 +30,6 @@
     fs: number;
     /** The measure starts a system. */
     system: boolean;
-    /** The measure starts a section. */
-    section: boolean;
     /** The measure is selected. */
     on: boolean;
     /** The repeats and signs are drawn. */
@@ -51,12 +47,10 @@
   const showMarks = $derived(marks && !seg);
   const lbl = $derived(zone.label);
   const inset = $derived(fs * 0.6);
-  // Before the number: a system start's bracket, a section start's double
-  // bar, a repeat start's sign.
+  // Before the number: a system start's bracket, a repeat start's sign.
   const sy = $derived(system ? fs * 0.6 : 0);
-  const bar = $derived(section ? fs * 0.7 : 0);
   const rs = $derived(showMarks && zone.rptStart ? fs * 1.15 : 0);
-  const pre = $derived(sy + bar + rs);
+  const pre = $derived(sy + rs);
   const lblW = $derived(lbl.length * fs * 0.62 + fs * 0.9 + pre);
   const b = $derived(zone.box);
 </script>
@@ -83,28 +77,6 @@
     d={`M${sx + fs * 0.3} ${sy0}h${-fs * 0.3}v${fs * 0.95}h${fs * 0.3}`}
   />
 {/if}
-{#if bar}
-  {@const bx = zone.box.ulx + inset + sy + fs * 0.45}
-  {@const by = zone.box.uly + inset + fs * 0.3}
-  <rect
-    aria-hidden="true"
-    class="dbar"
-    class:on
-    x={bx}
-    y={by}
-    width={fs * 0.1}
-    height={fs * 0.95}
-  />
-  <rect
-    aria-hidden="true"
-    class="dbar"
-    class:on
-    x={bx + fs * 0.24}
-    y={by}
-    width={fs * 0.22}
-    height={fs * 0.95}
-  />
-{/if}
 <text
   aria-hidden="true"
   class="zonelabel"
@@ -123,7 +95,7 @@
     aria-hidden="true"
     class="repicon"
     class:on
-    transform={`translate(${b.ulx + inset + sy + bar + fs * 0.4} ${b.uly + inset + fs * 0.27}) scale(${fs / 24})`}
+    transform={`translate(${b.ulx + inset + sy + fs * 0.4} ${b.uly + inset + fs * 0.27}) scale(${fs / 24})`}
   >
     <Icon name="repeat-start" size={24} />
   </g>
@@ -303,14 +275,6 @@
     font-weight: 600;
     fill: rgb(var(--paper-ink));
     pointer-events: none;
-  }
-  /* The double bar of a section start, in the label's ink. */
-  .dbar {
-    fill: rgb(var(--paper-ink));
-    pointer-events: none;
-  }
-  .dbar.on {
-    fill: rgb(var(--paper-label));
   }
   /* A division in the movement ink: a movement's double bar and filled
      label, a section's single bar and label on paper. */

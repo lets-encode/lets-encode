@@ -1,5 +1,4 @@
-// The score definition task of a piece divided by segment (`scoredef`):
-// submitting its score definitions.
+// The score definition task (`scoredef`): submitting its score definitions.
 
 import type { FileChange } from "../forge/types.ts";
 import {

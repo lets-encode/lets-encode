@@ -231,7 +231,6 @@ export class Corrector {
       // The measure boxes come from the detection; the staff layout and the
       // staff naming open with boxes.
       omr: () => host.omr() && steps.steps.includes(3),
-      staves: () => steps.steps.includes(1),
       canEdit,
       data: () => host.data(),
       taskId: () => host.taskId(),
@@ -323,7 +322,7 @@ export class Corrector {
   /** The draft of the work. */
   draft = () => draftInput(this.work, this.#host.layoutModel);
 
-  /** A layout task's submission, without its task id. */
+  /** A layout correction's submission, without its task id. */
   layoutSubmission = () => layoutSubmission(this.work, this.#host.layoutModel);
 
   /** The pages as a measure correction submits them. */

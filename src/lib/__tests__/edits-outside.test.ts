@@ -15,7 +15,7 @@ test("beforePatch takes a diff's changes back, null where it does not fit", () =
   assert.equal(beforePatch("a\nb", "@@ -2,1 +1,0 @@\n-x"), "a\nx\nb");
 });
 
-test("editsOutside names the measures changed outside the task's segment or page", () => {
+test("editsOutside names the measures changed outside the task's segment", () => {
   // Two sections of three measures.
   const start = skeleton([6], 1, { 3: { division: "section" } });
   const patchOf = (fork: string) => {
@@ -38,7 +38,6 @@ test("editsOutside names the measures changed outside the task's segment or page
   assert.equal(outside(inside), "");
   assert.equal(outside(fork), "measures 4, 6");
   assert.equal(outside(fork, "segment-section-1-2"), "measure 2");
-  assert.equal(outside(fork, "surface-1"), "");
   assert.equal(outside(fork, "repeats"), "");
   assert.equal(editsOutside(fork, undefined, "segment-section-1-1"), "");
   const removed = fork.replace(

@@ -42,9 +42,6 @@ export interface HelpState {
   readonly segmentation: boolean;
   /** The task sets the repeats and endings. */
   readonly repeats: boolean;
-  /** The measure correction sets movement starts and the repeats, endings
-      and signs (a campaign not divided by segment). */
-  readonly sections: boolean;
 }
 
 // How the repeats, endings and signs are drawn.
@@ -169,19 +166,8 @@ export const helpLines = (s: HelpState): HelpPart[][] =>
                 : []),
               { text: "teal", tone: "measure" },
               ": measure · ",
-              ...(s.sections
-                ? [
-                    { text: "thick purple", tone: "movement" },
-                    ": section start · ",
-                  ]
-                : []),
               { text: "blue bracket before the number", tone: "system" },
               ": system start",
             ],
-            s.sections
-              ? [
-                  "Measure labels: the measure number, after a double bar where the measure starts a section.",
-                ]
-              : ["Measure labels: the measure number."],
-            ...(s.sections ? [[MARKS_LINE]] : []),
+            ["Measure labels: the measure number."],
           ];

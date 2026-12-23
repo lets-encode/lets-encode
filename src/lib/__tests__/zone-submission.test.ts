@@ -49,8 +49,8 @@ const seen = (s: Partial<Record<Layer, number[]>> = {}) => ({
 const state = (s: Partial<SubmitState>): SubmitState => ({
   omr: false,
   naming: false,
-  // A layout task's steps, those of omr-layout unless given.
-  steps: !s.omr ? [] : s.naming ? [1, 2, 3, 4] : [1, 2, 3],
+  // Of an OMR-prepared piece the staff naming's or the staff layout's steps.
+  steps: !s.omr ? [] : s.naming ? [4] : [1, 2],
   pages: [],
   seen: seen(),
   named: NO_INSTRUMENTS,
@@ -107,7 +107,7 @@ test("a correction with a box outside the piece's regions is not submitted", () 
 });
 
 test("the staff layout asks for its own steps and for staves on every page with measures", () => {
-  const steps = { omr: true, steps: [1, 2] };
+  const steps = { omr: true };
   const pages = [page("a", { zones: 2, staves: 1 }), page("b", { zones: 1 })];
   assert.equal(
     submitBlock(state({ ...steps, pages })),
@@ -129,7 +129,7 @@ test("the staff layout asks for its own steps and for staves on every page with 
   );
 });
 
-test("a layout task waits for each step's pages, then for measures on every page with staves", () => {
+test("a staff layout waits for each step's pages, then for measures on every page with staves", () => {
   const pages = [page("a", { staves: 2 }), page("b", { staves: 1, zones: 1 })];
   assert.equal(
     submitBlock(state({ omr: true, pages, seen: seen({ staves: [0] }) })),
@@ -147,7 +147,7 @@ test("a layout task waits for each step's pages, then for measures on every page
   );
 });
 
-test("a layout task is not submitted with two boxes on one staff", () => {
+test("a staff layout is not submitted with two boxes on one staff", () => {
   const twice = page("a", { staves: 2, zones: 1 });
   const all = seen({ staves: [0], measures: [0] });
   const block = () =>
@@ -163,13 +163,13 @@ test("a layout task is not submitted with two boxes on one staff", () => {
   assert.equal(block(), null);
 });
 
-test("a naming layout task waits for the other systems and the transcription", () => {
+test("a staff naming waits for the other systems and the transcription", () => {
   const pages = [page("a", { staves: 1, zones: 1 })];
   const all = seen({ staves: [0], measures: [0] });
   const base = { omr: true, naming: true, pages, seen: all };
   assert.equal(
     submitBlock(state(base)),
-    "Name the other systems in step 4 (Other systems) before submitting.",
+    "Name the other systems (Other systems) before submitting.",
   );
   const fixed = { ...NO_INSTRUMENTS, fixed: true };
   assert.equal(
@@ -205,7 +205,7 @@ test("the raw layouts go with the work only when every page was detected", () =>
   );
 });
 
-test("the draft of a measure correction holds only its pages; a layout task's marks the layout", () => {
+test("the draft of a measure correction holds only its pages; an OMR-prepared piece's marks the layout", () => {
   const pages = [page("a", { zones: 1, staves: 1 })];
   const plain = draftInput(work({ pages }), model);
   assert.deepEqual(Object.keys(plain), ["pages"]);
@@ -218,7 +218,7 @@ test("the draft of a measure correction holds only its pages; a layout task's ma
   assert.deepEqual(named.instruments, NO_INSTRUMENTS);
 });
 
-test("a layout task's submission carries its pages and raw layout", () => {
+test("a layout correction's submission carries its pages and raw layout", () => {
   const pages = [page("a", { zones: 1 })];
   const input = layoutSubmission(work({ omr: true, pages }), model);
   assert.deepEqual(Object.keys(input), ["pages", "layout"]);

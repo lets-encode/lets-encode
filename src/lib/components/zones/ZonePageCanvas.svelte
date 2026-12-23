@@ -1,16 +1,16 @@
 <!--
   One page of the measure correction: the facsimile as an SVG sheet with the
-  active layer's boxes over it (staff, grand-staff or measure boxes with
-  their marks), the endings' brackets, the uploaded encoding's measure boxes
-  dashed, the overlaps, the first corner of a box drawn by two clicks and a
-  Shift+drag's rectangle; over the page the selected box's handles. With the boxes locked a click selects a measure, a
-  click beside the boxes deselects it, and no box is drawn or changed. In
-  the segmentation the measures take the movement ink in two tints, one per
-  segment in turn, with their divisions' bars and labels. In a task limited
-  to one segment the measures outside it are veiled, with their numbers
-  only, and cannot be selected. Cropped to the piece's part of the
-  page, the frame shows that part of the full-size canvas, shifted by its
-  offset; percentage margins are of the frame's width.
+  active layer's boxes over it (staff, grand-staff or measure boxes with their
+  marks), the endings' brackets, the uploaded encoding's measure boxes dashed,
+  the overlaps, the first corner of a box drawn by two clicks and a Shift+drag's
+  rectangle; over the page the selected box's handles. With the boxes locked a
+  click selects a measure, a click beside the boxes deselects it, and no box is
+  drawn or changed. In the segmentation the measures take the movement ink in
+  two tints, one per segment in turn, with their divisions' bars and labels. In
+  a task limited to one segment the measures outside it are veiled, with their
+  numbers only, and cannot be selected. Cropped to the piece's part of the page,
+  the frame shows that part of the full-size canvas, shifted by its offset;
+  percentage margins are of the frame's width.
 -->
 <script lang="ts">
   import BoxHandles from "$lib/components/BoxHandles.svelte";
@@ -29,7 +29,6 @@
     endingRuns,
     markNames,
     sbActive,
-    startsMovement,
     zoneTitle,
   } from "$lib/zones/measures.ts";
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
@@ -50,7 +49,6 @@
     coarse,
     locked = false,
     segmentation = false,
-    sections = true,
     marks = true,
     measuresBehind = false,
   }: {
@@ -70,8 +68,6 @@
     locked?: boolean;
     /** The segmentation: the segments' tints and divisions are drawn. */
     segmentation?: boolean;
-    /** Movement starts are drawn (a campaign not divided by segment). */
-    sections?: boolean;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
@@ -98,7 +94,6 @@
       return `${name}${title ? `, ${title[0].toLowerCase()}${title.slice(1)}` : ""}`;
     const facts = [
       sbActive(pages, p, z) ? "starts a system" : "",
-      sections && startsMovement(pages, p, z) ? "starts a section" : "",
       zone.pickup ? "pickup" : "",
       ...(marks ? markNames(zone).map((m) => m.toLowerCase()) : []),
     ].filter(Boolean);
@@ -132,8 +127,8 @@
   // A measure's label is smaller in a narrow or low box: with its inset it
   // takes at most LABEL_FIT_W of the box's width and LABEL_FIT_H of its
   // height, and no less than LABEL_MIN_PX on screen, or the full size where
-  // that is smaller. The factors are the label's inset, background and
-  // double-bar proportions in the markup.
+  // that is smaller. The factors are the label's inset and background
+  // proportions in the markup.
   const LABEL_FIT_W = 0.75;
   const LABEL_FIT_H = 0.35;
   const LABEL_MIN_PX = 10;
@@ -142,12 +137,10 @@
     pageW: number,
     box: MeasureBox,
     chars: number,
-    bar: boolean,
   ) => {
     const full = labelFont(p, pageW);
     const byW =
-      ((box.lrx - box.ulx) * LABEL_FIT_W) /
-      (0.6 + chars * 0.62 + 0.9 + (bar ? 0.7 : 0));
+      ((box.lrx - box.ulx) * LABEL_FIT_W) / (0.6 + chars * 0.62 + 0.9);
     const byH = ((box.lry - box.uly) * LABEL_FIT_H) / (0.6 + 1.55);
     const least = full * Math.min(1, LABEL_MIN_PX / (LABEL_PX * view.damp));
     return Math.max(least, Math.min(full, byW, byH));
@@ -272,7 +265,6 @@
               pg.width,
               zone.box,
               zone.label.length,
-              false,
             )}
             <rect
               class="veil"
@@ -293,13 +285,10 @@
           {:else}
             {@const title = segmentation
               ? segTitle(p, z)
-              : zoneTitle(pages, p, z, sections)}
+              : zoneTitle(pages, p, z)}
             <rect
               class="zonebox-measure zone"
               class:selected={sel.inSelection(p, z)}
-              class:mdivstart={!segmentation &&
-                sections &&
-                startsMovement(pages, p, z)}
               class:segment={segmentation}
               class:alt={segmentation && outline.segmentOf[p][z] % 2 === 1}
               vector-effect="non-scaling-stroke"
@@ -324,15 +313,8 @@
             </rect>
             <MeasureMarks
               {zone}
-              fs={zoneLabelFont(
-                p,
-                pg.width,
-                zone.box,
-                zone.label.length,
-                sections && startsMovement(pages, p, z),
-              )}
+              fs={zoneLabelFont(p, pg.width, zone.box, zone.label.length)}
               system={sbActive(pages, p, z)}
-              section={sections && startsMovement(pages, p, z)}
               {marks}
               on={sel.inSelection(p, z)}
               seg={segmentation
@@ -510,7 +492,7 @@
     touch-action: none;
     user-select: none;
   }
-  /* Teal for measures, purple for movement starts: both hues sit outside the
+  /* Teal for measures, purple for the segments: both hues sit outside the
      piece-region palette (--zone-1…8), so a colour never carries two meanings. */
   /* Strokes are screen pixels — the markup sets
      vector-effect="non-scaling-stroke" — scaled by the damped zoom factor
@@ -520,15 +502,6 @@
     fill: rgba(var(--layer-measure), 0.4);
     stroke: rgb(var(--layer-measure));
     stroke-width: calc(3px * var(--stroke-scale, 1));
-  }
-  .zone.mdivstart {
-    stroke: rgba(var(--layer-movement), 0.9);
-    fill: rgba(var(--layer-movement), 0.22);
-    stroke-width: calc(4px * var(--stroke-scale, 1));
-  }
-  .zone.mdivstart.selected {
-    fill: rgba(var(--layer-movement), 0.42);
-    stroke: rgb(var(--layer-movement));
   }
   /* The segmentation: the measures in the movement ink with a 1px edge,
      their fill in two strengths, one per segment in turn; the selected

@@ -55,10 +55,7 @@ const input = (
   more: Partial<EncodingInput> = {},
 ): EncodingInput => ({
   current: pages(boxes),
-  corrected: null,
   upload: upload(music),
-  preparation: "measure-detection",
-  division: "segment",
   pins: [],
   ...more,
 });

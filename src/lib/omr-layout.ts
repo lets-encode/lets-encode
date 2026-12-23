@@ -89,7 +89,7 @@ export interface LayoutPart {
 }
 
 /**
- * An instrument named in the layout task of an 'omr-instruments' piece, with
+ * An instrument named in the staff naming of an 'omr-instruments' piece, with
  * its score staves in score order. An instrument of several players has
  * parts, and each of its staves carries some of them (a bracket: Flauto I and
  * II on two staves, or on one). A grand-staff instrument (a brace: piano,
@@ -142,8 +142,8 @@ export interface LayoutInstruments {
  * `layout-corrected.json` next to the score by the layout correction. The
  * measure boxes are the score's measure zones in order, without the margin
  * the score writes around them; the staff and grand-staff boxes are not in
- * the score. A piece whose layout task names the instruments also holds them
- * here, and each staff box names the score staff it shows.
+ * the score. Once the instruments are named it also holds them, and each staff
+ * box names the score staff it shows.
  */
 export interface CorrectedLayout {
   note: string;
@@ -186,7 +186,7 @@ const roundedStaff = (box: StaffBox): StaffBox => ({
 
 /**
  * The pages' corrected boxes, as `layout-corrected.json` is written, with the
- * named instruments where the layout task names them and the layout model
+ * named instruments where there are any and the layout model
  * that detected them where it is known.
  */
 export function correctedLayoutJson(
@@ -517,20 +517,6 @@ export function pageSystems<B extends MeasureBox>(page: {
   for (const system of systems)
     system.sort((a, b) => a.uly - b.uly || a.ulx - b.ulx);
   return { systems, unplaced };
-}
-
-/**
- * The staff count of the piece: the most staves any system of the corrected
- * layout holds, or 1 when no system holds a staff. A system that shows fewer
- * staves omits some of the piece's.
- */
-export function staffCountOf(
-  pages: { zones: ZoneModel[]; staves?: MeasureBox[] }[],
-): number {
-  return Math.max(
-    1,
-    ...pages.flatMap((page) => pageSystems(page).systems.map((s) => s.length)),
-  );
 }
 
 /**

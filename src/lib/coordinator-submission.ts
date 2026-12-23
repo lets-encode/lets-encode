@@ -33,12 +33,11 @@ import {
   resolveChangeRequests,
   sideFilesOf,
 } from "./campaign-submit.ts";
-import { measuredSurfaceIds } from "./mei-facsimile.ts";
 import { BaseScoreError } from "./mei-page-splice.ts";
-import { planSegmentTasks, replanPageTasks } from "./campaign-plan.ts";
+import { planSegmentTasks } from "./campaign-plan.ts";
 import { scoreSegments } from "./mei-segments.ts";
 import type { Contribution } from "./mei-provenance.ts";
-import { isPreTask, pageOfLocator } from "./campaign-graph.ts";
+import { isPreTask } from "./campaign-graph.ts";
 import {
   appendedCommentsFromPatch,
   assembleSubmission,
@@ -251,10 +250,7 @@ export function assembleEncoding(
     const message = (err as Error).message;
     return {
       mei: null,
-      detail:
-        pageOfLocator(task.locator) !== null
-          ? `Could not splice page ${task.locator} into ${task.fragment}: ${message}`
-          : `Could not join ${submissionPart(task.locator)} into ${task.fragment}: ${message}`,
+      detail: `Could not join ${submissionPart(task.locator)} into ${task.fragment}: ${message}`,
       baseFailed: err instanceof BaseScoreError,
       spliceError: message,
     };
@@ -336,10 +332,9 @@ export function encodingVerdict({
 }
 
 /**
- * The side files of `task` the submission changed (a layout correction's raw
- * layout, a score setup's recognition record); they are taken from the fork
- * as they are. Those of a score definition are not among them: its alignment
- * record is made from the campaign's (acceptedRecord).
+ * The side files of `task` the submission changed (sideFilesOf); they are taken
+ * from the fork as they are. Those of a score definition are not among them:
+ * its alignment record is made from the campaign's (acceptedRecord).
  */
 export const submittedSideFiles = (
   task: TaskRow,
@@ -412,12 +407,11 @@ export function segmentTaskPlan({
 
 /**
  * An accepted encoding's decision: the score, the side files read from the
- * fork (those missing there are left out), the task table when the piece's
- * page tasks are rebuilt or, for a segmentation, its segments' tasks are
- * planned (segmentTaskPlan), and the state and lock tables. A segmentation
- * whose tasks cannot be planned is rejected (`segments_unplanned`, with the
- * reason in `detail`). `held` are the author's locks the decision left out;
- * they stay in lock.csv.
+ * fork (those missing there are left out), for a segmentation the task table
+ * with its segments' tasks (segmentTaskPlan), and the state and lock tables. A
+ * segmentation whose tasks cannot be planned is rejected (`segments_unplanned`,
+ * with the reason in `detail`). `held` are the author's locks the decision left
+ * out; they stay in lock.csv.
  */
 export function acceptedEncoding({
   pr,
@@ -442,21 +436,9 @@ export function acceptedEncoding({
     content == null ? [] : [{ path, content }],
   );
   const nextLocks = [...accepted.locks, ...held];
-  // An accepted measure or layout correction fixes which pages carry
-  // measures: the piece's page tasks are rebuilt for those pages, so a page
-  // without music gets no task. A piece without page tasks keeps its tasks.
   // An accepted segmentation plans the tasks of the piece's segments.
   let replan: { tasks: TaskRow[]; stateRows: StateRow[] } | null = null;
-  if (task.locator === "omr-layout" || task.locator === "measure-zones")
-    replan = replanPageTasks(
-      tasks,
-      accepted.state,
-      nextLocks,
-      pastHistory,
-      task.fragment,
-      measuredSurfaceIds(mei),
-    );
-  else if (task.locator === "segmentation") {
+  if (task.locator === "segmentation") {
     const plan = segmentTaskPlan({
       task,
       tasks,
@@ -712,7 +694,7 @@ export function submitCommit({
 
 /** What the acceptance says of changes outside the task's part (editsOutside). */
 export const outsideNote = (measures: string, locator: string): string =>
-  `Not taken over: your changes in ${measures}, outside this task's ${pageOfLocator(locator) === null ? "segment" : "page"}.`;
+  `Not taken over: your changes in ${measures}, outside this task's segment.`;
 
 /**
  * The comment that closes a submission's pull request. The app shows what

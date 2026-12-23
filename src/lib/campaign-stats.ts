@@ -47,7 +47,6 @@ import type { ForgeClient } from "./forge/types.ts";
 import { RateLimitError } from "./forge/github-rest.ts";
 import { liveLocks } from "./campaign-reaper.ts";
 import { claimRefusal } from "./campaign-claim.ts";
-import { checksOpening } from "./coordinator-policy.ts";
 import type { RepoSummary } from "./forge/github-rest.ts";
 
 /** A task's one-line title in a campaign (cardTitle). */
@@ -153,8 +152,6 @@ export interface NextTask {
   title: string;
   locator: string;
   pre: boolean;
-  /** The task is claimed and continued in the app's score check (checksOpening). */
-  checksOpening: boolean;
   /**
    * What acting on the task means for the viewer: claim the encoding, claim
    * the open review slot, or continue work they already hold. '' when the
@@ -206,13 +203,6 @@ export function nextTask(
       title: def ? titleOf(stats, def) : task,
       locator,
       pre: isPreTask(locator),
-      checksOpening:
-        !!def &&
-        checksOpening(
-          def,
-          stats.taskDefs,
-          stats.piecePreparations[def.fragment],
-        ),
     };
   };
   const mine = nodes.find((n) => n.nextUp);
@@ -511,8 +501,6 @@ export interface MyTask {
   /** The task's locator, which says whether it is a pre-task. */
   locator: string;
   pre: boolean;
-  /** The task is claimed and continued in the app's score check (checksOpening). */
-  checksOpening: boolean;
   title: string;
   /** The claim's ISO timestamp (encoding group). */
   claimedAt: string;
@@ -601,13 +589,6 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
       subtask: "",
       locator: def?.locator ?? "",
       pre: isPreTask(def?.locator ?? ""),
-      checksOpening:
-        !!def &&
-        checksOpening(
-          def,
-          stats.taskDefs,
-          stats.piecePreparations[def.fragment],
-        ),
       title: def ? titleOf(stats, def) : task,
       claimedAt: "",
       expiresAt: "",

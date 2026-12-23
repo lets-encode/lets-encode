@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-23
 
+- Every campaign is divided by segment; the division by page is removed.
 - The Upload step names the staves whose own time signature is not kept.
 - The score view keeps the staves without notes and has a button that hides them.
 - On orchestral pages prepared by OMR, the measure correction starts with one box per measure.

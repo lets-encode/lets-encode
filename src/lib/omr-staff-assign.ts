@@ -8,11 +8,9 @@
 // several systems); each gap between neighbouring boxes is compared with the
 // widest gap a reference system (one box per definition staff) has across the
 // same staves, so a wide gap such as the one between winds and strings falls
-// on a group boundary. A clef equal to the staff's clef in force only breaks
-// ties, since clefs change along a piece. Among equal placements the one
-// using the earlier staves wins. A box a volunteer placed keeps its staff
-// where the order of the boxes allows it.
-// Pure functions, no DOM.
+// on a group boundary. Among equal placements the one using the earlier staves
+// wins. A box a volunteer placed keeps its staff where the order of the boxes
+// allows it. Pure functions, no DOM.
 
 import type { MeasureBox } from "./mei-facsimile.ts";
 
@@ -23,8 +21,6 @@ const MIN_GAP = 0.05;
 const EPSILON = 1e-9;
 /** The score for a staff the previous system showed. */
 const CONTINUITY = 0.5;
-/** The score for a clef equal to the staff's clef in force. */
-const CLEF_TIE = 0.1;
 
 // ---------------------------------------------------------------------------
 // Labels
@@ -198,57 +194,37 @@ function relativeGaps(boxes: MeasureBox[]): number[] {
 /** A staff box of a system with what was read of it. */
 export interface PrintedStaff {
   box: MeasureBox;
-  /** The recognised clef token (`G2`, `F4`, `perc`); null when not read. */
-  clef: string | null;
   /** The label printed in front of the staff, as read; '' for none. */
   label: string;
-}
-
-/** A staff of the score definition: its clef token and its label. */
-export interface ScoreStaff {
-  clef: string;
-  label: string;
-}
-
-/** What the systems before a system leave for its assignment. */
-export interface AssignmentContext {
-  /** The clef token in force on each definition staff; the staff's own clef where absent. */
-  clefs?: (string | null)[];
-  /** The staves (1-based) the previous system showed. */
-  previous?: number[];
 }
 
 /**
  * The staff (1-based @n) each box of a system shows, top to bottom, or 0 for
  * a box left out (a system with more boxes than the definition has staves
- * leaves out its bottom ones). `reference` is a system with one box per
- * definition staff; without one, the gaps do not count.
+ * leaves out its bottom ones). `labels` are the definition staves' labels,
+ * `shown` the staves (1-based) the previous system showed. `reference` is a
+ * system with one box per definition staff; without one, the gaps do not count.
  */
 export function suggestStaffAssignment(
   printed: PrintedStaff[],
-  parts: ScoreStaff[],
+  labels: string[],
   reference?: MeasureBox[],
-  context: AssignmentContext = {},
+  shown: number[] = [],
 ): number[] {
   const n = printed.length;
-  const m = parts.length;
+  const m = labels.length;
   // A system of at least as many boxes as staves is read in order; placements do not move it.
   if (n >= m) return printed.map((_, i) => (i < m ? i + 1 : 0));
   const gaps = relativeGaps(printed.map((s) => s.box));
   const refGaps =
     reference && reference.length === m ? relativeGaps(reference) : null;
-  const labels = parts.map((part) => part.label);
   const readings = printed.map((staff) =>
     staff.label ? readLabel(staff.label, labels) : null,
   );
-  const previous = new Set(context.previous ?? []);
+  const previous = new Set(shown);
   const staffScore = (i: number, p: number) =>
-    (printed[i].clef !== null &&
-    printed[i].clef === (context.clefs?.[p] ?? parts[p].clef)
-      ? CLEF_TIE
-      : 0) +
     (previous.has(p + 1) ? CONTINUITY : 0) +
-    (readings[i] ? partsScore(readings[i], parts[p].label) : 0);
+    (readings[i] ? partsScore(readings[i], labels[p]) : 0);
   // The cost of boxes i and i+1 showing staves p and q > p.
   const gapCost = (i: number, p: number, q: number) => {
     if (!refGaps) return 0;

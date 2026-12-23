@@ -32,7 +32,7 @@ import {
   systemScoreDef,
   type NamingPage,
 } from "../instrument-naming.ts";
-import { alignMeasures, mapStaves, readMeasures } from "../encoding-align.ts";
+import { alignMeasures, readMeasures } from "../encoding-align.ts";
 import { mergeEncoding } from "../encoding-merge.ts";
 import { skeleton, upload } from "./encoding-fixture.ts";
 import { mergeScoreDefinition } from "../segment-submission.ts";
@@ -281,7 +281,7 @@ test("preserved markup keeps the header valid, wherever it belongs", async () =>
 });
 
 test("a score rebuilt around a submitted score definition validates", async () => {
-  // Both builders, as the score-setup submission rebuilds them: multiple
+  // Both builders, as a submission rebuilds them: multiple
   // staves with labels and clefs, a key signature and a meter.
   const plain = { clefDis: "", clefDisPlace: "", lines: 5, notationType: "" };
   const scoreDef: ScoreDefModel = {
@@ -312,13 +312,8 @@ test("a score rebuilt around a submitted score definition validates", async () =
       `set-up facsimile score at stage ${withBreaks ? "C" : "A"}: ${check.error}`,
     );
   }
-  for (const pages of [0, 2]) {
-    const check = await validateMei(buildBlankScoreMei(head, pages, scoreDef));
-    assert.ok(
-      check.ok,
-      `set-up blank score with ${pages} pages: ${check.error}`,
-    );
-  }
+  const blank = await validateMei(buildBlankScoreMei(head, scoreDef));
+  assert.ok(blank.ok, `set-up blank score: ${blank.error}`);
   // A symbol signature validates too.
   const cut = {
     ...scoreDef,
@@ -326,7 +321,7 @@ test("a score rebuilt around a submitted score definition validates", async () =
     meterUnit: "2",
     meterSym: "cut",
   };
-  const check = await validateMei(buildBlankScoreMei(head, 0, cut));
+  const check = await validateMei(buildBlankScoreMei(head, cut));
   assert.ok(check.ok, `set-up blank score with cut time: ${check.error}`);
   // Grouped, displaced, percussion and tablature staves validate.
   const rich: ScoreDefModel = {
@@ -395,7 +390,7 @@ test("a score rebuilt around a submitted score definition validates", async () =
       },
     ],
   };
-  const richCheck = await validateMei(buildBlankScoreMei(head, 0, rich));
+  const richCheck = await validateMei(buildBlankScoreMei(head, rich));
   assert.ok(
     richCheck.ok,
     `set-up blank score with groups, unpitched and transposed staves: ${richCheck.error}`,
@@ -494,7 +489,10 @@ test("a key change restating a transposing staff's own key validates", async () 
     },
     source(),
   );
-  const mei = buildBlankScoreMei(head, 2, scoreDef);
+  const mei = buildFacsimileMei(
+    { ...initialFacsimileModel(PAGES), headXml: head, scoreDef },
+    { withBreaks: true },
+  );
   const measures = [...mei.matchAll(/<measure\b/g)];
   assert.ok(measures.length >= 2);
   const at = measures[1].index!;
@@ -596,7 +594,7 @@ test("an uploaded encoding merged into a layout skeleton is valid MEI", async ()
     layout,
     fileMei,
     alignMeasures(readMeasures(layout), readMeasures(fileMei)),
-    mapStaves(["G2", "F4"], 2),
+    [1, 2],
     2,
   );
   assert.deepEqual(result.filled, [0, 1, 2, 3]);

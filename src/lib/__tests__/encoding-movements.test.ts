@@ -104,11 +104,8 @@ function piece(
   );
   const { record } = alignEncoding({
     current: score,
-    corrected: null,
     upload: file,
-    preparation: "measure-detection",
     pins: [],
-    division: "segment",
   });
   return { score, record };
 }

@@ -7,7 +7,6 @@ import {
   LOCK_COLUMNS,
   LOCK_PATH,
   STATE_PATH,
-  dependenciesOf,
 } from "./campaign-tables.ts";
 import type {
   CommentRow,
@@ -18,11 +17,7 @@ import type {
 import type { CommandEnvelope } from "./command-envelope.ts";
 import { envelopeFromPrBody } from "./command-envelope.ts";
 import { tidyMei } from "./mei-format.ts";
-import {
-  spliceOpeningScoreDef,
-  splicePage,
-  spliceSegment,
-} from "./mei-page-splice.ts";
+import { spliceSegment } from "./mei-page-splice.ts";
 import {
   applicationsIn,
   recordApplications,
@@ -31,10 +26,7 @@ import {
 } from "./mei-provenance.ts";
 import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
 import {
-  isDivided,
-  isPreTask,
   knownLocator,
-  pageOfLocator,
   segmentName,
   segmentOfLocator,
 } from "./campaign-graph.ts";
@@ -69,55 +61,12 @@ export function pieceFieldForPath(
 }
 
 /**
- * Whether a task of a piece prepared as `preparation` checks the piece's
- * opening score definition before its draft, and may change it (mei-page-splice spliceOpeningScoreDef): the
- * first encoding task of an 'omr-instruments' piece, the page task or
- * whole-file task that depends on the piece's layout task, or on the
- * encoding alignment that follows it (planTasks).
- */
-export function checksOpening(
-  task: TaskRow,
-  tasks: TaskRow[],
-  preparation: string | null | undefined,
-): boolean {
-  return (
-    !isPreTask(task.locator) &&
-    preparation === "omr-instruments" &&
-    tasks.some(
-      (t) =>
-        dependenciesOf(task.depends_on).includes(t.task_id) &&
-        t.subtask_id === "" &&
-        (t.locator === "omr-layout" || t.locator === "encoding-align"),
-    )
-  );
-}
-
-/**
- * The base score with the part of the fork that the task at `locator` covers:
- * its page (`surface-N`, splicePage) or its larger segment
- * (`segment-<xml:id>`, spliceSegment). Null for a locator that names neither
- * a page nor a segment. Throws as the two splices do.
- */
-export function spliceTaskPart(
-  baseMei: string,
-  forkMei: string,
-  locator: string,
-): string | null {
-  if (pageOfLocator(locator) !== null)
-    return splicePage(baseMei, forkMei, locator);
-  const segment = segmentOfLocator(locator);
-  return segment === null ? null : spliceSegment(baseMei, forkMei, segment);
-}
-
-/**
  * The part of a piece a submission of the task at `locator` contributes, as
- * the messages about it name it: "page surface-N", a segment by its name
- * (segmentName, "Movement 1 · Section 2"), a setup task of a piece divided
- * into segments by its name ("the repeats and endings"), or "the encoding"
- * for any other.
+ * the messages about it name it: a segment by its name (segmentName,
+ * "Movement 1 · Section 2"), a setup task merged into the score by its name
+ * ("the repeats and endings"), or "the encoding" for any other.
  */
 export function submissionPart(locator: string): string {
-  if (pageOfLocator(locator) !== null) return `page ${locator}`;
   const segment = segmentOfLocator(locator);
   if (segment !== null) return segmentName(segment);
   if (locator === "repeats") return "the repeats and endings";
@@ -129,11 +78,10 @@ export function submissionPart(locator: string): string {
 
 /**
  * Whether the score a submission of the task at `locator` makes is joined
- * from the submitted score and the campaign's (assembleSubmission): a page,
- * a segment, or a setup task of a piece divided into segments.
+ * from the submitted score and the campaign's (assembleSubmission): a segment,
+ * or one of the setup tasks that change only their own part of it.
  */
 export const joinsParts = (locator: string): boolean =>
-  pageOfLocator(locator) !== null ||
   segmentOfLocator(locator) !== null ||
   [
     "segmentation",
@@ -181,27 +129,23 @@ export function acceptedRecord(
 
 /**
  * The campaign score a submitted encoding of `task` makes, as the campaign
- * automation assembles it for its schema check and its commit: for a page
- * task, the page of `forkMei` spliced into `baseMei`, with the opening score
- * definition where the task checks it (checksOpening); for a segment task
- * (`segment-<xml:id>`), the segment spliced likewise (spliceTaskPart); for a
- * segmentation, repeats and endings or score definition task, the merge of
- * segment-submission.ts (mergeSetupSubmission), which keeps the header of
- * `baseMei` and, for a score definition, merges the piece's uploaded encoding
- * (`encoding`); otherwise `forkMei` with the header of `baseMei`. Of the fork's
- * header only the applications the app itself records are carried over: the
- * Musibot recognition models and the uploaded encoding. Then `contributions`
- * are recorded in the header, in order, and the score is tidied (tidyMei).
- * Throws when the campaign has no score at the task's fragment, when the
- * part cannot be joined (a BaseScoreError when the campaign's score is at
- * fault), for a measure or layout correction of a piece that has tasks of
- * its segments, for a locator that addresses nothing, and for a task of the
- * whole file beside tasks of its pages or segments.
+ * automation assembles it for its schema check and its commit: for a segment
+ * task (`segment-<xml:id>`), the segment of `forkMei` spliced into `baseMei`
+ * (spliceSegment); for a segmentation, repeats and endings or score definition
+ * task, the merge of segment-submission.ts (mergeSetupSubmission), which keeps
+ * the header of `baseMei` and, for a score definition, merges the piece's
+ * uploaded encoding (`encoding`); otherwise `forkMei` with the header of
+ * `baseMei`. Of the fork's header only the applications the app itself records
+ * are carried over: the Musibot recognition models and the uploaded encoding.
+ * Then `contributions` are recorded in the header, in order, and the score is
+ * tidied (tidyMei). Throws when the campaign has no score at the task's
+ * fragment, when the part cannot be joined (a BaseScoreError when the
+ * campaign's score is at fault), for a measure correction of a piece that has
+ * tasks of its segments, and for a locator that addresses nothing.
  */
 export function assembleSubmission({
   task,
   tasks,
-  configYaml,
   baseMei,
   forkMei,
   contributions,
@@ -209,7 +153,6 @@ export function assembleSubmission({
 }: {
   task: TaskRow;
   tasks: TaskRow[];
-  configYaml: string | null;
   /** The campaign's score. */
   baseMei: string | null;
   forkMei: string;
@@ -219,6 +162,7 @@ export function assembleSubmission({
   if (baseMei == null)
     throw new Error(`${task.fragment} is missing from the campaign.`);
   let mei = forkMei;
+  const segment = segmentOfLocator(task.locator);
   const merged = mergeSetupSubmission(
     task.locator,
     baseMei,
@@ -231,37 +175,18 @@ export function assembleSubmission({
   );
   if (merged !== null) {
     mei = merged;
-  } else if (pageOfLocator(task.locator) !== null) {
-    mei = splicePage(baseMei, forkMei, task.locator);
-    if (
-      checksOpening(
-        task,
-        tasks,
-        pieceFieldForPath(configYaml, task.fragment, "preparation"),
-      )
-    )
-      mei = spliceOpeningScoreDef(mei, forkMei);
-  } else if (segmentOfLocator(task.locator) !== null) {
-    mei = spliceTaskPart(baseMei, forkMei, task.locator)!;
+  } else if (segment !== null) {
+    mei = spliceSegment(baseMei, forkMei, segment);
   } else {
     // The fork's file replaces the campaign's score.
     if (!knownLocator(task.locator))
       throw new Error(
         `The locator "${task.locator}" of ${task.task_id} addresses no part of the score.`,
       );
+    // Once a piece has segment tasks, its measures stay as these were planned
+    // for.
     if (
-      task.locator === "" &&
-      isDivided(
-        tasks.filter((t) => t.fragment === task.fragment).map((t) => t.locator),
-      )
-    )
-      throw new Error(
-        `${task.task_id} covers the whole of ${task.fragment}, which has tasks of its pages or segments, and would replace their work.`,
-      );
-    // The measures of a piece divided into segments stay as its segment
-    // tasks were planned for.
-    if (
-      (task.locator === "measure-zones" || task.locator === "omr-layout") &&
+      task.locator === "measure-zones" &&
       tasks.some(
         (t) =>
           t.fragment === task.fragment && segmentOfLocator(t.locator) !== null,
@@ -424,9 +349,7 @@ const PARENT_CELL = COMMENT_COLUMNS.indexOf("parent_id");
  * The top-level comment a comment.csv patch resolves — every changed row only
  * flips `resolved` '' → 'true', and exactly one of them is top-level (empty
  * parent_id) — or null for any other diff. Flipped replies ride along; the
- * coordinator resolves the root's whole thread authoritatively. Rows whose
- * cells are unchanged (a rewrite that only adds empty trailing cells) and the
- * header row are not changes; the coordinator writes its own header.
+ * coordinator resolves the root's whole thread authoritatively.
  */
 export function resolvedCommentFromPatch(
   patch: string | undefined,
@@ -444,14 +367,7 @@ export function resolvedCommentFromPatch(
     const head = rows.added[i];
     if ((head[0] ?? "") === "" || (base[0] ?? "") !== (head[0] ?? ""))
       return null;
-    if (head[0] === COMMENT_COLUMNS[0]) continue;
     const width = Math.max(base.length, head.length);
-    if (
-      Array.from({ length: width }).every(
-        (_, j) => (base[j] ?? "") === (head[j] ?? ""),
-      )
-    )
-      continue;
     for (let j = 0; j < width; j++) {
       if ((base[j] ?? "") === (head[j] ?? "")) continue;
       if (
@@ -631,7 +547,7 @@ export const keptWorkBranch = (task_id: string): string => `wip-${task_id}`;
 
 /**
  * Whether a commit on a task branch was made by the app rather than by
- * the claimer: an OMR page draft, the start from kept work, or the commit of
+ * the claimer: an OMR draft, the start from kept work, or the commit of
  * a task completed without changes.
  */
 export const isAutomaticCommit = (message: string): boolean =>

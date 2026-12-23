@@ -21,7 +21,6 @@ import { DEFAULT_LICENSE } from "./licenses.ts";
 import {
   DRAFT_VERSION,
   discardDraft,
-  draftDivisionOverride,
   readDraft,
   resumeStep,
   writeDraft,
@@ -108,9 +107,6 @@ export const wizard = $state<{
   reviews: number;
   /** The encoder may review their own work; for test campaigns. */
   selfReview: boolean;
-  /** 'page' divides this setup's encoding by page, from /new?division=page;
-      null divides it by segment. */
-  divisionOverride: "page" | null;
   /** Page images, PDFs and encodings picked in the upload step. */
   files: File[];
   /** A IIIF Presentation manifest whose canvases are fetched and committed. */
@@ -153,7 +149,7 @@ export const wizard = $state<{
   /**
    * How the pieces without an uploaded encoding are prepared: measure boxes
    * detected when the campaign is finished, or staff and measure boxes
-   * recognised in each piece's layout task with encoding starting from a
+   * recognised in each piece's setup tasks with encoding starting from a
    * transcription.
    */
   preparation: Preparation;
@@ -166,7 +162,6 @@ export const wizard = $state<{
   license: DEFAULT_LICENSE,
   reviews: 1,
   selfReview: false,
-  divisionOverride: null,
   files: [],
   iiifManifestUrl: "",
   copyrightAccepted: false,
@@ -256,7 +251,6 @@ export function resetWizard(): void {
   wizard.license = DEFAULT_LICENSE;
   wizard.reviews = 1;
   wizard.selfReview = false;
-  wizard.divisionOverride = null;
   wizard.files = [];
   wizard.iiifManifestUrl = "";
   wizard.copyrightAccepted = false;
@@ -368,7 +362,6 @@ export function draftSnapshot(): DraftSnapshot {
       license: wizard.license,
       reviews: wizard.reviews,
       selfReview: wizard.selfReview,
-      divisionOverride: wizard.divisionOverride ?? undefined,
       iiifManifestUrl: wizard.iiifManifestUrl,
       copyrightAccepted: wizard.copyrightAccepted,
       imagePaths: wizard.images.map((image) => image.path),
@@ -467,7 +460,6 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
     MAX_REVIEWS,
   );
   wizard.selfReview = entries.selfReview;
-  wizard.divisionOverride = draftDivisionOverride(entries);
   wizard.iiifManifestUrl = entries.iiifManifestUrl;
   wizard.copyrightAccepted = entries.copyrightAccepted;
   wizard.repo = draft.repo;

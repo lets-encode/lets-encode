@@ -7,27 +7,20 @@ import {
   applyFileEdits,
   editedFileIds,
   fileEditsOf,
-  mapStaves,
   pinsOf,
   readMeasures,
-  scoreStavesOf,
   shiftPins,
 } from "../encoding-align.ts";
 import {
   alignEncoding,
   alignmentMessage,
   checkScore,
-  layoutSkeleton,
+  mergedScoreDef,
   mergeEncoding,
   UPLOAD_APPLICATION,
 } from "../encoding-merge.ts";
-import {
-  parseFacsimileMei,
-  parseScoreDef,
-  replaceScoreDef,
-} from "../mei-facsimile.ts";
+import { parseScoreDef } from "../mei-facsimile.ts";
 import { addXmlIds } from "../mei-ids.ts";
-import { correctedLayoutJson } from "../omr-layout.ts";
 import { elementsNamed } from "../mei-xml.ts";
 import { measure, skeleton, staff, upload } from "./encoding-fixture.ts";
 
@@ -44,7 +37,7 @@ function merge(layoutMei: string, fileMei: string, staffCount = 1) {
     layoutMei,
     fileMei,
     alignment,
-    mapStaves(Array(fileStaves).fill(""), staffCount),
+    Array.from({ length: fileStaves }, (_, s) => s + 1),
     staffCount,
   );
 }
@@ -76,15 +69,6 @@ test("a complete file fills every layout measure and keeps the layout's structur
   );
 });
 
-test("the file's score definition replaces the skeleton's", () => {
-  const result = merge(skeleton([1]), upload(measure(1)));
-  const scoreDef = parseScoreDef(result.mei);
-  assert.deepEqual(
-    [scoreDef.keysig, scoreDef.meterCount, scoreDef.meterUnit],
-    ["2s", "3", "4"],
-  );
-});
-
 test("layout measures without a file measure, and empty staves, stay empty without resp", () => {
   const fileMei = upload(
     `<measure n="1">${staff(1)}${staff(2, true)}</measure>` + measure(2, 2),
@@ -110,7 +94,16 @@ test("file measures without a place are dropped and counted", () => {
   assert.equal(result.droppedMeasures, 1);
 });
 
-test("a file staff goes to the layout staff mapStaves gives it", () => {
+test("the merge keeps the skeleton's score definition", () => {
+  const layout = skeleton([1]);
+  const result = merge(
+    layout,
+    upload(measure(1)).replace('clef.shape="G"', 'clef.shape="C"'),
+  );
+  assert.deepEqual(parseScoreDef(result.mei), parseScoreDef(layout));
+});
+
+test("a file staff goes to the staff the staff map gives it", () => {
   const layout = skeleton([1], 2);
   const fileMei = upload(measure(1));
   const result = mergeEncoding(
@@ -161,15 +154,18 @@ test("ids the skeleton already uses are renamed in the file, with their referenc
   assert.match(result.mei, /<slur\b[^>]*startid="#u-staff-1"/);
 });
 
-test("score-definition changes between measures go before their layout measure", () => {
+test("clef changes between measures go before their layout measure, those of key and meter are left out", () => {
   const fileMei = upload(
-    measure(1) + `<scoreDef meter.count="2" meter.unit="4"/>` + measure(2),
+    measure(1) +
+      `<scoreDef meter.count="2" meter.unit="4"><staffGrp><staffDef n="1" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>` +
+      measure(2),
   );
   const result = merge(skeleton([1, 1]), fileMei);
   assert.match(
     result.mei,
-    /<sb\b[^>]*\/>\s*<scoreDef\b[^>]*meter\.count="2"[^>]*\/>\s*<measure\b[^>]*n="2"/,
+    /<sb\b[^>]*\/>\s*<scoreDef\b[^>]*>\s*<staffGrp\b[^>]*>\s*<staffDef\b[^>]*clef\.shape="F"[^>]*\/>\s*<\/staffGrp>\s*<\/scoreDef>\s*<measure\b[^>]*n="2"/,
   );
+  assert.doesNotMatch(result.mei, /<scoreDef\b[^>]*meter\.count="2"/);
   assert.equal(result.droppedDefinitions, 0);
 });
 
@@ -196,51 +192,18 @@ test("the file's final barline is kept, its repeats are not", () => {
   assert.match(tags[2], /right="end"/);
 });
 
-test("a final barline is kept only on the last measure of a movement", () => {
-  const end = (n: number) => measure(n, 1, ' right="end"');
-  // A file that stops early ends without a final barline.
-  const partial = merge(skeleton([4, 4]), upload(measure(1) + end(2)));
-  assert.ok(measuresOf(partial.mei).every((m) => !/right=/.test(m.tag)));
-  // Two movements keep a final barline each.
-  const movements = merge(
-    skeleton([2, 2], 1, {
-      2: { division: "mdiv", label: "1" },
-      3: { label: "2" },
-    }),
-    upload(measure(1) + end(2) + measure(1) + end(2)),
-  );
-  assert.deepEqual(
-    measuresOf(movements.mei).map((m) => /right="end"/.test(m.tag)),
-    [false, true, false, true],
-  );
-});
-
-test("the skeleton rebuilt from a merged score merges into the same score", () => {
-  const layout = skeleton([2, 2], 1, { 1: { rptEnd: true } });
+test("a score that holds the merged notation merges into the same score", () => {
   const fileMei = upload(
     measure(1) +
       measure(2) +
       `<scoreDef meter.count="2" meter.unit="4"/>` +
       measure(3),
   );
-  const first = merge(layout, fileMei);
-  const again = layoutSkeleton(first.mei, null, false);
-  assert.doesNotMatch(again, /<note\b/, "the rebuilt skeleton is empty");
-  assert.equal(merge(again, fileMei).mei, first.mei);
-});
-
-test("keepScoreDef leaves the skeleton's score definition as it is", () => {
-  const layout = skeleton([1]);
-  const fileMei = upload(measure(1));
-  const result = mergeEncoding(
-    layout,
-    fileMei,
-    alignMeasures(readMeasures(layout), readMeasures(fileMei)),
-    [1],
-    1,
-    { keepScoreDef: true },
-  );
-  assert.deepEqual(parseScoreDef(result.mei), parseScoreDef(layout));
+  const align = (current: string) =>
+    alignEncoding({ current, upload: fileMei, pins: [] }).merged.mei;
+  const first = align(skeleton([2, 2], 1, { 1: { rptEnd: true } }));
+  assert.match(first, /<note\b/);
+  assert.equal(align(first), first);
 });
 
 test("alignmentMessage names the filled and empty measures and the dropped ones", () => {
@@ -266,33 +229,13 @@ test("alignEncoding merges along the fixed links and records them", () => {
   const fileMei = upload(measure(1) + measure(2));
   const aligned = alignEncoding({
     current: skeleton([3]),
-    corrected: null,
     upload: fileMei,
-    preparation: "measure-detection",
     pins: [{ box: 2, slot: { measure: 1, part: 0 } }],
   });
   assert.deepEqual(aligned.merged.filled, [0, 2]);
   assert.equal(aligned.summary.kind, "partial");
   assert.deepEqual(JSON.parse(aligned.record).pins, [[2, [1, 0]]]);
   assert.deepEqual(aligned.problems, []);
-});
-
-test("an omr-instruments piece keeps its score definition and pairs staves by clef", () => {
-  const current = skeleton([1], 2);
-  const fileMei = upload(
-    `<measure n="1">${staff(1)}</measure>`,
-    `<scoreDef><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>`,
-  );
-  const aligned = alignEncoding({
-    current,
-    corrected: correctedLayoutJson(parseFacsimileMei(current).pages),
-    upload: fileMei,
-    preparation: "omr-instruments",
-    pins: [],
-  });
-  assert.deepEqual(parseScoreDef(aligned.merged.mei), parseScoreDef(current));
-  assert.equal(aligned.staffCount, 2);
-  assert.deepEqual(aligned.staffMap, [1]);
 });
 
 /**
@@ -339,7 +282,6 @@ function mergeWith(
   fileMei: string,
   staffMap: (number | null)[],
   staffCount: number,
-  options: { layoutGroups?: boolean } = {},
 ) {
   return mergeEncoding(
     layoutMei,
@@ -347,7 +289,6 @@ function mergeWith(
     alignMeasures(readMeasures(layoutMei), readMeasures(fileMei)),
     staffMap,
     staffCount,
-    options,
   );
 }
 
@@ -433,7 +374,7 @@ test("rule 5: staff definitions in a score definition change are renumbered or d
     result.mei.slice(0, result.mei.indexOf(m.tag));
   assert.match(
     before(second),
-    /<scoreDef\b[^>]*meter\.count="2"[^>]*>\s*<staffGrp\b[^>]*>\s*<staffDef\b[^>]*n="2"[^>]*clef\.shape="G"[^>]*\/>\s*<\/staffGrp>\s*<\/scoreDef>\s*$/,
+    /<scoreDef\b[^>]*>\s*<staffGrp\b[^>]*>\s*<staffDef\b[^>]*n="2"[^>]*clef\.shape="G"[^>]*\/>\s*<\/staffGrp>\s*<\/scoreDef>\s*$/,
   );
   assert.doesNotMatch(
     result.mei.slice(
@@ -458,20 +399,15 @@ test("rule 6: file groups that survive are carried, renumbered; the others are d
       ],
     ),
   );
-  const moved = mergeWith(skeleton([1], 3), fileMei, [3, 1, 2, null], 3);
-  assert.deepEqual(
-    parseScoreDef(moved.mei).groups.map((g) => [g.start, g.end, g.symbol]),
-    [[1, 2, "brace"]],
-  );
-  assert.equal(moved.droppedGroups, 1);
-  const reversed = mergeWith(skeleton([1], 4), fileMei, [1, 3, 2, 4], 4);
-  assert.deepEqual(parseScoreDef(reversed.mei).groups, []);
-  assert.equal(reversed.droppedGroups, 2);
-  const layout = mergeWith(skeleton([1], 3), fileMei, [3, 1, 2, null], 3, {
-    layoutGroups: true,
-  });
-  assert.deepEqual(parseScoreDef(layout.mei).groups, []);
-  assert.equal(layout.droppedGroups, 0);
+  const groupsOf = (staffMap: (number | null)[], count: number) =>
+    mergedScoreDef(
+      parseScoreDef(skeleton([1], count)),
+      parseScoreDef(fileMei),
+      staffMap,
+      count,
+    ).groups.map((g) => [g.start, g.end, g.symbol]);
+  assert.deepEqual(groupsOf([3, 1, 2, null], 3), [[1, 2, "brace"]]);
+  assert.deepEqual(groupsOf([1, 3, 2, 4], 4), []);
 });
 
 test("rule 7: an ossia's staves are renumbered, or the ossia is dropped with its staff", () => {
@@ -506,79 +442,6 @@ test("rule 8: checkScore names staves out of range and pointers to missing eleme
   assert.deepEqual(checkScore(upload(measure(1)), 1), []);
 });
 
-test("alignEncoding takes the chosen score staves, adds empty ones and records the list", () => {
-  const fileMei = upload(
-    `<measure n="1">${staffWith(1, note("a"))}${staffWith(2, note("b"))}</measure>`,
-    scoreDefXml(["G2", "F4"]),
-  );
-  const input = {
-    current: skeleton([1]),
-    corrected: null,
-    upload: fileMei,
-    preparation: "measure-detection",
-    pins: [],
-  };
-  const aligned = alignEncoding({ ...input, scoreStaves: [2, null, 1] });
-  assert.equal(aligned.staffCount, 3);
-  assert.deepEqual(aligned.staffMap, [3, 1]);
-  assert.deepEqual(aligned.scoreStaves, [2, null, 1]);
-  assert.deepEqual(
-    aligned.fileStaves.map((s) => [s.n, s.clefShape, s.clefLine]),
-    [
-      [1, "G", 2],
-      [2, "F", 4],
-    ],
-  );
-  assert.equal(aligned.layoutStaffNames, null);
-  assert.deepEqual(
-    parseScoreDef(aligned.merged.mei).staves.map((s) => s.clefShape),
-    ["F", "G", "G"],
-  );
-  assert.deepEqual(JSON.parse(aligned.record).scoreStaves, [2, null, 1]);
-  assert.deepEqual(scoreStavesOf(aligned.record), [2, null, 1]);
-  assert.deepEqual(aligned.problems, []);
-  // A list that names a file staff twice or one out of range is ignored.
-  for (const scoreStaves of [[1, 1], [3], []]) {
-    const automatic = alignEncoding({ ...input, scoreStaves });
-    assert.deepEqual(automatic.scoreStaves, [1, 2]);
-    assert.equal(scoreStavesOf(automatic.record), undefined);
-  }
-});
-
-test("an OMR piece takes a chosen list only with the layout's staff count, and names its staves", () => {
-  const plain = skeleton([1], 2);
-  const def = parseScoreDef(plain);
-  const current = replaceScoreDef(plain, {
-    ...def,
-    staves: def.staves.map((s, i) => ({ ...s, label: ["Violin", ""][i] })),
-    groups: [
-      {
-        start: 2,
-        end: 2,
-        symbol: "bracket",
-        label: "Viola",
-        barThru: false,
-        oneInstrument: false,
-      },
-    ],
-  });
-  const input = {
-    current,
-    corrected: correctedLayoutJson(parseFacsimileMei(current).pages),
-    upload: upload(`<measure n="1">${staff(1)}</measure>`),
-    preparation: "omr-instruments",
-    pins: [],
-  };
-  assert.deepEqual(
-    alignEncoding({ ...input, scoreStaves: [null, 1] }).staffMap,
-    [2],
-  );
-  const ignored = alignEncoding({ ...input, scoreStaves: [1] });
-  assert.deepEqual(ignored.staffMap, [1]);
-  assert.deepEqual(ignored.scoreStaves, [1, null]);
-  assert.deepEqual(ignored.layoutStaffNames, ["Violin", "Viola"]);
-});
-
 test("addXmlIds gives the same upload the same file measure ids", () => {
   const fileMei = upload(measure(1) + measure(2));
   assert.equal(addXmlIds(fileMei, "u-"), addXmlIds(fileMei, "u-"));
@@ -592,9 +455,7 @@ test("a removed file measure is left out; the following ones move into place and
   const fileEdits = { removed: ["u-measure-3"], added: [] };
   const aligned = alignEncoding({
     current: skeleton([3]),
-    corrected: null,
     upload: upload(measure(1) + measure(2) + measure(9) + measure(3)),
-    preparation: "measure-detection",
     pins: [],
     fileEdits,
   });
@@ -627,9 +488,7 @@ test("an added file measure is empty; the layout measure holding it stays empty 
   );
   const aligned = alignEncoding({
     current: skeleton([3], 2),
-    corrected: null,
     upload: fileMei,
-    preparation: "measure-detection",
     pins: [],
     fileEdits,
   });
@@ -723,21 +582,16 @@ test("the record keeps the file measure edits and the pins on the edited file", 
   const pins = [{ box: 2, slot: { measure: 1, part: 0 } }];
   const aligned = alignEncoding({
     current: skeleton([3]),
-    corrected: null,
     upload: upload(measure(1) + measure(2) + measure(3)),
-    preparation: "measure-detection",
     pins,
     fileEdits,
   });
   assert.deepEqual(JSON.parse(aligned.record).fileMeasures, fileEdits);
   assert.deepEqual(fileEditsOf(aligned.record), fileEdits);
   assert.deepEqual(pinsOf(aligned.record), pins);
-  assert.equal(scoreStavesOf(aligned.record), undefined);
   const plain = alignEncoding({
     current: skeleton([1]),
-    corrected: null,
     upload: upload(measure(1)),
-    preparation: "measure-detection",
     pins: [],
   });
   assert.equal(JSON.parse(plain.record).fileMeasures, undefined);
@@ -747,7 +601,6 @@ test("the record keeps the file measure edits and the pins on the edited file", 
     () => fileEditsOf(`{"fileMeasures":{"removed":[1]}}`),
     /cannot be read/,
   );
-  assert.throws(() => scoreStavesOf(`{"scoreStaves":["1"]}`), /cannot be read/);
   assert.throws(() => fileEditsOf("not json"), /could not be read/);
 });
 
@@ -755,9 +608,7 @@ test("removing a file measure does not turn on the comparison of measure numbers
   // The pages count from 1, the file from 0.
   const input = {
     current: skeleton([6]),
-    corrected: null,
     upload: upload(Array.from({ length: 7 }, (_, n) => measure(n)).join("")),
-    preparation: "measure-detection",
     pins: [],
   };
   const { fileIds } = alignEncoding(input);

@@ -1,5 +1,5 @@
-// The score setup's source side: the first measure's page, framed on the
-// measure and the names in front of its system, and the line-up of the
+// The score definition editor's source side: the first measure's page, framed
+// on the measure and the names in front of its system, and the line-up of the
 // source's first system with the preview's staves.
 
 import type { PageModel } from "../mei-facsimile.ts";

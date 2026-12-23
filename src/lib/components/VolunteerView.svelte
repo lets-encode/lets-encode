@@ -8,13 +8,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { login } from "$lib/auth.svelte.ts";
   import { readForge } from "$lib/command-runner.svelte.ts";
-  import {
-    clipTitle,
-    findRow,
-    pieceLabel,
-    pieceZone,
-    dependenciesOf,
-  } from "$lib/campaign-tables.ts";
+  import { clipTitle, pieceLabel, pieceZone } from "$lib/campaign-tables.ts";
   import type {
     HistoryRow,
     LockRow,
@@ -28,7 +22,6 @@
     stageOf,
   } from "$lib/campaign-board.ts";
   import {
-    pageOfLocator,
     taskAction,
     segmentOfLocator,
     type TaskAction,
@@ -216,9 +209,9 @@
     const path = pieces[pieceIndex.get(c.task) ?? 0]?.path;
     return id === null || !path ? null : (previews[path]?.segments[id] ?? null);
   };
-  /** The page a task starts on: its page, or its segment's first page. */
+  /** The page a task starts on: its segment's first. */
   const startPage = (c: BoardCard): number | null =>
-    pageOfLocator(c.locator) ?? segmentOf(c)?.pages[0]?.page ?? null;
+    segmentOf(c)?.pages[0]?.page ?? null;
 
   const nextPiece = $derived(
     featured ? pieces[pieceIndex.get(featured.task) ?? 0] : undefined,
@@ -234,10 +227,9 @@
   );
 
   // The next-task card's context line: a review's stage (the title names the
-  // task and page); for an open encoding from an OMR draft, what the draft
-  // is; for a preparation task, the piece's pages; the page's or the
-  // segment's size; and for an encoding section whose preceding section is
-  // done, where it picks up.
+  // task); for an open encoding of a piece prepared by OMR, that it starts
+  // from a draft; for a preparation task, the piece's pages; for an encoding
+  // task, the segment's size.
   const nextContext = $derived.by(() => {
     if (!featured) return "";
     const parts = typeOf(featured) ? [typeOf(featured)] : [];
@@ -246,35 +238,7 @@
     const pageCount = nextPreview?.pages.length ?? 0;
     if (featured.pre && !featured.scope && pageCount)
       parts.push(`${pageCount} page${pageCount === 1 ? "" : "s"}`);
-    const measures =
-      nextPage && !nextSegment
-        ? (nextPreview?.pageMeasures[nextPage - 1] ?? 0)
-        : 0;
     if (nextSegment) parts.push(segmentSize(nextSegment));
-    else if (measures) {
-      // A system of an OMR-prepared piece may print fewer staves than the
-      // score has, so its page shows no staff count.
-      const staves = featured.omr ? 0 : (nextPreview?.staves ?? 0);
-      parts.push(
-        `≈ ${measures} measures${staves ? `, ${staves} ${staves === 1 ? "staff" : "staves"}` : ""}`,
-      );
-    }
-    const dep = dependenciesOf(
-      findRow(taskDefs, featured.task, "")?.depends_on,
-    )[0];
-    const depCard = dep ? cards.find((c) => c.task === dep) : undefined;
-    // A page task that depends on a page other than the one before it (the
-    // first page of an 'omr-instruments' piece) does not continue it.
-    const depPage = depCard ? startPage(depCard) : null;
-    const ownPage = startPage(featured);
-    if (
-      featured.column === "ready" &&
-      !featured.pre &&
-      depCard?.column === "done" &&
-      !depCard.pre &&
-      (depPage == null || ownPage == null || depPage === ownPage - 1)
-    )
-      parts.push("continues where the previous task ended");
     return parts.join(" · ");
   });
 
@@ -416,7 +380,7 @@
             >
             <span class="nextcontext">{nextContext}</span>
             {@render failChip(featured)}
-            <TaskRunState task={featured.task} {repoId} pill large />
+            <TaskRunState task={featured.task} {repoId} large />
             <!-- A card whose action only opens the task leaves it to the task's
                  panel while that shows it. -->
             {#if !completedCard && !(featured.task === shownTask && actLabel(featured) === "Open task")}
@@ -537,7 +501,7 @@
         {#each running as card (card.task)}
           <div class="runcard" data-stage={stageOf(card)}>
             <span class="sectitle runtitle">{card.title}</span>
-            <TaskRunState task={card.task} {repoId} pill large />
+            <TaskRunState task={card.task} {repoId} large />
           </div>
         {/each}
       </div>
@@ -628,7 +592,7 @@
                       <div class="taskrow still" data-stage={stageOf(card)}>
                         <span class="tasktitle">{cardName(card)}</span>
                         <span class="ttype">{typeOf(card)}</span>
-                        <TaskRunState task={card.task} {repoId} pill short />
+                        <TaskRunState task={card.task} {repoId} short />
                         <span class="vspacer"></span>
                         <span class="waits">waits for {card.waitsFor}</span>
                       </div>
@@ -641,7 +605,7 @@
                           title="Open this task">{cardName(card)}</button
                         >
                         <span class="ttype">{typeOf(card)}</span>
-                        <TaskRunState task={card.task} {repoId} pill short />
+                        <TaskRunState task={card.task} {repoId} short />
                         <span class="vspacer"></span>
                         {@render chips(card)}
                         <span class="merged"
@@ -667,7 +631,7 @@
                         {#if typeOf(card) && (showsBadge || card.column !== "validation")}
                           <span class="ttype">{typeOf(card)}</span>
                         {/if}
-                        <TaskRunState task={card.task} {repoId} pill short />
+                        <TaskRunState task={card.task} {repoId} short />
                         <span class="vspacer"></span>
                         {@render chips(card)}
                         {#if card.task === completedCard?.task}

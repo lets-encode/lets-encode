@@ -1,5 +1,5 @@
-// The check of an uploaded encoding's staves in the score definition task of a
-// piece divided by segment: the measure shown with its music, the staves of
+// The check of an uploaded encoding's staves in the score definition task:
+// the measure shown with its music, the staves of
 // the encoding not used in the movement, what the choice of staves changes,
 // and the staff picked in the preview on a phone.
 

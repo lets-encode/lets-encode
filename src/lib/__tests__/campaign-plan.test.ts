@@ -11,7 +11,6 @@ import {
   checkPlan,
   nextTaskId,
   planSegmentTasks,
-  replanPageTasks,
   taskStarted,
 } from "../campaign-plan.ts";
 
@@ -23,10 +22,10 @@ const LOCK_HEADER = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
 
 const twoTasks = parseTaskCsv(
   TASK_HEADER +
-    "T0001,,sources/score.mei,surface-1,,,\n" +
-    "T0001,S0001,sources/score.mei,surface-1,,,\n" +
-    "T0002,,sources/score.mei,surface-2,,,T0001\n" +
-    "T0002,S0001,sources/score.mei,surface-2,,,\n",
+    "T0001,,sources/score.mei,segment-mdiv-1,,,\n" +
+    "T0001,S0001,sources/score.mei,segment-mdiv-1,,,\n" +
+    "T0002,,sources/score.mei,segment-mdiv-2,,,T0001\n" +
+    "T0002,S0001,sources/score.mei,segment-mdiv-2,,,\n",
 );
 const freshState = parseStateCsv(
   STATE_HEADER +
@@ -111,8 +110,8 @@ test("a fresh plan may reorder, rewire, remove and add tasks", () => {
 
 test("state rows follow the plan: kept rows carried over, new tasks start fresh", () => {
   const plan = copy(twoTasks).concat([
-    row("T0003", "", "surface-3", "T0002"),
-    row("T0003", "S0001", "surface-3", ""),
+    row("T0003", "", "segment-mdiv-3", "T0002"),
+    row("T0003", "S0001", "segment-mdiv-3", ""),
   ]);
   const v = checkPlan(twoTasks, startedState, [], [], plan);
   assert.equal(v.ok, true);
@@ -137,7 +136,7 @@ test("removing or editing a started task is rejected", () => {
   });
   // Edited: the started task's locator changes.
   const edited = copy(twoTasks);
-  edited[0].locator = "surface-9";
+  edited[0].locator = "segment-mdiv-9";
   assert.deepEqual(checkPlan(twoTasks, startedState, [], [], edited), {
     ok: false,
     reason: "task_in_progress",
@@ -202,211 +201,10 @@ test("nextTaskId skips the ids the history names", () => {
 
 const pieceTasks = parseTaskCsv(
   TASK_HEADER +
-    "P0001,,sources/score.mei,omr-layout,,,\n" +
-    "P0001,S0001,sources/score.mei,omr-layout,,,\n" +
-    "P0002,,sources/score.mei,score-setup,,,P0001\n" +
-    "P0002,S0001,sources/score.mei,score-setup,,,\n" +
-    "T0001,,sources/score.mei,surface-1,,,P0002\n" +
-    "T0001,S0001,sources/score.mei,surface-1,,,\n" +
-    "T0002,,sources/score.mei,surface-2,,,P0002\n" +
-    "T0002,S0001,sources/score.mei,surface-2,,,\n" +
-    "T0003,,sources/score.mei,surface-3,,,P0002\n" +
-    "T0003,S0001,sources/score.mei,surface-3,,,\n" +
-    "T0004,,sources/other.mei,,,,\n" +
-    "T0004,S0001,sources/other.mei,,,,\n",
+    "P0001,,sources/score.mei,measure-zones,,,\n" +
+    "P0002,,sources/score.mei,segmentation,,,P0001\n" +
+    "T0004,,sources/score.mei,segment-mdiv-1,,,P0002\n",
 );
-const pieceState = parseStateCsv(
-  STATE_HEADER +
-    "P0001,,validation_required,42,2026-07-01T09:00:00Z,\n" +
-    "P0001,S0001,validation_required,,,\n" +
-    "P0002,,encoding_required,,,\n" +
-    "P0002,S0001,pending,,,\n" +
-    ["T0001", "T0002", "T0003", "T0004"]
-      .map((t) => `${t},,encoding_required,,,\n${t},S0001,pending,,,\n`)
-      .join(""),
-);
-const locatorsOf = (rows: TaskRow[]) =>
-  rows
-    .filter((r) => r.subtask_id === "")
-    .map((r) => `${r.task_id}:${r.locator}`);
-
-test("replanPageTasks: a page without measures gets no task, the other pages keep their task ids", () => {
-  const r = replanPageTasks(
-    pieceTasks,
-    pieceState,
-    [],
-    [],
-    "sources/score.mei",
-    ["surface-2", "surface-3"],
-  );
-  assert.ok(r);
-  assert.deepEqual(locatorsOf(r.tasks), [
-    "P0001:omr-layout",
-    "P0002:score-setup",
-    "T0002:surface-2",
-    "T0003:surface-3",
-    "T0004:",
-  ]);
-  assert.equal(r.tasks.find((t) => t.task_id === "T0002")?.depends_on, "P0002");
-  assert.deepEqual(
-    r.stateRows.map((row) => `${row.task_id}/${row.subtask_id}`),
-    r.tasks.map((row) => `${row.task_id}/${row.subtask_id}`),
-  );
-});
-
-test("replanPageTasks: an extra measured page gets the next free id", () => {
-  const r = replanPageTasks(
-    pieceTasks,
-    pieceState,
-    [],
-    [],
-    "sources/score.mei",
-    ["surface-1", "surface-2", "surface-3", "surface-4"],
-  );
-  assert.ok(r);
-  assert.deepEqual(locatorsOf(r.tasks).slice(2), [
-    "T0001:surface-1",
-    "T0002:surface-2",
-    "T0003:surface-3",
-    "T0005:surface-4",
-    "T0004:",
-  ]);
-});
-
-test("replanPageTasks: dropping a middle page leaves the later pages' task ids", () => {
-  const r = replanPageTasks(
-    pieceTasks,
-    pieceState,
-    [],
-    [],
-    "sources/score.mei",
-    ["surface-1", "surface-3"],
-  );
-  assert.ok(r);
-  assert.deepEqual(locatorsOf(r.tasks).slice(2), [
-    "T0001:surface-1",
-    "T0003:surface-3",
-    "T0004:",
-  ]);
-});
-
-test("replanPageTasks: an extra page takes no id of a dropped task the history names", () => {
-  const r = replanPageTasks(
-    pieceTasks,
-    pieceState,
-    [],
-    [historyRow("T0006", "submit_encoding", "rejected")],
-    "sources/score.mei",
-    ["surface-1", "surface-2", "surface-3", "surface-4"],
-  );
-  assert.ok(r);
-  assert.equal(locatorsOf(r.tasks)[5], "T0007:surface-4");
-});
-
-test("replanPageTasks: page tasks chained to the first page task stay chained", () => {
-  const chained = parseTaskCsv(
-    TASK_HEADER +
-      "P0001,,sources/score.mei,omr-layout,,,\n" +
-      "P0001,S0001,sources/score.mei,omr-layout,,,\n" +
-      "T0001,,sources/score.mei,surface-1,,,P0001\n" +
-      "T0001,S0001,sources/score.mei,surface-1,,,\n" +
-      "T0002,,sources/score.mei,surface-2,,,T0001\n" +
-      "T0002,S0001,sources/score.mei,surface-2,,,\n" +
-      "T0003,,sources/score.mei,surface-3,,,T0001\n" +
-      "T0003,S0001,sources/score.mei,surface-3,,,\n",
-  );
-  const state = parseStateCsv(
-    STATE_HEADER +
-      "P0001,,validation_required,42,2026-07-01T09:00:00Z,\n" +
-      "P0001,S0001,validation_required,,,\n" +
-      ["T0001", "T0002", "T0003"]
-        .map((t) => `${t},,encoding_required,,,\n${t},S0001,pending,,,\n`)
-        .join(""),
-  );
-  const r = replanPageTasks(chained, state, [], [], "sources/score.mei", [
-    "surface-2",
-    "surface-3",
-    "surface-4",
-  ]);
-  assert.ok(r);
-  assert.deepEqual(
-    r.tasks
-      .filter((t) => t.subtask_id === "")
-      .map((t) => `${t.task_id}:${t.locator}:${t.depends_on}`),
-    [
-      "P0001:omr-layout:",
-      "T0002:surface-2:P0001",
-      "T0003:surface-3:T0002",
-      "T0004:surface-4:T0002",
-    ],
-  );
-  assert.ok(
-    r.tasks
-      .filter((t) => t.subtask_id !== "")
-      .every((t) => t.depends_on === ""),
-  );
-});
-
-// The piece's page tasks with T0010, a task outside the pages, depending on
-// page task `dependency`.
-const withOutsideDependent = (dependency: string) => ({
-  tasks: parseTaskCsv(
-    TASK_HEADER +
-      "T0001,,sources/score.mei,surface-1,,,\n" +
-      "T0002,,sources/score.mei,surface-2,,,\n" +
-      "T0003,,sources/score.mei,surface-3,,,\n" +
-      `T0010,,sources/other.mei,,,,${dependency}\n`,
-  ),
-  state: parseStateCsv(
-    STATE_HEADER +
-      ["T0001", "T0002", "T0003", "T0010"]
-        .map((t) => `${t},,encoding_required,,,\n`)
-        .join(""),
-  ),
-});
-
-test("replanPageTasks: a task depending on a dropped first page depends on the first rebuilt page task", () => {
-  const { tasks, state } = withOutsideDependent("T0001");
-  const r = replanPageTasks(tasks, state, [], [], "sources/score.mei", [
-    "surface-2",
-    "surface-3",
-  ]);
-  assert.ok(r);
-  assert.deepEqual(
-    r.tasks.map((t) => `${t.task_id}:${t.locator}:${t.depends_on}`),
-    ["T0002:surface-2:", "T0003:surface-3:", "T0010::T0002"],
-  );
-});
-
-test("replanPageTasks: a task depending on a dropped later page depends on the first rebuilt page task", () => {
-  const { tasks, state } = withOutsideDependent("T0002");
-  const r = replanPageTasks(tasks, state, [], [], "sources/score.mei", [
-    "surface-1",
-    "surface-3",
-  ]);
-  assert.ok(r);
-  assert.deepEqual(
-    r.tasks.map((t) => `${t.task_id}:${t.locator}:${t.depends_on}`),
-    ["T0001:surface-1:", "T0003:surface-3:", "T0010::T0001"],
-  );
-});
-
-test("replanPageTasks: matching or started page tasks are left as they are", () => {
-  const same = ["surface-1", "surface-2", "surface-3"];
-  assert.equal(
-    replanPageTasks(pieceTasks, pieceState, [], [], "sources/score.mei", same),
-    null,
-  );
-  const claimed = parseLockCsv(
-    LOCK_HEADER + "T0001,,42,2026-07-01T09:00:00Z,encoding\n",
-  );
-  assert.equal(
-    replanPageTasks(pieceTasks, pieceState, claimed, [], "sources/score.mei", [
-      "surface-2",
-    ]),
-    null,
-  );
-});
 
 test("nextTaskId with the prefix P continues after the highest P####", () => {
   assert.equal(nextTaskId(pieceTasks, ["P0007", "T0009"], "P"), "P0008");
@@ -414,9 +212,7 @@ test("nextTaskId with the prefix P continues after the highest P####", () => {
   assert.equal(nextTaskId(pieceTasks, ["P0007"]), "T0005");
 });
 
-// A piece after its segmentation: measure correction and segmentation, with
-// a score setup and page tasks as a plan edited by hand may have them; a
-// second piece beside it.
+// A piece whose segmentation is submitted, and a second one, divided before.
 const SCORE = "sources/score.mei";
 const segmentedTasks = parseTaskCsv(
   TASK_HEADER +
@@ -424,16 +220,10 @@ const segmentedTasks = parseTaskCsv(
     `P0001,S0001,${SCORE},measure-zones,,,\n` +
     `P0002,,${SCORE},segmentation,,,P0001\n` +
     `P0002,S0001,${SCORE},segmentation,,,\n` +
-    `P0003,,${SCORE},score-setup,,,P0002\n` +
-    `P0003,S0001,${SCORE},score-setup,,,\n` +
-    `T0001,,${SCORE},surface-1,,,P0003\n` +
-    `T0001,S0001,${SCORE},surface-1,,,\n` +
-    `T0002,,${SCORE},surface-2,,,P0003\n` +
-    `T0002,S0001,${SCORE},surface-2,,,\n` +
     "P0004,,sources/other.mei,measure-zones,,,\n" +
     "P0004,S0001,sources/other.mei,measure-zones,,,\n" +
-    "T0003,,sources/other.mei,surface-1,,,P0004\n" +
-    "T0003,S0001,sources/other.mei,surface-1,,,\n",
+    "T0003,,sources/other.mei,segment-mdiv-1,,,P0004\n" +
+    "T0003,S0001,sources/other.mei,segment-mdiv-1,,,\n",
 );
 const stateOf = (tasks: TaskRow[], started: string[] = []) =>
   parseStateCsv(
@@ -481,8 +271,7 @@ const planPiece = (
 test("planSegmentTasks: one repeats and endings task, one score definition task, and per segment an encoding task that waits for both", () => {
   const r = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
   assert.ok(r.ok);
-  // The score setup and the page tasks are gone; the other piece's rows are
-  // as they were.
+  // The other piece's rows are as they were.
   assert.deepEqual(planned(r.tasks), [
     "P0001:measure-zones:",
     "P0002:segmentation:P0001",
@@ -492,7 +281,7 @@ test("planSegmentTasks: one repeats and endings task, one score definition task,
     `T0005:segment-${S2}:P0005 P0006`,
     `T0006:segment-${S3}:P0005 P0006`,
     "P0004:measure-zones:",
-    "T0003:surface-1:P0004",
+    "T0003:segment-mdiv-1:P0004",
   ]);
   assert.deepEqual(
     r.tasks.filter((t) => t.fragment !== SCORE),
@@ -586,16 +375,12 @@ test("planSegmentTasks: after a changed segmentation a started task is carried o
   ]);
 });
 
-test("planSegmentTasks refuses a started page task, no segments, a segment twice, a first segment without a score definition and an unknown task", () => {
+test("planSegmentTasks refuses no segments, a segment twice, a first segment without a score definition and an unknown task", () => {
   const plan = (
     segments: { id: string; definition: boolean }[],
     started: string[] = [],
     segmentation = "P0002",
   ) => planPiece(segmentedTasks, segments, started, segmentation);
-  assert.deepEqual(plan(segs(["A", true]), ["T0001"]), {
-    ok: false,
-    reason: "task_in_progress",
-  });
   assert.deepEqual(plan([]), { ok: false, reason: "no_segments" });
   assert.deepEqual(plan(segs(["A", true], ["A", false])), {
     ok: false,
@@ -618,7 +403,7 @@ test("planSegmentTasks refuses a started page task, no segments, a segment twice
     ok: false,
     reason: "unknown_dependency",
   });
-  // The other piece's started page task does not stand in the way.
+  // The other piece's started encoding does not stand in the way.
   assert.equal(plan(segs(["A", true]), ["T0003"]).ok, true);
 });
 

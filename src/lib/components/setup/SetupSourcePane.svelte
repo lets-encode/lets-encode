@@ -1,10 +1,10 @@
 <!--
-  The score setup's source side: the first measure's page (or that of the
-  measure a segment's score definition starts at), framed on the
-  measure and the names in front of its system, the measure outlined, or a
-  comment anchor's page whole until the fit button returns; then the divider
-  that moves the boundary to the preview, each side keeping at least a fifth
-  of the work area's width.
+  The score definition editor's source side: the first measure's page (or that
+  of the measure the selected definition starts at), framed on the measure and
+  the names in front of its system, the measure outlined, or a comment anchor's
+  page whole until the fit button returns; then the divider that moves the
+  boundary to the preview, each side keeping at least a fifth of the work area's
+  width.
 -->
 <script lang="ts">
   import FacsimileFrame from "$lib/components/FacsimileFrame.svelte";

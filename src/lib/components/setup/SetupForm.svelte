@@ -1,10 +1,8 @@
 <!--
-  The score setup form in the side panel: in step 1 the key and time
+  The score definition form in the side panel: in step 1 the key and time
   signature and the staves, in step 2 the groups; for a change of key and
-  time signature (a segment's score definition task) its key and time
-  signature, or that nothing changes, and the key of each staff. Docked below
-  the score as a sheet, the steps head the form, unless the host shows them
-  with the segments (`stepsAbove`).
+  time signature its key and time
+  signature, or that nothing changes, and the key of each staff.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -19,7 +17,6 @@
   import { transposes, unpitched } from "$lib/staff-edit.ts";
   import GroupsStep from "./GroupsStep.svelte";
   import EncodingChanges from "./EncodingChanges.svelte";
-  import SetupSteps from "./SetupSteps.svelte";
   import StaffPick from "./StaffPick.svelte";
   import StaffList from "./StaffList.svelte";
 
@@ -32,15 +29,10 @@
     stavesFixed,
     docked,
     step,
-    ongo,
     markable,
     compact,
     tapWord,
     change = null,
-    starts = [],
-    selected = 0,
-    onpick,
-    stepsAbove = false,
     encoding = null,
     onlist = () => {},
     onshow = () => {},
@@ -55,7 +47,6 @@
     /** Whether the panel is docked below the score as a sheet. */
     docked: boolean;
     step: 1 | 2;
-    ongo: (step: 1 | 2) => void;
     /** Whether groups are being marked in the preview. */
     markable: boolean;
     /** Whether the docked sheet is closed. */
@@ -65,12 +56,6 @@
     /** The selected change of key and time signature; null for the form's
         definition. */
     change?: ChangeFields | null;
-    /** A segment's definition starts, for the steps (SetupSteps). */
-    starts?: { name: string; short: string; kind: "movement" | "change" }[];
-    selected?: number;
-    onpick?: (i: number) => void;
-    /** The steps are shown above the form also when docked. */
-    stepsAbove?: boolean;
     /** The staves of the piece's uploaded encoding; null without one. */
     encoding?: EncodingStaves | null;
     /** Opens the docked sheet with the list of staves. */
@@ -98,16 +83,6 @@
   class:presses-docked={docked}
   onsubmit={(e) => e.preventDefault()}
 >
-  {#if docked && !stepsAbove}<SetupSteps
-      {step}
-      staves={model.staves.length}
-      groups={model.groups.length}
-      {ongo}
-      {starts}
-      {selected}
-      {onpick}
-      docked
-    />{/if}
   {#if change}
     <fieldset disabled={!canEdit} class="sec-meter">
       <p class="setup-grouphead">Key and time signature</p>

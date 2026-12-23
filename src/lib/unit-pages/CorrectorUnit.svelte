@@ -78,6 +78,7 @@
         step4={steps.step4}
         canEdit
         coarse={c.coarse}
+        marks={false}
       />
     </div>
 
@@ -101,7 +102,6 @@
         {model}
         steps={[]}
         layoutStep={steps.layoutStep}
-        instrumentCount={0}
         onstep={c.setLayoutStep}
       />
       <EncodingBoxes editor={ed} {model} {view} />

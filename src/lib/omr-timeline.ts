@@ -7,7 +7,7 @@
 // kept), and the transcriptions with the recorded clef
 // corrections applied. From these the clef per staff,
 // the key and the meter in force at any page start are computed by stitching
-// the pages before it, so a page draft continues where the piece stands. Pure
+// the pages before it, so a draft continues where the piece stands. Pure
 // functions, no DOM.
 
 import { staffKeysig, withStaffKeys } from "./mei-facsimile.ts";
@@ -20,13 +20,11 @@ import { pageSystems } from "./omr-layout.ts";
 import {
   correctClef,
   fifthsFor,
-  plainClef,
   staffClefToken,
   type ClefCorrectionState,
 } from "./omr-musicxml.ts";
 import { sameBox } from "./omr-record.ts";
 import type { OmrRecord, OmrStaffEntry } from "./omr-record.ts";
-import { suggestStaffAssignment, type ScoreStaff } from "./omr-staff-assign.ts";
 import { appliedChange, keyMeterOf } from "./setup/segment-definitions.ts";
 import {
   measureCount,
@@ -35,7 +33,6 @@ import {
   tiesInto,
   type PageSignatures,
   type Ties,
-  type StitchChange,
 } from "./omr-stitch.ts";
 
 export interface PageStaves {
@@ -52,38 +49,29 @@ export interface PageStaves {
   transcriptions: (string | null)[][];
 }
 
-/** The score's staves for the staff assignment: clef token without octave and label. */
-export const scoreStaves = (
-  parsed: Pick<ParsedFacsimile, "scoreDef">,
-): ScoreStaff[] =>
-  parsed.scoreDef.staves.map((s) => ({
-    clef: plainClef(staffClefToken(s)),
-    label: s.label,
-  }));
+/** An opening-clef correction: the score staff, the clef read and the clef it should be. */
+export interface ClefCorrection {
+  staff: number;
+  read: string;
+  corrected: string;
+}
 
 /**
- * Every page's staves, in page order. `parts` are the score staves the boxes
- * are placed on (the score's, unless a proposal is being made). With
- * `placedBoxes` (per page, each staff box's index → its score staff n), each
- * box is placed on that staff, 0 where it has none, instead of by
- * suggestion. The clef corrections apply from the piece's start: to every
- * staff placed on a corrected score staff, system after system, until a clef
- * read as anything else than the misread one.
+ * Every page's staves, in page order. Each box is placed on the score staff
+ * `placedBoxes` gives (per page, each staff box's index → its score staff n),
+ * 0 where it has none. The clef corrections apply from the piece's start: to
+ * every staff placed on a corrected score staff, system after system, until a
+ * clef read as anything else than the misread one.
  */
 export function pieceStaves(
   parsed: Pick<ParsedFacsimile, "pages">,
   record: OmrRecord,
-  parts: ScoreStaff[],
-  placedBoxes?: Map<number, number>[],
+  placedBoxes: Map<number, number>[],
+  corrections: ClefCorrection[] = [],
 ): PageStaves[] {
-  const reference = parsed.pages
-    .flatMap((p) => pageSystems(p).systems)
-    .find((system) => system.length === parts.length);
   const correcting = new Map(
-    record.clefs.map((c) => [c.staff, "misread" as ClefCorrectionState]),
+    corrections.map((c) => [c.staff, "misread" as ClefCorrectionState]),
   );
-  const clefs: (string | null)[] = parts.map((part) => part.clef);
-  let previous: number[] = [];
   return parsed.pages.map((pg, p) => {
     const page = p + 1;
     const staves = pg.staves ?? [];
@@ -102,32 +90,14 @@ export function pieceStaves(
     const assigned: number[][] = [];
     const transcriptions: (string | null)[][] = [];
     systems.forEach((system, s) => {
-      const placed = placedBoxes
-        ? system.map((box) => placedBoxes[p]?.get(staves.indexOf(box)) ?? 0)
-        : suggestStaffAssignment(
-            system.map((box, i) => ({
-              box,
-              clef: plainClef(staffClefToken(entries[s][i]?.musicxml ?? null)),
-              label: entries[s][i]?.label ?? "",
-            })),
-            parts,
-            reference,
-            {
-              // A staff still under a correction is read in the misread clef.
-              clefs: clefs.map((clef, k) => {
-                const correction = record.clefs.find((c) => c.staff === k + 1);
-                return correction && correcting.get(k + 1) === "misread"
-                  ? plainClef(correction.read)
-                  : clef;
-              }),
-              previous,
-            },
-          );
+      const placed = system.map(
+        (box) => placedBoxes[p]?.get(staves.indexOf(box)) ?? 0,
+      );
       assigned.push(placed);
       transcriptions.push(
         entries[s].map((entry, i) => {
           let xml = entry?.musicxml ?? null;
-          const correction = record.clefs.find((c) => c.staff === placed[i]);
+          const correction = corrections.find((c) => c.staff === placed[i]);
           if (xml && correction) {
             const result = correctClef(
               xml,
@@ -138,14 +108,9 @@ export function pieceStaves(
             xml = result.musicxml;
             correcting.set(correction.staff, result.state);
           }
-          // The last clef the staff holds is in force on its score staff.
-          const last = xml?.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/g)?.pop();
-          if (last && placed[i] > 0)
-            clefs[placed[i] - 1] = plainClef(staffClefToken(last));
           return xml;
         }),
       );
-      if (system.length) previous = placed.filter((n) => n > 0);
     });
     return {
       page,
@@ -161,28 +126,6 @@ export function pieceStaves(
 /** A page's placements for stitchPage: the 0-based part of each box, -1 for none. */
 export const placementsOf = (staves: PageStaves): number[][] =>
   staves.assigned.map((system) => system.map((n) => n - 1));
-
-/**
- * The clef and key per score staff, the score's key and the meter in force
- * at the start of `page` (1-based): the score definition's, carried through
- * the pages before it as the stitching reads them.
- */
-export function pageStart(
-  parsed: Pick<ParsedFacsimile, "scoreDef">,
-  pages: PageStaves[],
-  page: number,
-): { clefs: string[] } & PageSignatures {
-  let state = scoreStart(parsed.scoreDef);
-  for (const staves of pages.slice(0, page - 1)) {
-    state = stitchPage(
-      staves.transcriptions,
-      state.clefs,
-      placementsOf(staves),
-      state,
-    ).end;
-  }
-  return state;
-}
 
 /** The clef per score staff, the key and the meter a score definition opens with. */
 function scoreStart(
@@ -354,32 +297,9 @@ export function clefsAt(
       staves.transcriptions,
       clefs,
       placementsOf(staves),
-      given[0][0],
       given,
-    ).end.clefs;
+    ).clefs;
   return clefs;
-}
-
-/**
- * Per page, the clef, key and meter changes the stitching keeps against
- * what is in force (see StitchedPage.changes), the piece stitched from the
- * score definition through every page.
- */
-export function pageChanges(
-  parsed: Pick<ParsedFacsimile, "scoreDef">,
-  pages: PageStaves[],
-): StitchChange[][] {
-  let state = scoreStart(parsed.scoreDef);
-  return pages.map((staves) => {
-    const stitched = stitchPage(
-      staves.transcriptions,
-      state.clefs,
-      placementsOf(staves),
-      state,
-    );
-    state = stitched.end;
-    return stitched.changes;
-  });
 }
 
 /**

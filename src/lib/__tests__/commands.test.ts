@@ -10,6 +10,7 @@ import {
   type CommandContext,
 } from "../commands.ts";
 import { envelopeFromPrBody } from "../command-envelope.ts";
+import { OLD_CAMPAIGN } from "../campaign-graph.ts";
 import { contractMarker } from "../coordinator-policy.ts";
 import {
   buildFacsimileMei,
@@ -66,9 +67,9 @@ const lockHeader = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
 // the fragment path, and the fragment itself from the encode branch.
 const encodingFiles: Record<string, string> = {
   "tracking/task.csv":
-    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,,,,\n",
+    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,segment-mdiv-1,,,\n",
   "sources/score.mei":
-    '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.1"/>',
+    '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.1"><music><body><mdiv xml:id="mdiv-1"><score><scoreDef xml:id="d-1"/><section xml:id="s-1"><measure xml:id="m-1"/></section></score></mdiv></body></music></mei>',
 };
 // Take the schema download away, so the browser-side pre-check reports itself
 // unavailable and the submission proceeds to the automation's check.
@@ -384,7 +385,7 @@ test("a repeat measure correction with other content fails while the viewer's pu
 test("readTables decodes generated quoted config values", async () => {
   const files: Record<string, string> = {
     "tracking/task.csv":
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,,,,\n",
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,segment-mdiv-1,,,\n",
     "tracking/state.csv":
       "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\nT0001,,encoding_required,,,,\n",
     "tracking/lock.csv": lockHeader,
@@ -429,10 +430,37 @@ test("readTables without a batch read reads every table at the head it reports",
   assert.deepEqual([...refs], ["head7"]);
 });
 
+test("a campaign of an earlier version is refused in one sentence", async () => {
+  const files: Record<string, string> = {
+    ...editorFiles(lockHeader),
+    "tracking/task.csv":
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,surface-1,,,\n",
+  };
+  const forge = fakeForge({
+    getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
+  });
+  const refusal = /^Error: This campaign was created with an earlier version/;
+  await assert.rejects(
+    () => invoke(commands.readTables, {}, context(forge)),
+    refusal,
+  );
+  await assert.rejects(
+    () => invoke(commands.readFacsimile, { task_id: "T0001" }, context(forge)),
+    refusal,
+  );
+  const opened = await invoke(
+    commands.openEditor,
+    { task_id: "T0001", campaign: "my-campaign", base: "https://le.test" },
+    context(forge),
+  );
+  assert.equal(opened.error, OLD_CAMPAIGN);
+});
+
 test("table reads started together share one batch read", async () => {
   const files: Record<string, string> = {
     "tracking/task.csv":
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,,,,\n",
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,segment-mdiv-1,,,\n",
     "tracking/state.csv":
       "task_id,subtask_id,status,encoder,encoded_at\nT0001,,encoding_required,,\n",
     "tracking/lock.csv": lockHeader,
@@ -1210,7 +1238,7 @@ test("saveDraft saves nothing while the viewer holds no claim on the task", asyn
 function editorFiles(lockCsv: string): Record<string, string> {
   return {
     "tracking/task.csv":
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,,,,\n",
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0001,,sources/score.mei,segment-mdiv-1,,,\n",
     "tracking/state.csv":
       "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\nT0001,,encoding_required,,,\n",
     "tracking/lock.csv": lockCsv,
@@ -1281,16 +1309,16 @@ test("openEditor claims first, then starts the task branch from the score as it 
   assert.equal(url.searchParams.get("speed"), null);
 });
 
-test("openEditor selects the first note of a page task's page", async () => {
+test("openEditor selects the first note of the task's segment", async () => {
   const files: Record<string, string> = {
     ...editorFiles(lockHeader),
     "tracking/task.csv":
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0002,,sources/score.mei,surface-2,,,\n",
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\nT0002,,sources/score.mei,segment-mdiv-2,,,\n",
     "tracking/state.csv":
       "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\nT0002,,encoding_required,,,\n",
     "sources/score.mei":
-      '<section><pb xml:id="pb-1" n="1" facs="#surface-1"/><measure xml:id="m-1"/>' +
-      '<pb xml:id="pb-2" n="2" facs="#surface-2"/><measure xml:id="m-2"><note xml:id="n-2"/></measure></section>',
+      '<mei><music><body><mdiv xml:id="mdiv-1"><score><scoreDef xml:id="d-1"/><section xml:id="s-1"><measure xml:id="m-1"/></section></score></mdiv>' +
+      '<mdiv xml:id="mdiv-2"><score><scoreDef xml:id="d-2"/><section xml:id="s-2"><measure xml:id="m-2"><note xml:id="n-2"/></measure></section></score></mdiv></body></music></mei>',
   };
   const forge = fakeForge({
     getRepoSubscription: async () => ({ subscribed: false, ignored: true }),

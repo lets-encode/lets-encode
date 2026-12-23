@@ -1,7 +1,7 @@
 <!--
-  The score setup on a fixture skeleton with a blank page image: the source's
-  first measure and the preview beside the steps, the form and the footer.
-  Submit shows the score definition it would hand over.
+  The score definition editor on a fixture skeleton with a blank page image: the
+  source's first measure and the preview beside the steps, the form and the
+  footer. Submit shows the score definition it would hand over.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -23,23 +23,16 @@
   const editor = new SetupEditor({
     data: () => data,
     canEdit: () => true,
-    runner: {
-      busy: false,
-      log: { step() {}, detail() {} },
-      run: (work) => work(),
-    },
     taskId: () => "fixture",
-    services: () => null,
     picking: () => false,
     pickStaff: () => {},
   });
-  const { model, preview, marking, staffList, recognition } = editor;
+  const { model, preview, marking, staffList } = editor;
 
   onMount(async () => {
     const input = {
       model: parseFacsimileMei(SKELETON),
       imageUrls: [await blankPage()],
-      preparation: "measure-detection",
       hasNotation: false,
     };
     model.load(input);
@@ -99,7 +92,6 @@
         stavesFixed={false}
         docked={false}
         step={editor.step}
-        ongo={editor.goStep}
         markable={editor.markable}
         compact={false}
         tapWord="Click"
@@ -108,7 +100,6 @@
       <SetupFooter
         {status}
         {model}
-        {recognition}
         canEdit
         busy={false}
         checking={false}

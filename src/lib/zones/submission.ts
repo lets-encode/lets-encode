@@ -25,7 +25,7 @@ import {
 /** The editor's work as the draft and the submission take it. */
 export interface ZoneWork {
   readonly omr: boolean;
-  /** The layout task also names the instruments. */
+  /** The task names the instruments. */
   readonly naming: boolean;
   readonly pages: EditPage[];
   /** The layout model's raw output per page index from this session. */
@@ -39,7 +39,7 @@ export interface ZoneWork {
 export interface SubmitState {
   readonly omr: boolean;
   readonly naming: boolean;
-  /** The task's layout steps, 1 to 4 (LAYOUT_TASK_STEPS); empty for none. */
+  /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
   readonly steps: number[];
   readonly pages: EditPage[];
   /** The pages shown in each step. */
@@ -111,17 +111,15 @@ export function submitBlock(s: SubmitState): string | null {
     if (noMeasures.length) {
       return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures.`;
     }
-    if (!s.steps.includes(3)) {
-      const noStaves = s.pages.flatMap((pg, p) =>
-        pg.zones.length && !pg.staves.length ? [p] : [],
-      );
-      if (noStaves.length)
-        return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes.`;
-    }
+    const noStaves = s.pages.flatMap((pg, p) =>
+      pg.zones.length && !pg.staves.length ? [p] : [],
+    );
+    if (noStaves.length)
+      return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes.`;
   }
   if (!s.naming) return null;
   if (!s.named.fixed)
-    return `Name the other systems ${s.steps.length > 1 ? "in step 4 (Other systems)" : "(Other systems)"} before submitting.`;
+    return "Name the other systems (Other systems) before submitting.";
   const problem = namingProblem(s.shownNamed, s.namingModels);
   if (problem) return problem;
   if (s.runningKey !== null)
@@ -157,7 +155,7 @@ export interface ZoneDraft {
   omr?: string;
 }
 
-/** The draft of the work: the pages, and for a layout task its side files. */
+/** The draft of the work: the pages, and for an OMR-prepared piece its side files. */
 export function draftInput(w: ZoneWork, layoutModel: OmrPipeline): ZoneDraft {
   return w.omr
     ? {
@@ -172,7 +170,7 @@ export function draftInput(w: ZoneWork, layoutModel: OmrPipeline): ZoneDraft {
     : { pages: toPageModels(w.pages, w.omr) };
 }
 
-/** A layout task's submission, without its task id. */
+/** A layout correction's submission, without its task id. */
 export const layoutSubmission = (w: ZoneWork, layoutModel: OmrPipeline) => ({
   pages: toPageModels(w.pages, w.omr),
   layout: rawLayoutRecord(w, layoutModel),

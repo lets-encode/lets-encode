@@ -64,7 +64,7 @@
         });
         c.load(d, d.holdsLock && d.status === "encoding_required");
       },
-      // A claim of an OMR layout task whose score carries no zones yet
+      // A claim of an OMR-prepared piece whose score carries no zones yet
       // continues into layout detection in the same overlay.
       afterClaim(f, d) {
         if (!detection.needsDetection()) return null;
@@ -105,12 +105,10 @@
   const repo = $derived(session.campaign.repo);
   const repoId = $derived(session.campaign.repoId);
   const viewer = $derived(session.viewer);
-  // The task's kind: measure correction, which for an OMR-prepared piece in a
-  // campaign divided by page (omr-layout) also corrects the staff and
-  // grand-staff boxes and names the instruments, the staff layout and the
-  // staff naming, which do so in a campaign divided by segment, the
-  // segmentation, which sets the movements and sections on the measures, or
-  // the repeats and endings, whose steps are the segments.
+  // The task's kind: measure correction, for an OMR-prepared piece the staff
+  // layout and the staff naming, the segmentation, which sets the movements and
+  // sections on the measures, or the repeats and endings, whose steps are the
+  // segments.
   const segments = $derived(data?.segments ?? null);
   const segSteps = new SegmentSteps();
   const segment = $derived(
@@ -120,9 +118,7 @@
   const taskTitle = $derived(locator ? taskDescription(locator) : "");
   const layoutSteps: LayoutStep[] = $derived(
     data && usesOmr(data.preparation)
-      ? (LAYOUT_TASK_STEPS[data.locator] ?? []).filter(
-          (step) => step < 4 || data!.preparation === "omr-instruments",
-        )
+      ? (LAYOUT_TASK_STEPS[data.locator] ?? [])
       : [],
   );
   const omr = $derived(layoutSteps.length > 0);
@@ -130,11 +126,7 @@
   const repeats = $derived(data?.locator === "repeats");
   // Measures are selected, not edited: no box is drawn or changed.
   const locked = $derived(segmentation || repeats);
-  // A campaign divided by segment sets its movements in the segmentation
-  // and the repeats, endings and signs in a task of their own, not in the
-  // measure correction.
-  const sections = $derived(data?.division !== "segment");
-  const marks = $derived(!segmentation && (sections || repeats));
+  const marks = $derived(repeats);
   // Docked as a sheet, whether the side panel is open: closed, the outline
   // is one line.
   let sheetOpen = $state(false);
@@ -364,11 +356,10 @@
         omr={layoutSteps.includes(1)}
         {segmentation}
         {repeats}
-        {sections}
         bind:helpOpen={c.helpOpen}
         bind:viewOpen={c.viewOpen}
       />
-      <div class="runrow"><TaskRunState task={taskId} {repoId} pill /></div>
+      <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
 
       <ZoneDesk
         editor={ed}
@@ -382,7 +373,6 @@
         {coarse}
         {locked}
         {segmentation}
-        {sections}
         {marks}
         measuresBehind={!layoutSteps.includes(3)}
       />
@@ -457,11 +447,8 @@
           {model}
           steps={layoutSteps}
           layoutStep={steps.layoutStep}
-          instrumentCount={instruments.shownNamed.instruments.length}
           onstep={setLayoutStep}
           {systems}
-          {sections}
-          unboxed={detection.needsDetection()}
         />
         {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}{/if}
     {/snippet}
@@ -480,7 +467,6 @@
         oncompose={auth.user ? () => compose++ : undefined}
         {segmentation}
         {repeats}
-        {sections}
       />
     {/snippet}
 
@@ -511,8 +497,6 @@
         c.segmentProblem.at !== segSteps.open
           ? () => openSegment(c.segmentProblem!.at)
           : undefined}
-        {sections}
-        unboxed={detection.needsDetection()}
       />
     {/snippet}
 

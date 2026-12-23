@@ -1,5 +1,5 @@
-// What an uploaded encoding proposes for the setup of a piece divided by
-// segment: its movements and sections, the changes of key and meter, the
+// What an uploaded encoding proposes for the setup of a
+// piece: its movements and sections, the changes of key and meter, the
 // repeats, endings and signs, each at the measure of the score its measure
 // was placed in. The encoding alignment leaves these out of the score; the
 // segmentation, the repeats and endings and the score definition tasks can

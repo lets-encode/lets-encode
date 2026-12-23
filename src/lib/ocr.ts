@@ -1,12 +1,9 @@
 // Text recognition (OCR) in the browser with tesseract.js, used to read the
-// instrument labels printed in front of the staves: by the score setup, which
-// fills the labels in, by the layout task's instrument naming, and by the OMR
-// page drafts, which place the staves of a shorter system by them. Its worker
-// and WASM core are bundled assets and its language data is served at /ocr/
-// (vite.config.js), all from the app's own origin and loaded on first use
+// instrument labels printed in front of the staves for the staff naming. Its
+// worker and WASM core are bundled assets and its language data is served at
+// /ocr/ (vite.config.js), all from the app's own origin and loaded on first use
 // only.
 
-import { version as tesseractVersion } from "tesseract.js/package.json";
 import type { MeasureBox } from "./mei-facsimile.ts";
 import { OCR_DATA_DIR, OCR_LANGUAGES } from "./ocr-data.ts";
 
@@ -15,13 +12,6 @@ interface OcrWord {
   text: string;
   box: [number, number, number, number];
 }
-
-/** The engine as a recognition record names it; `version` is the bundled tesseract.js release. */
-export const OCR_ENGINE = {
-  engine: "tesseract.js",
-  version: tesseractVersion,
-  language: OCR_LANGUAGES.join("+"),
-};
 
 /** The smallest part of a word's confidence kept; lower readings are noise. */
 const MIN_WORD_CONF = 30;

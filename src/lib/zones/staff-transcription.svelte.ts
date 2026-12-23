@@ -1,9 +1,9 @@
-// Transcription (pieces whose layout task names the instruments)
+// Transcription in the staff naming
 //
 // While the claim holder is in the instruments step, every staff box is
 // transcribed in the background by the host's services (without reading
 // labels: the step reads them for the names). The record goes with the draft and
-// the submission as `omr.xml`, which the page drafts are made from. A staff
+// the submission as `omr.xml`, which the drafts are made from. A staff
 // that the saved work's record, this session's record or this browser
 // already holds for the same box is not transcribed again, so a later run
 // transcribes only the boxes changed since. Submission waits for a record
@@ -16,7 +16,7 @@ import type { CorrectorInput, CorrectorServices } from "./host.ts";
 
 export interface StaffTranscriptionHost {
   omr(): boolean;
-  /** The layout task names the instruments. */
+  /** The task names the instruments. */
   naming(): boolean;
   /** The instruments step is in view. */
   step4(): boolean;

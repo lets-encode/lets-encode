@@ -1,8 +1,8 @@
-// The state and commands a pre-task editor (the score setup and the zone
-// editor) shares: the campaign and task it is on, the loaded task and tables,
-// the claim that opening the editor makes, the review of a submitted task,
-// and the piece's comments. The editor keeps its own working copy and fills
-// it through the hooks.
+// The state and commands a pre-task editor (the score definition, the
+// alignment and the zone editor) shares: the campaign and task it is on, the
+// loaded task and tables, the claim that opening the editor makes, the review
+// of a submitted task, and the piece's comments. The editor keeps its own
+// working copy and fills it through the hooks.
 //
 // Constructed during a component's initialisation: the effects run for the
 // component's lifetime, which is one campaign and task

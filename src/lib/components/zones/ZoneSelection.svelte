@@ -37,7 +37,6 @@
     oncompose,
     segmentation = false,
     repeats = false,
-    sections = true,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -60,8 +59,6 @@
     /** One segment's repeats and endings: measures are selected, not
         edited. */
     repeats?: boolean;
-    /** The measure correction sets movement starts. */
-    sections?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
@@ -195,9 +192,8 @@
           {p}
           {z}
           {canEdit}
-          {sections}
           breaks={!repeats}
-          marks={sections || repeats}
+          marks={repeats}
         />
       {/if}
     {/snippet}

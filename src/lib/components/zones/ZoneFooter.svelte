@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { UNBOXED, type LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
+  import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
   import type { StaffTranscription } from "$lib/zones/staff-transcription.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
@@ -30,8 +30,6 @@
     repeats = false,
     nextSegment = null,
     onshow,
-    sections = true,
-    unboxed = false,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
@@ -62,45 +60,18 @@
     nextSegment?: { label: string; go: () => void } | null;
     /** Goes to the segment `submitBlock` is about; absent when it is open. */
     onshow?: () => void;
-    /** The measure correction sets movement starts. */
-    sections?: boolean;
-    /** The pages of the layout task carry no boxes yet. */
-    unboxed?: boolean;
   } = $props();
 
-  // What a measure correction corrects, last: the measures and breaks, and
-  // in a campaign not divided by segment the sections.
-  const breaks = $derived(
-    sections ? "measures, breaks and sections" : "measures and breaks",
-  );
-
   const transcription = $derived(transcriber.transcription);
-  // The step after the one in view; null at the last and without steps.
-  const next = $derived(steps[steps.indexOf(layoutStep) + 1] ?? null);
-  const NEXT: Record<number, { label: string; what: string }> = {
-    2: {
-      label: "grand staves",
-      what: "the grand staves, one box around the staves one performer plays together",
-    },
-    3: {
-      label: "measures",
-      what: "the measures, their numbers and breaks",
-    },
-    4: { label: "instruments", what: "the instrument of every staff" },
-  };
-  // What a submission of a task with layout steps holds.
+  // The staff boxes are open: the grand staves are the next step.
+  const next = $derived(steps.includes(2) && layoutStep === 1);
+  // What a submission holds.
   const corrected = $derived(
-    [
-      steps.includes(1) ? "staves, grand staves" : "",
-      steps.includes(3)
-        ? steps.includes(4)
-          ? `measures, breaks${sections ? ", sections" : ""}`
-          : breaks
-        : "",
-      steps.includes(4) ? "instruments" : "",
-    ]
-      .filter(Boolean)
-      .join(", "),
+    steps.includes(1)
+      ? "staves, grand staves"
+      : steps.includes(4)
+        ? "instruments"
+        : "measures and breaks",
   );
   // The first system's instruments are open: the step's button opens the
   // other systems.
@@ -109,31 +80,13 @@
   );
 </script>
 
-<!-- The button to the next step of a layout task, for the editor and the
-     reviewer. -->
-{#snippet nextStep()}
-  {#if next}
-    <button
-      type="button"
-      class="btn"
-      onclick={() => onstep(next)}
-      disabled={unboxed}
-      title={unboxed
-        ? UNBOXED
-        : `Go on to step ${steps.indexOf(next) + 1}: ${NEXT[next].what}.${canEdit ? ` Submission is in step ${steps.length}.` : ""}`}
-    >
-      Next: {NEXT[next].label}
-    </button>
-  {/if}
-{/snippet}
-
 <WorkspaceFooter class="presses-docked">
   <!-- Why Submit is not available yet, while it is the step's button. -->
   {#if toOthers}
     {#if toOthers.block}
       <p class="blockline">{toOthers.block}</p>
     {/if}
-  {:else if submitBlock && canEdit && next === null && !nextSegment}
+  {:else if submitBlock && canEdit && !next && !nextSegment}
     <p class="blockline showline" class:err={repeats}>
       <span>{submitBlock}</span>
       {#if onshow}
@@ -165,7 +118,14 @@
   {/if}
   {@render status()}
   {#if next}
-    {@render nextStep()}
+    <button
+      type="button"
+      class="btn"
+      onclick={() => onstep(2)}
+      title={`Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? " Submission is in step 2." : ""}`}
+    >
+      Next: grand staves
+    </button>
   {:else if nextSegment}
     <SegmentNext segment={nextSegment} action="Submission" />
   {:else if toOthers}
@@ -190,15 +150,13 @@
           ? "Submit the division for review. When it is approved, each segment gets its tasks."
           : repeats
             ? "Submit the repeats, endings and signs for review"
-            : steps.length
-              ? `Submit the corrected ${corrected} for review`
-              : `Submit the corrected ${breaks} for review`)}
+            : `Submit the corrected ${corrected} for review`)}
     >
       {segmentation
         ? "Submit segmentation"
         : repeats
           ? "Submit repeats and endings"
-          : steps.length === 1 && step4
+          : step4
             ? "Submit staff names"
             : "Submit corrections"}
     </button>

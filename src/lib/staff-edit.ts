@@ -1,5 +1,5 @@
 // Editing one staff of a score definition: the clefs and staff kinds the
-// score setup and the first page task's score check offer, and setting a
+// score definition editor offers, and setting a
 // staff's clef, transposition and own key signature. A staff's key follows
 // the score's, moved by its transposition, unless it has its own (`keysig`);
 // a key set equal to the one it would follow is dropped, so it keeps

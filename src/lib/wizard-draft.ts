@@ -44,8 +44,6 @@ export interface DraftEntries {
   reviews: number;
   /** The encoder may review their own work. */
   selfReview: boolean;
-  /** 'page' when /new?division=page divided this setup's encoding by page. */
-  divisionOverride?: "page";
   iiifManifestUrl: string;
   copyrightAccepted: boolean;
   /** Paths of the prepared page images, in page order; the bytes are in IndexedDB. */
@@ -131,10 +129,6 @@ export function parseDraft(text: string | null): WizardDraft | null {
   if (!entries.source || typeof entries.source !== "object") return null;
   return draft;
 }
-
-/** The division override a draft carries: 'page' or none. */
-export const draftDivisionOverride = (entries: DraftEntries): "page" | null =>
-  entries.divisionOverride === "page" ? "page" : null;
 
 /**
  * The step a draft is continued on. A committed campaign has only the last

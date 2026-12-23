@@ -50,9 +50,7 @@
   const editor: SetupEditor = new SetupEditor({
     data: () => data,
     canEdit: () => !review,
-    runner,
     taskId: () => "fixture",
-    services: () => null,
     picking: () => false,
     pickStaff: () => {},
     measure: () => encoding.place,
@@ -62,7 +60,7 @@
     restaffed: (from) => defs.restaff(from),
   });
   const { model, preview, marking, staffList } = editor;
-  const defs = new DefinitionStarts(model, () => true);
+  const defs = new DefinitionStarts(model);
   const encoding: EncodingStaves = new EncodingStaves(model, defs, staffList, {
     data: () => data,
     unnamed: () => docked,
@@ -84,17 +82,13 @@
     const { score, upload, names } = encodedPiece(count);
     const { record } = alignEncoding({
       current: score,
-      corrected: null,
       upload,
-      preparation: "measure-detection",
       pins: [],
-      division: "segment",
     });
     const parsed = parseFacsimileMei(score);
     const input = {
       model: parsed,
       imageUrls: [await drawnPage(parsed.pages[0], names)],
-      preparation: "measure-detection",
       hasNotation: true,
     };
     const staves: MovementStaves = review
@@ -216,12 +210,10 @@
           stavesFixed={false}
           {docked}
           step={editor.step}
-          ongo={editor.goStep}
           markable={editor.markable}
           {compact}
           tapWord={docked ? "Tap" : "Click"}
           change={defs.change}
-          stepsAbove
           {encoding}
           onlist={() => (sheetOpen = true)}
           onshow={show}

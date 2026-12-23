@@ -1,4 +1,4 @@
-// The instruments step of a layout task whose piece names its instruments:
+// The instruments step of the staff naming:
 // the pages as the step reads them, the instruments some staff box shows,
 // the first system where the instruments are defined, the step's edits as
 // undoable steps, and the names read from the printed labels when a part of
@@ -32,7 +32,7 @@ export interface InstrumentStepHost {
   model: ZonePages;
   runner: UnitWork;
   omr(): boolean;
-  /** The layout task names the instruments. */
+  /** The task names the instruments. */
   naming(): boolean;
   layoutStep(): number;
   canEdit(): boolean;

@@ -31,7 +31,6 @@ import {
   resort,
   resortStaves,
   rowStarts,
-  sectionLocked,
   setDivision,
   toggleDefChange,
 } from "./measures.ts";
@@ -76,17 +75,6 @@ export class ZonePages {
   grandstaffCount = $derived(
     this.pages.reduce((n, p) => n + p.grandstaves.length, 0),
   );
-  movementCount = $derived(
-    1 +
-      this.pages.reduce(
-        (n, pg, p) =>
-          n +
-          pg.zones.filter((z, i) => z.division === "mdiv" && (p > 0 || i > 0))
-            .length,
-        0,
-      ),
-  );
-
   // What the piece's uploaded encoding proposes; null for none.
   #proposal = $state.raw<ProposedMeasure[] | null>(null);
   // The pages with the encoding's marks in place of their own; null without
@@ -193,15 +181,6 @@ export class ZonePages {
     zone.sbOverride =
       next === rowStarts(this.pages, p).has(zone.box) ? null : next;
     zone.sb = next;
-    this.#host.commit();
-  }
-  // Sets or clears a movement start; each movement counts its measures from
-  // 1. A section start becomes a movement start.
-  toggleSection(p: number, z: number) {
-    if (!this.#host.canEdit() || sectionLocked(p, z)) return;
-    const zone = this.pages[p].zones[z];
-    zone.division = zone.division === "mdiv" ? undefined : "mdiv";
-    renumber(this.pages);
     this.#host.commit();
   }
   // The segmentation: what a measure starts (undefined: nothing), the names

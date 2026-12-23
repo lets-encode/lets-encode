@@ -1,8 +1,8 @@
 <!--
-  The score setup's groups, step 2: the marking in the preview (the first
-  staff, the last, the symbol), then the groups, one line each in staff
-  order, the open one showing its values, and "Add group". Docked and
-  closed, the sheet shows the marking line or the open group alone.
+  The score definition editor's groups, step 2: the marking in the preview (the
+  first staff, the last, the symbol), then the groups, one line each in staff
+  order, the open one showing its values, and "Add group". Docked and closed,
+  the sheet shows the marking line or the open group alone.
 -->
 <script lang="ts">
   import GroupFields from "$lib/components/GroupFields.svelte";

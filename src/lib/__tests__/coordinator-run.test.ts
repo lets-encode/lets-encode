@@ -199,15 +199,18 @@ test("a review verdict takes config and comments from the table read", () => {
   assert.deepEqual(commits(mock), ["mutation h1"]);
 });
 
-test("an encoding of a page task takes config from the table read", () => {
-  const { status, mock } = runCoordinator({ kind: "encoding" });
-  assert.equal(status, 0);
-  assert.deepEqual(started(mock, "GET /repos/o/r/contents"), [
-    "start GET /repos/o/r/contents/sources/score.mei",
-  ]);
-  assert.ok(mock.includes("start GET /repos/bob/r/contents/sources/score.mei"));
-  assert.deepEqual(
-    mock.filter((line) => line.startsWith("unexpected")),
-    [],
-  );
-});
+for (const locator of ["segment-mdiv-1", "scoredef"])
+  test(`a submission of ${locator} reads the two scores and takes the rest from the table read`, () => {
+    const { status, mock } = runCoordinator({ kind: "encoding", locator });
+    assert.equal(status, 0);
+    assert.deepEqual(started(mock, "GET /repos/o/r/contents"), [
+      "start GET /repos/o/r/contents/sources/score.mei",
+    ]);
+    assert.ok(
+      mock.includes("start GET /repos/bob/r/contents/sources/score.mei"),
+    );
+    assert.deepEqual(
+      mock.filter((line) => line.startsWith("unexpected")),
+      [],
+    );
+  });

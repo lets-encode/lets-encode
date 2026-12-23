@@ -1,8 +1,8 @@
-// The score setup's preview: the opening of the score with the values on
-// screen, rendered as one seed measure so the staves, clefs, key signature
-// and meter can be read back before they are submitted. A one-measure blank
-// score rather than the full rebuild: a facsimile piece has no measures to
-// render before its measure correction runs. A piece with an uploaded
+// The score definition editor's preview: the opening of the score with the
+// values on screen, rendered as one seed measure so the staves, clefs, key
+// signature and meter can be read back before they are submitted. A one-measure
+// blank score rather than the full rebuild: a facsimile piece has no measures
+// to render before its measure correction runs. A piece with an uploaded
 // encoding shows a measure with its music instead.
 //
 // The preview's sheet is measured to size the rendering, to line the
@@ -223,7 +223,7 @@ export class SetupPreview {
     const def = music === undefined ? this.#host.definition() : null;
     const data = this.#host.data();
     if (!data || !(def || music)) return;
-    const mei = music || buildBlankScoreMei(data.model.headXml, 0, def!);
+    const mei = music || buildBlankScoreMei(data.model.headXml, def!);
     let dropped = false;
     getVerovio()
       .then((tk) => {

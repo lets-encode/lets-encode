@@ -10,7 +10,6 @@ import {
   layoutSource,
   pageSystems,
   withDetectedStaves,
-  staffCountOf,
   staffCrops,
   withCorrectedLayout,
 } from "../omr-layout.ts";
@@ -319,19 +318,6 @@ test("pageSystems keeps a system without staves in its place", () => {
     systems: [],
     unplaced: 1,
   });
-});
-
-test("staffCountOf is the largest system of any page, else 1", () => {
-  const page = (...counts: number[]) => ({
-    zones: counts.map((_, i) => zone(i * 1000, i * 1000 + 900, 0, true)),
-    staves: counts.flatMap((count, i) =>
-      Array.from({ length: count }, (_, k) => staff(i * 1000 + 10 + k * 100)),
-    ),
-  });
-  assert.equal(staffCountOf([page(2, 3), page(2)]), 3);
-  assert.equal(staffCountOf([page(1, 1)]), 1);
-  assert.equal(staffCountOf([page(0)]), 1);
-  assert.equal(staffCountOf([]), 1);
 });
 
 test("layoutRecord marks the raw layouts as uncorrected and names the model", () => {

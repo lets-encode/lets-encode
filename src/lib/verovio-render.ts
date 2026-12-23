@@ -153,9 +153,9 @@ export function loadScore(
 }
 
 /**
- * Load a snippet for a single trimmed render, such as a score setup's blank
- * first system: the page is cut to the content's height and width, without
- * the title.
+ * Load a snippet for a single trimmed render, such as a score definition's
+ * blank first system: the page is cut to the content's height and width,
+ * without the title.
  */
 export function loadSnippet(tk: VerovioToolkit, mei: string): boolean {
   tk.setOptions({

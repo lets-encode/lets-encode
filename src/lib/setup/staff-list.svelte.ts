@@ -1,5 +1,5 @@
-// The score setup's staff list: adding, removing and moving staves, the
-// groups following each move. Reordering is by a staff's handle, its number
+// The score definition editor's staff list: adding, removing and moving staves,
+// the groups following each move. Reordering is by a staff's handle, its number
 // (HandleReorder).
 
 import { HandleReorder } from "../handle-reorder.svelte.ts";

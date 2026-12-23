@@ -81,18 +81,14 @@ export interface TaskNode {
 }
 
 /**
- * Whether a task is a pre-task: score definition (`score-setup`, the score's
- * staves, clefs, key signature and meter, filled in the setup editor;
- * `scoredef` in a piece divided by segment), measure correction (`measure-zones`, or
- * `omr-layout` for an OMR-prepared piece, which also corrects the staff
- * boxes; both in the zone editor), staff layout (`staff-layout`) and staff
- * naming (`staff-naming`) of an OMR-prepared piece divided by segment, also in
- * the zone editor, encoding alignment (`encoding-align`: an
- * uploaded encoding's measures placed in the corrected ones, in the
- * alignment editor), segmentation (`segmentation`) or repeats and endings
- * (`repeats`), both in the zone editor. Encoding tasks — whole-file
- * (empty locator), per-page (`surface-N`) and per-segment
- * (`segment-<xml:id>`) — are not pre-tasks and use mei-friend.
+ * Whether a task is a pre-task: measure correction (`measure-zones`), staff
+ * layout (`staff-layout`) and staff naming (`staff-naming`) of a piece prepared
+ * by OMR, segmentation (`segmentation`) or repeats and endings (`repeats`), all
+ * in the zone editor; encoding alignment (`encoding-align`: an uploaded
+ * encoding's measures placed in the corrected ones) in the alignment editor;
+ * score definition (`scoredef`: the staves, clefs, key signatures and meters)
+ * in the setup editor. Encoding tasks (`segment-<xml:id>`) are not pre-tasks
+ * and use mei-friend.
  */
 export function isPreTask(locator: string): boolean {
   return preTaskKind(locator) !== null;
@@ -111,9 +107,7 @@ export type WorkStage =
 
 /** The kinds of pre-task, each keyed as in PRE_TASKS. */
 export type PreTaskKind =
-  | "score-setup"
   | "measure-zones"
-  | "omr-layout"
   | "staff-layout"
   | "staff-naming"
   | "encoding-align"
@@ -134,22 +128,6 @@ const PRE_TASKS: Record<
     full: string;
   }
 > = {
-  "score-setup": {
-    route: "setup",
-    stage: "score definition",
-    name: "Score definition",
-    brief:
-      "Copy the staves, clefs, key signature and time signature from the source's first measure.",
-    full: "Copy the staves, clefs, key signature and time signature from the source's first measure, shown with its staves level with the preview's; the divider between them resizes the two. In step 2, mark each brace or bracket by clicking or tapping its first and last staff in the preview.",
-  },
-  "omr-layout": {
-    route: "zones",
-    stage: "measure correction",
-    name: "Measure correction",
-    brief:
-      "Check the staff boxes, the grand staves and the measures on each page, then name the instrument of each staff.",
-    full: "Check the staff boxes, the grand staves and the measures on each page and correct the wrong ones. In step 4, name the instrument of each staff.",
-  },
   "staff-layout": {
     route: "zones",
     stage: "staff layout",
@@ -248,10 +226,6 @@ export const reviewHref = (
     ? preTaskHref(campaign, locator, task)
     : reviewViewHref(campaign, task);
 
-/** The score check of an encoding task's first page. */
-export const checkHref = (campaign: string, task: string): string =>
-  `/${campaign}/check/${task}`;
-
 /** The campaign page, with `task` open in its side panel when given. */
 export const taskHref = (campaign: string, task?: string | null): string =>
   `/${encodeURIComponent(campaign)}${task ? `?task=${encodeURIComponent(task)}` : ""}`;
@@ -288,20 +262,19 @@ export interface TaskAction {
   /** The label without the place, for a narrow row. */
   short: string;
   title: string;
-  /** mei-friend (another site, opened by the editor command), the score
-      check, a pre-task's own editor, or the review view. */
-  target: "mei-friend" | "check" | "pre" | "review";
+  /** mei-friend (another site, opened by the editor command), a pre-task's own
+      editor, or the review view. */
+  target: "mei-friend" | "pre" | "review";
   stage: "enc" | "pre" | "review";
 }
 
 /**
  * The main button for `task` in `mode`, the same wherever a task is offered.
- * A pre-task is worked on and reviewed in its own editor; an encoding that
- * starts with a check of the score definition (checksOpening) goes through
- * the score check, any other encoding to mei-friend.
+ * A pre-task is worked on and reviewed in its own editor; an encoding is worked
+ * on in mei-friend.
  */
 export function taskAction(
-  task: { locator: string; pre: boolean; checksOpening: boolean },
+  task: { locator: string; pre: boolean },
   mode: TaskActionMode,
 ): TaskAction {
   const place = workPlace(task.locator);
@@ -344,16 +317,6 @@ export function taskAction(
       target: "pre",
       stage: "pre",
     };
-  if (task.checksOpening)
-    return {
-      label: claim ? "Claim & open score check" : "Continue in score check",
-      short,
-      title: claim
-        ? "Claims this task for you and opens the score check of the clefs, key signatures, meter and transpositions, before the draft opens in mei-friend."
-        : "Opens the score check of the task you hold, which opens the draft in mei-friend.",
-      target: "check",
-      stage: "enc",
-    };
   return {
     label: claim ? claimLabel(task.locator) : "Continue in mei-friend",
     short,
@@ -374,7 +337,6 @@ export function taskActionHref(
 ): string | null {
   if (action.target === "pre")
     return preTaskHref(campaign, task.locator, task.task);
-  if (action.target === "check") return checkHref(campaign, task.task);
   if (action.target === "review") return reviewViewHref(campaign, task.task);
   return null;
 }
@@ -388,12 +350,6 @@ export const taskThreshold = (
   passThreshold: number,
   subtaskCount: number,
 ): number => passThreshold * subtaskCount;
-
-/** The page number of a per-page (`surface-N`) locator; null for any other. */
-export function pageOfLocator(locator: string): number | null {
-  const m = /^surface-(\d+)$/.exec(locator);
-  return m ? Number(m[1]) : null;
-}
 
 /** The locator of the encoding task of the larger segment with xml:id `id`. */
 export const segmentLocator = (id: string): string => `segment-${id}`;
@@ -414,23 +370,24 @@ export const isSegmentTask = (locator: string): boolean =>
 /** A segment's name from its xml:id (mei-segments.ts). */
 export { segmentName };
 
-/** Whether a locator addresses something: the whole file (empty), a page, a
-    segment or a pre-task. */
+/** Whether a locator addresses something: a segment or a pre-task. */
 export const knownLocator = (locator: string): boolean =>
-  locator === "" ||
-  pageOfLocator(locator) !== null ||
-  segmentOfLocator(locator) !== null ||
-  isPreTask(locator);
+  segmentOfLocator(locator) !== null || isPreTask(locator);
 
-/** Whether a piece whose tasks have these locators is encoded in parts: by
-    page, or by segment, also before its segment tasks are planned. */
-export const isDivided = (locators: string[]): boolean =>
-  locators.some(
-    (locator) =>
-      pageOfLocator(locator) !== null ||
-      isSegmentTask(locator) ||
-      locator === "segmentation",
+/**
+ * Whether the task table of a campaign is one of an earlier version of the app.
+ * Every other campaign has a segmentation task, whose acceptance adds the tasks
+ * of the segments.
+ */
+export const isOldCampaign = (tasks: Pick<TaskRow, "locator">[]): boolean =>
+  tasks.length > 0 &&
+  !tasks.some(
+    ({ locator }) => locator === "segmentation" || isSegmentTask(locator),
   );
+
+/** What is said of such a campaign, and of a task the app does not know. */
+export const OLD_CAMPAIGN =
+  "This campaign was created with an earlier version of the app and can no longer be opened.";
 
 /** What the task asks for, from its locator. An encoding task is called
     "Encode" whether it starts from scratch or from a recognised draft. */
@@ -438,11 +395,9 @@ export function taskDescription(locator: string): string {
   return preTaskOf(locator)?.name ?? "Encode";
 }
 
-/** The part of the piece a task covers ("p. 3", "Movement 2 · Section 1");
-    '' for the whole piece. */
+/** The part of the piece a task covers ("Movement 2 · Section 1"); '' for the
+    whole piece. */
 export function taskScope(locator: string): string {
-  const page = pageOfLocator(locator);
-  if (page !== null) return `p. ${page}`;
   const segment = segmentOfLocator(locator);
   return segment === null ? "" : segmentName(segment);
 }

@@ -116,9 +116,9 @@ Open <http://localhost:5173>. The routes:
 - `/<campaign>` — the campaign page (the campaign name; the repo it
   addresses is resolved via the registry).
 - `/<campaign>/zones/<task>`, `/<campaign>/align/<task>`,
-  `/<campaign>/setup/<task>`, `/<campaign>/check/<task>`,
-  `/<campaign>/review/<task>` — the zone editor, the encoding alignment, the
-  score setup view, the score check and the review view for one task.
+  `/<campaign>/setup/<task>`, `/<campaign>/review/<task>` — the zone editor,
+  the encoding alignment, the score definition editor and the review view for
+  one task.
 - `/units/<unit>` — single editors with fixture documents, without a campaign,
   a task or a login; `/units` lists them. Development server only.
 

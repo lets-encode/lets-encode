@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { PageModel, StaffModel } from "../mei-facsimile.ts";
-import type { OmrRecord } from "../omr-record.ts";
-import { withClefCorrections } from "../setup/clef-corrections.ts";
 import { newGroup, plainStaff } from "../setup/score-def.ts";
 import {
   groupText,
@@ -189,58 +187,4 @@ test("the source's staves meet the preview's: first and last with as many, else 
     top: 50,
     bottom: 120,
   });
-});
-
-const staffXml = (sign: string, line: number) =>
-  `<score-partwise version="3.1"><part id="P1"><measure><attributes><divisions>1</divisions><clef><sign>${sign}</sign><line>${line}</line></clef></attributes><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note><note><rest measure="yes"/><duration>4</duration></note></measure></part></score-partwise>`;
-/** One page with one system of one staff, which the record reads in `sign` on `line`. */
-function piece(sign: string, line: number) {
-  const box = { ulx: 100, uly: 100, lrx: 900, lry: 160 };
-  const pages: PageModel[] = [
-    page({
-      zones: [zone({ ulx: 100, uly: 80, lrx: 900, lry: 180 })],
-      staves: [box],
-    }),
-  ];
-  const record: OmrRecord = {
-    cropMargin: 0.9,
-    staffPipeline: { name: "mzk-staff", version: "1" },
-    staffModel: null,
-    transcribed: "",
-    ocr: { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" },
-    pages: [
-      {
-        n: 1,
-        image: "img/1.jpg",
-        staves: [
-          {
-            zone: "staff-zone-1-1",
-            box,
-            label: "",
-            musicxml: staffXml(sign, line),
-            error: "",
-          },
-        ],
-      },
-    ],
-    clefs: [{ staff: 1, read: "C3", corrected: "G2" }],
-  };
-  return { pages, record };
-}
-
-test("a staff submitted in another clef than the one read is recorded as a correction", () => {
-  const { pages, record } = piece("F", 4);
-  assert.deepEqual(withClefCorrections({ pages }, [staff()], record).clefs, [
-    { staff: 1, read: "F4", corrected: "G2" },
-  ]);
-  assert.deepEqual(
-    withClefCorrections(
-      { pages },
-      [staff({ clefShape: "F", clefLine: 4 })],
-      record,
-    ).clefs,
-    [],
-  );
-  // Without the score's pages nothing is read, so nothing is corrected.
-  assert.deepEqual(withClefCorrections(undefined, [staff()], record).clefs, []);
 });

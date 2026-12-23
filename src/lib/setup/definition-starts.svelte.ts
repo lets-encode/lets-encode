@@ -1,4 +1,4 @@
-// The score definition task of a piece divided by segment (`scoredef`): the
+// The score definition task (`scoredef`): the
 // places where a score definition starts (segment-definitions.ts), the one
 // selected, the definition of each movement and the values of each change of
 // key and time signature. The form (SetupModel) holds the definition of the
@@ -171,7 +171,6 @@ export class ChangeFields {
 
 export class DefinitionStarts {
   #model: SetupModel;
-  #active: () => boolean;
   #input: SetupInput | null = null;
 
   /** The segments a score definition starts in, in score order; empty before
@@ -205,10 +204,8 @@ export class DefinitionStarts {
   #inForm = $state(0);
   #loaded = $state.raw("");
 
-  /** `active` tells whether the task is a score definition by segment. */
-  constructor(model: SetupModel, active: () => boolean) {
+  constructor(model: SetupModel) {
     this.#model = model;
-    this.#active = active;
   }
 
   // The start of the movement start `i` lies in.
@@ -470,7 +467,7 @@ export class DefinitionStarts {
 
   /**
    * Read the definition starts from the loaded score `d` and take the first
-   * into the form; false in any other task. With `proposal`, what the piece's
+   * into the form. With `proposal`, what the piece's
    * transcription holds per measure, a definition the score has no values for
    * starts from it (withProposedValues); `transcribed` tells that a movement
    * follows it with the definition before it. With `encoding`, the piece's
@@ -488,8 +485,7 @@ export class DefinitionStarts {
     transcribed = false,
     encoding: UploadedEncoding | null = null,
     fresh = false,
-  ): boolean {
-    if (!this.#active()) return false;
+  ): void {
     // The score as the builder writes it, which gives the segments and the
     // definitions their ids.
     const mei = buildFacsimileMei(d.model, { withBreaks: true });
@@ -556,6 +552,5 @@ export class DefinitionStarts {
     });
     this.selected = 0;
     this.#fill(0, this.#kept[0]!);
-    return true;
   }
 }

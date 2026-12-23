@@ -13,137 +13,56 @@ function boxes(gaps: number[]) {
     return box;
   });
 }
-// A system's staves with the given clefs and labels.
-const printed = (
-  gaps: number[],
-  clefs: (string | null)[],
-  labels: string[] = [],
-) =>
-  boxes(gaps).map((box, i) => ({
-    box,
-    clef: clefs[i],
-    label: labels[i] ?? "",
-  }));
-const parts = (clefs: string[], labels: string[] = []) =>
-  clefs.map((clef, i) => ({ clef, label: labels[i] ?? "" }));
+// A system's staves with the given labels.
+const printed = (gaps: number[], labels: string[] = []) =>
+  boxes(gaps).map((box, i) => ({ box, label: labels[i] ?? "" }));
+/** The labels of `count` staves without one. */
+const unnamed = (count: number) => Array<string>(count).fill("");
 
 test("a full or overfull system keeps its order; extra bottom staves get none", () => {
+  assert.deepEqual(suggestStaffAssignment(printed([30]), unnamed(2)), [1, 2]);
   assert.deepEqual(
-    suggestStaffAssignment(printed([30], ["G2", "F4"]), parts(["G2", "F4"])),
-    [1, 2],
-  );
-  assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30, 30], ["G2", "F4", "F4"]),
-      parts(["G2", "F4"]),
-    ),
+    suggestStaffAssignment(printed([30, 30]), unnamed(2)),
     [1, 2, 0],
-  );
-});
-
-test("clefs break ties in a short system; on a full tie the earlier staves win", () => {
-  // A piano introduction (G, F) under a voice + piano definition (G, G, F).
-  assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30], ["G2", "F4"]),
-      parts(["G2", "G2", "F4"]),
-    ),
-    [1, 3],
-  );
-  assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30], ["C3", "F4"]),
-      parts(["C3", "G2", "F4"]),
-    ),
-    [1, 3],
-  );
-  assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30], [null, null]),
-      parts(["G2", "G2", "G2"]),
-    ),
-    [1, 2],
   );
 });
 
 test("a wide gap lands on the reference system's group boundary", () => {
   // Winds G, G, G then a wide gap, then strings G, G. The short system shows
-  // one wind staff and two strings: the clefs tie, the gap decides.
-  const definition = parts(["G2", "G2", "G2", "G2", "G2"]);
+  // one wind staff and two strings.
+  const definition = unnamed(5);
   const reference = boxes([30, 30, 90, 30]);
   assert.deepEqual(
-    suggestStaffAssignment(
-      printed([90, 30], Array(3).fill("G2")),
-      definition,
-      reference,
-    ),
+    suggestStaffAssignment(printed([90, 30]), definition, reference),
     [1, 4, 5],
   );
   assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30, 90], Array(3).fill("G2")),
-      definition,
-      reference,
-    ),
+    suggestStaffAssignment(printed([30, 90]), definition, reference),
     [1, 2, 4],
   );
 });
 
-test("printed labels decide between staves with the same clef", () => {
-  const definition = parts(
-    ["G2", "G2", "G2", "G2"],
-    ["Flöte I", "Flöte II", "Oboe I, II", "Violine I"],
-  );
-  // Fl. I, Ob. I: the clefs and gaps would give Flöte I and II.
+test("printed labels decide between staves", () => {
+  const definition = ["Flöte I", "Flöte II", "Oboe I, II", "Violine I"];
+  // Fl. I, Ob. I: without the labels it is Flöte I and II.
+  assert.deepEqual(suggestStaffAssignment(printed([30]), definition), [1, 2]);
   assert.deepEqual(
-    suggestStaffAssignment(printed([30], ["G2", "G2"]), definition),
-    [1, 2],
-  );
-  assert.deepEqual(
-    suggestStaffAssignment(
-      printed([30], ["G2", "G2"], ["Fl. I", "Ob. I"]),
-      definition,
-    ),
+    suggestStaffAssignment(printed([30], ["Fl. I", "Ob. I"]), definition),
     [1, 3],
   );
   // Numerals choose between Flöte I and II.
   assert.deepEqual(
-    suggestStaffAssignment(printed([], ["G2"], ["Fl. II"]), definition),
-    [2],
-  );
-});
-
-test("the clef in force breaks the tie, not the staff definition clef", () => {
-  // The middle staff changed to bass earlier in the piece: an F staff under G is now that staff.
-  const definition = parts(["G2", "G2", "F4"]);
-  assert.deepEqual(
-    suggestStaffAssignment(printed([30], ["G2", "F4"]), definition, undefined, {
-      clefs: ["G2", "F4", "G2"],
-    }),
-    [1, 2],
-  );
-});
-
-test("a label outweighs the clef", () => {
-  const definition = parts(["G2", "F4"], ["Violine", "Violoncello"]);
-  // A cello staff read in treble clef: its label places it.
-  assert.deepEqual(
-    suggestStaffAssignment(printed([], ["G2"], ["Vc."]), definition),
+    suggestStaffAssignment(printed([], ["Fl. II"]), definition),
     [2],
   );
 });
 
 test("a system keeps to the staves the previous system showed", () => {
-  const definition = parts(["G2", "G2", "G2", "G2"]);
+  const definition = unnamed(4);
   // Two staves, nothing read: the earlier staves, unless the previous system showed others.
+  assert.deepEqual(suggestStaffAssignment(printed([30]), definition), [1, 2]);
   assert.deepEqual(
-    suggestStaffAssignment(printed([30], [null, null]), definition),
-    [1, 2],
-  );
-  assert.deepEqual(
-    suggestStaffAssignment(printed([30], [null, null]), definition, undefined, {
-      previous: [3, 4],
-    }),
+    suggestStaffAssignment(printed([30]), definition, undefined, [3, 4]),
     [3, 4],
   );
 });

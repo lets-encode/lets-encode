@@ -17,7 +17,6 @@ import {
   TASK_PATH,
   configPageAddresses,
   configPieceRegions,
-  configString,
 } from "../campaign-tables.ts";
 import type { TaskRow, PageRegion } from "../campaign-tables.ts";
 import { usesOmr } from "../campaign-init.ts";
@@ -29,13 +28,11 @@ import {
   measureIdsIn,
   parseFacsimileMei,
   buildFacsimileMei,
-  replaceScoreDef,
 } from "../mei-facsimile.ts";
 import type {
   FacsimileModel,
   PageModel,
   ParsedFacsimile,
-  ScoreDefModel,
 } from "../mei-facsimile.ts";
 import { joinsParts, pieceFieldForPath } from "../coordinator-policy.ts";
 import {
@@ -106,9 +103,6 @@ export interface FacsimileTaskData {
   locator: string;
   /** The piece's preparation from config.yaml, one of PREPARATIONS. */
   preparation: string;
-  /** How the campaign divides a piece into encoding tasks
-      (config.yaml `fragmentation.division`): "page" or "segment". */
-  division: string;
   /** Per page (same order as model.pages), the piece's regions on it from
       config.yaml, in image pixels; empty where the config gives none. */
   regions: PageRegion[][];
@@ -116,9 +110,8 @@ export interface FacsimileTaskData {
       piece starts from an uploaded encoding, whose notation a draft of a
       setup task leaves out. */
   hasNotation: boolean;
-  /** Whether the number of staves is fixed: by the notation of an uploaded
-      encoding in a campaign divided by page, or by the layout correction of a
-      piece prepared by OMR. */
+  /** Whether the number of staves is fixed: by the staff naming of a piece
+      prepared by OMR. */
   stavesFixed: boolean;
   status: string;
   /** Whether the viewer holds the task's active encoding lock (may edit/submit). */
@@ -135,7 +128,7 @@ export interface FacsimileTaskData {
   draftBase: string | null;
   /** The incomplete task this one waits for (task.csv depends_on); '' when none. */
   blockedBy: string;
-  /** The instruments a layout task named (layout-corrected.json); null when none. */
+  /** The instruments the staff naming named (layout-corrected.json); null when none. */
   instruments: LayoutInstruments | null;
   /** For an encoding alignment, the uploaded encoding; null otherwise. */
   upload: string | null;
@@ -145,10 +138,10 @@ export interface FacsimileTaskData {
    */
   alignment: string | null;
   /**
-   * For an encoding alignment, the piece's score in the campaign and its
-   * corrected layout, which the alignment is made on; null otherwise.
+   * For an encoding alignment, the piece's score in the campaign, which the
+   * alignment is made on; null otherwise.
    */
-  campaignScore: { mei: string; corrected: string | null } | null;
+  campaignScore: string | null;
   /** For a repeats and endings task, the piece's segments; null otherwise. */
   segments: SegmentScope[] | null;
   /**
@@ -306,17 +299,15 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       task.depends_on,
       (t) => findRow(state.rows, t, "")?.status,
     );
-    const notated = hasNotation(mei) || !!encodingPath;
     return {
       model,
       imageUrls,
       fragment: task.fragment,
       locator: task.locator,
       preparation,
-      division: configString(configYaml, "division") || "page",
       regions,
-      hasNotation: notated,
-      stavesFixed: (notated && !encoding) || usesOmr(preparation),
+      hasNotation: hasNotation(mei) || !!encodingPath,
+      stavesFixed: usesOmr(preparation),
       status: taskState?.status ?? "",
       holdsLock,
       encodingLockUser: encodingLock?.user_id ?? "",
@@ -417,20 +408,17 @@ async function readEncoding(
 }
 
 /** An encoding alignment's files: the upload, the alignment record where
-    the score is read from, and the campaign's score and corrected layout. */
+    the score is read from, and the campaign's score. */
 async function alignmentInputs(
   ctx: CommandContext,
   task: TaskRow,
   configYaml: string | null,
   from: { owner: string; repo: string; ref: string | undefined },
-): Promise<[string, string | null, { mei: string; corrected: string | null }]> {
+): Promise<[string, string | null, string]> {
   const { forge: f, owner, repo } = ctx;
   const path = pieceFieldForPath(configYaml, task.fragment, "encoding");
   if (!path) throw new Error(`${task.fragment} has no uploaded encoding.`);
-  const omr = usesOmr(
-    pieceFieldForPath(configYaml, task.fragment, "preparation"),
-  );
-  const [upload, alignment, mei, corrected] = await Promise.all([
+  const [upload, alignment, mei] = await Promise.all([
     f.getRepoFile(owner, repo, path),
     f.getRepoFile(
       from.owner,
@@ -439,11 +427,10 @@ async function alignmentInputs(
       from.ref,
     ),
     f.getRepoFile(owner, repo, task.fragment),
-    omr ? f.getRepoFile(owner, repo, correctedLayoutPath(task.fragment)) : null,
   ]);
   if (upload == null) throw new Error(`Could not read ${path}.`);
   if (mei == null) throw new Error(`Could not read ${task.fragment}.`);
-  return [upload, alignment, { mei, corrected }];
+  return [upload, alignment, mei];
 }
 
 // Check and build the rewritten score, then open its PR in the background;
@@ -614,17 +601,15 @@ async function submitFacsimile(
         error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
       };
     const title =
-      task.locator === "omr-layout"
-        ? `Correct the layout (${task_id})`
-        : task.locator === "staff-layout"
-          ? `Correct the staff layout (${task_id})`
-          : task.locator === "staff-naming"
-            ? `Name the staves (${task_id})`
-            : kind === "segmentation"
-              ? `Set the segmentation (${task_id})`
-              : kind === "repeats"
-                ? `Set the repeats and endings (${task_id})`
-                : `Correct measure zones (${task_id})`;
+      task.locator === "staff-layout"
+        ? `Correct the staff layout (${task_id})`
+        : task.locator === "staff-naming"
+          ? `Name the staves (${task_id})`
+          : kind === "segmentation"
+            ? `Set the segmentation (${task_id})`
+            : kind === "repeats"
+              ? `Set the repeats and endings (${task_id})`
+              : `Correct measure zones (${task_id})`;
     const body = `${title}. Opened from the app.`;
     const label =
       kind === "segmentation"
@@ -709,8 +694,8 @@ async function openPreTaskSubmission(
 }
 
 // Measure correction: submit stage C — the corrected zones with one generated
-// measure per zone (numbered from the zone labels), the page/system breaks,
-// and one <mdiv> per marked movement. The validation subtask reviews all of it.
+// measure per zone (numbered from the zone labels) and the page/system
+// breaks. The validation subtask reviews all of it.
 const submitZones: CommandDef<{ task_id: string; pages: PageModel[] }, Result> =
   {
     id: "campaign.submitZones",
@@ -724,12 +709,6 @@ const submitZones: CommandDef<{ task_id: string; pages: PageModel[] }, Result> =
         (n, p) => n + p.zones.filter((z) => z.sb).length,
         0,
       ),
-      movements:
-        1 +
-        pages.reduce(
-          (n, p) => n + p.zones.filter((z) => z.division === "mdiv").length,
-          0,
-        ),
     }),
     run: ({ task_id, pages }, ctx, envelope) =>
       submitFacsimile(ctx, task_id, pages, envelope),
@@ -737,16 +716,14 @@ const submitZones: CommandDef<{ task_id: string; pages: PageModel[] }, Result> =
 
 // The corrections of a piece prepared by OMR, at stage C with empty measures;
 // the boxes go to `layout-corrected.json` alongside, and the validation
-// subtask reviews them. A layout task (`omr-layout`) submits the staff,
-// grand-staff and measure boxes at once. In a campaign divided by segment they
-// come from three tasks: the measure correction submits the measure boxes with
-// the breaks, the staff layout the staff and grand-staff boxes, and the staff
-// naming the instruments; the last two change the campaign's current score by
-// their own part only (mergeSetupSubmission). `layout` is the model's raw
-// output for every page, present when detection ran in the editor session; it
-// is committed as `layout.json` next to the score. `instruments` are the
-// instruments named, and `omr` is the piece's recognition record, committed as
-// `omr.xml` next to the score for the drafts.
+// subtask reviews them. They come from three tasks: the measure correction
+// submits the measure boxes with the breaks, the staff layout the staff and
+// grand-staff boxes, and the staff naming the instruments; the last two change
+// the campaign's current score by their own part only (mergeSetupSubmission).
+// `layout` is the model's raw output for every page, present when detection ran
+// in the editor session; it is committed as `layout.json` next to the score.
+// `instruments` are the instruments named, and `omr` is the piece's recognition
+// record, committed as `omr.xml` next to the score for the drafts.
 const submitOmrLayout: CommandDef<
   {
     task_id: string;
@@ -767,12 +744,6 @@ const submitOmrLayout: CommandDef<
     grandstaves: pages.reduce((n, p) => n + (p.grandstaves?.length ?? 0), 0),
     measures: pages.reduce((n, p) => n + p.zones.length, 0),
     systems: pages.reduce((n, p) => n + p.zones.filter((z) => z.sb).length, 0),
-    movements:
-      1 +
-      pages.reduce(
-        (n, p) => n + p.zones.filter((z) => z.division === "mdiv").length,
-        0,
-      ),
   }),
   run: ({ task_id, pages, layout, instruments, omr }, ctx, envelope) =>
     submitFacsimile(
@@ -861,130 +832,6 @@ const submitRepeats: CommandDef<
     submitFacsimile(ctx, task_id, pages, envelope, "repeats"),
 };
 
-// The score a score setup's definition amounts to, built on the campaign's
-// current score as described at submitScoreSetup.
-async function setupScore(
-  ctx: CommandContext,
-  task: TaskRow,
-  scoreDef: ScoreDefModel,
-): Promise<{ content: string }> {
-  const { forge: f, owner, repo } = ctx;
-  const fragment = task.fragment;
-  const [current, configYaml] = await Promise.all([
-    f.getRepoFile(owner, repo, fragment),
-    f.getRepoFile(owner, repo, CONFIG_PATH),
-  ]);
-  if (current == null) throw new Error(`Could not read ${fragment}.`);
-  const parsed = parseFacsimileMei(current);
-  const omr = usesOmr(pieceFieldForPath(configYaml, fragment, "preparation"));
-  // A score holding notation (transcriptions, or an aligned encoding) keeps
-  // its measures: only its definition is replaced.
-  const content = hasNotation(current)
-    ? replaceScoreDef(current, scoreDef)
-    : omr
-      ? buildFacsimileMei(
-          rebuildModel(parsed, {
-            scoreDef,
-            pages: withCorrectedLayout(
-              parsed.pages,
-              await f.getRepoFile(owner, repo, correctedLayoutPath(fragment)),
-            ),
-          }),
-          {
-            withBreaks: parsed.hasBreaks,
-            emptyMeasures: true,
-            padZones: true,
-          },
-        )
-      : buildFacsimileMei(rebuildModel(parsed, { scoreDef }), {
-          withBreaks: parsed.hasBreaks,
-        });
-  return { content: tidyMei(content) };
-}
-
-// Score setup: submit the piece's initial score definition — staves with their
-// clefs and instrument labels, key signature and meter — by rebuilding the
-// score around it. A piece is rebuilt at the stage it is already at, with its
-// header, pages and breaks carried over. An OMR-prepared piece is rebuilt with empty measures while it holds no
-// notation, so its staff count can still change; once transcriptions are in
-// its measures only its <scoreDef> is replaced, since a rebuild would discard
-// them. `omr` is an OMR-prepared piece's recognition record, committed as
-// `omr.xml` next to the score for the page drafts. The validation subtask
-// reviews the entered values.
-const submitScoreSetup: CommandDef<
-  { task_id: string; scoreDef: ScoreDefModel; omr?: string },
-  Result
-> = {
-  id: "campaign.submitScoreSetup",
-  version: 1,
-  log: "pr",
-  background: true,
-  envelopeInput: ({ task_id, scoreDef }) => ({
-    task_id,
-    staves: scoreDef.staves.length,
-    groups: scoreDef.groups.length,
-    keysig: scoreDef.keysig,
-    meter: scoreDef.meterSym || `${scoreDef.meterCount}/${scoreDef.meterUnit}`,
-  }),
-  async run({ task_id, scoreDef, omr: given }, ctx, envelope) {
-    const { forge: f, owner, repo } = ctx;
-    try {
-      await muteOnce(ctx);
-      const taskCsv = await f.getRepoFile(owner, repo, TASK_PATH);
-      const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
-      if (!task) return { error: `Unknown task ${task_id}.` };
-      const fragment = task.fragment;
-      const { content } = await setupScore(ctx, task, scoreDef);
-      const recordPath = omrRecordPath(fragment);
-      // A recognition record from an earlier session of the claim was saved
-      // with the work.
-      const record = given ?? (await savedSideFile(ctx, task, recordPath));
-      const recordChanged =
-        record != null &&
-        record !== (await f.getRepoFile(owner, repo, recordPath));
-      const meiError = await checkMei(content);
-      if (meiError)
-        return {
-          error: `The score fails the MEI schema check (${meiError}). Nothing was submitted.`,
-        };
-      const title = `Set the score definition (${task_id})`;
-      const body = `${title}. Opened from the score definition editor.`;
-      // The score is committed when unchanged too, which gives the pull
-      // request a commit when the definition is confirmed as it is.
-      const files: FileChange[] = [
-        { path: fragment, content },
-        ...(recordChanged ? [{ path: recordPath, content: record! }] : []),
-      ];
-      return openAndFinishInBackground(
-        ctx,
-        `Score definition of ${task_id}`,
-        { kind: "encode", task: task_id },
-        async () => {
-          console.log("[setup] opening PR", { task_id });
-          const pr = await openPreTaskSubmission(
-            ctx,
-            "setup",
-            task_id,
-            files,
-            (branch) =>
-              f.openChangePr(owner, repo, {
-                branch,
-                files,
-                message: title,
-                title,
-                body: envelope ? appendEnvelopeToPrBody(body, envelope) : body,
-              }),
-          );
-          console.log("[setup] PR opened", pr.number, pr.html_url);
-          return { ...pr, cleanup: "accepted", taskBranch: task_id };
-        },
-      );
-    } catch (e) {
-      return { error: `Submission failed: ${(e as Error).message}` };
-    }
-  },
-};
-
 // The score and alignment record an encoding alignment with `pins` and the
 // other choices amounts to, made on the campaign's score as described at
 // alignEncoding.
@@ -992,7 +839,7 @@ async function alignmentScore(
   ctx: CommandContext,
   task: TaskRow,
   pins: Pin[],
-  { scoreStaves, fileEdits, passages, pages }: AlignmentChoices,
+  { fileEdits, passages, pages }: AlignmentChoices,
 ) {
   const { forge: f, owner, repo } = ctx;
   const configYaml = await f.getRepoFile(owner, repo, CONFIG_PATH);
@@ -1007,28 +854,21 @@ async function alignmentScore(
     },
   );
   const aligned = alignEncoding({
-    current: campaign.mei,
-    corrected: campaign.corrected,
+    current: campaign,
     upload,
-    preparation:
-      pieceFieldForPath(configYaml, task.fragment, "preparation") ??
-      "measure-detection",
     pins,
-    scoreStaves,
     fileEdits,
     passages,
     pages,
     boxChanges: boxChangesOf(record),
-    division: configString(configYaml, "division") || "page",
   });
   return aligned;
 }
 
 // Encoding alignment: submit the alignment record with where the pins and the
-// alignment place the uploaded encoding's measures, and the score: with the
-// encoding merged into it, or, in a campaign divided by segment, with its
-// corrected boxes (AlignedEncoding.score). A
-// file that does not fit the piece (kind "different") is not submitted.
+// alignment place the uploaded encoding's measures, and the score with its
+// corrected boxes (AlignedEncoding.score). A file that does not fit the piece
+// (kind "different") is not submitted.
 const submitEncodingAlignment: CommandDef<
   { task_id: string; pins: Pin[] } & AlignmentChoices,
   Result
@@ -1104,11 +944,9 @@ export {
   readEncoding,
   readFacsimile,
   rebuildModel,
-  setupScore,
   submitEncodingAlignment,
   submitOmrLayout,
   submitRepeats,
-  submitScoreSetup,
   submitSegmentation,
   submitZones,
 };

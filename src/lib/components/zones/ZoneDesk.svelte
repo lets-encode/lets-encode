@@ -31,7 +31,6 @@
     coarse,
     locked = false,
     segmentation = false,
-    sections = true,
     marks = true,
     measuresBehind = false,
   }: {
@@ -51,8 +50,6 @@
     locked?: boolean;
     /** The segmentation. */
     segmentation?: boolean;
-    /** Movement starts are drawn. */
-    sections?: boolean;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
@@ -124,7 +121,6 @@
               {coarse}
               {locked}
               {segmentation}
-              {sections}
               {marks}
               {measuresBehind}
             />

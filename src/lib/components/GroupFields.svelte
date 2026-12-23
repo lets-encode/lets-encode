@@ -1,9 +1,9 @@
 <!--
-  The fields of a group of staves or instruments: its symbol (brace or
-  bracket), its first and last member, a remove button, its label, whether
-  the barlines run through it and, for a brace given `ononeinstrument`,
-  whether its staves are one instrument. The score setup edits staff groups
-  with it, the instruments step instrument groups.
+  The fields of a group of staves or instruments: its symbol (brace or bracket),
+  its first and last member, a remove button, its label, whether the barlines
+  run through it and, for a brace given `ononeinstrument`, whether its staves
+  are one instrument. The score definition editor edits staff groups with it,
+  the instruments step instrument groups.
 -->
 <script lang="ts" generics="T extends string | number">
   import GlyphSelect from "./GlyphSelect.svelte";

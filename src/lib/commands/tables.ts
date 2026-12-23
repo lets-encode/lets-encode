@@ -29,6 +29,7 @@ import type {
   CommentRow,
   PieceRef,
 } from "../campaign-tables.ts";
+import { isOldCampaign, OLD_CAMPAIGN } from "../campaign-graph.ts";
 import { liveLocks } from "../campaign-reaper.ts";
 import type { CommandContext, CommandDef } from "./core.ts";
 import { verdictSink } from "./change-request.ts";
@@ -94,7 +95,8 @@ const tableReadsInFlight = new WeakMap<
 
 /**
  * The campaign's tables and config with the repo's access, in one batch read
- * where the forge client can, else one read per file.
+ * where the forge client can, else one read per file. Throws for a campaign
+ * of an earlier version of the app.
  */
 function readTableFiles(ctx: CommandContext): Promise<TableFiles> {
   let reads = tableReadsInFlight.get(ctx.forge);
@@ -102,7 +104,13 @@ function readTableFiles(ctx: CommandContext): Promise<TableFiles> {
   const key = `${ctx.owner}/${ctx.repo}`;
   const pending = reads.get(key);
   if (pending) return pending;
-  const read = fetchTableFiles(ctx).finally(() => reads.delete(key));
+  const read = fetchTableFiles(ctx)
+    .then((tables) => {
+      if (isOldCampaign(parseTaskCsv(tables.files[TASK_PATH] ?? "")))
+        throw new Error(OLD_CAMPAIGN);
+      return tables;
+    })
+    .finally(() => reads.delete(key));
   reads.set(key, read);
   return read;
 }

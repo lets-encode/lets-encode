@@ -71,10 +71,7 @@ test("the encoding is aligned with the corrected boxes, and the record names the
   const [first] = own[0].zones;
   const aligned = alignEncoding({
     current,
-    corrected: null,
     upload: file,
-    preparation: "measure-detection",
-    division: "segment",
     pins: [],
     pages: numberedPages(current, [
       {

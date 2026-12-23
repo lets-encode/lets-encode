@@ -73,8 +73,8 @@ export const boxZone = (box: MeasureBox): EditZone => ({
   pickup: false,
 });
 // The box layers. A measure-correction task edits measures with their
-// numbers and breaks; a layout task (OMR) edits the staff boxes first, then
-// the grand-staff boxes, then the measures, one layer at a time.
+// numbers and breaks; a staff layout edits the staff boxes first, then the
+// grand-staff boxes, one layer at a time.
 export type Layer = "measures" | "staves" | "grandstaves";
 
 /** The layer each layout step edits, steps 1 to 3. */

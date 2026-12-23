@@ -1,8 +1,6 @@
 <!--
   The staves of an uploaded encoding that no staff of the score takes its
-  music from, each with a button that takes it back: in the score definition
-  task (StaffList) and in the encoding alignment of a piece divided by page
-  (AlignStaves). Read-only without `onuse`.
+  music from, each with a button that takes it back. Read-only without `onuse`.
 -->
 <script lang="ts">
   let {

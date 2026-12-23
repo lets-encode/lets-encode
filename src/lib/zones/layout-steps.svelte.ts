@@ -1,6 +1,6 @@
 // The steps of the correction of an OMR-prepared piece: the staff boxes, the
 // grand-staff boxes, the measures and the instruments, of which a task has one
-// or several (LAYOUT_TASK_STEPS). Each step edits one layer; a review is
+// or two (LAYOUT_TASK_STEPS). Each step edits one layer; a review is
 // approved once every step was opened.
 
 import { untrack } from "svelte";
@@ -8,14 +8,8 @@ import { STEP_LAYERS, STEP_NAMES, type Layer } from "./edit-pages.ts";
 
 export type LayoutStep = 1 | 2 | 3 | 4;
 
-/** Why the later steps are closed while the pages carry no boxes. */
-export const UNBOXED =
-  "The pages have no boxes yet. Detect the layout with Try again, or draw the staff boxes in step 1.";
-
-/** The steps each task of an OMR-prepared piece has, by its locator. A layout
-    task names the instruments only where the piece's preparation says so. */
+/** The steps each task of an OMR-prepared piece has, by its locator. */
 export const LAYOUT_TASK_STEPS: Record<string, LayoutStep[]> = {
-  "omr-layout": [1, 2, 3, 4],
   "measure-zones": [3],
   "staff-layout": [1, 2],
   "staff-naming": [4],

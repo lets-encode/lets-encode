@@ -38,8 +38,6 @@ export interface PiecePreview {
   incipitPending: boolean;
   /** Measure count of each facsimile page; empty without a facsimile. */
   pageMeasures: number[];
-  /** Staves in the score definition. */
-  staves: number;
   /** Where each larger segment of the score lies, by its xml:id. */
   segments: Record<string, SegmentPlace>;
   /** True when loading the preview failed, as opposed to there being none. */
@@ -52,7 +50,6 @@ const EMPTY: PiecePreview = {
   incipit: "",
   incipitPending: false,
   pageMeasures: [],
-  staves: 0,
   segments: {},
   failed: false,
 };
@@ -157,7 +154,6 @@ async function loadPreview(
   const thumb = pages.find((page) => page.url)?.url ?? "";
 
   const pageMeasures = parsed.pages.map((page) => page.zones.length);
-  const staves = parsed.scoreDef.staves.length;
   const segments = parsed.hasMeasures ? segmentPlaces(mei) : {};
 
   // A facsimile score renders only once its measures exist; a score without
@@ -169,7 +165,6 @@ async function loadPreview(
       incipit: "",
       incipitPending: true,
       pageMeasures,
-      staves,
       segments,
       failed: false,
     };
@@ -180,7 +175,6 @@ async function loadPreview(
     incipit: incipit ? await renderIncipit(mei) : "",
     incipitPending: false,
     pageMeasures,
-    staves,
     segments,
     failed: false,
   };

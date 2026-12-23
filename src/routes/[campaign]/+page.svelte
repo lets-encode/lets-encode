@@ -42,7 +42,6 @@
   import { ScoreHead } from "$lib/campaign-page/score-head.svelte.ts";
   import { BoardModel } from "$lib/campaign-page/board-model.svelte.ts";
   import { StripPreview } from "$lib/campaign-page/strip-preview.svelte.ts";
-  import { PageChecks } from "$lib/campaign-page/page-checks.svelte.ts";
   import { TaskSelection } from "$lib/campaign-page/task-selection.svelte.ts";
   import { ScoreNav } from "$lib/campaign-page/score-nav.svelte.ts";
   import { EditorReturn } from "$lib/campaign-page/editor-return.svelte.ts";
@@ -124,13 +123,6 @@
   const strip = new StripPreview(
     data,
     model,
-    () => owner,
-    () => repo,
-  );
-  const pageChecks = new PageChecks(
-    data,
-    model,
-    () => selection.detailCard,
     () => owner,
     () => repo,
   );
@@ -224,8 +216,6 @@
     canPush={data.canPush}
     {runner}
     tools={resultNote}
-    checks={pageChecks.checksOf(card)}
-    checksFailed={pageChecks.checksFor(card) === "failed"}
     onclaim={actions.claimValidate}
     editorError={editorReturn.editorError?.task === card.task
       ? editorReturn.editorError

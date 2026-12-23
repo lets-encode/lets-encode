@@ -65,7 +65,6 @@ const accepted = (
       depends_on: "",
     },
     tasks: [],
-    configYaml: null,
     baseMei,
     forkMei,
     contributions: [],
@@ -159,11 +158,8 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
 
   const aligned = alignEncoding({
     current: corrected,
-    corrected: null,
     upload: FILE,
-    preparation: "measure-detection",
     pins: [],
-    division: "segment",
   });
   assert.equal(aligned.summary.kind, "complete");
   assert.deepEqual(aligned.problems, []);
@@ -243,11 +239,8 @@ test("the coordinator takes only the staves from a submitted alignment record", 
   const score = correctedScore();
   const { record } = alignEncoding({
     current: score,
-    corrected: null,
     upload: FILE,
-    preparation: "measure-detection",
     pins: [],
-    division: "segment",
   });
   const built = await definitionsOf(score, FILE, record);
   const submitted = JSON.stringify({
@@ -281,11 +274,8 @@ test("the approved keys of single staves take the place of the encoding's, its c
   );
   const aligned = alignEncoding({
     current: correctedScore(head),
-    corrected: null,
     upload: file,
-    preparation: "measure-detection",
     pins: [],
-    division: "segment",
   });
   const model = parseFacsimileMei(aligned.score);
   model.pages[0].zones[2].defChange = true;

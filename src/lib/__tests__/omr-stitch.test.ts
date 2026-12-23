@@ -6,6 +6,8 @@ import {
   measureSlice,
   stitchPage,
   tiesInto,
+  type PageSignatures,
+  type SystemTranscriptions,
 } from "../omr-stitch.ts";
 
 // A staff transcription as the staff model writes it: one part, attributes on
@@ -29,8 +31,25 @@ const KEY_TIME =
 const partOf = (xml: string, k: number) =>
   new RegExp(`<part id="P${k}">([\\s\\S]*?)</part>`).exec(xml)![1];
 
+const PLAIN: PageSignatures = { fifths: 0, time: null };
+/** The page stitched where the score sets the key and meter `at` at every measure. */
+const stitch = (
+  systems: SystemTranscriptions[],
+  clefs: string[],
+  placements: number[][],
+  at = PLAIN,
+) =>
+  stitchPage(
+    systems,
+    clefs,
+    placements,
+    systems.map((system) =>
+      Array(Math.max(1, ...system.map(measureCount))).fill(at),
+    ),
+  );
+
 test("staff k of every system becomes part k; systems follow with a system break", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [staff(KEY_TIME + G, [rest, rest]), staff(F, [rest, rest])],
       [staff(G, [rest]), staff(F, [rest])],
@@ -54,8 +73,8 @@ test("staff k of every system becomes part k; systems follow with a system break
   assert.match(p1, /<measure number="1"/);
 });
 
-test("a key and time read by most staves are written to every part", () => {
-  const page = stitchPage(
+test("the key and time of the score are written to every part", () => {
+  const page = stitch(
     [
       [
         staff(KEY_TIME + G, [rest]),
@@ -65,6 +84,7 @@ test("a key and time read by most staves are written to every part", () => {
     ],
     ["G2", "F4", "F4"],
     [[0, 1, 2]],
+    { fifths: -1, time: { beats: "3", beatType: "4", symbol: "" } },
   );
   for (const k of [1, 2, 3]) {
     const attributes = /<attributes>([\s\S]*?)<\/attributes>/.exec(
@@ -83,7 +103,7 @@ test("a key and time read by most staves are written to every part", () => {
 });
 
 test("a staff with fewer measures than its system is padded; a missing staff is empty measures", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [staff(G, [rest, rest, rest]), null],
       [staff(G, [rest]), staff(F, [rest, rest])],
@@ -107,14 +127,14 @@ test("a staff with fewer measures than its system is padded; a missing staff is 
 });
 
 test("no systems: an empty score", () => {
-  const page = stitchPage([], [], []);
+  const page = stitch([], [], []);
   assert.equal(page.parts, 0);
   assert.deepEqual(page.measuresPerSystem, []);
   assert.match(page.musicxml, /<part-list><\/part-list>/);
 });
 
 test("a short system fills the parts it is placed on and leaves the others empty", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [staff(KEY_TIME + G, [rest, rest]), staff(KEY_TIME + F, [rest, rest])],
       [staff(G, [rest]), staff(G, [rest]), staff(F, [rest])],
@@ -124,6 +144,7 @@ test("a short system fills the parts it is placed on and leaves the others empty
       [1, 2],
       [0, 1, 2],
     ],
+    { fifths: -1, time: { beats: "3", beatType: "4", symbol: "" } },
   );
   assert.equal(page.parts, 3);
   assert.deepEqual(page.measuresPerSystem, [2, 1]);
@@ -144,7 +165,7 @@ test("a short system fills the parts it is placed on and leaves the others empty
 });
 
 test("a staff placed on -1 or beyond the definition is left out", () => {
-  const page = stitchPage(
+  const page = stitch(
     [[staff(G, [rest]), staff(F, [rest]), staff(F, [rest])]],
     ["G2", "perc"],
     [[0, -1, 5]],
@@ -162,20 +183,19 @@ const C3 = "<clef><sign>C</sign><line>3</line></clef>";
 const clefsOf = (part: string) => part.match(/<clef>[\s\S]*?<\/clef>/g) ?? [];
 
 test("the recognised clef is kept with its pitches, and the page opening names it", () => {
-  const page = stitchPage([[staff(G, [note("B", 4)])]], ["C3"], [[0]]);
+  const page = stitch([[staff(G, [note("B", 4)])]], ["C3"], [[0]]);
   const part = partOf(page.musicxml, 1);
   assert.deepEqual(clefsOf(part), [G]);
   assert.match(part, /<step>B<\/step><octave>4<\/octave>/);
-  assert.deepEqual(page.opening.clefs, ["G2"]);
+  assert.deepEqual(page.openingClefs, ["G2"]);
   // A first clef equal to the one in force is no change.
-  assert.deepEqual(
-    stitchPage([[staff(G, [rest])]], ["G2"], [[0]]).opening.clefs,
-    [null],
-  );
+  assert.deepEqual(stitch([[staff(G, [rest])]], ["G2"], [[0]]).openingClefs, [
+    null,
+  ]);
 });
 
 test("a repeated system clef is dropped, a different one is kept as a change", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [staff(F, [rest])],
       [staff(F, [rest])],
@@ -193,7 +213,7 @@ test("a repeated system clef is dropped, a different one is kept as a change", (
 });
 
 test("a staff without a clef continues in the clef in force", () => {
-  const page = stitchPage(
+  const page = stitch(
     [[staff(C3, [rest])], [staff("", [rest])], [staff(C3, [rest])]],
     ["F4"],
     [[0], [0], [0]],
@@ -203,7 +223,7 @@ test("a staff without a clef continues in the clef in force", () => {
 });
 
 test("a part a system leaves out keeps its clef", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [staff(G, [rest]), staff(C3, [rest])],
       [staff(G, [rest])],
@@ -217,7 +237,7 @@ test("a part a system leaves out keeps its clef", () => {
 
 test("a clef change inside a staff is in force at the next system", () => {
   const change = `<attributes>${F}</attributes>${rest}`;
-  const page = stitchPage(
+  const page = stitch(
     [[staff(G, [rest, change])], [staff(F, [rest])]],
     ["G2"],
     [[0], [0]],
@@ -229,13 +249,12 @@ test("an octave clef is told apart from its plain form", () => {
   const G8 =
     "<clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>";
   assert.deepEqual(
-    stitchPage([[staff(G8, [rest])]], ["G2-1"], [[0]]).opening.clefs,
+    stitch([[staff(G8, [rest])]], ["G2-1"], [[0]]).openingClefs,
     [null],
   );
-  assert.deepEqual(
-    stitchPage([[staff(G8, [rest])]], ["G2"], [[0]]).opening.clefs,
-    ["G2-1"],
-  );
+  assert.deepEqual(stitch([[staff(G8, [rest])]], ["G2"], [[0]]).openingClefs, [
+    "G2-1",
+  ]);
 });
 
 const key = (fifths: number) => `<key><fifths>${fifths}</fifths></key>`;
@@ -243,118 +262,31 @@ const time = (beats: number, type: number) =>
   `<time><beats>${beats}</beats><beat-type>${type}</beat-type></time>`;
 const START = { fifths: -2, time: { beats: "3", beatType: "8", symbol: "" } };
 
-test("key and meter change only on a majority of the staves, none reading another", () => {
-  const page = stitchPage(
-    [
-      [staff(key(-2) + time(3, 8) + G, [rest]), staff(F, [rest])],
-      // Disagreeing staves: the key in force stays.
-      [staff(key(-2) + G, [rest]), staff(key(0) + F, [rest])],
-      // A key both staves read and a meter one of two reads: the key changes.
-      [staff(key(1) + time(4, 4) + G, [rest]), staff(key(1) + F, [rest])],
-      // A meter both staves read: a change.
-      [staff(time(2, 4) + G, [rest]), staff(time(2, 4) + F, [rest])],
-      // Repeated: no change.
-      [staff(key(1) + G, [rest]), staff(key(1) + F, [rest])],
-    ],
-    ["G2", "F4"],
-    [
-      [0, 1],
-      [0, 1],
-      [0, 1],
-      [0, 1],
-      [0, 1],
-    ],
-    START,
-  );
-  assert.equal(page.opening.fifths, null);
-  assert.equal(page.opening.time, null);
-  for (const k of [1, 2]) {
-    const part = partOf(page.musicxml, k);
-    assert.deepEqual(
-      part.match(/<fifths>-?\d+<\/fifths>/g),
-      ["<fifths>-2</fifths>", "<fifths>1</fifths>"],
-      `part ${k}`,
-    );
-    assert.deepEqual(
-      part.match(/<beats>\d+<\/beats>/g),
-      ["<beats>3</beats>", "<beats>2</beats>"],
-      `part ${k}`,
-    );
-    assert.match(
-      part,
-      /<measure number="3"[^>]*>(<print new-system="yes"\/>)?<attributes>(<divisions>1<\/divisions>)?<key><fifths>1<\/fifths><\/key><\/attributes>/,
-    );
-  }
-});
-
-test("a key the first system changes is reported for the page opening", () => {
-  const page = stitchPage(
-    [[staff(key(3) + G, [rest]), staff(key(3) + F, [rest])]],
-    ["G2", "F4"],
-    [[0, 1]],
-    START,
-  );
-  assert.equal(page.opening.fifths, 3);
-  assert.equal(page.opening.time, null);
-  // Two of three staves reading it are a majority; one of two is not.
-  const three = [
-    [staff(key(3) + G, [rest]), staff(key(3) + G, [rest]), staff(F, [rest])],
-  ];
-  assert.equal(
-    stitchPage(three, ["G2", "G2", "F4"], [[0, 1, 2]], START).opening.fifths,
-    3,
-  );
-  assert.equal(
-    stitchPage(
-      [[staff(key(3) + G, [rest]), staff(F, [rest])]],
-      ["G2", "F4"],
-      [[0, 1]],
-      START,
-    ).opening.fifths,
-    null,
-  );
-});
-
-test("a transposing part keeps its own key, and a key change moves every part by the same fifths", () => {
-  // Concert 3 sharps; part 2 a clarinet in A written in C.
-  const start = { fifths: 3, keys: [3, 0], time: null };
-  const page = stitchPage(
-    [
-      [staff(key(3) + G, [rest]), staff(key(0) + G, [rest])],
-      // Both move one fifth up: concert 4 sharps, the clarinet 1 sharp.
-      [staff(key(4) + G, [rest]), staff(key(1) + G, [rest])],
-    ],
-    ["G2", "G2"],
-    [
-      [0, 1],
-      [0, 1],
-    ],
-    start,
-  );
-  assert.equal(page.opening.fifths, null);
-  assert.deepEqual(partOf(page.musicxml, 1).match(/<fifths>-?\d+<\/fifths>/g), [
-    "<fifths>3</fifths>",
-    "<fifths>4</fifths>",
-  ]);
-  assert.deepEqual(partOf(page.musicxml, 2).match(/<fifths>-?\d+<\/fifths>/g), [
-    "<fifths>0</fifths>",
-    "<fifths>1</fifths>",
-  ]);
-  assert.equal(page.end.fifths, 4);
-  assert.deepEqual(page.end.keys, [4, 1]);
-  // A change on the opening system reports each part's key.
-  const opening = stitchPage(
-    [[staff(key(-1) + G, [rest]), staff(key(-4) + G, [rest])]],
-    ["G2", "G2"],
-    [[0, 1]],
-    start,
-  ).opening;
-  assert.equal(opening.fifths, -1);
-  assert.deepEqual(opening.keys, [-1, -4]);
+test("a key or meter is reported where a majority of the staves reads another alike", () => {
+  const G2 = ["G2", "G2", "G2"];
+  const read = (attributes: string[], at: PageSignatures = START) =>
+    stitch(
+      [attributes.map((a) => staff(a + G, [rest]))],
+      G2,
+      [[0, 1, 2]],
+      at,
+    ).changes.map((c) => c.kind);
+  assert.deepEqual(read([key(-2) + time(3, 8), "", ""]), []);
+  assert.deepEqual(read([key(1), key(1), ""]), ["key"]);
+  assert.deepEqual(read([time(2, 4), time(2, 4), time(2, 4)]), ["meter"]);
+  // One staff of three, or staves that disagree.
+  assert.deepEqual(read([key(1), "", ""]), []);
+  assert.deepEqual(read([key(1), key(1), key(0)]), []);
+  assert.deepEqual(read([time(2, 4), time(2, 4), time(4, 4)]), []);
+  // A transposing staff is compared with its own key.
+  const at = { fifths: 3, keys: [3, 3, 0], time: null };
+  assert.deepEqual(read([key(3), key(3), key(0)], at), []);
+  assert.deepEqual(read([key(4), key(4), key(1)], at), ["key"]);
+  assert.deepEqual(read([key(4), key(4), key(0)], at), []);
 });
 
 test("a page whose first system has no transcription opens at the next system", () => {
-  const page = stitchPage(
+  const page = stitch(
     [
       [null, null],
       [staff(key(-2) + G, [rest]), staff(F, [rest])],
@@ -366,7 +298,7 @@ test("a page whose first system has no transcription opens at the next system", 
     ],
     START,
   );
-  assert.deepEqual(page.opening.clefs, [null, "F4"]);
+  assert.deepEqual(page.openingClefs, [null, "F4"]);
   const p2 = partOf(page.musicxml, 2);
   assert.match(
     p2,
@@ -379,20 +311,20 @@ test("a meter read without the symbol of the common time in force is no change",
     fifths: 0,
     time: { beats: "4", beatType: "4", symbol: "common" },
   };
-  const page = stitchPage(
+  const page = stitch(
     [[staff(time(4, 4) + G, [rest]), staff(time(4, 4) + F, [rest])]],
     ["G2", "F4"],
     [[0, 1]],
     common,
   );
-  assert.equal(page.opening.time, null);
+  assert.deepEqual(page.changes, []);
   assert.match(partOf(page.musicxml, 1), /<time symbol="common">/);
 });
 
 test("a note without a printed accidental is spelled by the key in force, an earlier accidental in its measure or its tie", () => {
   const note = (step: string, octave: number) =>
     `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration></note>`;
-  const page = stitchPage(
+  const page = stitch(
     // The staff model read no key on this staff, and one B as flat by its own reading.
     [
       [
@@ -438,7 +370,7 @@ test("a printed accidental is cautionary exactly when the key in force and earli
   ) =>
     `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>4</octave></pitch><duration>1</duration>` +
     `<accidental${cautionary ? ' cautionary="yes" parentheses="no"' : ""}>${accidental}</accidental></note>`;
-  const page = stitchPage(
+  const page = stitch(
     // The staff model read no key, so it took every natural for cautionary.
     [
       [
@@ -472,11 +404,10 @@ test("a given key and meter are written in place of those read, which are report
     "<note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification></note>";
   const own = { fifths: 1, time: { beats: "4", beatType: "4", symbol: "" } };
   const next = { fifths: 2, time: { beats: "3", beatType: "4", symbol: "" } };
-  const { musicxml, changes, opening, end } = stitchPage(
+  const { musicxml, changes } = stitchPage(
     [[staff(G + KEY_TIME, [triplet, change + triplet, triplet])]],
     ["G2"],
     [[0]],
-    { fifths: 0, time: null },
     [[own, next, next]],
   );
   const measures = partOf(musicxml, 1).match(/<measure\b[\s\S]*?<\/measure>/g)!;
@@ -497,9 +428,17 @@ test("a given key and meter are written in place of those read, which are report
       ["meter", 1],
     ],
   );
-  assert.equal(opening.fifths, null);
-  assert.equal(opening.time, null);
-  assert.equal(end.fifths, 2);
+});
+
+test("a transposing part is written in its own key", () => {
+  const { musicxml } = stitch(
+    [[staff(G, [rest]), staff(G, [rest])]],
+    ["G2", "G2"],
+    [[0, 1]],
+    { fifths: 3, keys: [3, 0], time: null },
+  );
+  assert.match(partOf(musicxml, 1), /<fifths>3<\/fifths>/);
+  assert.match(partOf(musicxml, 2), /<fifths>0<\/fifths>/);
 });
 
 test("a slice of a transcription keeps the divisions in force", () => {
@@ -528,18 +467,16 @@ test("a slice of a transcription keeps the divisions in force", () => {
 test("a given key or meter that changes at a system start is written there", () => {
   const from = { fifths: 0, time: { beats: "4", beatType: "4", symbol: "" } };
   const to = { fifths: 2, time: { beats: "3", beatType: "8", symbol: "" } };
-  const { musicxml, opening } = stitchPage(
+  const { musicxml } = stitchPage(
     [[staff(G, [rest])], [staff(G, [rest])], [staff(G, [rest])]],
     ["G2"],
     [[0], [0], [0]],
-    from,
     [[from], [to], [to]],
   );
   const measures = partOf(musicxml, 1).match(/<measure\b[\s\S]*?<\/measure>/g)!;
   assert.match(measures[1], /<fifths>2<\/fifths>/);
   assert.match(measures[1], /<beats>3<\/beats><beat-type>8<\/beat-type>/);
   assert.doesNotMatch(measures[2], /<key>|<time>/);
-  assert.equal(opening.time, null);
 });
 
 test("a note tied into a slice keeps the alteration it is tied from", () => {
@@ -557,7 +494,6 @@ test("a note tied into a slice keeps the alteration it is tied from", () => {
     [[measureSlice(xml, 1, 2)]],
     ["G2"],
     [[0]],
-    own,
     [[own]],
     [[ties]],
   );

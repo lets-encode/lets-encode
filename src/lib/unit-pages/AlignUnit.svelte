@@ -1,13 +1,12 @@
 <!--
   The encoding alignment on a fixture skeleton and a fixture file: the score
-  viewer on the merged score beside the alignment's steps, panel and footer.
+  viewer on the merged score beside the alignment's panel and footer.
   Submit shows the choices it would hand over.
 -->
 <script lang="ts">
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
-  import AlignSteps from "$lib/components/align/AlignSteps.svelte";
   import ScorePreview from "$lib/components/ScorePreview.svelte";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import { blankPage, SKELETON, UPLOAD } from "./fixtures.ts";
@@ -15,9 +14,7 @@
   const editor = new AlignEditor({
     source: () => ({
       current: SKELETON,
-      corrected: null,
       upload: UPLOAD,
-      preparation: "measure-detection",
     }),
     canEdit: () => true,
   });
@@ -62,19 +59,7 @@
       {/await}
     </div>
     <aside class="panel">
-      <AlignSteps
-        step={editor.step}
-        {aligned}
-        used={editor.usedStaves.length}
-        ongo={(step) => (editor.stepChoice = step)}
-      />
-      <AlignSelection
-        {editor}
-        canEdit
-        fixed={false}
-        {preview}
-        onshowproblem={showProblem}
-      />
+      <AlignSelection {editor} canEdit {preview} onshowproblem={showProblem} />
       {#snippet status()}{/snippet}
       <AlignFooter
         {aligned}

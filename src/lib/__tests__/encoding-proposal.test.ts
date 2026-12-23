@@ -43,11 +43,8 @@ const align = (file: string, measures: number, pins = []) => {
   const current = skeleton([measures], 1);
   const aligned = alignEncoding({
     current,
-    corrected: null,
     upload: file,
-    preparation: "measure-detection",
     pins,
-    division: "segment",
   });
   return {
     aligned,
@@ -177,7 +174,6 @@ test("encodingProposal: a later <mdiv> is a movement with its own definition", (
 });
 
 test("encodingProposal: a record that cannot be read throws", () => {
-  const { aligned } = align(FILE, 8);
   assert.throws(() => encodingProposal(FILE, "{}"), /placement cannot be read/);
 });
 

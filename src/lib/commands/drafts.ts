@@ -11,7 +11,7 @@ import {
 import { encodingClaimOf } from "../campaign-claim.ts";
 import { liveLocks } from "../campaign-reaper.ts";
 import { tidyMei } from "../mei-format.ts";
-import type { PageModel, ScoreDefModel } from "../mei-facsimile.ts";
+import type { PageModel } from "../mei-facsimile.ts";
 import { correctedLayoutPath, layoutRecordPath } from "../omr-layout.ts";
 import type { LayoutInstruments, LayoutRecord } from "../omr-layout.ts";
 import { omrRecordPath } from "../omr-record.ts";
@@ -20,7 +20,7 @@ import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import type { DefinitionValue } from "../setup/segment-definitions.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { keptWorkFiles, workRepoOf } from "./task-branch.ts";
-import { alignmentScore, facsimileScore, setupScore } from "./pre-task.ts";
+import { alignmentScore, facsimileScore } from "./pre-task.ts";
 import { scoreDefinitionScore } from "./score-definition.ts";
 
 /** A pre-task editor's state, as saveDraft takes it. */
@@ -35,16 +35,12 @@ export type DraftInput = {
   rawLayout?: LayoutRecord;
   /** The instruments a layout correction named. */
   instruments?: LayoutInstruments;
-  /** A score setup's definition. */
-  scoreDef?: ScoreDefModel;
-  /** A segment's score definition task's values of its definition starts. */
+  /** A score definition task's values of its definition starts. */
   definitions?: DefinitionValue[];
-  /** A score setup's or a naming layout correction's recognition record, when recognition ran in this session. */
+  /** A staff naming's recognition record, when recognition ran in this session. */
   omr?: string;
   /** An encoding alignment's fixed links. */
   pins?: Pin[];
-  /** An encoding alignment's chosen score staves. */
-  scoreStaves?: AlignmentChoices["scoreStaves"];
   /** An encoding alignment's file measure edits. */
   fileEdits?: AlignmentChoices["fileEdits"];
   /** An encoding alignment's passages written out again, where chosen by hand. */
@@ -133,14 +129,6 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
           files.push({
             path: alignmentPath(task.fragment),
             content: built.record,
-          });
-      } else if (input.scoreDef) {
-        const { content } = await setupScore(ctx, task, input.scoreDef);
-        files.push({ path: task.fragment, content });
-        if (input.omr)
-          files.push({
-            path: omrRecordPath(task.fragment),
-            content: input.omr,
           });
       } else if (input.pins) {
         // `pages` are the alignment's corrected boxes here.

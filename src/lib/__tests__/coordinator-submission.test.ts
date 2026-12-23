@@ -46,9 +46,9 @@ const COMMENT_HEADER =
 
 const TASKS = parseTaskCsv(
   TASK_HEADER +
-    "T0001,,sources/score.mei,,,,\n" +
-    "T0001,S0001,sources/score.mei,,,,\n" +
-    "P0001,,sources/piece/score.mei,omr-layout,,,\n",
+    "T0001,,sources/score.mei,segment-mdiv-1,,,\n" +
+    "T0001,S0001,sources/score.mei,segment-mdiv-1,,,\n" +
+    "P0001,,sources/piece/score.mei,measure-zones,,,\n",
 );
 const encodingState = () =>
   parseStateCsv(
@@ -288,7 +288,7 @@ const facsimileScore = () =>
     { withBreaks: true },
   );
 
-test("an encoding is assembled, or its splice failure says whose side failed", () => {
+test("an encoding is assembled, or its failure says whose side failed", () => {
   const base = facsimileScore();
   const fork = base.replace(
     /<mRest\b[^>]*\/>/g,
@@ -300,7 +300,6 @@ test("an encoding is assembled, or its splice failure says whose side failed", (
   const whole = assembleEncoding({
     task: T0001,
     tasks: TASKS,
-    configYaml: null,
     baseMei: base,
     forkMei: fork,
     contributions,
@@ -310,11 +309,9 @@ test("an encoding is assembled, or its splice failure says whose side failed", (
   assert.match(whole.mei ?? "", /<note /);
   assert.match(whole.mei ?? "", /Encoding of T0001/);
 
-  const page = { ...T0001, locator: "surface-1" };
   const baseFault = assembleEncoding({
-    task: page,
-    tasks: [page],
-    configYaml: null,
+    task: T0001,
+    tasks: TASKS,
     baseMei: "<mei></mei>",
     forkMei: fork,
     contributions,
@@ -322,14 +319,13 @@ test("an encoding is assembled, or its splice failure says whose side failed", (
   assert.deepEqual(baseFault, {
     mei: null,
     detail:
-      "Could not splice page surface-1 into sources/score.mei: No page break found for surface-1.",
+      "Could not join Movement 1 into sources/score.mei: The score has no Movement 1.",
     baseFailed: true,
-    spliceError: "No page break found for surface-1.",
+    spliceError: "The score has no Movement 1.",
   });
   const forkFault = assembleEncoding({
-    task: page,
-    tasks: [page],
-    configYaml: null,
+    task: T0001,
+    tasks: TASKS,
     baseMei: base,
     forkMei: "<mei></mei>",
     contributions,
@@ -449,7 +445,7 @@ test("an accepted encoding commits the score, side files, state and locks", () =
   ]);
   assert.equal(decision.message, "Accept encoding of T0001 by bob");
 
-  // A layout correction of a piece without page tasks rebuilds none.
+  // Only a segmentation plans tasks.
   const layout = acceptedEncoding({
     pr: PR,
     task: TASKS[2],

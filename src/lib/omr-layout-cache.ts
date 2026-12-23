@@ -1,5 +1,5 @@
-// The layout model's raw output for a layout task, kept per browser so that
-// leaving the zone editor before submitting does not require another model
+// The layout model's raw output for a measure correction, kept per browser so
+// that leaving the zone editor before submitting does not require another model
 // run. One record per campaign repo and task, holding each detected page's
 // layout by image path, for one model version.
 

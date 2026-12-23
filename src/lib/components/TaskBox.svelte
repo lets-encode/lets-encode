@@ -1,10 +1,10 @@
 <!--
   A task's box in the side panel (SidePanel.svelte) of the campaign page, the
-  review view and the pre-task editors: one continuous card — piece-tinted header with the task's
-  name over its piece, status pill, submission and the viewer's own review
-  slot (docked, DOCKED_QUERY, the submission and others' reviews fold
-  behind a disclosure), and the action footer. Commands run through callbacks the
-  host page passes in.
+  review view and the pre-task editors: one continuous card — piece-tinted
+  header with the task's name over its piece, status pill, submission and the
+  viewer's own review slot (docked, DOCKED_QUERY, the submission and others'
+  reviews fold behind a disclosure), and the action footer. Commands run through
+  callbacks the host page passes in.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -18,11 +18,9 @@
   import type { LockRow, StateRow } from "$lib/campaign-tables.ts";
   import {
     handle,
-    pageOfLocator,
     preTaskHref,
     preTaskInstruction,
     reviewViewHref,
-    segmentOfLocator,
     taskAction,
     type TaskAction,
     taskActionHref,
@@ -61,8 +59,6 @@
     inView = false,
     tools,
     headAction,
-    checks = [],
-    checksFailed = false,
     onclaim,
     oneditor,
     onabandon,
@@ -103,11 +99,6 @@
     /** A control at the heading's right end (the side panel's comments
         button). */
     headAction?: Snippet;
-    /** Why the task's page is to be checked against the scan
-        (omr-page-checks.ts); none shows no mark. */
-    checks?: string[];
-    /** The page checks could not be read. */
-    checksFailed?: boolean;
     onclaim: (task_id: string, subtask_id: string) => Promise<unknown>;
     /** Claim or open the task in mei-friend; not used in the review view. */
     oneditor?: (task_id: string) => Promise<void>;
@@ -162,17 +153,13 @@
           : "",
   );
 
-  // What the task asks of the volunteer, and for the score setup how its
+  // What the task asks of the volunteer, and for the score definition how its
   // view is used: the panel is where a touch screen reads it.
   const help = $derived.by(() => {
     if (card.column === "done") return "";
     if (card.column === "validation") {
-      // "page 1 of “Die Fledermaus”", "“Die Fledermaus”", "page 1", "".
-      const page = pageOfLocator(card.locator);
       const piece = pieceName ? `“${pieceName}”` : "";
-      const what = [page === null ? card.scope : `page ${page}`, piece]
-        .filter(Boolean)
-        .join(" of ");
+      const what = [card.scope, piece].filter(Boolean).join(" of ");
       const encoding = what ? `the encoding of ${what}` : "the encoding";
       return taskState?.encoder === viewer && !claimableSub && !myReview
         ? "Another volunteer reviews your submission."
@@ -183,15 +170,9 @@
             : `Compare ${encoding} with the scan in the review view and approve it or request changes.`;
     }
     if (card.pre) return preTaskInstruction(card.locator, true);
-    if (card.omr)
-      return card.scope
-        ? "Correct the notes of this page's draft, read automatically from the scan, in the mei-friend editor."
-        : "Correct the notes of the piece's draft, read automatically from the scan, in the mei-friend editor.";
-    if (segmentOfLocator(card.locator) !== null)
-      return "Encode the music of this segment in the mei-friend editor.";
-    return card.scope
-      ? "Encode the music of this page in the mei-friend editor."
-      : "Encode the music of the piece in the mei-friend editor.";
+    return card.omr
+      ? "Correct the notes of this segment's draft, read automatically from the scan, in the mei-friend editor."
+      : "Encode the music of this segment in the mei-friend editor.";
   });
 
   // The stage whose colour the box and its side panel take (ui.css).
@@ -219,7 +200,7 @@
     {@render headAction?.()}
   </div>
   <div class="statusrow">
-    <TaskRunState task={card.task} {repoId} pill />
+    <TaskRunState task={card.task} {repoId} />
     {#if !runState}
       <span
         class="chip"
@@ -232,19 +213,6 @@
               : myEncodingLock && card.column === "encoding"
                 ? `Your claim ends ${new Date(myEncodingLock.expires).toLocaleString()}. Submit before then; afterwards the task is open to others.`
                 : undefined}>{cardPill(card, viewer)}</span
-      >
-    {/if}
-    {#if checks.length && card.column !== "done"}
-      <span
-        class="chip chip-note"
-        title={`Check the clefs, key, meter and staves of this page against the scan. ${checks.join(" ")}`}
-        >Check</span
-      >
-    {:else if checksFailed && card.column !== "done"}
-      <span
-        class="chip chip-note"
-        title="The checks of this page against the scan could not be read. Reload the page to try again."
-        >Checks not read</span
       >
     {/if}
     {#if help}

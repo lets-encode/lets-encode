@@ -11,14 +11,9 @@
   import { commentAnchor } from "$lib/campaign-tables.ts";
   import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
-  import { onDestroy, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
-  import { auth, forge } from "$lib/auth.svelte.ts";
-  import { setupServices } from "$lib/corrector-services.ts";
-  import type { FacsimileTaskData } from "$lib/commands.ts";
-  import { provider } from "$lib/forge/config.ts";
-  import type { ForgeClient } from "$lib/forge/types.ts";
-  import { createOmrClient } from "$lib/omr-client.ts";
+  import { auth } from "$lib/auth.svelte.ts";
   import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
   import type { CommentRow } from "$lib/campaign-tables.ts";
   import {
@@ -37,7 +32,6 @@
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
   import type { StaffGroupModel } from "$lib/mei-facsimile.ts";
   import { SetupEditor } from "$lib/setup/setup-editor.svelte.ts";
-  import { SetupSubmission } from "$lib/setup-submission.svelte.ts";
   import SetupSourcePane from "$lib/components/setup/SetupSourcePane.svelte";
   import SetupPreviewPane from "$lib/components/setup/SetupPreviewPane.svelte";
   import SetupSummary from "$lib/components/setup/SetupSummary.svelte";
@@ -72,18 +66,13 @@
         const fresh =
           editing && !d.workSource && session.openRequests.length === 0;
         const transcribed = usesOmr(d.preparation);
-        if (
-          !defs.load(
-            d,
-            editing ? d.proposal : null,
-            transcribed,
-            d.encoding,
-            fresh,
-          )
-        ) {
-          editor.model.load(d);
-          return;
-        }
+        defs.load(
+          d,
+          editing ? d.proposal : null,
+          transcribed,
+          d.encoding,
+          fresh,
+        );
         segSteps.load({
           steps: scopes,
           ...session.stepsRecord(),
@@ -91,53 +80,19 @@
         });
         openStart(segSteps.open);
       },
-      // A claim of an OMR piece's setup task continues into the piece's
-      // recognition in the same overlay.
-      afterClaim(f, d) {
-        if (!(d.preparation === "omr" && session.canEdit)) return null;
-        editor.recognition.recognisedFor = taskId;
-        return editor.recognition.steps(servicesFor(f, d), d);
-      },
     },
   );
   const runner = session.runner;
   const data = $derived(session.data);
-  // The score definition of a piece divided by segment (`scoredef`) edits
-  // every definition of the piece, with the segments one starts in as steps;
-  // false for the piece's score setup and before the task is loaded. The
-  // loaded hook runs after session.data is set.
-  const bySegment = $derived(data?.locator === "scoredef");
-  // The recognition service's calls stop when the page goes away.
-  const omrStop = new AbortController();
-  onDestroy(() => omrStop.abort());
-  // The setup's network work on this task.
-  const servicesFor = (f: ForgeClient, d: FacsimileTaskData) =>
-    setupServices({
-      forge: f,
-      data: d,
-      owner: session.campaign.owner,
-      repo: session.campaign.repo,
-      repoId: session.campaign.repoId,
-      omrClient: () =>
-        createOmrClient(provider.brokerUrl, { signal: omrStop.signal }),
-    });
-  // The setup: its working copy, preview, group marking, staff list and
-  // recognition.
+  // The setup: its working copy, preview, group marking and staff list.
   const editor: SetupEditor = new SetupEditor({
     data: () => data,
     canEdit: () => canEdit,
-    runner,
     taskId: () => taskId,
-    services: () => {
-      const f = forge();
-      return f && data ? servicesFor(f, data) : null;
-    },
     picking: () => reviewAsking,
     pickStaff: (i) => pickStaff(i),
-    // A score definition by segment saves the values of its starts.
     draft: () => {
-      if (!bySegment) submission.saveDraft();
-      else if (session.canEdit && defs.starts.length > 0)
+      if (session.canEdit && defs.starts.length > 0)
         session.draft({ definitions: defs.draftValues });
     },
     measure: () => staves.place ?? defs.current?.at ?? null,
@@ -146,8 +101,8 @@
     tall: () => docked && encoded,
     restaffed: (from) => defs.restaff(from),
   });
-  const { model, preview, marking, staffList, recognition } = editor;
-  const defs = new DefinitionStarts(model, () => bySegment);
+  const { model, preview, marking, staffList } = editor;
+  const defs = new DefinitionStarts(model);
   // The staves of the piece's uploaded encoding, checked with the measure
   // shown and its music.
   const staves: EncodingStaves = new EncodingStaves(model, defs, staffList, {
@@ -291,13 +246,6 @@
     if (!reviewAsking) return;
     staffPick = { text: `${g.start}–${g.end} (${g.symbol})` };
   }
-  const submission = new SetupSubmission(
-    session,
-    () => taskId,
-    model,
-    recognition,
-  );
-  // A score definition by segment submits the values of its starts.
   let submittingDefs = $state(false);
   async function submitDefinitions() {
     submittingDefs = true;
@@ -389,7 +337,7 @@
          without page images has the preview alone. -->
     <div class="workmain">
       <h1 class="vh">Score definition · {scope}</h1>
-      <div class="runrow"><TaskRunState task={taskId} {repoId} pill /></div>
+      <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
       {#if encoded && !docked}
         <div class="measurenav">{@render measureNav()}</div>
       {/if}
@@ -493,12 +441,10 @@
           stavesFixed={data?.stavesFixed}
           {docked}
           step={setupStep}
-          ongo={goStep}
           {markable}
           {compact}
           {tapWord}
           change={defs.change}
-          stepsAbove={bySegment}
           {encoding}
           onlist={() => (sheetOpen = true)}
           onshow={showMeasure}
@@ -522,40 +468,19 @@
       />
     {/snippet}
 
-    <!-- The task tools: the segments as steps or the setup's steps, and
-         transcribing failed staves again (an OMR-prepared piece). -->
+    <!-- The task tools: the segments as steps. -->
     {#snippet tools()}
-      {#if bySegment}
-        <SegmentStepList
-          steps={segSteps}
-          extent={extentOf}
-          content={defs.summary}
-          {noted}
-          {docked}
-          summary={!sheetOpen}
-          onopen={openSegment}
-          onlist={(open) => (sheetOpen = open)}
-          {parts}
-        />
-      {:else if !docked}<SetupSteps
-          step={setupStep}
-          staves={model.staves.length}
-          groups={model.groups.length}
-          ongo={goStep}
-          showSteps={canEdit}
-        />{/if}
-      {#if recognition.omr && canEdit && recognition.result && recognition.result.failed.length > 0}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => recognition.recognise()}
-          disabled={busy}
-          title="Run the staff model again on the {recognition.result.failed
-            .length} staves it could not transcribe"
-        >
-          Transcribe failed staves again
-        </button>
-      {/if}
+      <SegmentStepList
+        steps={segSteps}
+        extent={extentOf}
+        content={defs.summary}
+        {noted}
+        {docked}
+        summary={!sheetOpen}
+        onopen={openSegment}
+        onlist={(open) => (sheetOpen = open)}
+        {parts}
+      />
     {/snippet}
 
     <!-- The task's action at the panel's bottom. -->
@@ -567,15 +492,12 @@
       <SetupFooter
         {status}
         {model}
-        {recognition}
         {canEdit}
         {busy}
-        checking={(submission.submitting || submittingDefs) &&
-          runner.busy &&
-          !runner.overlay}
+        checking={submittingDefs && runner.busy && !runner.overlay}
         step={setupStep}
         ongo={goStep}
-        onsubmit={bySegment ? submitDefinitions : submission.submit}
+        onsubmit={submitDefinitions}
         change={defs.change}
         next={defs.starts[nextHere]?.label ?? null}
         onnext={() => pickStart(nextHere)}

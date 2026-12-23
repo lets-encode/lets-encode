@@ -1,5 +1,5 @@
 <!--
-  The instruments step of an 'omr-instruments' layout task, in two parts.
+  The instruments step of the staff naming, in two parts.
   Between the fields and each strip, a column shows the braces, brackets and
   groups the names make.
   First the instruments of the piece's first system: the system as a strip of

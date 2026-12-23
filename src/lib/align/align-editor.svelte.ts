@@ -1,6 +1,6 @@
-// The encoding alignment as it is edited: the fixed links, the staves
-// chosen and the file measure edits, the alignment computed from them, the
-// measure selected on the score, and the changes to the file's measures.
+// The encoding alignment as it is edited: the fixed links and the file measure
+// edits, the alignment computed from them, the measure selected on the score,
+// and the changes to the file's measures.
 
 import {
   addFileMeasure,
@@ -12,7 +12,6 @@ import {
   pinPlaced,
   pinsOf,
   pinTo,
-  scoreStavesOf,
   shiftPins,
   withoutAddedMeasure,
   type FileEdits,
@@ -54,15 +53,12 @@ import {
 import { alignmentProblems } from "./problems.ts";
 
 /** What is aligned: the campaign's score and the uploaded file. */
-export type AlignSource = Pick<
-  EncodingInput,
-  "current" | "corrected" | "upload" | "preparation" | "division"
->;
+export type AlignSource = Pick<EncodingInput, "current" | "upload">;
 
 /** The choices of an alignment, as its record and its draft keep them. */
 export type AlignEdits = Pick<
   EncodingInput,
-  "pins" | "scoreStaves" | "fileEdits" | "passages" | "pages"
+  "pins" | "fileEdits" | "passages" | "pages"
 >;
 
 export interface AlignEditorHost {
@@ -72,9 +68,8 @@ export interface AlignEditorHost {
 }
 
 export class AlignEditor {
-  // The fixed links, the score staves and the file measure edits chosen.
+  // The fixed links and the file measure edits chosen.
   pins = $state<Pin[]>([]);
-  scoreStaves = $state<(number | null)[] | undefined>();
   fileEdits = $state<FileEdits>({ removed: [], added: [] });
   // The passages written out again, once chosen by hand; undefined: found
   // automatically (findPassages).
@@ -83,8 +78,6 @@ export class AlignEditor {
   // the loaded record says were corrected.
   pages = $state.raw<PageModel[] | undefined>();
   #recorded = $state.raw<BoxChanges>({ changed: [], removed: [] });
-  // The panel's step chosen: 1 the staves, 2 the measures; null before any.
-  stepChoice = $state<1 | 2 | null>(null);
   // The measure selected on the score: a layout measure label and, where
   // the viewer knows it, its position among the layout measures.
   selectedMeasure = $state<string | null>(null);
@@ -111,18 +104,15 @@ export class AlignEditor {
         : undefined;
     this.#recorded = boxChangesOf(record);
     this.pins = pinsOf(record);
-    this.scoreStaves = scoreStavesOf(record);
     this.fileEdits = fileEdits;
     const { passages, chosen } = passagesOf(record);
     this.passages = chosen ? passages : undefined;
-    this.stepChoice = null;
   }
 
   /** The choices as plain values. */
   edits(): AlignEdits {
     return {
       pins: $state.snapshot(this.pins),
-      scoreStaves: $state.snapshot(this.scoreStaves),
       fileEdits: $state.snapshot(this.fileEdits),
       passages: $state.snapshot(this.passages),
       pages: this.pages,
@@ -192,34 +182,6 @@ export class AlignEditor {
   });
   aligned = $derived.by((): AlignedEncoding | null =>
     this.input ? alignEncoding(this.input) : null,
-  );
-
-  // The file staves used, and whether the automatic map uses every file
-  // staff in order: then, without staves chosen, the panel opens on the
-  // measures.
-  usedStaves = $derived(
-    this.aligned?.scoreStaves.filter((s) => s !== null) ?? [],
-  );
-  // A piece divided by segment has its staves chosen in the score definition.
-  step = $derived.by((): 1 | 2 =>
-    this.#host.source()?.division === "segment"
-      ? 2
-      : (this.stepChoice ??
-        (this.scoreStaves === undefined &&
-        this.aligned &&
-        this.usedStaves.length === this.aligned.fileStaves.length &&
-        this.usedStaves.every((s, i) => s === i + 1)
-          ? 2
-          : 1)),
-  );
-  // The automatic score staves, for marking the reviewer's changed rows.
-  automatic = $derived.by(() =>
-    !this.#host.canEdit() &&
-    this.step === 1 &&
-    this.input &&
-    this.scoreStaves !== undefined
-      ? alignEncoding({ ...this.input, scoreStaves: undefined }).scoreStaves
-      : null,
   );
 
   selectedBox = $derived.by(() => {

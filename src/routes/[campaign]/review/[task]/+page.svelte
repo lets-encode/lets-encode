@@ -48,11 +48,7 @@
     CommentRow,
     PieceRef,
   } from "$lib/campaign-tables.ts";
-  import {
-    pageOfLocator,
-    preTaskHref,
-    segmentOfLocator,
-  } from "$lib/campaign-graph.ts";
+  import { preTaskHref, segmentOfLocator } from "$lib/campaign-graph.ts";
   import { segmentPlace } from "$lib/segment-places.ts";
   import { buildBoard, buildRecord } from "$lib/campaign-board.ts";
   import { liveLocks } from "$lib/campaign-reaper.ts";
@@ -143,11 +139,6 @@
   });
   const taskDef = $derived(findRow(taskDefs, taskId, ""));
   const fragment = $derived(taskDef?.fragment ?? "");
-  /** The page a per-page task opens at, 0-based; null for a whole-piece task. */
-  const taskPage = $derived.by(() => {
-    const p = pageOfLocator(taskDef?.locator ?? "");
-    return p ? p - 1 : null;
-  });
   /** When the task's encoding was accepted: a new time means a new score. */
   const encodedAt = $derived(findRow(rows, taskId, "")?.encoded_at ?? "");
   /** The larger segment a segment task covers; null for any other task. */
@@ -181,9 +172,7 @@
       ? segmentPlace(segmentMei, segmentId)
       : null,
   );
-  const startPage = $derived(
-    taskPage ?? Math.max(0, (segment?.pages[0]?.page ?? 1) - 1),
-  );
+  const startPage = $derived(Math.max(0, (segment?.pages[0]?.page ?? 1) - 1));
   /** The measures of the segment, shown; every other measure is veiled. */
   const focus = $derived(
     segment ? segment.pages.flatMap((p) => p.measures) : null,

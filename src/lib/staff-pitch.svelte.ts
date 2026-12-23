@@ -1,5 +1,5 @@
 // The transposition fields of a score definition's staves, as the score
-// setup and the score check edit them: the select between "not
+// definition editor edits them: the select between "not
 // transposing", the listed transpositions and "Other…", and the pitch fields
 // "Other…" shows.
 

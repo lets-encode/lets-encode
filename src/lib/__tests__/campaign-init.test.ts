@@ -80,8 +80,6 @@ test("buildCampaignConfig: instigator + repo_id come from args; defaults fill th
   assert.equal(config.campaign.instigator, "test-instigator");
   assert.equal(config.campaign.repo_id, REPO_ID);
   assert.equal(config.automation.central_repository, "lets-encode/lets-encode");
-  assert.equal(config.fragmentation.strategy, "by-piece");
-  assert.equal(config.fragmentation.division, "page");
   assert.equal(config.validation.required_validations, 1);
   assert.equal("allow_self_validation" in config.validation, false);
   assert.equal(config.locking.stale_after_minutes, 1440);
@@ -138,9 +136,6 @@ test("configToYaml: matches the worked example", () => {
       "    header:\n" +
       '      title: ""\n' +
       '      composer: ""\n' +
-      "fragmentation:\n" +
-      '  strategy: "by-piece"\n' +
-      '  division: "page"\n' +
       "validation:\n" +
       "  required_validations: 1\n" +
       "  pass_threshold: 1\n" +
@@ -183,30 +178,6 @@ test("configToYaml: the IIIF addresses stand beside the images they belong to", 
   assert.equal(yaml(["", ""]), configToYaml(build(fields)));
 });
 
-test("one facsimile piece: the measure pre-task, then setup, then its page task", () => {
-  const config = build(WORKED_EXAMPLE_FIELDS);
-  assert.equal(
-    buildTaskCsv(config),
-    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-      "P0001,,sources/piece-01/score.mei,measure-zones,,,\n" +
-      "P0001,S0001,sources/piece-01/score.mei,measure-zones,,,\n" +
-      "P0002,,sources/piece-01/score.mei,score-setup,,,P0001\n" +
-      "P0002,S0001,sources/piece-01/score.mei,score-setup,,,\n" +
-      "T0001,,sources/piece-01/score.mei,surface-1,,,P0002\n" +
-      "T0001,S0001,sources/piece-01/score.mei,surface-1,,,\n",
-  );
-  assert.equal(
-    buildStateCsv(config),
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-      "P0001,,encoding_required,,,\n" +
-      "P0001,S0001,pending,,,\n" +
-      "P0002,,encoding_required,,,\n" +
-      "P0002,S0001,pending,,,\n" +
-      "T0001,,encoding_required,,,\n" +
-      "T0001,S0001,pending,,,\n",
-  );
-});
-
 test("configToYaml: the tasks step's values are recorded", () => {
   const yaml = configToYaml(
     build({
@@ -218,14 +189,10 @@ test("configToYaml: the tasks step's values are recorded", () => {
   );
   assert.ok(
     yaml.includes(
-      'fragmentation:\n  strategy: "by-piece"\n  division: "page"\n' +
-        "validation:\n  required_validations: 2\n  pass_threshold: 2\n" +
+      "validation:\n  required_validations: 2\n  pass_threshold: 2\n" +
         "  allow_self_validation: true\nlocking:\n",
     ),
   );
-  const config = build({ pieces: [facsimile("piece-01", [1])] });
-  config.fragmentation.division = "part" as never;
-  assert.throws(() => configToYaml(config), /Unsupported division/);
 });
 
 /** A planned task as a one-line row: id, fragment, locator, depends_on. */
@@ -235,37 +202,6 @@ const brief = (task: ReturnType<typeof planTasks>[number]) => [
   task.locator,
   task.dependsOn,
 ];
-
-test("an omr-instruments piece has no setup task; later pages wait for the first page", () => {
-  const piece = {
-    ...facsimile("piece-01", [1, 2, 3]),
-    preparation: "omr-instruments",
-  };
-  assert.deepEqual(planTasks(build({ pieces: [piece] })).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "omr-layout", ""],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0001"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "T0001"],
-    ["T0003", "sources/piece-01/score.mei", "surface-3", "T0001"],
-  ]);
-});
-
-test("a piece starting from an uploaded encoding gets the alignment between its measure task and its setup", () => {
-  const piece = {
-    ...facsimile("piece-01", [1, 2]),
-    encoding: "sources/piece-01/upload.mei",
-  };
-  assert.deepEqual(planTasks(build({ pieces: [piece] })).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "measure-zones", ""],
-    ["P0002", "sources/piece-01/score.mei", "encoding-align", "P0001"],
-    ["P0003", "sources/piece-01/score.mei", "score-setup", "P0002"],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0003"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "P0003"],
-  ]);
-  assert.match(
-    configToYaml(build({ pieces: [piece] })),
-    /\n {4}encoding: "sources\/piece-01\/upload\.mei"\n/,
-  );
-});
 
 test("a piece that starts from an encoding cannot be prepared by OMR", () => {
   assert.throws(
@@ -285,38 +221,6 @@ test("a piece that starts from an encoding cannot be prepared by OMR", () => {
   );
 });
 
-test("omr-instruments page chains start at each piece's own first page task", () => {
-  const first = {
-    ...facsimile("piece-01", [1, 2]),
-    preparation: "omr-instruments",
-  };
-  const second = {
-    ...facsimile("piece-02", [3, 4]),
-    preparation: "omr-instruments",
-  };
-  assert.deepEqual(
-    planTasks(build({ pieces: [first, second] }))
-      .filter((task) => task.id.startsWith("T"))
-      .map((task) => [task.id, task.dependsOn]),
-    [
-      ["T0001", "P0001"],
-      ["T0002", "T0001"],
-      ["T0003", "P0002"],
-      ["T0004", "T0003"],
-    ],
-  );
-});
-
-test("an OMR piece starting after the source's first page numbers its page tasks from 1", () => {
-  const piece = { ...facsimile("piece-01", [2, 3, 4]), preparation: "omr" };
-  assert.deepEqual(
-    planTasks(build({ pieces: [piece] }))
-      .filter((task) => task.id.startsWith("T"))
-      .map((task) => task.locator),
-    ["surface-1", "surface-2", "surface-3"],
-  );
-});
-
 test("configToYaml: a facsimile piece records its preparation", () => {
   const yaml = configToYaml(
     build({
@@ -328,65 +232,6 @@ test("configToYaml: a facsimile piece records its preparation", () => {
   assert.match(
     yaml,
     /    kind: "facsimile"\n    preparation: "omr-instruments"\n    path: /,
-  );
-});
-
-test("measured pages, not covered pages, decide the page tasks", () => {
-  const config = build({ pieces: [facsimile("piece-01", [1, 2, 3])] });
-  // The detector found measures only on pages 1 and 3.
-  assert.deepEqual(
-    buildTaskCsv(config, { "piece-01": [1, 3] })
-      .split("\n")
-      .filter((line) => /^T\d+,,/.test(line))
-      .map((line) => line.split(",")[3]),
-    ["surface-1", "surface-3"],
-  );
-});
-
-test("a facsimile piece with no measured page falls back to one whole-file task", () => {
-  const config = build({ pieces: [facsimile("piece-01", [])] });
-  assert.deepEqual(planTasks(config).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "measure-zones", ""],
-    ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
-    ["T0001", "sources/piece-01/score.mei", "", "P0002"],
-  ]);
-});
-
-test("several pieces: ids stay unique and every task addresses its own piece", () => {
-  const config = build({
-    pieces: [
-      facsimile("piece-01", [1, 2]),
-      facsimile("piece-02", []),
-      facsimile("piece-03", [2, 3]),
-    ],
-  });
-  assert.deepEqual(planTasks(config).map(brief), [
-    ["P0001", "sources/piece-01/score.mei", "measure-zones", ""],
-    ["P0002", "sources/piece-01/score.mei", "score-setup", "P0001"],
-    ["T0001", "sources/piece-01/score.mei", "surface-1", "P0002"],
-    ["T0002", "sources/piece-01/score.mei", "surface-2", "P0002"],
-    // A piece without pages: one whole-file task after its pre-tasks.
-    ["P0003", "sources/piece-02/score.mei", "measure-zones", ""],
-    ["P0004", "sources/piece-02/score.mei", "score-setup", "P0003"],
-    ["T0003", "sources/piece-02/score.mei", "", "P0004"],
-    ["P0005", "sources/piece-03/score.mei", "measure-zones", ""],
-    ["P0006", "sources/piece-03/score.mei", "score-setup", "P0005"],
-    ["T0004", "sources/piece-03/score.mei", "surface-1", "P0006"],
-    ["T0005", "sources/piece-03/score.mei", "surface-2", "P0006"],
-  ]);
-});
-
-test("two pieces may share a page without sharing a task", () => {
-  const config = build({
-    pieces: [facsimile("piece-01", [2]), facsimile("piece-02", [2])],
-  });
-  const planned = planTasks(config);
-  // Source page 2 is each piece's own first page.
-  const onPageTwo = planned.filter((task) => task.locator === "surface-1");
-  assert.equal(onPageTwo.length, 2);
-  assert.deepEqual(
-    onPageTwo.map((task) => task.fragment),
-    ["sources/piece-01/score.mei", "sources/piece-02/score.mei"],
   );
 });
 
@@ -429,9 +274,7 @@ test("buildStateCsv: required_validations controls the validate_status columns",
       "P0001,,encoding_required,,,,,\n" +
       "P0001,S0001,pending,,,,,\n" +
       "P0002,,encoding_required,,,,,\n" +
-      "P0002,S0001,pending,,,,,\n" +
-      "T0001,,encoding_required,,,,,\n" +
-      "T0001,S0001,pending,,,,,\n",
+      "P0002,S0001,pending,,,,,\n",
   );
 });
 
@@ -475,25 +318,8 @@ test("assertSupported: rejects unsupported piece shapes", () => {
   assert.throws(() => assertSupported(clashing), /distinct path/);
 });
 
-test("buildCampaignConfig: the division comes from the fields, 'page' without one", () => {
-  const pieces = [facsimile("piece-01", [1])];
-  assert.equal(build({ pieces }).fragmentation.division, "page");
-  assert.equal(
-    build({ pieces, division: "page" }).fragmentation.division,
-    "page",
-  );
-  const config = build({ pieces, division: "segment" });
-  assert.equal(config.fragmentation.division, "segment");
-  assert.ok(
-    configToYaml(config).includes(
-      'fragmentation:\n  strategy: "by-piece"\n  division: "segment"\n',
-    ),
-  );
-});
-
-test("divided by segment: per piece the measure correction and the segmentation, nothing else", () => {
+test("planTasks: per piece the measure correction and the segmentation, nothing else", () => {
   const one = build({
-    division: "segment",
     pieces: [facsimile("piece-01", [1, 2])],
   });
   assert.equal(
@@ -513,7 +339,6 @@ test("divided by segment: per piece the measure correction and the segmentation,
       "P0002,S0001,pending,,,\n",
   );
   const two = build({
-    division: "segment",
     pieces: [facsimile("piece-01", [1, 2]), facsimile("piece-02", [])],
   });
   const plan = planTasks(two);
@@ -524,16 +349,10 @@ test("divided by segment: per piece the measure correction and the segmentation,
     ["P0004", "sources/piece-02/score.mei", "segmentation", "P0003"],
   ]);
   assert.equal(new Set(plan.map((t) => t.id)).size, plan.length);
-  // The same pieces divided by page plan as before.
-  assert.deepEqual(
-    planTasks({ ...two, fragmentation: { division: "page" } }),
-    planTasks({ pieces: two.pieces }),
-  );
 });
 
-test("divided by segment: a piece prepared by OMR gets its staff layout and staff naming after its segmentation", () => {
+test("planTasks: a piece prepared by OMR gets its staff layout and staff naming after its segmentation", () => {
   const omr = build({
-    division: "segment",
     pieces: [
       facsimile("piece-01", [1]),
       { ...facsimile("piece-02", [2]), preparation: "omr-instruments" },
@@ -553,9 +372,8 @@ test("divided by segment: a piece prepared by OMR gets its staff layout and staf
   );
 });
 
-test("divided by segment: a piece starting from an encoding is aligned before its segmentation", () => {
+test("planTasks: a piece starting from an encoding is aligned before its segmentation", () => {
   const config = build({
-    division: "segment",
     pieces: [
       { ...facsimile("piece-01", [1]), encoding: "sources/x.mei" },
       facsimile("piece-02", [2]),
@@ -572,4 +390,5 @@ test("divided by segment: a piece starting from an encoding is aligned before it
       ["P0005", "segmentation", "P0004"],
     ],
   );
+  assert.match(configToYaml(config), /\n {4}encoding: "sources\/x\.mei"\n/);
 });

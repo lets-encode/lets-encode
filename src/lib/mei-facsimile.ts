@@ -19,10 +19,10 @@
 //      order. Written by the measure-correction pre-task's submission.
 // parseFacsimileMei reads any stage back into the model; the <meiHead> block
 // is carried verbatim across rebuilds, and the <scoreDef> — staves, clefs, key
-// signature, meter and instrument labels, written by the score-setup task and
-// defaulting to DEFAULT_SCORE_DEF — is parsed and re-emitted alongside it.
-// Each <mdiv> opens with the score definition of its movement, and a change
-// of key or meter inside a movement is a <scoreDef xml:id="scoredef-change-N">
+// signature, meter and instrument labels, written by the score definition task
+// and defaulting to DEFAULT_SCORE_DEF — is parsed and re-emitted alongside it.
+// Each <mdiv> opens with the score definition of its movement, and a change of
+// key or meter inside a movement is a <scoreDef xml:id="scoredef-change-N">
 // before its measure (FacsimileModel.movementDefs and defChanges).
 
 import { addXmlIds } from "./mei-ids.ts";
@@ -275,14 +275,14 @@ export interface PageModel {
   height: number;
   zones: ZoneModel[];
   /**
-   * Staff boxes of a piece prepared by OMR, whose layout task corrects them
+   * Staff boxes of a piece prepared by OMR, whose staff layout corrects them
    * and whose transcription crops them. Not written to the score: they are
    * kept in `layout-corrected.json` (see omr-layout.ts).
    */
   staves?: StaffBox[];
   /**
    * Grand-staff boxes (staves one performer plays together) of a piece
-   * prepared by OMR, whose layout task corrects them. Kept like `staves`.
+   * prepared by OMR, whose staff layout corrects them. Kept like `staves`.
    */
   grandstaves?: MeasureBox[];
 }
@@ -292,8 +292,8 @@ export interface StaffModel {
   /**
    * The staffDef's xml:id, kept through parse and rebuild; absent gets a
    * generated one. Written on the first movement's score definition only.
-   * A merge of a setup task in a campaign divided by segment numbers ids of
-   * the generated form again by position (stableIds, segment-submission.ts).
+   * A merge of a setup task (segment-submission.ts) numbers ids of
+   * the generated form again by position (stableIds).
    */
   id?: string;
   /** MEI clef.shape: 'G', 'F', 'C', 'perc' (percussion) or 'TAB' (tablature). */
@@ -398,9 +398,9 @@ export interface StaffGroupModel {
   /**
    * The staves are one instrument (a piano, a harp: one part over several
    * staves), written as an <instrDef> in the <staffGrp>; false for staves of
-   * separate instruments (Horn 1, 2). The score setup sets it on braces
-   * only; an instrument of several players on several staves is a bracket
-   * of one instrument.
+   * separate instruments (Horn 1, 2). The score definition editor sets it on
+   * braces only; an instrument of several players on several staves is a
+   * bracket of one instrument.
    */
   oneInstrument: boolean;
 }
@@ -989,8 +989,8 @@ export function buildFacsimileMei(
       );
     });
     // A page without measure zones (an OMR-prepared piece: its measures come
-    // from transcription later) still opens with its page break, so the
-    // page's span exists for the per-page tasks.
+    // from transcription later) still opens with its page break, so
+    // every page has one.
     if (withMeasures && !page.zones.length) {
       current().lines.push(
         `               <pb xml:id="pb-${p}" n="${p}" facs="#${surfaceId}"/>`,
@@ -1063,32 +1063,13 @@ function defChangeAttributes(change: DefChangeModel): string {
 }
 
 /**
- * Emit a blank score, one with no facsimile. With a page count, each page opens with a
- * `<pb facs="#surface-N"/>` marker and holds one seed measure, so per-page
- * tasks address the same `surface-N` locators a facsimile campaign uses (the
- * page-span join replaces a page's content wholesale; see mei-page-splice.ts).
- * Without one, a single seed measure gives the encoder a valid file to start
- * from. Every element carries a deterministic xml:id so rebuilds are stable
- * and diffable.
+ * Emit a blank score: no facsimile and one seed measure. Every element carries
+ * a deterministic xml:id so rebuilds are stable and diffable.
  */
 export function buildBlankScoreMei(
   headXml: string,
-  pages = 0,
   scoreDef: ScoreDefModel = DEFAULT_SCORE_DEF,
 ): string {
-  const parts: string[] = [];
-  for (let p = 1; p <= Math.max(1, pages); p++) {
-    if (pages > 0) {
-      parts.push(
-        `               <pb xml:id="pb-${p}" n="${p}" facs="#surface-${p}"/>`,
-      );
-    }
-    parts.push(
-      `               <measure xml:id="measure-${p}" n="${p}">\n` +
-        seedStaves(scoreDef.staves.length) +
-        `               </measure>`,
-    );
-  }
   return addXmlIds(
     MEI_OPENING +
       headXml +
@@ -1098,7 +1079,9 @@ export function buildBlankScoreMei(
       `            <score>\n` +
       buildScoreDefXml(scoreDef, false, new Set()) +
       `\n               <section>\n` +
-      parts.join("\n") +
+      `               <measure xml:id="measure-1" n="1">\n` +
+      seedStaves(scoreDef.staves.length) +
+      `               </measure>` +
       `\n               </section>\n` +
       `            </score>\n` +
       `         </mdiv>\n` +
@@ -1141,17 +1124,6 @@ export function replaceScoreDef(mei: string, scoreDef: ScoreDefModel): string {
   return out + mei.slice(last);
 }
 
-/** The staff fields a page task's check of the opening score definition may change. */
-export const CHECKED_STAFF_FIELDS = [
-  "clefShape",
-  "clefLine",
-  "clefDis",
-  "clefDisPlace",
-  "keysig",
-  "transDiat",
-  "transSemi",
-] as const;
-
 /** A score definition without the xml:ids of its staves and groups. */
 export const withoutIds = (def: ScoreDefModel): ScoreDefModel => ({
   ...def,
@@ -1162,37 +1134,6 @@ export const withoutIds = (def: ScoreDefModel): ScoreDefModel => ({
 /** Whether two score definitions are written the same but for their ids. */
 export const sameScoreDef = (a: ScoreDefModel, b: ScoreDefModel): boolean =>
   buildScoreDefXml(a) === buildScoreDefXml(b);
-
-/**
- * `mei` with its opening score definition (its first `<scoreDef>`) and every
- * later block that repeats it (a movement's copy) built from the model; the
- * other blocks (a key or meter change, the empty block that marks one) stay
- * as they are, and so does the document's @optimize. The opening block
- * carries the model's ids.
- */
-export function replaceOpeningScoreDef(
-  mei: string,
-  scoreDef: ScoreDefModel,
-): string {
-  const blocks = [...elementsNamed(mei, "scoreDef", true)].filter(
-    (el) => !isChangeMarker(el),
-  );
-  if (!blocks.length) return mei;
-  const plain = (el: (typeof blocks)[number]) =>
-    JSON.stringify(withoutIds(parseScoreDef(mei.slice(el.start, el.end))));
-  const opening = plain(blocks[0]);
-  const optimize = blocks.some((el) => /\boptimize="true"/.test(el.tag));
-  let out = "";
-  let last = 0;
-  for (const [i, el] of blocks.entries()) {
-    if (i > 0 && plain(el) !== opening) continue;
-    out +=
-      mei.slice(last, el.start) +
-      buildScoreDefXml(scoreDef, optimize, i === 0 ? new Set() : null).trim();
-    last = el.end;
-  }
-  return out + mei.slice(last);
-}
 
 // The start tag of the first `name` element in `xml`; '' if there is none.
 function firstTag(xml: string, name: string): string {
@@ -1402,19 +1343,6 @@ export interface ParsedFacsimile extends FacsimileModel {
   scoreDef: ScoreDefModel;
   hasMeasures: boolean;
   hasBreaks: boolean;
-}
-
-/** The xml:ids of the score's surfaces that hold a measure zone, in document order. */
-export function measuredSurfaceIds(text: string): string[] {
-  return [...elementsNamed(text, "surface")].flatMap((surface) => {
-    const id = tagAttribute(surface.tag, "xml:id");
-    return id &&
-      [...startTags(surface.inner, "zone")].some(({ tag }) =>
-        /\btype="measure"/.test(tag),
-      )
-      ? [id]
-      : [];
-  });
 }
 
 /**
@@ -1768,89 +1696,6 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
     }
   }
   return starts;
-}
-
-/** A committed page image a surface can be relinked to. */
-export interface FacsimileImage {
-  /** Written as the graphic @target; resolved relative to the score file. */
-  target: string;
-  /** The image's real pixel size, which the surface's coordinates become. */
-  width: number;
-  height: number;
-}
-
-/**
- * Relink an MEI's facsimile to a given sequence of page images: the nth
- * `<surface>` is pointed at the nth image, and that surface's coordinates are
- * scaled from the size its `<graphic>` declared to the image's real pixel size.
- * Surfaces past the end of the sequence, and any without a `<graphic>`, are left
- * as they are.
- *
- * Used on an uploaded encoding, whose facsimile references the files and pixel
- * sizes it was authored against rather than the copies committed alongside it.
- */
-export function relinkFacsimileImages(
-  mei: string,
-  images: FacsimileImage[],
-): string {
-  let index = 0;
-  // A self-closing <surface/> is an element of its own, so it does not
-  // swallow text up to the next </surface>.
-  const relinked = (surface: string) => {
-    const image = images[index++];
-    const graphic = /<graphic\b[^>]*>/.exec(surface)?.[0];
-    if (!image || !graphic) return surface;
-    const width = Number(tagAttribute(graphic, "width") ?? 0);
-    const height = Number(tagAttribute(graphic, "height") ?? 0);
-    const sx = width > 0 ? image.width / width : 1;
-    const sy = height > 0 ? image.height / height : 1;
-    // The surface's own box and its zones are in the coordinate space the
-    // graphic declares, so both move with it.
-    return surface
-      .replace(/<(?:surface|zone)\b[^>]*>/g, (tag) => scaleBox(tag, sx, sy))
-      .replace(/<graphic\b[^>]*>/, () =>
-        setAttrs(graphic, {
-          target: image.target,
-          width: image.width,
-          height: image.height,
-        }),
-      );
-  };
-  let out = "";
-  let last = 0;
-  for (const el of elementsNamed(mei, "surface", true)) {
-    out += mei.slice(last, el.start) + relinked(mei.slice(el.start, el.end));
-    last = el.end;
-  }
-  return out + mei.slice(last);
-}
-
-// Scale a tag's bounding box, when it has one; a tag without stays as it is.
-function scaleBox(tag: string, sx: number, sy: number): string {
-  if (tagAttribute(tag, "ulx") === null) return tag;
-  return setAttrs(tag, {
-    ulx: Math.round(Number(tagAttribute(tag, "ulx") ?? 0) * sx),
-    uly: Math.round(Number(tagAttribute(tag, "uly") ?? 0) * sy),
-    lrx: Math.round(Number(tagAttribute(tag, "lrx") ?? 0) * sx),
-    lry: Math.round(Number(tagAttribute(tag, "lry") ?? 0) * sy),
-  });
-}
-
-// Set attributes on an XML tag string: an attribute already present is
-// rewritten in place, one that is absent is appended.
-function setAttrs(
-  tag: string,
-  values: Record<string, string | number>,
-): string {
-  let out = tag;
-  for (const [name, value] of Object.entries(values)) {
-    const attribute = `${name}="${xmlEscape(value)}"`;
-    const present = new RegExp(`\\b${name}="[^"]*"`);
-    out = present.test(out)
-      ? out.replace(present, () => attribute)
-      : out.replace(/\s*\/?>$/, (end) => ` ${attribute}${end.trimStart()}`);
-  }
-  return out;
 }
 
 /**

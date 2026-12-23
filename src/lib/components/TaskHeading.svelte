@@ -13,7 +13,8 @@
   }: {
     /** What the task asks for ("Encode", "Score definition", …). */
     description: string;
-    /** The part of the piece the task covers ("p. 3"); '' for the whole piece. */
+    /** The segment the task covers ("Movement 1 · Section 2"); '' for the whole
+        piece. */
     scope?: string;
     /** The display name of the task's piece; '' while unknown. */
     piece: string;

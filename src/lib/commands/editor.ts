@@ -15,14 +15,8 @@ import {
 import { usesOmr } from "../campaign-init.ts";
 import { claimRefusal, encodingClaimOf } from "../campaign-claim.ts";
 import { liveLocks } from "../campaign-reaper.ts";
-import { pageOfLocator, segmentOfLocator } from "../campaign-graph.ts";
-import type { ScoreDefModel } from "../mei-facsimile.ts";
-import {
-  checksOpening,
-  pieceFieldForPath,
-  REASON_TEXT,
-} from "../coordinator-policy.ts";
-import { firstElementOfPage } from "../mei-page-splice.ts";
+import { OLD_CAMPAIGN, segmentOfLocator } from "../campaign-graph.ts";
+import { pieceFieldForPath, REASON_TEXT } from "../coordinator-policy.ts";
 import { firstElementOfSegment } from "../segment-places.ts";
 import type { PrProcessingResult } from "./change-request.ts";
 import type { CommandDef, Result } from "./core.ts";
@@ -43,16 +37,12 @@ import { claimLimitError, claimedElsewhere, openClaimPr } from "./claim.ts";
 // for editing first claims the task (unless the user already holds the lock).
 // The caller decides when to navigate — never on a rejected or still-pending
 // claim. `campaign` and `base` tell mei-friend where to return the volunteer:
-// <base>/<campaign>?task=<task_id>&mf_status=…. A task that checks its
-// piece's opening score definition (checksOpening) is claimed in the app's
-// check view, which passes the checked definition as `scoreDef`: the draft is
-// made with it.
+// <base>/<campaign>?task=<task_id>&mf_status=….
 const openEditor: CommandDef<
   {
     task_id: string;
     campaign: string;
     base: string;
-    scoreDef?: ScoreDefModel;
   },
   Result
 > = {
@@ -60,7 +50,7 @@ const openEditor: CommandDef<
   version: 1,
   log: "pr",
   envelopeInput: ({ task_id }) => ({ task_id }),
-  async run({ task_id, campaign, base, scoreDef }, ctx, envelope) {
+  async run({ task_id, campaign, base }, ctx, envelope) {
     const { forge: f, owner, repo, viewer, meiFriendUrl } = ctx;
     if (!meiFriendUrl)
       return {
@@ -81,21 +71,12 @@ const openEditor: CommandDef<
       const task = findRow(state.rows, task_id, "");
       if (!taskDef || !fragment || !task)
         return { error: `Unknown task ${task_id}.` };
+      const segmentId = segmentOfLocator(taskDef.locator);
+      if (segmentId === null) return { error: OLD_CAMPAIGN };
 
       const locks = liveLocks(parseLockCsv(lockCsv ?? ""));
       const mine = encodingClaimOf(locks, task_id, viewer) !== undefined;
       const claiming = task.status === "encoding_required" && !mine;
-      if (
-        claiming &&
-        checksOpening(
-          taskDef,
-          taskDefs,
-          pieceFieldForPath(configYaml, fragment, "preparation"),
-        )
-      )
-        return {
-          error: `${task_id} starts with a check of the score definition: open the task and claim it there.`,
-        };
       if (claiming) {
         // A claim the campaign automation would refuse stops here, before
         // the task branch, which may hold someone else's work, is touched.
@@ -254,24 +235,19 @@ const openEditor: CommandDef<
       }
 
       // An encoding task of an OMR-prepared piece starts from a draft made
-      // from the piece's recognition record, committed to the fresh branch
-      // before mei-friend opens: of its page for a page task, of its segment
-      // for a segment task, of every page for a whole-file task. A branch
-      // with work in progress keeps it, and a task whose encoding was sent
-      // back for changes continues from that encoding.
+      // of its segment from the piece's recognition record, committed to the
+      // fresh branch before mei-friend opens. A branch with work in progress
+      // keeps it, and a task whose encoding was sent back for changes continues
+      // from that encoding.
       let draft: { note: string; warnings: string[] } | null = null;
-      const pageNo = pageOfLocator(taskDef.locator);
-      const segmentId = segmentOfLocator(taskDef.locator);
       if (
         fresh &&
-        (pageNo || segmentId !== null || taskDef.locator === "") &&
         usesOmr(pieceFieldForPath(configYaml, fragment, "preparation"))
       ) {
         ctx.progress({ step: "Preparing the transcription draft…" });
         try {
-          const { draftPage, draftPiece, draftSegment } =
-            await import("../omr-page-draft.ts");
-          const options = {
+          const { draftSegment } = await import("../omr-page-draft.ts");
+          draft = await draftSegment({
             forge: f,
             owner,
             repo,
@@ -279,14 +255,9 @@ const openEditor: CommandDef<
             workRepo,
             branch: ref,
             fragment,
-            scoreDef,
+            segment: segmentId,
             progress: (detail: string) => ctx.progress({ detail }),
-          };
-          draft = pageNo
-            ? await draftPage({ ...options, page: pageNo })
-            : segmentId !== null
-              ? await draftSegment({ ...options, segment: segmentId })
-              : await draftPiece(options);
+          });
         } catch (e) {
           return {
             error: `Could not prepare the transcription draft: ${(e as Error).message}`,
@@ -330,31 +301,23 @@ const openEditor: CommandDef<
         le_base: base,
       });
       // mei-friend opens at page 1; `select` makes it page to the given
-      // element. A page task selects the first note (else measure) of its
-      // page, a segment task that of its segment, in the file mei-friend
-      // opens. Without either, mei-friend opens at page 1. In speed mode
-      // mei-friend does not page to the selected element on load, so
-      // `speed=false` accompanies it.
-      if (pageNo || segmentId !== null) {
-        try {
-          const mei = await f.getRepoFile(
-            workRepo.owner,
-            workRepo.repo,
-            fragment,
-            ref,
-          );
-          const elementId =
-            mei &&
-            (segmentId !== null
-              ? firstElementOfSegment(mei, segmentId)
-              : firstElementOfPage(mei, taskDef.locator));
-          if (elementId) {
-            params.set("select", elementId);
-            params.set("speed", "false");
-          } else console.log("[editor] nothing to select in", taskDef.locator);
-        } catch (e) {
-          console.log("[editor] could not read the task's first element", e);
-        }
+      // element: the first note (else measure) of the task's segment, in the
+      // file mei-friend opens. In speed mode mei-friend does not page to the
+      // selected element on load, so `speed=false` accompanies it.
+      try {
+        const mei = await f.getRepoFile(
+          workRepo.owner,
+          workRepo.repo,
+          fragment,
+          ref,
+        );
+        const elementId = mei && firstElementOfSegment(mei, segmentId);
+        if (elementId) {
+          params.set("select", elementId);
+          params.set("speed", "false");
+        } else console.log("[editor] nothing to select in", taskDef.locator);
+      } catch (e) {
+        console.log("[editor] could not read the task's first element", e);
       }
       const url = `${meiFriendUrl}/?${params}`;
       return {

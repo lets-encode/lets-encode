@@ -34,9 +34,7 @@ const input = (
   over: Partial<EncodingInput> = {},
 ): EncodingInput => ({
   current: skeleton([boxes]),
-  corrected: null,
   upload: mei,
-  preparation: "measure-detection",
   pins: [],
   ...over,
 });
@@ -128,7 +126,6 @@ test("the proposal reads the measures after the record's edits", () => {
   );
   const aligned = alignEncoding(
     input(4, mei, {
-      division: "segment",
       fileEdits: {
         removed: [],
         added: [],

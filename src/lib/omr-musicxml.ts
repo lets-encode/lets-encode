@@ -347,24 +347,6 @@ export function clefXml(token: string): string {
   return `<clef><sign>${m[1]}</sign><line>${m[2]}</line>${octave}</clef>`;
 }
 
-/** The staff values of a clef token (see clefXml): shape, line and octave displacement. */
-export function clefStaff(
-  token: string,
-): Pick<StaffModel, "clefShape" | "clefLine" | "clefDis" | "clefDisPlace"> {
-  if (token === "perc" || token === "TAB")
-    return { clefShape: token, clefLine: 3, clefDis: "", clefDisPlace: "" };
-  const m = /^([A-Z])(\d)([+-]\d)?$/.exec(token);
-  if (!m) return { clefShape: "G", clefLine: 2, clefDis: "", clefDisPlace: "" };
-  const octaves = Math.abs(Number(m[3] ?? 0));
-  return {
-    clefShape: m[1],
-    clefLine: Number(m[2]),
-    clefDis:
-      octaves === 1 ? "8" : octaves === 2 ? "15" : octaves === 3 ? "22" : "",
-    clefDisPlace: octaves ? (Number(m[3]) < 0 ? "below" : "above") : "",
-  };
-}
-
 /**
  * The clef token of a score staff, with its octave displacement (see
  * clefXml). Given MusicXML, the clef of a `<clef>` element, or of a staff's
@@ -404,11 +386,4 @@ export function staffClefToken(
           ? 3
           : 0;
   return `${staff.clefShape}${staff.clefLine}${octaves ? `${staff.clefDisPlace === "below" ? "-" : "+"}${octaves}` : ""}`;
-}
-
-/** A clef token without its octave displacement, as the staff assignment compares clefs. */
-export function plainClef(token: string): string;
-export function plainClef(token: string | null): string | null;
-export function plainClef(token: string | null): string | null {
-  return token?.replace(/[+-]\d$/, "") ?? null;
 }

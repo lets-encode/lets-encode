@@ -1,9 +1,9 @@
 <!--
-  The score setup's staves, step 1: a row per staff with its handle and
-  number, the instrument, the clef and the transposition or the line count,
-  and "Add staff" below. The staves of a grand staff (a brace of one
-  instrument) stand in one box with a brace before them. In a piece with an
-  uploaded encoding each row also says which staff of it its music comes from.
+  The score definition editor's staves, step 1: a row per staff with its handle
+  and number, the instrument, the clef and the transposition or the line count,
+  and "Add staff" below. The staves of a grand staff (a brace of one instrument)
+  stand in one box with a brace before them. In a piece with an uploaded
+  encoding each row also says which staff of it its music comes from.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";

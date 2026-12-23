@@ -1,9 +1,10 @@
 <!--
-  The side panel of the full-screen task views (review, zones, score setup):
-  derives the colour slot of the task's piece from the campaign tables and
-  renders SidePanel on the task, with the view's task box pinned on top. The
-  view is the task's own, so the panel has no Campaign state. A view passing
-  tools, a selection or a footer gets the score-workspace panel (SidePanel).
+  The side panel of the full-screen task views (review, zones, alignment, score
+  definition): derives the colour slot of the task's piece from the campaign
+  tables and renders SidePanel on the task, with the view's task box pinned on
+  top. The view is the task's own, so the panel has no Campaign state. A view
+  passing tools, a selection or a footer gets the score-workspace panel
+  (SidePanel).
 -->
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";

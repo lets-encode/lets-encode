@@ -208,25 +208,25 @@ test("partitions detected boxes between the pieces that contain them", () => {
   const split = partitionPages(pieces, detected);
 
   assert.deepEqual(
-    split[0].pages.map((p) => [p.image, p.measures.length]),
+    split[0].map((p) => [p.image, p.measures.length]),
     [
       ["img/01.jpg", 1],
       ["img/02.jpg", 1],
     ],
   );
   assert.deepEqual(
-    split[1].pages.map((p) => [p.image, p.measures.length]),
+    split[1].map((p) => [p.image, p.measures.length]),
     [["img/01.jpg", 1]],
   );
   // The box at (400,400) sits in no region and is dropped by both.
   const kept = split.reduce(
-    (n, s) => n + s.pages.reduce((m, p) => m + p.measures.length, 0),
+    (n, s) => n + s.reduce((m, p) => m + p.measures.length, 0),
     0,
   );
   assert.equal(kept, 3);
 });
 
-test("measured surfaces are numbered within the piece, not the source", () => {
+test("a piece keeps a page it covers without measures", () => {
   // The piece covers the source's pages 2 and 3 only.
   const pieces = [
     facsimilePiece("piece-01", [
@@ -246,9 +246,13 @@ test("measured surfaces are numbered within the piece, not the source", () => {
     },
   ];
   const [split] = partitionPages(pieces, detected);
-  // Its own pages are 1 and 2; only its second page carries measures.
-  assert.equal(split.pages.length, 2);
-  assert.deepEqual(split.measuredSurfaces, [2]);
+  assert.deepEqual(
+    split.map((p) => [p.image, p.measures.length]),
+    [
+      ["img/02.jpg", 0],
+      ["img/03.jpg", 1],
+    ],
+  );
 });
 
 test("starts with one piece, linked to the upload when there is exactly one", () => {

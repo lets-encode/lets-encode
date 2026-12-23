@@ -2,7 +2,7 @@
 // alignment (encoding-align.ts). The skeleton keeps its structure: measure
 // zones, page and system breaks, labels, repeats, endings and signs. Each
 // layout measure with a file measure takes that measure's staves and control
-// events; staves the file leaves empty stay empty for the OMR page draft.
+// events; staves the file leaves empty stay empty.
 // Every staff filled from the file records the upload in its @resp.
 //
 // Pure string handling: MEI text in, MEI text out. No DOM, forge or network
@@ -14,9 +14,7 @@ import {
   applyFileEdits,
   labelRanges,
   labelsHaveJumps,
-  mapStaves,
   readMeasures,
-  staffKey,
   summariseAlignment,
   type Alignment,
   type AlignmentSummary,
@@ -48,7 +46,6 @@ import {
   fileSignOf,
   withoutStaffKeys,
 } from "./encoding-structure.ts";
-import { staffCountOf, withCorrectedLayout } from "./omr-layout.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { applicationId, recordApplications } from "./mei-provenance.ts";
 import {
@@ -59,7 +56,6 @@ import {
   tagAttribute,
   tagsIn,
   withAttr,
-  xmlEscape,
   xmlUnescape,
   type Child,
 } from "./mei-xml.ts";
@@ -104,8 +100,6 @@ export interface MergeResult {
    * staff from the file because none of their staves has a place.
    */
   movedEvents: number;
-  /** The file's staff groups not carried into the score definition. */
-  droppedGroups: number;
   /**
    * The layout measures (indices) where control events were dropped or moved,
    * and where a cross-staff or neighbour attribute was removed.
@@ -205,22 +199,18 @@ function withoutClashes(upload: string, taken: Set<string>): string {
 }
 
 /**
- * The score definition of the merged score: per layout staff, the file staff
- * mapped to it, else the skeleton's own; the skeleton's staff ids are kept.
+ * A score definition from the file's: per staff, the file staff mapped to it,
+ * else the skeleton's own; the skeleton's staff ids are kept.
  * A file group is carried, renumbered, where its staves all have a place and
  * stand next to each other in the same order, and where a definition can hold
- * it (keepFitting); `droppedGroups` counts the others. With `layoutGroups`,
- * the file's groups are kept only where the file's staves map one to one,
- * else the skeleton's are used where its staff count is the score's, and none
- * is counted as dropped.
+ * it (keepFitting).
  */
 export function mergedScoreDef(
   skeleton: ScoreDefModel,
   file: ScoreDefModel,
   staffMap: (number | null)[],
   staffCount: number,
-  layoutGroups: boolean,
-): { def: ScoreDefModel; droppedGroups: number } {
+): ScoreDefModel {
   const staves = Array.from({ length: staffCount }, (_, t) => {
     const s = staffMap.indexOf(t + 1);
     const own = skeleton.staves[t];
@@ -229,22 +219,6 @@ export function mergedScoreDef(
     const id = own?.id ?? (s >= 0 ? file.staves[s]?.id : undefined);
     return id ? { ...staff, id } : { ...staff, id: undefined };
   });
-  if (layoutGroups) {
-    const oneToOne =
-      staffMap.length === staffCount && staffMap.every((t, s) => t === s + 1);
-    return {
-      def: {
-        ...file,
-        staves,
-        groups: oneToOne
-          ? keepFitting(file.groups)
-          : skeleton.staves.length === staffCount
-            ? skeleton.groups
-            : [],
-      },
-      droppedGroups: 0,
-    };
-  }
   const placed = file.groups.flatMap((group) => {
     const first = staffMap[group.start - 1] ?? null;
     const kept =
@@ -257,11 +231,7 @@ export function mergedScoreDef(
       ? [{ ...group, start: first, end: first + group.end - group.start }]
       : [];
   });
-  const groups = keepFitting(placed);
-  return {
-    def: { ...file, staves, groups },
-    droppedGroups: file.groups.length - groups.length,
-  };
+  return { ...file, staves, groups: keepFitting(placed) };
 }
 
 /** The whitespace a line holding the element at `start` begins with. */
@@ -273,9 +243,8 @@ function indentAt(xml: string, start: number): string {
 /**
  * Merge `upload` into `skeleton` along `alignment` (computed on
  * readMeasures of both). `staffMap` gives, per file staff, its layout staff
- * or null (mapStaves); `staffCount` is the layout's staves per system. The
- * file's score definition replaces the skeleton's, unless `keepScoreDef`;
- * `layoutGroups` keeps its staff groups as mergedScoreDef describes.
+ * or null; `staffCount` is the layout's staves per system. The skeleton keeps
+ * its score definitions.
  *
  * References to staves are rewritten through the map: `@staff` inside a
  * staff's content, removed where its staff has no place; `@beam.with` and
@@ -286,9 +255,9 @@ function indentAt(xml: string, start: number): string {
  * between measures and the staves of an `<ossia>` are renumbered; those
  * without a place are dropped, and an ossia with them.
  *
- * With `structureLater` the file's changes of key and meter and its
- * navigation signs are left out: the tasks after the alignment set them
- * (encoding-proposal.ts). Its final barlines stay wherever they stand.
+ * The file's changes of key and meter and its navigation signs are left out:
+ * the tasks after the alignment set them (encoding-proposal.ts). Its final
+ * barlines stay wherever they stand.
  *
  * The measures of `repeated` (repeatedMeasures) are not written: the score
  * holds the measures they repeat. A control event that leads from one of them
@@ -307,41 +276,23 @@ export function mergeEncoding(
   staffMap: (number | null)[],
   staffCount: number,
   {
-    keepScoreDef = false,
-    layoutGroups = false,
-    structureLater = false,
     repeated = new Map(),
     within,
     defined,
   }: {
-    keepScoreDef?: boolean;
-    layoutGroups?: boolean;
-    structureLater?: boolean;
     repeated?: ReadonlyMap<number, number>;
     within?: { from: number; to: number };
     defined?: DefinedAt;
   } = {},
 ): MergeResult {
-  const scoreDef = keepScoreDef
-    ? null
-    : mergedScoreDef(
-        parseScoreDef(skeleton),
-        parseScoreDef(upload),
-        staffMap,
-        staffCount,
-        layoutGroups,
-      );
-  const base = scoreDef ? replaceScoreDef(skeleton, scoreDef.def) : skeleton;
-  const file = withoutClashes(upload, new Set(idsIn(base)));
-  const layout = readMeasures(base);
+  const file = withoutClashes(upload, new Set(idsIn(skeleton)));
+  const layout = readMeasures(skeleton);
   let fileMeasures = readMeasures(file);
-  if (structureLater) {
-    const states = definitionStates(file, fileMeasures);
-    fileMeasures = fileMeasures.map((m, i) => ({
-      ...m,
-      leading: states[i].kept,
-    }));
-  }
+  const states = definitionStates(file, fileMeasures);
+  fileMeasures = fileMeasures.map((m, i) => ({
+    ...m,
+    leading: states[i].kept,
+  }));
   const resp = `#${applicationId(UPLOAD_APPLICATION)}`;
   const mapStaff = (n: number) => staffMap[n - 1] ?? null;
   /** The file staff at score staff `t`, or null. */
@@ -433,7 +384,7 @@ export function mergeEncoding(
   });
 
   const present = new Set([
-    ...idsIn(base),
+    ...idsIn(skeleton),
     ...plans.flatMap((plan) => plan.staves.flatMap(idsIn)),
   ]);
   let droppedEvents = 0;
@@ -540,24 +491,14 @@ export function mergeEncoding(
   for (const plan of plans) {
     const { i, box, slot, measure } = plan;
     const own = children(
-      base.slice(box.start, box.end).replace(/^<[^>]*>|<\/measure>$/g, ""),
+      skeleton.slice(box.start, box.end).replace(/^<[^>]*>|<\/measure>$/g, ""),
     ).filter((child) => child.name !== "staff");
-    const ownSigns = new Set(
-      own
-        .filter((child) => child.name === "repeatMark")
-        .map((child) => tagAttribute(child.tag, "func")),
-    );
     const events =
       measure && slot!.part === 0
         ? [...plan.fileChildren, ...(onward.get(slot!.measure) ?? [])].flatMap(
             (child) => {
               if (child.name === "staff") return [];
-              if (structureLater && fileSignOf(child.text)) return [];
-              if (
-                child.name === "repeatMark" &&
-                ownSigns.has(tagAttribute(child.tag, "func"))
-              )
-                return [];
+              if (fileSignOf(child.text)) return [];
               if (child.name === "ossia") {
                 const ossia = ossiaOf(child.text);
                 if (ossia === null) {
@@ -588,19 +529,15 @@ export function mergeEncoding(
             },
           )
         : [];
-    const pad = indentAt(base, box.start);
+    const pad = indentAt(skeleton, box.start);
     const inner = `${pad}   `;
     let open = /^<[^>]*>/
-      .exec(base.slice(box.start, box.end))![0]
+      .exec(skeleton.slice(box.start, box.end))![0]
       .replace(/\/>$/, ">");
     // The file's other barlines (final, double …) are kept where the layout
-    // has none; repeats come from the layout alone, and a final barline is
-    // kept only on the last measure of a movement or section. A
+    // has none; repeats come from the layout alone. A
     // multi-measure rest's left barline goes to its first measure, its right
     // to its last.
-    const next = layout[i + 1];
-    const endsMovement =
-      !next || /<\/(section|mdiv)>/.test(base.slice(box.end, next.start));
     const fileOpen = measure
       ? /^<[^>]*>/.exec(file.slice(measure.start))![0]
       : "";
@@ -610,12 +547,7 @@ export function mergeEncoding(
     ];
     for (const side of sides) {
       const barline = tagAttribute(fileOpen, side);
-      if (
-        !tagAttribute(open, side) &&
-        barline &&
-        !barline.startsWith("rpt") &&
-        (barline !== "end" || endsMovement || structureLater)
-      )
+      if (!tagAttribute(open, side) && barline && !barline.startsWith("rpt"))
         open = withAttr(open, side, barline);
     }
     const carried =
@@ -626,7 +558,7 @@ export function mergeEncoding(
       ? carried.map(withoutStaffKeys).filter(Boolean)
       : carried;
     out +=
-      base.slice(last, box.start) +
+      skeleton.slice(last, box.start) +
       leading.map((definition) => `${definition}\n${pad}`).join("") +
       `${open}\n` +
       [
@@ -641,7 +573,7 @@ export function mergeEncoding(
       `${pad}</measure>`;
     last = box.end;
   }
-  out += base.slice(last);
+  out += skeleton.slice(last);
 
   // A file measure's definitions are written with its first slot; when that
   // slot has no place, they are lost.
@@ -674,7 +606,6 @@ export function mergeEncoding(
     crossStaffRemoved,
     neighbourRemoved,
     movedEvents,
-    droppedGroups: scoreDef?.droppedGroups ?? 0,
     changedAt: {
       dropped: [...droppedAt],
       moved: [...movedAt],
@@ -693,39 +624,25 @@ function opening(mei: string): { start: number; end: number }[] {
 }
 
 /**
- * The layout skeleton of a piece's score: its measures rebuilt empty from
- * the zones, breaks and marks the score records (an OMR-prepared piece's from
- * its corrected boxes, `corrected`), with its header and each `<score>`'s
- * score definition carried over as written. A score that already holds an
- * uploaded encoding's notation gives the skeleton it was merged into.
+ * The layout skeleton of a piece's score and the pages it is built from: the
+ * score's own, or `own` where its boxes were corrected in the alignment. Its
+ * measures are rebuilt empty from the zones, breaks and marks the score
+ * records, with its header and each `<score>`'s score definition carried over
+ * as written. A score that already holds an uploaded encoding's notation gives
+ * the skeleton it was merged into.
  */
-export function layoutSkeleton(
-  current: string,
-  corrected: string | null,
-  omr: boolean,
-): string {
-  return skeletonWithPages(current, corrected, omr).mei;
-}
-
-/** The layout skeleton (layoutSkeleton) and the pages it is built from: the
-    score's own, or `own` where its boxes were corrected in the alignment. */
 function skeletonWithPages(
   current: string,
-  corrected: string | null,
-  omr: boolean,
   own?: PageModel[],
 ): { mei: string; pages: PageModel[]; before: PageModel[] } {
   const parsed = parseFacsimileMei(current);
-  const before = omr
-    ? withCorrectedLayout(parsed.pages, corrected)
-    : parsed.pages;
+  const before = parsed.pages;
   const pages = own ?? before;
   const rebuilt = buildFacsimileMei(
     { headXml: parsed.headXml, scoreDef: parsed.scoreDef, pages },
     {
       withBreaks: true,
       emptyMeasures: true,
-      padZones: omr,
       taken: measureIdsIn(current),
     },
   );
@@ -826,18 +743,9 @@ export function checkScore(
 export interface EncodingInput {
   /** The piece's score as the campaign holds it. */
   current: string;
-  /** Its corrected layout (`layout-corrected.json`), for an OMR-prepared piece. */
-  corrected: string | null;
   /** The uploaded encoding, as committed. */
   upload: string;
-  /** The piece's preparation, one of PREPARATIONS. */
-  preparation: string;
   pins: Pin[];
-  /**
-   * The file staff (1-based) per score staff, in score order, null for an
-   * empty staff; absent: placed automatically (mapStaves).
-   */
-  scoreStaves?: (number | null)[];
   /** Changes to the uploaded file's measure sequence; absent: none. */
   fileEdits?: FileEdits;
   /**
@@ -850,21 +758,7 @@ export interface EncodingInput {
   pages?: PageModel[];
   /** The boxes earlier submissions of the alignment corrected. */
   boxChanges?: BoxChanges;
-  /**
-   * How the campaign divides a piece (DIVISIONS); absent: "page". By
-   * "segment", the pages have no repeats, endings or changes of key and
-   * meter yet: they are not compared, and the file's are left out of the
-   * preview (mergeEncoding, `structureLater`). The staves are chosen in the
-   * score definition task, `scoreStaves` is not read.
-   */
-  division?: string;
 }
-
-/** A staff of the uploaded file as a staff choice shows it. */
-export type FileStaff = { n: number } & Pick<
-  StaffModel,
-  "label" | "clefShape" | "clefLine"
->;
 
 export interface AlignedEncoding {
   /**
@@ -898,31 +792,13 @@ export interface AlignedEncoding {
   /** Passages found that are not among them. */
   foundPassages: Passage[];
   summary: AlignmentSummary;
-  /** Per file staff, its layout staff. */
-  staffMap: (number | null)[];
-  /** The layout's staves per system. */
-  staffCount: number;
   /**
-   * Per score staff, the file staff (1-based) it takes or null: the chosen
-   * list where it was taken, else the automatic one.
-   */
-  scoreStaves: (number | null)[];
-  /** The uploaded file's staves, in order. */
-  fileStaves: FileStaff[];
-  /**
-   * Per score staff, the name the layout task gave it (its label, else its
-   * group's), '' for none; null unless the piece is 'omr-instruments'.
-   */
-  layoutStaffNames: string[] | null;
-  /**
-   * The score with the file's notation; by "segment" a preview with every
-   * staff of the file, which is not written into the campaign.
+   * A preview of the score with the file's notation, with every staff the
+   * file has in any movement, in its order. It is not written into the
+   * campaign.
    */
   merged: MergeResult;
-  /**
-   * The score the alignment writes into the campaign: the merged one, or by
-   * "segment" the campaign's score with its corrected boxes.
-   */
+  /** The score the alignment writes into the campaign: the campaign's, with its corrected boxes. */
   score: string;
   /** What checkScore finds in the merged score; empty when it is sound. */
   problems: ScoreProblem[];
@@ -959,34 +835,19 @@ function withEveryStaff(upload: string, file: MeasureInfo[]): ScoreDefModel {
 }
 
 /**
- * Align and merge an uploaded encoding, after its file edits
- * (withMeasureEdits, applyFileEdits), into the piece's layout skeleton. An
- * OMR-prepared piece's staff count is its corrected layout's; a piece whose
- * layout task named the instruments ('omr-instruments') keeps its score
- * definition, and its staves are paired with the file's by clef. Otherwise the
- * file's staves are taken as they are.
- *
- * `scoreStaves`, where given, sets the staves instead: each entry an integer
- * file staff in range or null, no file staff twice, at least one entry. For an
- * OMR-prepared piece its length must be the layout's staff count; for
- * another piece it sets the staff count. A list that breaks any of these is
- * ignored and the staves are placed automatically. Throws when a measure cannot
- * be divided or merged as the file edits say.
- *
- * In a piece divided by segment the merged score is a preview with every staff
- * the file has in any movement, in its order, and the record says nothing of
- * the staves: the score definition task chooses them and merges the notation
- * (encoding-movements.ts).
+ * Align an uploaded encoding, after its file edits (withMeasureEdits,
+ * applyFileEdits), with the piece's measures, and merge it into the layout
+ * skeleton for the preview. The alignment and its record say nothing of the
+ * staves: the score definition task chooses them per movement and merges the
+ * notation (encoding-movements.ts). Throws when a measure cannot be divided or
+ * merged as the file edits say.
  */
 export function alignEncoding(input: EncodingInput): AlignedEncoding {
-  const omr =
-    input.preparation === "omr" || input.preparation === "omr-instruments";
-  const named = input.preparation === "omr-instruments";
   const {
     mei: skeleton,
     pages,
     before,
-  } = skeletonWithPages(input.current, input.corrected, omr, input.pages);
+  } = skeletonWithPages(input.current, input.pages);
   const withIds = addXmlIds(input.upload, "u-");
   const fileEdits = input.fileEdits ?? { removed: [], added: [] };
   const uploadChanged = withMeasureEdits(withIds, fileEdits.changed ?? []);
@@ -1001,69 +862,23 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
     boxChanges(before, pages),
   );
   changes.changed = changes.changed.filter((id) => measures.has(id));
-  const bySegment = input.division === "segment";
-  const fileDef = bySegment
-    ? withEveryStaff(upload, file)
-    : parseScoreDef(upload);
-  const ownDef = parseScoreDef(skeleton);
-  const fileStaves = fileDef.staves;
-  const ownStaves = ownDef.staves;
-  const layoutCount = named
-    ? ownStaves.length
-    : omr
-      ? staffCountOf(pages)
-      : null;
-  const chosen = bySegment ? undefined : input.scoreStaves;
-  const valid =
-    chosen !== undefined &&
-    chosen.length > 0 &&
-    (layoutCount === null || chosen.length === layoutCount) &&
-    chosen.every(
-      (s) =>
-        s === null || (Number.isInteger(s) && s >= 1 && s <= fileStaves.length),
-    ) &&
-    new Set(chosen.filter((s) => s !== null)).size ===
-      chosen.filter((s) => s !== null).length;
-  const staffCount = valid ? chosen.length : (layoutCount ?? fileStaves.length);
-  const staffMap = valid
-    ? fileStaves.map((_, s) => {
-        const t = chosen.indexOf(s + 1);
-        return t < 0 ? null : t + 1;
-      })
-    : mapStaves(
-        fileStaves.map((s, i) => staffKey(s, i + 1, fileDef.groups)),
-        staffCount,
-        named
-          ? ownStaves.map((s, i) => staffKey(s, i + 1, ownDef.groups))
-          : undefined,
-      );
-  const scoreStaves = valid
-    ? chosen
-    : Array.from({ length: staffCount }, (_, t) => {
-        const s = staffMap.indexOf(t + 1);
-        return s < 0 ? null : s + 1;
-      });
+  const fileDef = withEveryStaff(upload, file);
+  const staffCount = fileDef.staves.length;
   const found = findPassages(upload, file, layout.length);
   const passages = input.passages ?? (found.exact ? found.passages : []);
   const repeated = repeatedMeasures(file, passages);
   const alignment = alignMeasures(layout, file, input.pins, {
-    repeats: !bySegment,
     // With a passage taken out, the file counts on where the pages do not.
     labels: !repeated.size && labelsHaveJumps(unedited),
     repeated,
   });
   const merged = mergeEncoding(
-    bySegment ? replaceScoreDef(skeleton, fileDef) : skeleton,
+    replaceScoreDef(skeleton, fileDef),
     upload,
     alignment,
-    staffMap,
+    fileDef.staves.map((_, s) => s + 1),
     staffCount,
-    {
-      keepScoreDef: named || bySegment,
-      layoutGroups: omr,
-      structureLater: bySegment,
-      repeated,
-    },
+    { repeated },
   );
   return {
     upload,
@@ -1085,48 +900,22 @@ export function alignEncoding(input: EncodingInput): AlignedEncoding {
         !second.some((id) => repeated.has(file.findIndex((m) => m.id === id))),
     ),
     summary: summariseAlignment(file, alignment),
-    staffMap,
-    staffCount,
-    scoreStaves,
-    fileStaves: fileStaves.map((s, i) => ({
-      n: i + 1,
-      label: s.label,
-      clefShape: s.clefShape,
-      clefLine: s.clefLine,
-    })),
-    layoutStaffNames: named
-      ? ownStaves.map(
-          (s, t) =>
-            s.label ||
-            ownDef.groups.find(
-              (g) => g.label && g.start <= t + 1 && t + 1 <= g.end,
-            )?.label ||
-            "",
-        )
-      : null,
     merged,
-    score: !bySegment
-      ? merged.mei
-      : input.pages
-        ? buildFacsimileMei(
-            {
-              headXml: parseFacsimileMei(input.current).headXml,
-              scoreDef: ownDef,
-              pages,
-            },
-            { withBreaks: true, taken: measureIdsIn(input.current) },
-          )
-        : input.current,
+    score: input.pages
+      ? buildFacsimileMei(
+          {
+            headXml: parseFacsimileMei(input.current).headXml,
+            scoreDef: parseScoreDef(skeleton),
+            pages,
+          },
+          { withBreaks: true, taken: measureIdsIn(input.current) },
+        )
+      : input.current,
     problems: checkScore(merged.mei, staffCount),
     record: alignmentRecord(
       input.pins,
       alignment,
-      bySegment ? null : staffMap,
-      {
-        scoreStaves: valid ? chosen : undefined,
-        fileEdits: input.fileEdits,
-        passages: input.passages,
-      },
+      { fileEdits: input.fileEdits, passages: input.passages },
       passages,
       changes,
     ),

@@ -133,7 +133,7 @@
       </span>
     </div>
   {/if}
-  <TaskRunState task={card.task} {repoId} pill short />
+  <TaskRunState task={card.task} {repoId} short />
   {#if card.column === "blocked"}
     <div class="card-foot">
       waits for <strong>{card.waitsFor}</strong>

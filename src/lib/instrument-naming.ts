@@ -1,4 +1,4 @@
-// Naming the instruments of an 'omr-instruments' piece in its layout task.
+// Naming the instruments of an 'omr-instruments' piece in its staff naming.
 // A person names units: one staff, or the staves a grand-staff box joins
 // (a brace), of one system. Each unit shows an instrument of the piece
 // (LayoutInstrument in layout-corrected.json): a grand-staff unit the staves
@@ -144,8 +144,6 @@ export interface PlannedStaff {
   parts: number[];
   /** It carries the same parts in every system that prints it. */
   sameParts: boolean;
-  /** Where it is first printed: page index and index of the page's staff box; null for never. */
-  first: { page: number; box: number } | null;
 }
 
 /** A system and, per staff box (index into its page's boxes), the score staff n it prints and the parts it carries there. */
@@ -223,7 +221,6 @@ export function staffPlan(
           (a, b) => a - b,
         ),
         sameParts: new Set(shown.map((x) => x.parts.join(","))).size <= 1,
-        first: shown[0] ? { page: shown[0].page, box: shown[0].box } : null,
       });
       numberOf.set(`${instrument.id}#${k}`, staves.length);
     }
@@ -1376,12 +1373,11 @@ export function suggestFromList(
         const placed = suggestStaffAssignment(
           units.map((unit) => ({
             box: unitBox(pages, unit),
-            clef: null,
             label: label(unit),
           })),
-          slots.map((s) => ({ clef: "", label: s.full })),
+          slots.map((s) => s.full),
           reference,
-          { previous: previous.map((k) => k + 1) },
+          previous.map((k) => k + 1),
         );
         units.forEach((unit, i) => {
           const k = placed[i] - 1;

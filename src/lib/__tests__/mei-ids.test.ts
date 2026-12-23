@@ -80,7 +80,6 @@ test("every element of a generated score carries an xml:id", () => {
       { ...initialFacsimileModel(pages), headXml: head },
       { withBreaks: true },
     ),
-    buildBlankScoreMei(head, 2),
     buildBlankScoreMei(head),
     buildSourceHead(emptySourceMetadata()),
   ];

@@ -84,7 +84,6 @@ function piece(
     staffPipeline: { name: "mzk-staff", version: "1" },
     staffModel: null,
     transcribed: "",
-    ocr: { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" },
     pages: pages.map(({ violin, cello }, p) => ({
       n: p + 1,
       image: `img/${p + 1}.jpg`,
@@ -95,14 +94,12 @@ function piece(
               {
                 zone: `staff-zone-${p + 1}-${k + 1}`,
                 box: staves(cello)[k],
-                label: "",
                 musicxml: staffXml(xml),
                 error: "",
               },
             ],
       ),
     })),
-    clefs: [],
   };
   const named: LayoutInstruments = {
     fixed: true,

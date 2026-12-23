@@ -6,23 +6,22 @@
 // commit, the source's files as of its default branch:
 //   config.yaml             new name, title, repo id and instigator;
 //                           `preparation` set on every piece;
-//                           `division` from --division, else the source's
 //   caller.yml, page images, uploaded encodings
 //                           as they are
 //   README.md               new title and address
 //   sources/<piece>/        the piece's score with the source's corrected
 //                           boxes (below)
 //   tracking/               fresh tables with the task plan of the new
-//                           preparation and division
-// The page tasks' work, the recognition record (omr.xml) and the tracking
-// history are not copied: the copy starts at its pre-tasks.
+//                           preparation
+// The work of the encoding tasks, the recognition record (omr.xml) and the
+// tracking history are not copied: the copy starts at its pre-tasks.
 //
 // Corrected boxes: an OMR copy gets the source's layout-corrected.json without
 // named instruments, its layout.json, and the measure zones in the score, so
-// its layout task opens with the source's boxes. A measure-detection copy
-// gets the measure zones. With --fresh-layout, or from a source without
-// layout-corrected.json, an OMR copy gets no boxes and its layout task runs
-// the layout model. A measure-detection copy needs measure zones in the
+// its measure correction opens with the source's boxes. A measure-detection
+// copy gets the measure zones. With --fresh-layout, or from a source without
+// layout-corrected.json, an OMR copy gets no boxes and its measure correction
+// runs the layout model. A measure-detection copy needs measure zones in the
 // source.
 //
 // The campaign registry gives the copy its address and is written only from
@@ -34,13 +33,11 @@
 // --dry-run <dir> writes the copy's files to <dir> instead, with repo id 0,
 // and creates nothing.
 //
-// --division segment|page sets how the copy's encoding is divided into tasks;
-// division by segment needs every piece prepared by measure detection.
-//
-// Usage: GH_TOKEN=... node scripts/copy-campaign.ts <owner>/<repo> <name> <preparation> [--division <segment|page>] [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]
+// Usage: GH_TOKEN=... node scripts/copy-campaign.ts <owner>/<repo> <name>
+// <preparation> [--owner <account>] [--title <title>] [--fresh-layout]
+// [--dry-run <dir>]
 
 import {
-  DIVISIONS,
   PREPARATIONS,
   buildCommentCsv,
   buildHistoryCsv,
@@ -48,8 +45,6 @@ import {
   buildStateCsv,
   buildTaskCsv,
   type ConfigPiece,
-  type Division,
-  type PieceSurfaces,
 } from "../src/lib/campaign-init.ts";
 import {
   COMMENT_PATH,
@@ -101,7 +96,6 @@ if (freshLayout) args.splice(args.indexOf("--fresh-layout"), 1);
 const ownerOption = option("--owner");
 const titleOption = option("--title");
 const dryRun = option("--dry-run");
-const divisionOption = option("--division");
 const [source, name, preparation] = args;
 const [srcOwner, srcRepo] = (source ?? "").split("/");
 if (
@@ -109,13 +103,11 @@ if (
   !srcOwner ||
   !srcRepo ||
   !name ||
-  !(PREPARATIONS as readonly string[]).includes(preparation ?? "") ||
-  (divisionOption !== undefined &&
-    !(DIVISIONS as readonly string[]).includes(divisionOption))
+  !(PREPARATIONS as readonly string[]).includes(preparation ?? "")
 ) {
   console.error(
     "Usage: GH_TOKEN=<token> node scripts/copy-campaign.ts <owner>/<repo> <name> " +
-      `<${PREPARATIONS.join("|")}> [--division <${DIVISIONS.join("|")}>] [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]`,
+      `<${PREPARATIONS.join("|")}> [--owner <account>] [--title <title>] [--fresh-layout] [--dry-run <dir>]`,
   );
   process.exit(1);
 }
@@ -219,10 +211,7 @@ if (!template)
 const configYaml = await read(CONFIG_PATH);
 if (!configYaml) throw new Error(`${source} has no ${CONFIG_PATH}.`);
 const srcName = configString(configYaml, "name");
-const division = (divisionOption ??
-  (configString(configYaml, "division") || "page")) as Division;
-if (!DIVISIONS.includes(division))
-  throw new Error(`${source} has the unsupported division ${division}.`);
+
 const title =
   titleOption ?? `${configString(configYaml, "title")} (${preparation})`;
 const user = (await gh.getAuthenticatedUser(token))?.user;
@@ -232,7 +221,6 @@ const srcPaths = await treePaths(srcOwner, srcRepo);
 
 // The scores and side files of the copy, piece by piece.
 const files: gh.FileChange[] = [];
-const surfaces: PieceSurfaces = {};
 const pieces = configPieces(configYaml);
 for (const piece of pieces) {
   const initial = await firstVersion(piece.path);
@@ -258,9 +246,6 @@ for (const piece of pieces) {
         { withBreaks: true },
       ),
     });
-    surfaces[piece.id] = pages.flatMap((pg, i) =>
-      pg.zones.length ? [i + 1] : [],
-    );
     console.error(`${piece.id}: measure zones copied`);
   } else if (corrected && boxed && !freshLayout) {
     files.push(
@@ -298,7 +283,7 @@ for (const piece of pieces) {
       path: piece.path,
       content: buildFacsimileMei({ ...model, headXml }),
     });
-    console.error(`${piece.id}: no boxes, the layout task detects them`);
+    console.error(`${piece.id}: no boxes, the measure correction detects them`);
   }
 }
 
@@ -337,7 +322,6 @@ for (const path of srcPaths) {
 
 const plan = {
   pieces: pieces.map((piece) => ({ ...piece, preparation })),
-  fragmentation: { division },
   validation: {
     required_validations: Number(
       configString(configYaml, "required_validations"),
@@ -346,19 +330,20 @@ const plan = {
   },
 };
 files.push(
-  { path: TASK_PATH, content: buildTaskCsv(plan, surfaces) },
-  { path: STATE_PATH, content: buildStateCsv(plan, surfaces) },
+  { path: TASK_PATH, content: buildTaskCsv(plan) },
+  { path: STATE_PATH, content: buildStateCsv(plan) },
   { path: LOCK_PATH, content: buildLockCsv() },
   { path: HISTORY_PATH, content: buildHistoryCsv() },
   { path: COMMENT_PATH, content: buildCommentCsv() },
 );
 const configFor = (repoId: number): gh.FileChange => {
   let config = withPreparation(configYaml);
+  // An older campaign's config says how its encoding was divided.
+  config = config.replace(/^fragmentation:\n(?: .*\n)*/m, "");
   config = withField(config, "campaign:", "name", name);
   config = withField(config, "campaign:", "title", title);
   config = withField(config, "campaign:", "instigator", String(user.id));
   config = withField(config, "campaign:", "repo_id", repoId);
-  config = withField(config, "fragmentation:", "division", division);
   return { path: CONFIG_PATH, content: config };
 };
 

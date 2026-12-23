@@ -3,18 +3,15 @@
   which measure of the file each of the piece's corrected measures holds.
   The score viewer (ScorePreview) shows the pages beside the merged score,
   so each measure box stands next to the music it received. The alignment is
-  computed (alignEncoding); where it is wrong, the claim holder chooses the
-  file staff of each score staff (step 1, AlignStaves), and fixes the
+  computed (alignEncoding); where it is wrong, the claim holder fixes the
   selected measure to another file measure or to none or adds and removes
-  file measures (step 2); the measures between fixed links are aligned
-  again. In a piece divided by segment there is no step 1: the staves are
-  chosen in the score definition task, which writes the encoding's notation,
-  and the score shown is a preview with every staff of the file. Where a
-  measure box is wrong, the pages open for correcting the
-  boxes (AlignBoxes) in place of the score; the measures are aligned again
-  when that is done. Opening the view claims the task;
-  the submission commits the merged score, or by segment the score with its
-  corrected boxes, and the alignment record.
+  file measures; the measures between fixed links are aligned again. The score
+  shown is a preview with every staff of the file: the staves are chosen in the
+  score definition task, which writes the encoding's notation. Where a measure
+  box is wrong, the pages open for correcting the boxes (AlignBoxes) in place
+  of the score; the measures are aligned again when that is done. Opening the
+  view claims the task; the submission commits the score with its corrected
+  boxes and the alignment record.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -27,7 +24,6 @@
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
   import { readSidePanel } from "$lib/side-panels.ts";
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
-  import { usesOmr } from "$lib/campaign-init.ts";
   import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { omr as omrModels } from "$lib/forge/config.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
@@ -41,7 +37,6 @@
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
-  import AlignSteps from "$lib/components/align/AlignSteps.svelte";
   import PageState from "$lib/components/PageState.svelte";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import PreTaskBox from "$lib/components/PreTaskBox.svelte";
@@ -79,11 +74,8 @@
       const d = data;
       if (!d?.upload || !d.campaignScore) return null;
       return {
-        current: d.campaignScore.mei,
-        corrected: d.campaignScore.corrected,
+        current: d.campaignScore,
         upload: d.upload,
-        preparation: d.preparation,
-        division: d.division,
       };
     },
     canEdit: () => canEdit,
@@ -253,7 +245,7 @@
     <div class="workmain scorecol" bind:clientWidth={scoreW}>
       <h1 class="vh">Encoding alignment · {session.pieceName || campaign}</h1>
       <div class="runrow">
-        <TaskRunState task={taskId} repoId={session.campaign.repoId} pill />
+        <TaskRunState task={taskId} repoId={session.campaign.repoId} />
       </div>
       {#if boxing}
         <AlignBoxes corrector={c} {toolbar} />
@@ -295,24 +287,13 @@
     {/snippet}
 
     {#snippet tools()}
-      {#if boxing}
-        <ZoneSteps
-          model={c.model}
-          steps={[]}
-          layoutStep={1}
-          instrumentCount={0}
-          onstep={() => {}}
-          systems={null}
-          sections={false}
-        />
-      {:else if data.division !== "segment"}
-        <AlignSteps
-          step={editor.step}
-          {aligned}
-          used={editor.usedStaves.length}
-          ongo={(step) => (editor.stepChoice = step)}
-        />
-      {/if}
+      <ZoneSteps
+        model={c.model}
+        steps={[]}
+        layoutStep={1}
+        onstep={() => {}}
+        systems={null}
+      />
     {/snippet}
 
     {#snippet boxFooter()}
@@ -346,19 +327,14 @@
           coarse={c.coarse}
           docked={c.view.docked}
           labelMax={MAX_ANCHOR_LENGTH}
-          sections={false}
         />
       {:else}<AlignSelection
           {editor}
           {canEdit}
-          fixed={usesOmr(data.preparation)}
           {preview}
           oncomment={auth.user ? () => (panelTab = "comments") : undefined}
           onshowproblem={showProblem}
-          oncorrectboxes={data.division === "segment" &&
-          !usesOmr(data.preparation)
-            ? openBoxes
-            : undefined}
+          oncorrectboxes={openBoxes}
         />{/if}
     {/snippet}
 
@@ -420,7 +396,7 @@
         {runner}
         bind:panel={sidePanel}
         {taskBox}
-        tools={boxing || data.division !== "segment" ? tools : undefined}
+        tools={boxing ? tools : undefined}
         {selection}
         selectionLabel="Alignment"
         selectionActive

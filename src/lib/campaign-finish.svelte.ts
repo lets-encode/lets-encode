@@ -29,7 +29,6 @@ import {
   piecePath,
   uploadPath,
   usesOmr,
-  type PieceSurfaces,
   type Preparation,
 } from "./campaign-init.ts";
 import { buildPieceHead } from "./source-metadata.ts";
@@ -147,9 +146,9 @@ export class CampaignFinisher {
    * A page in no such region is not sent to the detector: a title page or a
    * page of text belongs to no piece and needs no mark
    * (definitions-and-upload-rules.md), and with OMR the measures are found
-   * later, in each piece's layout task. A page the detector fails on is tried
-   * once more; a second failure leaves it without measures, which can be
-   * drawn in the measure correction, and names it in `failedPages`. A
+   * later, in each piece's measure correction. A page the detector fails on
+   * is tried once more; a second failure leaves it without measures, which
+   * can be drawn in the measure correction, and names it in `failedPages`. A
    * detector that fails on every page it is asked about stops the finish,
    * before anything is created.
    */
@@ -339,20 +338,12 @@ export class CampaignFinisher {
             `The campaign template has no text for the licence ${license} (${licenseTextPath(license)}).`,
           );
         const pieces = campaignPieces(wizard.pieces);
-        // An OMR piece has no measures yet: its layout task finds them.
+        // An OMR piece has no measures yet: its measure correction finds them.
         const split = partitionPages(pieces, detected).map((part, i) =>
           usesOmr(preparationOf(pieces[i]))
-            ? {
-                pages: part.pages.map((page) => ({
-                  ...page,
-                  boxes: [],
-                  measures: [],
-                })),
-                measuredSurfaces: [],
-              }
+            ? part.map((page) => ({ ...page, boxes: [], measures: [] }))
             : part,
         );
-        const surfaces: PieceSurfaces = {};
         const scores: FileChange[] = [];
 
         pieces.forEach((piece, i) => {
@@ -382,13 +373,11 @@ export class CampaignFinisher {
           );
           // Stage A: facsimile and labelled zones only. The measure body is
           // generated once this piece's measure-correction pre-task validates.
-          // An OMR piece has no zones yet, so its page tasks are planned from
-          // the pages it covers.
-          const model = initialFacsimileModel(split[i].pages);
+          const model = initialFacsimileModel(split[i]);
           this.log.detail(
             usesOmr(preparationOf(piece))
-              ? `${split[i].pages.length} page(s); staves and measures are found in the measure correction task`
-              : `${split[i].pages.length} page(s), ${split[i].measuredSurfaces.length} with measures`,
+              ? `${split[i].length} page(s); staves and measures are found in the measure correction task`
+              : `${split[i].length} page(s), ${split[i].filter((page) => page.measures.length).length} with measures`,
           );
           scores.push({
             path: piecePath(piece.id),
@@ -407,8 +396,6 @@ export class CampaignFinisher {
             this.log.detail(`starts from the encoding ${encoding.name}`);
             scores.push({ path: uploadPath(piece.id), content: encoding.mei });
           }
-          if (!usesOmr(preparationOf(piece)))
-            surfaces[piece.id] = split[i].measuredSurfaces;
         });
 
         const config = buildCampaignConfig(
@@ -420,7 +407,6 @@ export class CampaignFinisher {
             required_validations: wizard.reviews,
             pass_threshold: wizard.reviews,
             allow_self_validation: wizard.selfReview,
-            division: wizard.divisionOverride ?? "segment",
             sourceHeader: {
               title: wizard.source.title,
               composer: wizard.source.composer,
@@ -462,11 +448,11 @@ export class CampaignFinisher {
           ...scores,
           {
             path: TASK_PATH,
-            content: buildTaskCsv(config, surfaces),
+            content: buildTaskCsv(config),
           },
           {
             path: STATE_PATH,
-            content: buildStateCsv(config, surfaces),
+            content: buildStateCsv(config),
           },
           { path: LOCK_PATH, content: buildLockCsv() },
           { path: HISTORY_PATH, content: buildHistoryCsv() },

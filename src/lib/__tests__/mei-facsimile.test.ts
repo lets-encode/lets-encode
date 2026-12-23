@@ -5,11 +5,9 @@ import {
   buildBlankScoreMei,
   buildFacsimileMei,
   initialFacsimileModel,
-  measuredSurfaceIds,
   measureIdsIn,
   parseFacsimileMei,
   parseScoreDef,
-  relinkFacsimileImages,
   sortReadingOrder,
   nextLabel,
   measureLabels,
@@ -20,7 +18,6 @@ import {
   type StaffGroupModel,
   type ZoneModel,
   replaceScoreDef,
-  replaceOpeningScoreDef,
   scoreDefinitions,
 } from "../mei-facsimile.ts";
 import { scoreSegments } from "../mei-segments.ts";
@@ -472,37 +469,6 @@ test("parseFacsimileMei reads a body that carries attributes", () => {
   assert.equal(parsed.pages[0].zones[0].pb, true);
 });
 
-test("relinkFacsimileImages retargets each surface and scales it to the image", () => {
-  const mei =
-    `<facsimile><surface xml:id="s1" ulx="0" uly="0" lrx="1999" lry="2580">` +
-    `<graphic xml:id="g1" height="2581" target="img/01.jpg" width="2000"/>` +
-    `<zone xml:id="z1" type="measure" ulx="200" uly="258" lrx="1000" lry="1290"/>` +
-    `</surface><surface xml:id="s2">` +
-    `<graphic xml:id="g2" target="img/02.jpg" width="2000" height="2581"/>` +
-    `</surface></facsimile>`;
-  // Half the width and height the encoding was authored against.
-  const relinked = relinkFacsimileImages(mei, [
-    { target: "../img/01.jpg", width: 1000, height: 1290 },
-  ]);
-  assert.match(
-    relinked,
-    /<graphic xml:id="g1" height="1290" target="\.\.\/img\/01\.jpg" width="1000"\/>/,
-  );
-  assert.match(
-    relinked,
-    /<zone xml:id="z1" type="measure" ulx="100" uly="129" lrx="500" lry="645"\/>/,
-  );
-  assert.match(
-    relinked,
-    /<surface xml:id="s1" ulx="0" uly="0" lrx="1000" lry="1290">/,
-  );
-  // A surface past the end of the sequence is left alone.
-  assert.match(
-    relinked,
-    /<graphic xml:id="g2" target="img\/02\.jpg" width="2000" height="2581"\/>/,
-  );
-});
-
 test("a self-closing surface is complete: the surface after it still parses", () => {
   const mei =
     `<mei><meiHead><fileDesc/></meiHead><music/>` +
@@ -519,55 +485,15 @@ test("a self-closing surface is complete: the surface after it still parses", ()
   assert.equal(parsed.pages[0].zones.length, 1);
 });
 
-test("relinkFacsimileImages leaves a self-closing surface as it is", () => {
-  const mei =
-    `<facsimile><surface xml:id="s1"/>` +
-    `<surface xml:id="s2"><graphic target="img/02.jpg" width="100" height="100"/></surface></facsimile>`;
-  const relinked = relinkFacsimileImages(mei, [
-    { target: "../img/01.jpg", width: 50, height: 50 },
-    { target: "../img/02.jpg", width: 50, height: 50 },
-  ]);
-  assert.ok(relinked.includes('<surface xml:id="s1"/>'));
-  assert.match(
-    relinked,
-    /<graphic target="\.\.\/img\/02\.jpg" width="50" height="50"\/>/,
-  );
-});
-
-test("relinkFacsimileImages leaves a surface whose graphic declares no size", () => {
-  const mei = `<facsimile><surface><graphic target="img/01.jpg"/><zone ulx="10" uly="20" lrx="30" lry="40"/></surface></facsimile>`;
-  const relinked = relinkFacsimileImages(mei, [
-    { target: "../img/01.jpg", width: 800, height: 600 },
-  ]);
-  assert.match(relinked, /<zone ulx="10" uly="20" lrx="30" lry="40"\/>/);
-  assert.match(relinked, /target="\.\.\/img\/01\.jpg"/);
-  assert.match(relinked, /width="800"/);
-});
-
-test("buildBlankScoreMei: one pb and one seed measure per page, no facsimile", () => {
-  const mei = buildBlankScoreMei(HEAD, 3);
+test("buildBlankScoreMei seeds a single measure without a facsimile", () => {
+  const mei = buildBlankScoreMei(HEAD);
   assert.equal(SyntaxValidator.validate(mei), true);
-  assert.ok(!mei.includes("<facsimile>"));
-  assert.equal((mei.match(/<pb /g) ?? []).length, 3);
-  assert.ok(mei.includes('facs="#surface-2"'));
-  assert.equal((mei.match(/<measure /g) ?? []).length, 3);
-  // The parser sees encoded breaks and measures but no facsimile pages, which
-  // is what makes the app's preview paginate on the pb markers.
-  const parsed = parseFacsimileMei(mei);
-  assert.equal(parsed.pages.length, 0);
-  assert.equal(parsed.hasBreaks, true);
-  assert.equal(parsed.hasMeasures, true);
-});
-
-test("buildBlankScoreMei without a page count seeds a single unpaged measure", () => {
-  const mei = buildBlankScoreMei(HEAD, 0);
-  assert.equal(SyntaxValidator.validate(mei), true);
-  assert.ok(!mei.includes("<pb "));
+  assert.ok(!/<(pb|facsimile)\b/.test(mei));
   assert.equal((mei.match(/<measure /g) ?? []).length, 1);
 });
 
 // ---------------------------------------------------------------------------
-// Score definition (score-setup pre-task)
+// Score definition
 
 const PLAIN = { clefDis: "", clefDisPlace: "", lines: 5, notationType: "" };
 
@@ -587,7 +513,7 @@ const THREE_STAVES: ScoreDefModel = {
 test("a model without a scoreDef emits the default score definition verbatim", () => {
   for (const mei of [
     buildFacsimileMei(model(), { withBreaks: true }),
-    buildBlankScoreMei(HEAD, 2),
+    buildBlankScoreMei(HEAD),
   ]) {
     assert.match(
       mei,
@@ -601,7 +527,7 @@ test("the score definition round-trips through both builders", () => {
     { ...model(), scoreDef: THREE_STAVES },
     { withBreaks: true },
   );
-  const blank = buildBlankScoreMei(HEAD, 2, THREE_STAVES);
+  const blank = buildBlankScoreMei(HEAD, THREE_STAVES);
   for (const mei of [facsimile, blank]) {
     assert.equal(SyntaxValidator.validate(mei), true);
     assert.deepEqual(withoutIds(parseScoreDef(mei)), THREE_STAVES);
@@ -692,7 +618,7 @@ test("transposed staves round-trip with their own key signatures", () => {
       { clefShape: "F", clefLine: 4, ...PLAIN, label: "Basso" },
     ],
   };
-  const mei = buildBlankScoreMei(HEAD, 0, scoreDef);
+  const mei = buildBlankScoreMei(HEAD, scoreDef);
   assert.match(
     mei,
     /<staffDef[^>]* n="1"[^>]* keysig="0" trans\.diat="-1" trans\.semi="-2"/,
@@ -972,7 +898,7 @@ test("seed measures hold one resting staff per staffDef in both builders", () =>
     { ...model(), scoreDef: THREE_STAVES },
     { withBreaks: true },
   );
-  const blank = buildBlankScoreMei(HEAD, 2, THREE_STAVES);
+  const blank = buildBlankScoreMei(HEAD, THREE_STAVES);
   for (const mei of [facsimile, blank]) {
     const measures = mei.match(/<measure[\s\S]*?<\/measure>/g) ?? [];
     assert.ok(measures.length > 0);
@@ -1022,16 +948,6 @@ test("a system with fewer staff boxes than the definition has staves optimizes t
   );
 });
 
-test("measuredSurfaceIds: only pages holding measure zones", () => {
-  const blank = { ...twoPages[0], measures: [] };
-  const m = {
-    ...initialFacsimileModel([blank, ...twoPages]),
-    headXml: HEAD,
-  };
-  const mei = buildFacsimileMei(m, { withBreaks: true });
-  assert.deepEqual(measuredSurfaceIds(mei), ["surface-2", "surface-3"]);
-});
-
 test("reads a score in linear time whatever its comments hold", () => {
   // Comments the schema ignores: a long run of spaces before the header, and
   // many start tags with no end tag after them. Each made the old patterns
@@ -1046,11 +962,9 @@ test("reads a score in linear time whatever its comments hold", () => {
       `<!--${openers("surface")}${openers("scoreDef")}${openers("staffDef")}${openers("meiHead")}${openers("body")}${`<dir `.repeat(32 * 1024)}--></mei>`,
     );
   const started = performance.now();
-  assert.deepEqual(measuredSurfaceIds(crafted), measuredSurfaceIds(score));
   assert.equal(parseFacsimileMei(crafted).pages.length, 2);
   parseScoreDef(crafted);
   replaceScoreDef(crafted, DEFAULT_SCORE_DEF);
-  relinkFacsimileImages(crafted, []);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
 });
@@ -1067,7 +981,6 @@ test("reads a score in linear time when a comment holds the end of the element a
     crafted.includes("</surface>-->") && crafted.includes("</body>-->"),
   );
   const started = performance.now();
-  measuredSurfaceIds(crafted);
   parseFacsimileMei(crafted);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
@@ -1390,17 +1303,13 @@ test("movements and sections: replacing the score definition keeps the markers a
   const scoreDef = { ...DEFAULT_SCORE_DEF, keysig: "2f" };
   const outside = (text: string) =>
     text.replace(/<scoreDef\b[^>]*>[\s\S]*?<\/scoreDef>/g, "");
-  for (const replaced of [
-    replaceScoreDef(mei, scoreDef),
-    replaceOpeningScoreDef(mei, scoreDef),
-  ]) {
-    assert.equal((replaced.match(/<scoreDef keysig="2f">/g) ?? []).length, 2);
-    assert.equal(outside(replaced), outside(mei));
-    assert.deepEqual(
-      divisionsOf(parseFacsimileMei(replaced)),
-      divisionsOf(dividedModel()),
-    );
-  }
+  const replaced = replaceScoreDef(mei, scoreDef);
+  assert.equal((replaced.match(/<scoreDef keysig="2f">/g) ?? []).length, 2);
+  assert.equal(outside(replaced), outside(mei));
+  assert.deepEqual(
+    divisionsOf(parseFacsimileMei(replaced)),
+    divisionsOf(dividedModel()),
+  );
 });
 
 // Four pages of three measures in one row each, 12 measures. Movement 1
@@ -1663,11 +1572,7 @@ test("score definitions: replacing the score definition keeps the filled changes
   const markers = (text: string) =>
     text.match(/<scoreDef xml:id="scoredef-change-[^>]*>/g);
   const scoreDef = { ...DEFAULT_SCORE_DEF, keysig: "2s" };
-  for (const replaced of [
-    replaceScoreDef(mei, scoreDef),
-    replaceOpeningScoreDef(mei, scoreDef),
-  ])
-    assert.deepEqual(markers(replaced), markers(mei));
+  assert.deepEqual(markers(replaceScoreDef(mei, scoreDef)), markers(mei));
 });
 
 test("score definitions: a system with fewer staff boxes than the opening definition has staves optimizes every movement", () => {

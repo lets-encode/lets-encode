@@ -1,11 +1,11 @@
 // Layout detection (OMR-prepared pieces)
 //
-// A layout task's boxes come from the layout model, run by the host's
-// services when the claim holder opens a task whose score carries no boxes
-// yet. The result is seeded like measure detection's: reading order,
-// continuous numbering, a system start on every row but the page's first.
-// Each page's model output is kept by the services as it arrives and read
-// back by the next detection, until the loaded score carries boxes.
+// The boxes of an OMR-prepared piece come from the layout model, run by the
+// host's services when the claim holder opens a task whose score carries no
+// boxes yet. The result is seeded like measure detection's: reading order,
+// continuous numbering, a system start on every row but the page's first. Each
+// page's model output is kept by the services as it arrives and read back by
+// the next detection, until the loaded score carries boxes.
 
 import type { MeasureBox } from "../mei-facsimile.ts";
 import {
@@ -16,16 +16,14 @@ import {
 import { centreInRegions } from "../box-geometry.ts";
 import type { UnitWork, WorkResult } from "../editor-units.ts";
 import type { CorrectorInput, CorrectorServices } from "./host.ts";
-import { resort, resortStaves } from "./measures.ts";
+import { resort } from "./measures.ts";
 import type { ZonePages } from "./zone-pages.svelte.ts";
 
 export interface LayoutDetectionHost {
   model: ZonePages;
   runner: UnitWork;
-  /** The task corrects an OMR layout, its measure boxes included. */
+  /** The task is the measure correction of an OMR-prepared piece. */
   omr(): boolean;
-  /** The task corrects the staff and grand-staff boxes too. */
-  staves(): boolean;
   canEdit(): boolean;
   data(): CorrectorInput | null;
   taskId(): string;
@@ -65,7 +63,7 @@ export class LayoutDetection {
     });
   }
 
-  /** The claim holder has an OMR layout task whose pages carry no boxes. */
+  /** The claim holder has a task of an OMR-prepared piece whose pages carry no boxes. */
   needsDetection = () =>
     this.#host.omr() &&
     this.#host.canEdit() &&
@@ -98,8 +96,6 @@ export class LayoutDetection {
         await services.checkLayoutService();
       }
       let measures = 0;
-      let staves = 0;
-      let grandstaves = 0;
       // The pages take their boxes once every page is detected: a run that
       // fails part way leaves all pages without boxes, which offers the retry.
       const detected: { layout: CocoLayout; boxes: PageLayout }[] = [];
@@ -126,8 +122,6 @@ export class LayoutDetection {
         };
         detected.push({ layout, boxes });
         measures += boxes.measures.length;
-        staves += boxes.staves.length;
-        grandstaves += boxes.grandstaves.length;
         runner.log.detail(
           `${boxes.staves.length} staves, ${boxes.grandstaves.length} grand staves, ${boxes.measures.length} measures`,
         );
@@ -142,17 +136,12 @@ export class LayoutDetection {
           sbOverride: null,
           pickup: false,
         }));
-        if (!this.#host.staves()) continue;
-        this.#pages[p].staves = boxes.staves.map((box) => ({ box }));
-        this.#pages[p].grandstaves = boxes.grandstaves.map((box) => ({ box }));
-        resortStaves(this.#pages, p);
-        resortStaves(this.#pages, p, "grandstaves");
       }
       this.#seedLayout();
       this.#host.detected();
       return {
         ok: true,
-        message: `Layout detected: ${this.#host.staves() ? `${staves} staves, ${grandstaves} grand staves and ` : ""}${measures} measures on ${this.#pages.length} page(s).`,
+        message: `Layout detected: ${measures} measures on ${this.#pages.length} page(s).`,
       };
     } catch (e) {
       return {

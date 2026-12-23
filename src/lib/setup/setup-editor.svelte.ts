@@ -1,13 +1,11 @@
-// The score setup as one unit: its working copy of the score definition,
-// the preview, the group marking, the staff list and the recognition, wired
-// to each other and to the page that hosts it.
+// The score definition editor as one unit: its working copy of the score
+// definition, the preview, the group marking and the staff list, wired to each
+// other and to the page that hosts it.
 
-import type { UnitWork } from "../editor-units.ts";
 import { GroupMarking } from "./group-marking.svelte.ts";
-import type { SetupInput, SetupServices } from "./host.ts";
+import type { SetupInput } from "./host.ts";
 import { SetupModel } from "./setup-model.svelte.ts";
 import { SetupPreview } from "./setup-preview.svelte.ts";
-import { SetupRecognition } from "./setup-recognition.svelte.ts";
 import type { ScoreDefModel } from "../mei-facsimile.ts";
 import { firstMeasureOf, measureFrameOf } from "./source-frame.ts";
 import { StaffListEditor } from "./staff-list.svelte.ts";
@@ -16,10 +14,7 @@ export interface SetupEditorHost {
   /** The score to set up; null while it is not loaded. */
   data(): SetupInput | null;
   canEdit(): boolean;
-  runner: UnitWork;
   taskId(): string;
-  /** The network work; null while it is not available. */
-  services(): SetupServices | null;
   /** A click on a staff picks it for the host instead of marking a group. */
   picking(): boolean;
   pickStaff(i: number): void;
@@ -48,8 +43,6 @@ export class SetupEditor {
   readonly preview: SetupPreview;
   readonly marking: GroupMarking;
   readonly staffList: StaffListEditor;
-  /** The piece's recognition (an OMR-prepared piece). */
-  readonly recognition: SetupRecognition;
   // The setup's two steps: the staves with the key and time signature, then
   // the groups.
   step = $state<1 | 2>(1);
@@ -64,16 +57,6 @@ export class SetupEditor {
       canEdit: () => host.canEdit(),
       taskId: () => host.taskId(),
     }));
-    const recognition = (this.recognition = new SetupRecognition(
-      {
-        data: () => host.data(),
-        canEdit: () => host.canEdit(),
-        runner: host.runner,
-        taskId: () => host.taskId(),
-        services: () => host.services(),
-      },
-      model,
-    ));
     const preview = (this.preview = new SetupPreview({
       data: () => host.data(),
       definition: () => this.previewDef,
@@ -94,12 +77,10 @@ export class SetupEditor {
     );
 
     // The effects, in this order: the preview's measuring, the draft, the
-    // recognition, the groups' one-instrument guess, the transpositions
-    // from the labels, the preview's render, its coloured staves and its
-    // staff numbers.
+    // groups' one-instrument guess, the transpositions from the labels, the
+    // preview's render, its coloured staves and its staff numbers.
     $effect(() => preview.measureRendering());
     $effect(() => host.draft?.());
-    $effect(() => recognition.startWhenHeld());
     $effect(() => model.followInstrumentGuess());
     $effect(() => model.fillLabelsOnce());
     $effect(() => preview.render());

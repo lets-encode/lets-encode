@@ -1,5 +1,5 @@
-// The score setup's values as text: a group's symbol and line, a staff's
-// transposition.
+// The score definition editor's values as text: a group's symbol and line, a
+// staff's transposition.
 
 import type { MusicGlyphName } from "../components/MusicGlyph.svelte";
 import type { StaffGroupModel, StaffModel } from "../mei-facsimile.ts";

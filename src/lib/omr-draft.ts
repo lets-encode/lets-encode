@@ -9,25 +9,20 @@
 // gives them: a printed staff takes the converted staff of its number; a
 // staff the system leaves out rests (an mRest in each layer `unprinted`
 // gives, else in layer 1) or, where `unprinted` says so, holds an mSpace,
-// keeping any clef change verovio placed on it. Key and meter changes verovio writes
-// as a `<scoreDef>` before a measure go before the skeleton measure it fills.
-// What the page's first system changes against the page start (`opening`,
-// from the stitching) is written by the insertion itself: a clef as the first
-// element of the staff's layer in the page's first measure, a key or meter as
-// a `<scoreDef>` before that measure. A printed staff's layers can be
+// keeping any clef change verovio placed on it. The `<scoreDef>` elements
+// verovio writes are left out, as the score sets every key and meter.
+// A clef the page's first system changes against the page start
+// (`openingClefs`, from the stitching) is written as the first element of the
+// staff's layer in the page's first measure. A printed staff's layers can be
 // numbered by the parts it carries, and a system can open with a
 // `<scoreDef>` of its own (which staves it shows, under which names).
 // Verovio's @dur.ppq is left out: it counts in each staff's own MusicXML
 // divisions, and the score declares no @ppq to read it by.
 // Regex over the document text, no DOM.
 
-import { pageOfLocator } from "./campaign-graph.ts";
 import { readMeasures } from "./encoding-align.ts";
-import { parseScoreDef } from "./mei-facsimile.ts";
-import { keysigFor } from "./omr-musicxml.ts";
 import { segmentSpan } from "./mei-page-splice.ts";
 import { elementsNamed } from "./mei-xml.ts";
-import type { PageOpening } from "./omr-stitch.ts";
 
 /**
  * How a staff a system does not print is written: the layers (1-based) that
@@ -39,45 +34,19 @@ export interface DraftInsertion {
   mei: string;
   /** Skeleton measures that received content. */
   filled: number;
-  /** What did not line up: a system with more boxes than transcribed measures, or the reverse. */
-  warnings: string[];
 }
 
-const MEASURE_OR_SCOREDEF =
-  /<scoreDef\b[^>]*\/>|<scoreDef\b[^>]*>[\s\S]*?<\/scoreDef>|<measure\b[^>]*>[\s\S]*?<\/measure>|<measure\b[^>]*\/>/g;
-
-/**
- * The `<measure>` elements of a converted document's sections in order, each
- * with its inner content and the `<scoreDef>` elements since the measure
- * before it.
- */
-function measuresOf(
-  mei: string,
-): { text: string; inner: string; before: string }[] {
-  const sections = mei.slice(Math.max(0, mei.search(/<section\b/)));
-  const measures: { text: string; inner: string; before: string }[] = [];
-  let before = "";
-  for (const text of sections.match(MEASURE_OR_SCOREDEF) ?? []) {
-    if (text.startsWith("<scoreDef")) {
-      // Only a key or meter change, without verovio's ppq, which also makes up scoreDefs of its own.
-      if (
-        /<(keySig|meterSig)\b|\s(keysig|meter\.(count|unit|sym))=/.test(text)
-      ) {
-        before += text.replace(/^(<scoreDef\b[^>]*?)\s+ppq="[^"]*"/, "$1");
-      }
-      continue;
-    }
-    measures.push({
-      text,
-      inner: /\/>$/.test(text)
-        ? ""
-        : text.replace(/^<measure\b[^>]*>/, "").replace(/<\/measure>$/, ""),
-      before,
-    });
-    before = "";
-  }
-  return measures;
-}
+/** The inner content of each `<measure>` of a converted document's sections, in order. */
+const measuresOf = (mei: string): string[] =>
+  (
+    mei
+      .slice(Math.max(0, mei.search(/<section\b/)))
+      .match(/<measure\b[^>]*>[\s\S]*?<\/measure>|<measure\b[^>]*\/>/g) ?? []
+  ).map((text) =>
+    /\/>$/.test(text)
+      ? ""
+      : text.replace(/^<measure\b[^>]*>/, "").replace(/<\/measure>$/, ""),
+  );
 
 /** An MEI `<clef>` for a clef token (`G2`, `F4`, `G2-1`, `perc`, `TAB`; see `clefXml`). */
 function meiClef(token: string): string {
@@ -88,33 +57,6 @@ function meiClef(token: string): string {
     ? ` dis="${octaves === 1 ? 8 : octaves === 2 ? 15 : 22}" dis.place="${Number(m[3]) < 0 ? "below" : "above"}"`
     : "";
   return `<clef shape="${m[1]}" line="${m[2]}"${dis}/>`;
-}
-
-/**
- * A `<scoreDef>` for the key and meter the page's first system changes, or ''
- * when it changes neither. A staff written in another key than the score's
- * (a transposing instrument) gets its own in a `<staffDef>`.
- */
-function openingScoreDef(opening: PageOpening): string {
-  const fifths = opening.fifths;
-  const own =
-    fifths === null
-      ? []
-      : (opening.keys ?? []).flatMap((k, i) =>
-          k === fifths
-            ? []
-            : [
-                `<staffDef n="${i + 1}"><keySig sig="${keysigFor(k)}"/></staffDef>`,
-              ],
-        );
-  const key = fifths !== null ? `<keySig sig="${keysigFor(fifths)}"/>` : "";
-  const staves = own.length ? `<staffGrp>${own.join("")}</staffGrp>` : "";
-  const time = opening.time
-    ? opening.time.symbol
-      ? `<meterSig sym="${opening.time.symbol}"/>`
-      : `<meterSig count="${opening.time.beats}" unit="${opening.time.beatType}"/>`
-    : "";
-  return key || time ? `<scoreDef>${key}${time}${staves}</scoreDef>` : "";
 }
 
 /** Staff content with `clef` as the first element of its first layer. */
@@ -234,52 +176,47 @@ function withContent(measure: string, content: string): string {
 }
 
 /**
- * Put the converted page's measures into the skeleton's measures of the page
- * `locator` (`surface-N`) names. Systems are the runs of skeleton measures
- * opened by a `<pb>` or `<sb>`; the converted document's systems are given by
- * `measuresPerSystem` (what the stitching produced), one entry per skeleton
- * system, and a different system count is refused. `printed` gives, per
- * system, the staff numbers it prints, and `unprinted`, per system, how the
- * staves it does not print are written. `opening` is what the page's first
- * system changes against the page start. `layerParts` gives, per system, the
- * parts each printed staff carries, which number its layers; `systemScoreDefs`
- * a `<scoreDef>` to open each system with ('' for none). With `segment`, only
- * the measures of that larger segment (mei-segments.ts) on the page are
- * filled, its systems being those with such measures, with `staffCount`
- * staves; the score's own changes of key and meter stay the only ones.
+ * Put the converted page's measures into the skeleton's measures of page
+ * `page` (1-based) that belong to the larger segment `segment`
+ * (mei-segments.ts), with `staffCount` staves. Systems are the runs of these
+ * measures opened by a `<pb>` or `<sb>`; the converted document's systems are
+ * given by `measuresPerSystem` (what the stitching produced), one entry per
+ * skeleton system, and a different system count is refused. `printed` gives,
+ * per system, the staff numbers it prints, and `unprinted`, per system, how
+ * the staves it does not print are written. `openingClefs` are the clefs the
+ * page's first system changes against the page start, per staff. `layerParts`
+ * gives, per system, the parts each printed staff carries, which number its
+ * layers; `systemScoreDefs` a `<scoreDef>` to open each system with ('' for
+ * none).
  */
 export function insertPageDraft(
   skeleton: string,
-  locator: string,
+  page: number,
   converted: string,
   measuresPerSystem: number[],
   printed: Set<number>[],
-  opening: PageOpening = { clefs: [], fifths: null, time: null },
-  unprinted: Map<number, UnprintedStaff>[] = [],
-  layerParts: Map<number, number[]>[] = [],
-  systemScoreDefs: string[] = [],
-  segment?: { id: string; staffCount: number },
+  openingClefs: (string | null)[],
+  unprinted: Map<number, UnprintedStaff>[],
+  layerParts: Map<number, number[]>[],
+  systemScoreDefs: string[],
+  segment: { id: string; staffCount: number },
 ): DraftInsertion {
-  const warnings: string[] = [];
-  const page = pageOfLocator(locator);
-  const pbTag = new RegExp(`<pb\\b[^>]*\\bfacs="#${locator}"[^>]*>`);
+  const pbTag = new RegExp(`<pb\\b[^>]*\\bfacs="#surface-${page}"[^>]*>`);
   const pb = pbTag.exec(skeleton);
-  if (!pb) throw new Error(`No page break found for ${locator}.`);
+  if (!pb) throw new Error(`No page break found for page ${page}.`);
   let from = pb.index + pb[0].length;
   const nextPb = /<pb\b[^>]*>/g;
   nextPb.lastIndex = from;
   const next = nextPb.exec(skeleton);
   let to = next ? next.index : skeleton.length;
-  if (segment) {
-    const own = segmentSpan(skeleton, segment.id);
-    if (!own) throw new Error(`The score has no segment ${segment.id}.`);
-    from = Math.max(from, own.from);
-    to = Math.max(from, Math.min(to, own.to));
-  }
+  const own = segmentSpan(skeleton, segment.id);
+  if (!own) throw new Error(`The score has no segment ${segment.id}.`);
+  from = Math.max(from, own.from);
+  to = Math.max(from, Math.min(to, own.to));
   const span = skeleton.slice(from, to);
 
   // The skeleton's systems on this page: measures grouped at each <sb>.
-  const systems: { text: string; inner: string }[][] = [[]];
+  const systems: string[][] = [[]];
   for (const token of span.match(
     /<sb\b[^>]*>|<measure\b[^>]*>[\s\S]*?<\/measure>|<measure\b[^>]*\/>/g,
   ) ?? []) {
@@ -287,17 +224,11 @@ export function insertPageDraft(
       if (systems[systems.length - 1].length) systems.push([]);
       continue;
     }
-    systems[systems.length - 1].push({
-      text: token,
-      inner: /\/>$/.test(token)
-        ? ""
-        : token.replace(/^<measure\b[^>]*>/, "").replace(/<\/measure>$/, ""),
-    });
+    systems[systems.length - 1].push(token);
   }
   if (!systems[0].length) systems.shift();
 
-  const staffCount =
-    segment?.staffCount ?? parseScoreDef(skeleton).staves.length;
+  const { staffCount } = segment;
   const convertedMeasures = measuresOf(
     converted.replace(/\s+dur\.ppq="[^"]*"/g, ""),
   );
@@ -308,12 +239,11 @@ export function insertPageDraft(
   }
 
   const leadingClefs = new Map<number, string>();
-  opening.clefs.forEach((token, k) => {
+  openingClefs.forEach((token, k) => {
     if (token) leadingClefs.set(k + 1, meiClef(token));
   });
-  const startScoreDef = openingScoreDef(opening);
 
-  // `opening` describes the first system with transcribed measures.
+  // `openingClefs` are those of the first system with transcribed measures.
   const opens = measuresPerSystem.findIndex((count) => count > 0);
   let filled = 0;
   let cursor = 0;
@@ -321,15 +251,9 @@ export function insertPageDraft(
   for (const [s, system] of systems.entries()) {
     const available = measuresPerSystem[s] ?? 0;
     const take = Math.min(system.length, available);
-    if (system.length !== available) {
-      warnings.push(
-        `Page ${page}, system ${s + 1}: ${system.length} measure box(es), ${available} measure(s) transcribed.`,
-      );
-    }
     for (let i = 0; i < take; i++) {
-      const measure = convertedMeasures[cursor + i];
-      if (!measure) break;
-      const content = measure.inner;
+      const content = convertedMeasures[cursor + i];
+      if (content === undefined) break;
       const first = s === opens && i === 0;
       const staves = measureStaves(
         content,
@@ -339,13 +263,10 @@ export function insertPageDraft(
         unprinted[s],
         layerParts[s],
       );
-      const before =
-        (i === 0 ? (systemScoreDefs[s] ?? "") : "") +
-        (first ? startScoreDef : "") +
-        (segment ? "" : measure.before);
+      const before = i === 0 ? (systemScoreDefs[s] ?? "") : "";
       result = result.replace(
-        system[i].text,
-        () => before + withContent(system[i].text, staves),
+        system[i],
+        () => before + withContent(system[i], staves),
       );
       filled++;
     }
@@ -354,7 +275,6 @@ export function insertPageDraft(
   return {
     mei: skeleton.slice(0, from) + result + skeleton.slice(to),
     filled,
-    warnings,
   };
 }
 

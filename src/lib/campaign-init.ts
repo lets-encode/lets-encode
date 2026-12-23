@@ -1,4 +1,4 @@
-// Campaign initialisation logic — Action A, `by-piece` strategy, schema v3.
+// Campaign initialisation logic — Action A, schema v3.
 // See DESIGN.md §5. Pure functions: strings/objects in, strings out. No
 // filesystem or network access.
 //
@@ -10,11 +10,9 @@
 // Produces, from a filled config:
 //   - config.yaml            (configToYaml)
 //   - sources/<piece>/score.mei  (one per piece; built by mei-facsimile.ts)
-//   - tracking/task.csv      (buildTaskCsv: per piece, a measure-correction
-//                             or layout pre-task, then by page a score-setup
-//                             pre-task and one encoding task per covered
-//                             page, by segment a segmentation pre-task; each
-//                             with a validation subtask)
+//   - tracking/task.csv      (buildTaskCsv: the pre-tasks of each piece up to
+//                             its segmentation, each with a validation
+//                             subtask)
 //   - tracking/state.csv     (buildStateCsv: tasks encoding_required, subtasks pending)
 //   - tracking/lock.csv      (buildLockCsv: header only)
 //   - tracking/history.csv   (buildHistoryCsv: header only)
@@ -61,9 +59,10 @@ export interface ConfigPiece {
    * How the piece's score is prepared before encoding: 'measure-detection'
    * (measure boxes detected at creation and corrected in the
    * measure-correction pre-task) or 'omr-instruments' (staff and measure
-   * boxes from the Musibot layout model, corrected in the layout pre-task,
-   * which also names the instrument of every staff box; encoding starts from
-   * its transcription). Unset means 'measure-detection'.
+   * boxes from the Musibot layout model, corrected in the measure-correction
+   * and staff-layout pre-tasks; the staff-naming pre-task names the instrument
+   * of every staff box, and encoding starts from its transcription). Unset
+   * means 'measure-detection'.
    */
   preparation?: string;
   /**
@@ -82,13 +81,6 @@ export type Preparation = (typeof PREPARATIONS)[number];
 /** Whether a preparation takes its staff and measure boxes from the Musibot layout model. */
 export const usesOmr = (preparation?: string | null): boolean =>
   preparation === "omr-instruments";
-
-/**
- * How a piece's encoding is divided into tasks: 'page', one encoding task per
- * page; 'segment', one per larger segment, set in the segmentation pre-task.
- */
-export const DIVISIONS = ["page", "segment"] as const;
-export type Division = (typeof DIVISIONS)[number];
 
 /** A schema-v3 campaign config object. */
 export interface CampaignConfig {
@@ -125,11 +117,6 @@ export interface CampaignConfig {
     rights_acknowledged: string;
   };
   pieces: ConfigPiece[];
-  fragmentation: {
-    strategy: string;
-    /** 'page': one encoding task per page of a piece; 'segment': one per larger segment. */
-    division: Division;
-  };
   validation: {
     required_validations: number;
     pass_threshold: number;
@@ -156,7 +143,6 @@ export interface CampaignFields {
   iiif?: string[];
   rightsAcknowledged: string;
   pieces: ConfigPiece[];
-  division?: Division;
   required_validations?: number;
   pass_threshold?: number;
   allow_self_validation?: boolean;
@@ -165,7 +151,6 @@ export interface CampaignFields {
 // Defaults for fields the create form does not surface.
 const DEFAULTS = {
   language: "en",
-  division: "page" as Division,
   required_validations: 1,
   pass_threshold: 1,
   stale_after_minutes: DEFAULT_STALE_MINUTES,
@@ -209,10 +194,6 @@ export function assertSupported(config: CampaignConfig): void {
       );
     }
   }
-  if (!DIVISIONS.includes(config.fragmentation.division))
-    throw new Error(
-      `Unsupported division: ${config.fragmentation.division} (only ${DIVISIONS.map((d) => `'${d}'`).join(", ")} are implemented).`,
-    );
   // Two pieces sharing a path would make a submission ambiguous: the
   // coordinator resolves a task by its fragment path alone.
   const paths = config.pieces.map((piece) => piece.path);
@@ -257,10 +238,6 @@ export function buildCampaignConfig(
       rights_acknowledged: fields.rightsAcknowledged,
     },
     pieces: fields.pieces,
-    fragmentation: {
-      strategy: "by-piece",
-      division: fields.division ?? DEFAULTS.division,
-    },
     validation: {
       required_validations:
         fields.required_validations ?? DEFAULTS.required_validations,
@@ -358,9 +335,6 @@ export function configToYaml(config: CampaignConfig): string {
     `    date: ${yamlStr(s.header.date)}\n` +
     `  rights_acknowledged: ${yamlStr(s.rights_acknowledged)}\n` +
     `pieces:\n${pieces}` +
-    `fragmentation:\n` +
-    `  strategy: ${yamlStr(config.fragmentation.strategy)}\n` +
-    `  division: ${yamlStr(config.fragmentation.division)}\n` +
     `validation:\n` +
     `  required_validations: ${v.required_validations}\n` +
     `  pass_threshold: ${v.pass_threshold}\n` +
@@ -371,32 +345,10 @@ export function configToYaml(config: CampaignConfig): string {
   );
 }
 
-const taskId = (n: number): string => `T${String(n).padStart(4, "0")}`;
 const preTaskId = (n: number): string => `P${String(n).padStart(4, "0")}`;
 
-/**
- * Per piece, the 1-based page numbers carrying at least one measure — the pages
- * that become their own encoding task. Keyed by piece id.
- */
-export type PieceSurfaces = Record<string, number[]>;
-
-/**
- * The pages a piece is split by: measured pages, else every page it
- * covers. Both are the piece's own surface numbers, counted from 1 at its first
- * covered page, since config zones carry the source's page numbers.
- */
-function surfacesFor(piece: ConfigPiece, surfaces?: PieceSurfaces): number[] {
-  const measured = surfaces?.[piece.id];
-  if (measured) return [...measured].sort((a, b) => a - b);
-  const covered = new Set(piece.zones.map((zone) => zone.surface));
-  return [...covered].map((_, i) => i + 1);
-}
-
-/** What the task plan reads of a config: its pieces and, optionally, its
-    division ('page' when absent). */
-export type PlanConfig = Pick<CampaignConfig, "pieces"> & {
-  fragmentation?: Pick<CampaignConfig["fragmentation"], "division">;
-};
+/** What the task plan reads of a config: its pieces. */
+export type PlanConfig = Pick<CampaignConfig, "pieces">;
 
 /** One planned task: the row pair the task and state tables each emit for it. */
 export interface PlannedTask {
@@ -410,61 +362,32 @@ export interface PlannedTask {
  * The campaign's tasks, in table order.
  *
  * A piece opens with its measure-correction pre-task (DESIGN.md §7a, locator
- * `measure-zones`) covering measure boxes and numbers, page/system breaks and
- * movement boundaries — or, when prepared by OMR, with its layout pre-task
- * (locator `omr-layout`), which covers staff boxes and instrument names as
- * well and whose measures come from the layout model rather than from
- * detection at creation.
+ * `measure-zones`), which covers measure boxes and numbers, pickups and system
+ * breaks; prepared by OMR, its measures come from the layout model rather than
+ * from detection at creation. A piece that starts from an uploaded encoding
+ * (`encoding`) then gets an encoding-alignment pre-task (`encoding-align`).
+ * Every piece gets a segmentation pre-task (`segmentation`), and a piece
+ * prepared by OMR a staff layout (`staff-layout`) and a staff naming pre-task
+ * (`staff-naming`) after it. Each depends on the one before. The repeats and
+ * endings, score definition and encoding tasks are planned when the
+ * segmentation is accepted (planSegmentTasks, campaign-plan.ts).
  *
- * A piece that starts from an uploaded encoding (`encoding`) gets an
- * encoding-alignment pre-task (locator `encoding-align`) right after its
- * measure task.
- *
- * A piece prepared by measure detection then gets its score-setup pre-task
- * (locator `score-setup`), delivering the piece's initial score definition —
- * staves with their clefs and instrument labels, key signature and meter; its
- * submission rebuilds the file and regenerates every measure body for that
- * definition, which is why encoding waits for it. After an alignment the
- * setup starts from the encoding's score definition.
- *
- * The encoding is split into one task per page carrying measures (locator
- * `surface-N`, matching that page's `<pb>`), each depending on the last
- * pre-task. A piece with no measured pages gets a single whole-file encoding
- * task.
- *
- * A piece prepared as 'omr-instruments' has no score-setup pre-task: its
- * layout pre-task names the instruments, and the first page task checks the
- * score definition before encoding. That first page task depends on the
- * layout pre-task and every later page task on the first page task.
- *
- * In a campaign divided by segment (`fragmentation.division` 'segment') a
- * piece gets its measure-correction pre-task, its encoding-alignment pre-task
- * where it starts from an encoding, and a segmentation pre-task (locator
- * `segmentation`) that depends on the last of them. A piece prepared by OMR
- * then gets a staff layout (`staff-layout`) and a staff naming pre-task
- * (`staff-naming`), one after the other: its measure correction covers the
- * measure boxes only. Nothing else is planned: the score
- * definition, repeats and endings, and encoding tasks of its segments are
- * planned when the segmentation is accepted (planSegmentTasks,
- * campaign-plan.ts).
- *
- * Task numbers and pre-task numbers each run continuously across pieces, so
- * every id is unique campaign-wide. Both tables are rendered from this one
- * plan so they cannot fall out of step.
+ * Task numbers run continuously across pieces, so every id is unique
+ * campaign-wide. Both tables are rendered from this one plan so they cannot
+ * fall out of step.
  */
-export function planTasks(
-  config: PlanConfig,
-  surfaces?: PieceSurfaces,
-): PlannedTask[] {
+export function planTasks(config: PlanConfig): PlannedTask[] {
   const planned: PlannedTask[] = [];
-  let tasks = 0;
   let preTasks = 0;
-  const bySegment = config.fragmentation?.division === "segment";
   for (const piece of config.pieces) {
     const pre = preTaskId(++preTasks);
     const omr = usesOmr(piece.preparation);
-    const locator = omr && !bySegment ? "omr-layout" : "measure-zones";
-    planned.push({ id: pre, fragment: piece.path, locator, dependsOn: "" });
+    planned.push({
+      id: pre,
+      fragment: piece.path,
+      locator: "measure-zones",
+      dependsOn: "",
+    });
     let opening = pre;
     if (piece.encoding) {
       opening = preTaskId(++preTasks);
@@ -475,51 +398,18 @@ export function planTasks(
         dependsOn: pre,
       });
     }
-    if (bySegment) {
-      for (const setup of [
-        "segmentation",
-        ...(omr ? ["staff-layout", "staff-naming"] : []),
-      ]) {
-        const id = preTaskId(++preTasks);
-        planned.push({
-          id,
-          fragment: piece.path,
-          locator: setup,
-          dependsOn: opening,
-        });
-        opening = id;
-      }
-      continue;
-    }
-    if (piece.preparation !== "omr-instruments") {
-      const setup = preTaskId(++preTasks);
+    for (const setup of [
+      "segmentation",
+      ...(omr ? ["staff-layout", "staff-naming"] : []),
+    ]) {
+      const id = preTaskId(++preTasks);
       planned.push({
-        id: setup,
+        id,
         fragment: piece.path,
-        locator: "score-setup",
+        locator: setup,
         dependsOn: opening,
       });
-      opening = setup;
-    }
-    const pages = surfacesFor(piece, surfaces);
-    if (pages.length === 0) {
-      planned.push({
-        id: taskId(++tasks),
-        fragment: piece.path,
-        locator: "",
-        dependsOn: opening,
-      });
-    } else {
-      const first = taskId(tasks + 1);
-      for (const [i, page] of pages.entries()) {
-        planned.push({
-          id: taskId(++tasks),
-          fragment: piece.path,
-          locator: `surface-${page}`,
-          dependsOn:
-            piece.preparation === "omr-instruments" && i > 0 ? first : opening,
-        });
-      }
+      opening = id;
     }
   }
   return planned;
@@ -527,19 +417,11 @@ export function planTasks(
 
 /**
  * Build the task table: for every planned task a task row (empty subtask_id)
- * and one validation subtask S0001. Empty locators address the whole fragment;
- * allow/blocklists are open. A page task's PR is joined back into its piece's
- * score by page (mei-page-splice.ts).
+ * and one validation subtask S0001. Allow/blocklists are open.
  */
-export function buildTaskCsv(
-  config: PlanConfig,
-  surfaces?: PieceSurfaces,
-): string {
+export function buildTaskCsv(config: PlanConfig): string {
   const lines = [csvRow(TASK_COLUMNS)];
-  for (const { id, fragment, locator, dependsOn } of planTasks(
-    config,
-    surfaces,
-  )) {
+  for (const { id, fragment, locator, dependsOn } of planTasks(config)) {
     lines.push(csvRow([id, "", fragment, locator, "", "", dependsOn]));
     lines.push(csvRow([id, "S0001", fragment, locator, "", "", ""]));
   }
@@ -553,7 +435,6 @@ export function buildTaskCsv(
  */
 export function buildStateCsv(
   config: PlanConfig & Pick<CampaignConfig, "validation">,
-  surfaces?: PieceSurfaces,
 ): string {
   const count = config.validation?.required_validations ?? 0;
   const validationCols = Array.from(
@@ -562,7 +443,7 @@ export function buildStateCsv(
   );
   const empty = validationCols.map(() => "");
   const lines = [csvRow([...STATE_BASE_COLUMNS, ...validationCols])];
-  for (const { id } of planTasks(config, surfaces)) {
+  for (const { id } of planTasks(config)) {
     lines.push(csvRow([id, "", "encoding_required", "", "", ...empty]));
     lines.push(csvRow([id, "S0001", "pending", "", "", ...empty]));
   }

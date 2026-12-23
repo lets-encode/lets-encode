@@ -33,14 +33,14 @@ const COMMENT_HEADER =
 
 const taskDefs = parseTaskCsv(
   TASK_HEADER +
-    "T0001,,sources/a.mei,surface-1,,,\n" +
-    "T0001,S0001,sources/a.mei,surface-1,,,\n" +
-    "T0002,,sources/a.mei,surface-2,,,T0001\n" +
-    "T0002,S0001,sources/a.mei,surface-2,,,\n" +
-    "T0003,,sources/a.mei,surface-3,,,\n" +
-    "T0003,S0001,sources/a.mei,surface-3,,,\n" +
-    "T0004,,sources/a.mei,surface-4,,,\n" +
-    "T0004,S0001,sources/a.mei,surface-4,,,\n",
+    "T0001,,sources/a.mei,segment-mdiv-1,,,\n" +
+    "T0001,S0001,sources/a.mei,segment-mdiv-1,,,\n" +
+    "T0002,,sources/a.mei,segment-mdiv-2,,,T0001\n" +
+    "T0002,S0001,sources/a.mei,segment-mdiv-2,,,\n" +
+    "T0003,,sources/a.mei,segment-mdiv-3,,,\n" +
+    "T0003,S0001,sources/a.mei,segment-mdiv-3,,,\n" +
+    "T0004,,sources/a.mei,segment-mdiv-4,,,\n" +
+    "T0004,S0001,sources/a.mei,segment-mdiv-4,,,\n",
 );
 // T0001 open · T0002 blocked by it · T0003 encoded by 7, one pass, with an
 // open change request from an earlier round · T0004 encoded by 7, one pass,
@@ -198,7 +198,7 @@ test("nextTask: an open validation slot the viewer may take → review", () => {
   assert.equal(next?.task, "T0003");
   assert.equal(next?.action, "review");
   assert.equal(next?.subtask, "S0001");
-  assert.equal(next?.title, "Encode · p. 3 · a");
+  assert.equal(next?.title, "Encode · Movement 3 · a");
   assert.equal(next?.kind, "review");
 });
 
@@ -438,5 +438,5 @@ test("commentsOnMyWork: others' comments on the viewer's encodings, not their ow
     ["c1", "c2"],
   );
   assert.equal(feed[0].campaignSlug, "fledermaus");
-  assert.equal(feed[1].taskTitle, "Encode · p. 4 · a");
+  assert.equal(feed[1].taskTitle, "Encode · Movement 4 · a");
 });

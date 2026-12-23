@@ -10,9 +10,13 @@ import type {
 } from "../../scripts/vendor/libxml2-wasm/index.mjs";
 import { readMeasures } from "./encoding-align.ts";
 import { encodingProblem, inMeasure } from "./encoding-check.ts";
-import { mergeEncoding } from "./encoding-merge.ts";
+import { mergedScoreDef, mergeEncoding } from "./encoding-merge.ts";
 import { oldMeiVersion } from "./mei-convert.ts";
-import { buildFacsimileMei, parseScoreDef } from "./mei-facsimile.ts";
+import {
+  buildFacsimileMei,
+  parseScoreDef,
+  replaceScoreDef,
+} from "./mei-facsimile.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import {
   DOCTYPE_REJECTION,
@@ -233,7 +237,15 @@ function asAligned(mei: string): string {
     { withBreaks: true, emptyMeasures: true },
   );
   return mergeEncoding(
-    skeleton,
+    replaceScoreDef(
+      skeleton,
+      mergedScoreDef(
+        parseScoreDef(skeleton),
+        parseScoreDef(upload),
+        staves,
+        staves.length,
+      ),
+    ),
     upload,
     {
       matches: file.map((_, measure) => ({ measure, part: 0 })),
@@ -243,7 +255,6 @@ function asAligned(mei: string): string {
     },
     staves,
     staves.length,
-    { structureLater: true },
   ).mei;
 }
 

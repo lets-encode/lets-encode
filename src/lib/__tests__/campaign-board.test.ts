@@ -25,45 +25,48 @@ const COMMENT_HEADER =
 test("cardTitle is the task's name, then its piece: config name, else piece directory, else basename", () => {
   const names = { "sources/piece-1/score.mei": "Sonata in C" };
   assert.equal(
-    cardTitle("sources/piece-1/score.mei", "surface-3", names),
-    "Encode · p. 3 · Sonata in C",
+    cardTitle("sources/piece-1/score.mei", "segment-mdiv-3", names),
+    "Encode · Movement 3 · Sonata in C",
   );
   assert.equal(
-    cardTitle("sources/piece-1/score.mei", "score-setup", names),
+    cardTitle("sources/piece-1/score.mei", "scoredef", names),
     "Score definition · Sonata in C",
   );
   assert.equal(
-    cardTitle("sources/piece-1/score.mei", "surface-2", names),
-    "Encode · p. 2 · Sonata in C",
+    cardTitle("sources/piece-1/score.mei", "segment-mdiv-2", names),
+    "Encode · Movement 2 · Sonata in C",
   );
   // Unnamed pieces fall back to the path's piece directory, the wizard's
   // numbered folders as "Piece N"…
   assert.equal(
-    cardTitle("sources/piece-2/score.mei", "", names),
-    "Encode · Piece 2",
+    cardTitle("sources/piece-2/score.mei", "segmentation", names),
+    "Segmentation · Piece 2",
   );
   assert.equal(
-    cardTitle("sources/piece-01/score.mei", "score-setup", {}),
+    cardTitle("sources/piece-01/score.mei", "scoredef", {}),
     "Score definition · Piece 1",
   );
   assert.equal(
-    cardTitle("sources/sonata/score.mei", "", {}),
-    "Encode · sonata",
+    cardTitle("sources/sonata/score.mei", "segmentation", {}),
+    "Segmentation · sonata",
   );
   // …and paths outside the sources/<piece>/score.mei layout to the basename.
-  assert.equal(cardTitle("sources/score.mei", "", names), "Encode · score");
   assert.equal(
-    cardTitle("sources/anthem.mei", "surface-1", {}),
-    "Encode · p. 1 · anthem",
+    cardTitle("sources/score.mei", "segmentation", names),
+    "Segmentation · score",
+  );
+  assert.equal(
+    cardTitle("sources/anthem.mei", "segment-mdiv-1", {}),
+    "Encode · Movement 1 · anthem",
   );
 });
 
-test("taskName and taskScope: the page is the scope; pre-tasks cover the whole piece", () => {
-  assert.equal(taskScope("surface-12"), "p. 12");
+test("taskName and taskScope: the segment is the scope; pre-tasks cover the whole piece", () => {
+  assert.equal(taskScope("segment-mdiv-12"), "Movement 12");
   assert.equal(taskScope("measure-zones"), "");
-  assert.equal(taskName("omr-layout"), "Measure correction");
-  assert.equal(taskName("score-setup"), "Score definition");
-  assert.equal(taskName("surface-4"), "Encode · p. 4");
+  assert.equal(taskName("measure-zones"), "Measure correction");
+  assert.equal(taskName("scoredef"), "Score definition");
+  assert.equal(taskName("segment-mdiv-4"), "Encode · Movement 4");
 });
 
 test("buildThreads lists a task's comments and fail comments in log order, with replies", () => {
@@ -224,8 +227,8 @@ test("a card carries the viewer's rejected submission under the claim they hold"
   const d = {
     taskDefs: parseTaskCsv(
       "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0002,,sources/a.mei,surface-2,,,\n" +
-        "T0002,S0001,sources/a.mei,surface-2,,,\n",
+        "T0002,,sources/a.mei,segment-mdiv-2,,,\n" +
+        "T0002,S0001,sources/a.mei,segment-mdiv-2,,,\n",
     ),
     rows: parseStateCsv(
       "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
@@ -262,23 +265,14 @@ test("a card carries the viewer's rejected submission under the claim they hold"
 test("cardSummary describes the task by kind and stage", () => {
   const card = {
     column: "ready" as const,
-    locator: "",
+    locator: "segment-mdiv-2",
     pre: false,
     omr: false,
-    scope: "",
   };
-  assert.equal(cardSummary(card), "Encode the music of the piece.");
-  assert.equal(
-    cardSummary({ ...card, scope: "p. 2" }),
-    "Encode the music of this page.",
-  );
-  assert.equal(
-    cardSummary({ ...card, scope: "p. 2", omr: true }),
-    "Correct the notes read automatically from this page.",
-  );
+  assert.equal(cardSummary(card), "Encode the music of this segment.");
   assert.equal(
     cardSummary({ ...card, omr: true }),
-    "Correct the notes read automatically from the pages of the piece.",
+    "Correct the notes read automatically from this segment.",
   );
   assert.equal(
     cardSummary({ ...card, locator: "measure-zones", pre: true }),
@@ -288,7 +282,7 @@ test("cardSummary describes the task by kind and stage", () => {
     cardSummary({
       ...card,
       column: "validation",
-      locator: "score-setup",
+      locator: "scoredef",
       pre: true,
     }),
     "Check the submitted work and approve it or request changes.",

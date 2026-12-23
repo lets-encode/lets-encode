@@ -733,7 +733,6 @@ test("instrumentScoreDef with opening transcriptions: clefs where each staff fir
     staffPipeline: { name: "mzk-staff", version: "1" },
     staffModel: null,
     transcribed: "",
-    ocr: { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" },
     pages: [
       {
         n: 1,
@@ -742,13 +741,11 @@ test("instrumentScoreDef with opening transcriptions: clefs where each staff fir
           zone: `staff-zone-1-${k + 1}`,
           // A record of other corners describes another box.
           box: k === 7 ? { ...b, lry: b.lry + 5 } : b,
-          label: "",
           musicxml: transcribed[k],
           error: "",
         })),
       },
     ],
-    clefs: [],
   };
   const opening = openingTranscriptions(named, pages, record);
   assert.equal(opening.firstSystem.length, 4);

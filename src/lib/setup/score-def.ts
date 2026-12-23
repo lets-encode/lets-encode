@@ -1,5 +1,5 @@
-// The score setup's working values: the limits of the form, the staff a new
-// row starts with and a new staff group.
+// The score definition editor's working values: the limits of the form, the
+// staff a new row starts with and a new staff group.
 
 import type {
   ScoreDefModel,

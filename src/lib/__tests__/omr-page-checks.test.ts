@@ -90,24 +90,19 @@ function piece(systems: { staff?: string; xml: string }[][]) {
     staffPipeline: { name: "mzk-staff", version: "1" },
     staffModel: null,
     transcribed: "",
-    ocr: { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" },
     pages: systems.map((staves, p) => ({
       n: p + 1,
       image: `img/${p + 1}.jpg`,
       staves: staves.map((s, i) => ({
         zone: `staff-zone-${p + 1}-${i + 1}`,
         box: box(i),
-        label: "",
         musicxml: s.xml,
         error: "",
       })),
     })),
-    clefs: [],
   };
   return { pages, record };
 }
-
-const key2 = "<key><fifths>2</fifths></key>";
 
 test("each staff box is placed on its instrument's score staff in the system; a box without a name on none", () => {
   const { pages, record } = piece([
@@ -134,7 +129,7 @@ test("each staff box is placed on its instrument's score staff in the system; a 
   );
 });
 
-test("pageChecks: an instrument first named, one on other staves, a clef and a key change", () => {
+test("pageChecks: an instrument first named, one on other staves, a clef change", () => {
   const { pages, record } = piece([
     [
       { staff: "a-1", xml: staffXml(G) },
@@ -147,34 +142,41 @@ test("pageChecks: an instrument first named, one on other staves, a clef and a k
       { staff: "v-3", xml: staffXml(G) },
     ],
     [
-      { staff: "a-1", xml: staffXml(F, key2) },
-      { staff: "b-1", xml: staffXml(G, key2) },
-      { staff: "v-2", xml: staffXml(G, key2) },
-      { staff: "v-3", xml: staffXml(G, key2) },
+      { staff: "a-1", xml: staffXml(F) },
+      { staff: "b-1", xml: staffXml(G) },
+      { staff: "v-2", xml: staffXml(G) },
+      { staff: "v-3", xml: staffXml(G) },
     ],
   ]);
   const { plan, scoreDef } = planned(pages);
-  const parsed = { pages, scoreDef };
+  const staves = namedPieceStaves({ pages, scoreDef }, record, plan);
   assert.deepEqual(
-    pageChecks(parsed, namedPieceStaves(parsed, record, plan), plan),
+    pageChecks(
+      staves,
+      plan,
+      new Map([
+        [1, { systems: [0], clefs: [] }],
+        [2, { systems: [0], clefs: [] }],
+        [3, { systems: [0], clefs: [0] }],
+      ]),
+    ),
     [
       [],
       [
         "First named on this page: Horn.",
         "On other staves than in the system before: Violine.",
       ],
-      ["The clef changes on Flöte.", "The key changes in system 1."],
+      ["The clef changes on Flöte."],
     ],
   );
-  // Limited to a segment's systems: page 1 too, with the segment's changes.
+  // Nothing is reported of a system or page outside the segment.
   assert.deepEqual(
     pageChecks(
-      parsed,
-      namedPieceStaves(parsed, record, plan),
+      staves,
       plan,
       new Map([
-        [1, { systems: [0], changes: [{ system: 0, kind: "clef", part: 0 }] }],
-        [2, { systems: [], changes: [] }],
+        [1, { systems: [0], clefs: [0] }],
+        [2, { systems: [], clefs: [] }],
       ]),
     ),
     [["The clef changes on Flöte."], [], []],
@@ -212,5 +214,4 @@ test("a staff read in another clef than the score definition's is read in the de
     assert.match(p.transcriptions[0][1]!, /<step>G<\/step><octave>2<\/octave>/);
     assert.match(p.transcriptions[0][0]!, /<step>E<\/step><octave>4<\/octave>/);
   }
-  assert.deepEqual(pageChecks(parsed, staves, plan), [[], []]);
 });

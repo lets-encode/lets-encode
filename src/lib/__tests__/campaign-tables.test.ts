@@ -272,13 +272,6 @@ test("comment.csv: rows round-trip, and appending creates the header when missin
   const appended = appendComments("", rows);
   assert.equal(appended, csv);
   assert.equal(parseCommentCsv(appendComments(csv, rows)).length, 4);
-  // A table written before the fragment column reads it as empty.
-  const older = parseCommentCsv(
-    "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body\n" +
-      "c1,T0001,,comment,,,,carol,t1,,,Hello\n",
-  );
-  assert.equal(older[0].body, "Hello");
-  assert.equal(older[0].fragment, "");
 });
 
 test("isPassVerdict: only a complete pass cell is a verdict", () => {

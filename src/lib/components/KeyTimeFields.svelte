@@ -1,7 +1,7 @@
 <!--
-  The score's key signature and time signature, as the score setup and the
-  score check edit them: the key, the time signature as numbers or a symbol,
-  and for numbers the beats and the beat unit.
+  The score's key signature and time signature, as the score definition editor
+  edits them: the key, the time signature as numbers or a symbol, and for
+  numbers the beats and the beat unit.
 -->
 <script lang="ts">
   import GlyphSelect from "$lib/components/GlyphSelect.svelte";
@@ -20,7 +20,6 @@
     meterCount = $bindable(),
     meterUnit = $bindable(),
     meterValid,
-    onkeychange,
   }: {
     keysig: string;
     meterType: "numeric" | "common" | "cut";
@@ -28,8 +27,6 @@
     meterUnit: string;
     /** The beats entered are a number a time signature can have. */
     meterValid: boolean;
-    /** Called after the key signature changed. */
-    onkeychange?: () => void;
   } = $props();
 </script>
 
@@ -39,7 +36,6 @@
     <select
       class="ctl"
       bind:value={keysig}
-      onchange={() => onkeychange?.()}
       title="The accidentals the score opens with, on the staves that do not transpose."
     >
       {#each KEY_SIGNATURES as key (key.value)}

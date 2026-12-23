@@ -26,7 +26,7 @@ export function alignmentProblems(
   held: Set<number>,
   named = aligned.file,
 ): AlignmentProblem[] {
-  const { layout, file, alignment, staffMap, staffCount } = aligned;
+  const { layout, file, alignment } = aligned;
   const out: AlignmentProblem[] = [];
   const free = file.flatMap((_, i) => (held.has(i) ? [] : [i]));
   const unplaced: AlignmentProblem[] = free.length
@@ -57,13 +57,6 @@ export function alignmentProblems(
       measures: conflicts,
     });
   out.push(...unplaced);
-  if (staffMap.length !== staffCount)
-    out.push({
-      text: `The file has ${staffMap.length} staves, the pages ${staffCount}`,
-      title:
-        "The file's staves go to the page's staves from the top down or, where the pages name their instruments, to the staves with the same clef and the same place in a brace; staves without a counterpart stay empty or are left out.",
-      measures: [],
-    });
   // Counted over the whole file, without the measures.
   for (const problem of staffProblems(
     aligned.merged,
@@ -83,23 +76,19 @@ export function alignmentProblems(
 /**
  * What the choice of staves changes in a merged score: the marks moved to the
  * first staff that takes music from the file (`first`), the cross-staff notes
- * and the groups left out.
+ * and the braces and brackets left out (`droppedGroups`).
  */
 export function staffProblems(
   {
     movedEvents,
     crossStaffRemoved,
     neighbourRemoved,
-    droppedGroups,
     changedAt,
+    droppedGroups = 0,
   }: Pick<
     MergeResult,
-    | "movedEvents"
-    | "crossStaffRemoved"
-    | "neighbourRemoved"
-    | "droppedGroups"
-    | "changedAt"
-  >,
+    "movedEvents" | "crossStaffRemoved" | "neighbourRemoved" | "changedAt"
+  > & { droppedGroups?: number },
   first: string,
 ): AlignmentProblem[] {
   const out: AlignmentProblem[] = [];

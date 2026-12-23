@@ -10,10 +10,8 @@ import type { OmrRecord } from "../omr-record.ts";
 import {
   clefsAt,
   openingClefs,
-  pageStart,
   pieceStaves,
   scoreMeasures,
-  scoreStaves,
   stavesBetween,
 } from "../omr-timeline.ts";
 
@@ -26,7 +24,7 @@ const e4 =
   "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>";
 
 /** Pages of one system each, with one staff box per system: `clefs[p]` is the clef page p+1's staff reads. */
-function piece(clefs: string[], corrections: OmrRecord["clefs"] = []) {
+function piece(clefs: string[]) {
   const box = { ulx: 100, uly: 100, lrx: 900, lry: 160 };
   const pages: PageModel[] = clefs.map((_, p) => ({
     image: `img/${p + 1}.jpg`,
@@ -47,7 +45,6 @@ function piece(clefs: string[], corrections: OmrRecord["clefs"] = []) {
     staffPipeline: { name: "mzk-staff", version: "1" },
     staffModel: null,
     transcribed: "",
-    ocr: { engine: "tesseract.js", version: "7.0.0", language: "deu+eng" },
     pages: clefs.map((clef, p) => ({
       n: p + 1,
       image: `img/${p + 1}.jpg`,
@@ -55,16 +52,15 @@ function piece(clefs: string[], corrections: OmrRecord["clefs"] = []) {
         {
           zone: `staff-zone-${p + 1}-1`,
           box,
-          label: "",
           musicxml: staffXml(clef, e4),
           error: "",
         },
       ],
     })),
-    clefs: corrections,
   };
   return { pages, record };
 }
+const PLACED = Array.from({ length: 4 }, () => new Map([[0, 1]]));
 const def = (clefShape: string, clefLine: number): ScoreDefModel => ({
   ...DEFAULT_SCORE_DEF,
   staves: [{ ...DEFAULT_SCORE_DEF.staves[0], clefShape, clefLine }],
@@ -73,22 +69,21 @@ const def = (clefShape: string, clefLine: number): ScoreDefModel => ({
 test("the clef in force at a page start carries the changes of the pages before it", () => {
   const { pages, record } = piece([F, C3, C3, G]);
   const parsed = { pages, scoreDef: def("F", 4) };
-  const staves = pieceStaves(parsed, record, scoreStaves(parsed));
+  const staves = pieceStaves(parsed, record, PLACED);
   assert.deepEqual(
-    [1, 2, 3, 4].map((n) => pageStart(parsed, staves, n).clefs),
+    [0, 1, 2, 3].map((at) =>
+      clefsAt(parsed, staves, scoreMeasures(parsed), at),
+    ),
     [["F4"], ["F4"], ["C3"], ["C3"]],
   );
-  assert.equal(pageStart(parsed, staves, 1).fifths, 0);
 });
 
 test("a clef correction applies across pages until the first clef read as something else", () => {
   // Read as treble, printed in bass; the third page really changes to alto; the fourth returns to the misread clef.
-  const { pages, record } = piece(
-    [G, G, C3, G],
-    [{ staff: 1, read: "G2", corrected: "F4" }],
-  );
+  const { pages, record } = piece([G, G, C3, G]);
+  const fix = [{ staff: 1, read: "G2", corrected: "F4" }];
   const parsed = { pages, scoreDef: def("F", 4) };
-  const staves = pieceStaves(parsed, record, scoreStaves(parsed));
+  const staves = pieceStaves(parsed, record, PLACED, fix);
   const first = (p: number) =>
     /<clef>[\s\S]*?<\/clef>/.exec(staves[p].transcriptions[0][0]!)![0];
   assert.deepEqual([0, 1, 2, 3].map(first), [F, F, C3, G]);
@@ -106,29 +101,24 @@ test("a clef correction applies across pages until the first clef read as someth
 });
 
 test("each score staff opens with the clef of the first box placed on it, as read", () => {
-  const { pages, record } = piece(
-    [C3, G],
-    [{ staff: 1, read: "C3", corrected: "F4" }],
-  );
+  const { pages, record } = piece([C3, G]);
   const parsed = { pages, scoreDef: def("F", 4) };
-  assert.deepEqual(
-    openingClefs(pieceStaves(parsed, record, scoreStaves(parsed)), 1),
-    ["C3"],
-  );
+  assert.deepEqual(openingClefs(pieceStaves(parsed, record, PLACED), 1), [
+    "C3",
+  ]);
   // A staff no transcribed box shows has none.
   record.pages[0].staves[0].musicxml = null;
   record.pages[1].staves[0].musicxml = null;
-  assert.deepEqual(
-    openingClefs(pieceStaves(parsed, record, scoreStaves(parsed)), 1),
-    [null],
-  );
+  assert.deepEqual(openingClefs(pieceStaves(parsed, record, PLACED), 1), [
+    null,
+  ]);
 });
 
 test("a box the record describes with another box has no entry", () => {
   const { pages, record } = piece([G]);
   record.pages[0].staves[0].box = { ulx: 100, uly: 100, lrx: 900, lry: 161 };
   const parsed = { pages, scoreDef: def("G", 2) };
-  const [page] = pieceStaves(parsed, record, scoreStaves(parsed));
+  const [page] = pieceStaves(parsed, record, PLACED);
   assert.equal(page.entries[0][0], null);
   assert.equal(page.transcriptions[0][0], null);
 });
@@ -155,7 +145,7 @@ test("a run of measures takes its staves, clefs, key and meter from its movement
       [2, -3],
     ],
   );
-  const staves = pieceStaves(parsed, record, scoreStaves(parsed));
+  const staves = pieceStaves(parsed, record, PLACED);
   const clefs = [0, 1, 2, 3].map((at) => clefsAt(parsed, staves, measures, at));
   // The second movement starts from its own definition, not from the clef before it.
   assert.deepEqual(clefs, [["G2"], ["G2"], ["G2"], ["F4"]]);

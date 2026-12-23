@@ -1,8 +1,8 @@
 <!--
-  A staff's transposition and key signature, as the score setup and the score
-  check edit them: the transposition from a list (or "Other…", whose pitch
-  fields StaffCustomPitch shows), and the key, which follows the score's
-  unless one is chosen for the staff alone.
+  A staff's transposition and key signature, as the score definition editor
+  edits them: the transposition from a list (or "Other…", whose pitch fields
+  StaffCustomPitch shows), and the key, which follows the score's unless one is
+  chosen for the staff alone.
 -->
 <script lang="ts">
   import type { StaffModel } from "$lib/mei-facsimile.ts";

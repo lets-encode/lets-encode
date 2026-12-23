@@ -1670,7 +1670,7 @@ select.ctl:disabled {
 }
 
 /* ------------------------------------------------------------ step lists
-   A task's steps in its side panel (measure correction, score setup): a
+   A task's steps in its side panel (staff layout, score definition): a
    numbered list joined by a line, each step with the glyph of what it marks
    (StepGlyph) and its count; the active step's number takes the stage's
    solid colour. Docked as a sheet the list becomes one row of equal cells
@@ -1970,7 +1970,7 @@ select.ctl:disabled {
   }
 }
 
-/* --------------------------------------------------------------- score setup
+/* ---------------------------------------------------------- score definition
    In the setup form and its summary: a section's heading, and a staff's
    number before its row. */
 .setup-grouphead {

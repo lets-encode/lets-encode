@@ -1,10 +1,9 @@
-// The music of an uploaded encoding per movement of a piece divided by
-// segment. The encoding alignment records where the encoding's measures go
-// (`alignment.json`); the score definition task chooses, per movement, the
-// staff of the encoding each staff of the score takes its music from
-// (`movementStaves`), and the music is then merged into the measures of that
-// movement (mergeMovements). The app and the coordinator merge with the same
-// functions.
+// The music of an uploaded encoding per movement of a piece. The encoding
+// alignment records where the encoding's measures go (`alignment.json`); the
+// score definition task chooses, per movement, the staff of the encoding each
+// staff of the score takes its music from (`movementStaves`), and the music is
+// then merged into the measures of that movement (mergeMovements). The app and
+// the coordinator merge with the same functions.
 //
 // Pure functions: MEI text and the alignment record in, MEI text and plain
 // data out. No DOM, forge or network access.
@@ -194,12 +193,11 @@ export function proposedDefinition(
   const file: ScoreDefModel = { ...movement.def, staves: [] };
   for (const { n, staff } of movement.staves) file.staves[n - 1] = staff;
   const own = follows ? withoutSources(withoutIds(before.def)).staves : [];
-  const { def } = mergedScoreDef(
+  const def = mergedScoreDef(
     { ...DEFAULT_SCORE_DEF, staves: own },
     file,
     staffMapOf(sources),
     sources.length,
-    false,
   );
   return withSources(withoutIds(def), sources);
 }
@@ -259,8 +257,6 @@ export function mergeMovement(
     staffMapOf(sources),
     sources.length,
     {
-      keepScoreDef: true,
-      structureLater: true,
       repeated: placed.repeated,
       within: range,
       defined: { redefined: new Set([range.from]), rekeyed },
@@ -402,7 +398,6 @@ export function measurePreview(
       : new Map<number, Clef>();
   const blank = buildBlankScoreMei(
     headXml,
-    0,
     withoutSources({
       ...def,
       staves: def.staves.map((staff) => ({
@@ -424,6 +419,5 @@ export function measurePreview(
     },
     staffMapOf(sources),
     sources.length,
-    { keepScoreDef: true, structureLater: true },
   ).mei;
 }

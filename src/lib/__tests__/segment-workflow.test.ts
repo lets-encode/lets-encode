@@ -75,7 +75,6 @@ const accepted = (baseMei: string, forkMei: string, locator: string) =>
       depends_on: "",
     },
     tasks: [],
-    configYaml: null,
     baseMei,
     forkMei,
     contributions: [],
