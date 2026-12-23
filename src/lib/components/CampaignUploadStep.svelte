@@ -7,15 +7,20 @@
   is fetched at committing size — the next step chooses which of these pages the
   campaign keeps. Reading a long
   source is the expensive part of this step, so coming back to it and continuing
-  again with the same upload keeps the pages already read.
+  again with the same upload keeps the pages already read. An upload with
+  encodings stays on this step once it is read, with the report on them, and
+  Continue goes on from there.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { provider } from "$lib/forge/config.ts";
+  import { encodingReport } from "$lib/encoding-report.ts";
   import {
     EncodingsRefused,
     classifyUpload,
     prepareCandidates,
     fetchIiifCanvases,
+    iiifAddress,
     type IiifCanvas,
   } from "$lib/prepare-images.ts";
   import {
@@ -28,6 +33,7 @@
   } from "$lib/wizard.svelte.ts";
   import { ProgressLog } from "$lib/progress-log.svelte.ts";
   import WizardCard from "./WizardCard.svelte";
+  import EncodingReports from "./EncodingReports.svelte";
   import FileDropzone from "./FileDropzone.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
@@ -84,6 +90,26 @@
   // size and modification time, so a changed file of the same name and size
   // is read again.
   const uploadKey = $derived(uploadKeyOf(wizard.files, manifestUrl));
+
+  // The report on each encoding, until the upload differs from the one read.
+  const reported = $derived(
+    hasUpload && wizard.uploadKey === uploadKey
+      ? wizard.encodings.flatMap(({ name, report }) =>
+          report ? [{ name, report }] : [],
+        )
+      : [],
+  );
+  let reports = $state<HTMLDivElement>();
+
+  /** The report on an encoding. One that fails leaves the encoding accepted. */
+  function reportOn(mei: string, pages: string[]) {
+    try {
+      return encodingReport(mei, pages);
+    } catch (err) {
+      console.error("Encoding report failed:", (err as Error).message);
+      return undefined;
+    }
+  }
 
   async function continueToNextStep() {
     error = null;
@@ -147,7 +173,16 @@
         ...page,
         include: page.preview !== null,
       }));
-      wizard.encodings = prepared.encodings;
+      // An upload of encodings alone goes with the pages kept earlier.
+      const pages = prepared.candidates.length
+        ? prepared.candidates.map(({ source }) =>
+            source.kind === "iiif" ? iiifAddress(source.canvas) : "",
+          )
+        : wizard.images.map(({ iiif }) => iiif ?? "");
+      wizard.encodings = prepared.encodings.map((encoding) => ({
+        ...encoding,
+        report: reportOn(encoding.mei, pages),
+      }));
       wizard.uploadKey = key;
       // Pieces set up for another upload are set up again from this one.
       if (wizard.pieces.length && key !== wizard.piecesUpload) {
@@ -156,8 +191,16 @@
       }
 
       log.done();
-      // A warning is shown before the wizard goes on; Continue again does.
-      if (!prepared.encodings.some(({ warning }) => warning)) nextStep();
+      // The reports and warnings are shown before the wizard goes on;
+      // Continue again does.
+      if (!wizard.encodings.some(({ report, warning }) => report || warning)) {
+        nextStep();
+        return;
+      }
+      log.clear();
+      await tick();
+      reports?.scrollIntoView({ block: "start" });
+      reports?.focus({ preventScroll: true });
     } catch (err) {
       console.error("Upload step failed:", (err as Error).message);
       if (err instanceof EncodingsRefused) {
@@ -198,6 +241,12 @@
     : undefined}
   footnote={hasUpload ? acknowledgement : undefined}
 >
+  {#if reported.length}
+    <div class="reports" tabindex="-1" bind:this={reports}>
+      <EncodingReports encodings={reported} license={wizard.license} />
+    </div>
+  {/if}
+
   <div class="accepts">
     <div>
       <p class="note small">
@@ -284,6 +333,13 @@
 </WizardCard>
 
 <style>
+  .reports {
+    margin-top: 16px;
+    scroll-margin-top: 16px;
+  }
+  .reports:focus {
+    outline: none;
+  }
   /* Which files the upload takes: two compact lists above the drop zone. */
   .accepts {
     display: flex;

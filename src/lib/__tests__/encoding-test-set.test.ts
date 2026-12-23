@@ -1,7 +1,9 @@
 // The upload check on the ten encodings of the segmentation test set, which
 // lies beside the repository and is not part of it; skipped where it is
 // missing. All ten are usable; the two in MEI 4.0.1 are converted without a
-// loss. Each file is checked in a worker of its own, four at a time.
+// loss. The report finds no fault in any: what it notes are the credits of the
+// header, and what the platform does not keep. Each file is checked in a worker
+// of its own, four at a time.
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +15,7 @@ import {
   Worker,
   workerData,
 } from "node:worker_threads";
+import { encodingReport } from "../encoding-report.ts";
 import { prepareCandidates, type EncodingSource } from "../prepare-images.ts";
 
 const SET = new URL("../../../../segmentation-test-set/ssv/", import.meta.url);
@@ -62,6 +65,9 @@ if (!isMainThread) {
           assert.equal(warning, undefined);
           assert.equal(mei, text);
         }
+        const { check } = encodingReport(mei, []);
+        assert.equal(check.length, 1);
+        assert.match(check[0].text, /credits in the file's header/);
       });
   });
 }

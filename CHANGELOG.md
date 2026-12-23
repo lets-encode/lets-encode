@@ -11,6 +11,7 @@ parentheses.
 - The task editor and the Manage view are removed from the campaign page.
 - A comment on a selected measure names the right page in later movements and is linked to its measure in the encoding alignment.
 - A large score is downloaded again only when it has changed.
+- The Upload step reports what an organiser should know about an accepted encoding.
 
 ## 2026-12-22
 

@@ -24,6 +24,7 @@ import {
   fromUpstream,
   RELAY_RETRY_WAITS_MS,
 } from "./forge/github-rest.ts";
+import type { EncodingReport } from "./encoding-report.ts";
 import { checkEncoding, checkWellFormed } from "./mei-check.ts";
 import { convertOldMei, oldMeiVersion } from "./mei-convert.ts";
 import { startTags, tagAttribute } from "./mei-xml.ts";
@@ -47,6 +48,8 @@ export interface EncodingSource {
   mei: string;
   /** What the organiser is told about the conversion of an older MEI file. */
   warning?: string;
+  /** What the organiser is told about the encoding, from the upload step. */
+  report?: EncodingReport;
 }
 
 /** Where a page's committing-size bytes come from, once it is chosen. */

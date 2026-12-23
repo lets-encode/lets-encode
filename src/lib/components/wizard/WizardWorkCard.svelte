@@ -369,10 +369,6 @@
     flex: none;
     padding: 0 var(--pad-x);
   }
-  /* Space between the last message and the footer's divider. */
-  .pinned > :global(:last-child) {
-    margin-bottom: 10px;
-  }
   .pinned :global(.notice),
   .pinned :global(.msg-warn) {
     margin: 10px 0 0;
@@ -380,6 +376,10 @@
   .pinned > :global(.log) {
     margin-top: 10px;
     max-height: 30vh;
+  }
+  /* Space between the last message and the footer's divider. */
+  .pinned > :global(:last-child) {
+    margin-bottom: 10px;
   }
 
   /* ---- Smaller windows ---------------------------------------------------- */
