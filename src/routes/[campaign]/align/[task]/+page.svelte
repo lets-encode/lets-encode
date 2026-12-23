@@ -20,7 +20,7 @@
   import { tick } from "svelte";
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
-  import { commands, invoke } from "$lib/commands.ts";
+  import { commands, invoke, type CommentAnchorInput } from "$lib/commands.ts";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { commentAnchor, type CommentRow } from "$lib/campaign-tables.ts";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
@@ -28,7 +28,7 @@
   import { readSidePanel } from "$lib/side-panels.ts";
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import { usesOmr } from "$lib/campaign-init.ts";
-  import { MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
+  import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { omr as omrModels } from "$lib/forge/config.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { outsideRegions } from "$lib/zones/edit-pages.ts";
@@ -182,15 +182,33 @@
       { overviewOnSuccess: true },
     );
 
+  // A selection ends with the score view it was made on: a reload and the
+  // correction of the boxes take the view away.
+  $effect(() => {
+    if (!preview) editor.selectedMeasure = editor.selectedAt = null;
+  });
+  // The measure selected on the score, as a comment carries it.
+  const selectedAnchor = (): CommentAnchorInput | undefined => {
+    const label = editor.selectedMeasure;
+    if (!label) return undefined;
+    const page = preview?.pageOfMeasure(label, editor.selectedAt) ?? -1;
+    return page >= 0
+      ? {
+          page: String(page + 1),
+          measure_start: anchorCell(label),
+          measure_end: anchorCell(label),
+        }
+      : undefined;
+  };
+
   let reviewAsking = $state(false);
   const reviewPrefill = () => {
-    const selected = editor.selectedMeasure;
-    const page = selected
-      ? (preview?.pageOfMeasure(selected, editor.selectedAt) ?? -1)
-      : -1;
-    return selected && page >= 0
-      ? { page: String(page + 1), m1: selected, m2: selected }
-      : { page: "", m1: "", m2: "" };
+    const at = selectedAnchor();
+    return {
+      page: at?.page ?? "",
+      m1: at?.measure_start ?? "",
+      m2: at?.measure_end ?? "",
+    };
   };
 
   let sidePanel = $state(readSidePanel());
@@ -417,8 +435,18 @@
           : session.footerMode === "review"
             ? reviewFooter
             : undefined}
+        composerHint={selectedAnchor()
+          ? `Comment on measure ${editor.selectedMeasure}…`
+          : ""}
         onanchor={showAnchorFor}
-        oncomment={(...args) => session.postComment(...args)}
+        oncomment={(task, kind, body, parent_id) =>
+          session.postComment(
+            task,
+            kind,
+            body,
+            parent_id,
+            kind === "comment" ? selectedAnchor() : undefined,
+          )}
         onresolve={(id) => session.resolveComment(id)}
       />
     {/if}

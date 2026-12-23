@@ -102,11 +102,11 @@
   // The measure selected in the score, and the page it sits on: a comment
   // posted then carries it.
   let selected = $state<{ label: string; page: number } | null>(null);
-  function onmeasureselect(label: string | null) {
+  function onmeasureselect(label: string | null, at: number | null) {
     selected =
       label === null
         ? null
-        : { label, page: preview?.pageOfMeasure(label) ?? 0 };
+        : { label, page: preview?.pageOfMeasure(label, at) ?? 0 };
   }
   // The side panel's tab; selecting a measure shows it.
   let panelTab = $state<"selection" | "comments">("comments");

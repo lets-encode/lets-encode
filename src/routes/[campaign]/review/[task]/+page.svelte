@@ -192,7 +192,10 @@
   // The score viewer, bound for the anchor jump and the fail-form prefill.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
   // The measure selected in the viewer, reported back for the fail form.
-  let selectedMeasure = $state<string | null>(null);
+  let selected = $state<{ label: string; at: number | null } | null>(null);
+  /** The page the selected measure lies on, 0-based; -1 when not known. */
+  const selectedPage = (): number =>
+    selected ? (preview?.pageOfMeasure(selected.label, selected.at) ?? -1) : -1;
   // The measure range a fail comment refers to, highlighted in both panes.
   let anchor = $state<MeasureAnchor | null>(null);
   function showAnchorFor(c: CommentRow) {
@@ -204,19 +207,22 @@
   let panelTab = $state<"selection" | "comments">("comments");
   // A new comment carries the selected measure as its anchor.
   const selectedAnchor = (): CommentAnchorInput | undefined =>
-    selectedMeasure
+    selected
       ? {
-          page: String((preview?.pageOfMeasure(selectedMeasure) ?? 0) + 1),
-          measure_start: anchorCell(selectedMeasure),
-          measure_end: anchorCell(selectedMeasure),
+          page: String(selectedPage() + 1),
+          measure_start: anchorCell(selected.label),
+          measure_end: anchorCell(selected.label),
         }
       : undefined;
   // A fresh fail form opens anchored to what the viewer is looking at.
-  const prefill = () => ({
-    page: String((preview?.currentPage() ?? 0) + 1),
-    m1: anchorCell(selectedMeasure ?? ""),
-    m2: anchorCell(selectedMeasure ?? ""),
-  });
+  const prefill = () => {
+    const at = selectedPage();
+    return {
+      page: String((at >= 0 ? at : (preview?.currentPage() ?? 0)) + 1),
+      m1: anchorCell(selected?.label ?? ""),
+      m2: anchorCell(selected?.label ?? ""),
+    };
+  };
 
   // The side panel beside the score; the tables it reads are the ones this
   // page already loads.
@@ -480,7 +486,8 @@
             {anchor}
             {focus}
             initialPane="both"
-            onmeasureselect={(label) => (selectedMeasure = label)}
+            onmeasureselect={(label, at) =>
+              (selected = label === null ? null : { label, at })}
           />
         {/if}
       {:else}
@@ -492,10 +499,8 @@
     <!-- The selected measure, in the side panel's Selection tab. -->
     {#snippet measureSelection()}
       <MeasureSelection
-        label={selectedMeasure}
-        page={selectedMeasure
-          ? (preview?.pageOfMeasure(selectedMeasure) ?? -1)
-          : -1}
+        label={selected?.label ?? null}
+        page={selectedPage()}
         {preview}
         oncomment={auth.user ? () => (panelTab = "comments") : undefined}
         empty="Select a measure on the score to comment on it or to anchor a change request."
@@ -530,13 +535,11 @@
       {taskBox}
       selection={measureSelection}
       selectionLabel="Selection"
-      selectionActive={!!selectedMeasure}
-      selected={selectedMeasure}
+      selectionActive={!!selected}
+      {selected}
       footer={reviewSub !== undefined ? reviewFooter : undefined}
       bind:tab={panelTab}
-      composerHint={selectedMeasure
-        ? `Comment on measure ${selectedMeasure}…`
-        : ""}
+      composerHint={selected ? `Comment on measure ${selected.label}…` : ""}
       onanchor={showAnchorFor}
       oncomment={postComment}
       onresolve={resolveCommentRow}
