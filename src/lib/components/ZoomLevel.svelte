@@ -25,9 +25,16 @@
     Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (pos / STOPS));
 
   /** The zoom, in percent, one press of zoom out (-1) or in (1) leads to
-      from `value`: on the slider's stops, a tenth of the range further. */
-  export function stepZoom(value: number, dir: 1 | -1): number {
-    return valueAt(Math.min(STOPS, Math.max(0, posOf(value) + dir * STEP)));
+      from `value`, up to `most`: on the slider's stops, a tenth of the range
+      further. */
+  export function stepZoom(
+    value: number,
+    dir: 1 | -1,
+    most = ZOOM_MAX,
+  ): number {
+    return valueAt(
+      Math.min(posOf(most), Math.max(0, posOf(value) + dir * STEP)),
+    );
   }
 
   /**
@@ -76,9 +83,12 @@
     fitPage,
     fit = $bindable(null),
     layout = "slider",
+    most = ZOOM_MAX,
     onfitpage,
+    fitPageName = "Fit the whole page",
+    fitPageTitle = "Fit the whole page, top to bottom",
   }: {
-    /** Percent, between LEAST and MOST. */
+    /** Percent, between LEAST and `most`. */
     value: number;
     /** The page-fit zoom in percent. Without it there is no page fit. */
     fitPage?: number;
@@ -87,9 +97,14 @@
     /** The slider with its readout (zoom out and in on a touch screen), zoom
         out and in alone, or only the fits where a pinch zooms. */
     layout?: "slider" | "steps" | "pinch";
+    /** The largest zoom, without the slider. */
+    most?: number;
     /** Called for the page fit in place of setting `fit`, for a viewer that
         also keeps its current page in view. */
     onfitpage?: () => void;
+    /** The page fit's name and tooltip, where it fits something else. */
+    fitPageName?: string;
+    fitPageTitle?: string;
   } = $props();
 
   $effect(() => {
@@ -99,11 +114,10 @@
   });
 
   const LEAST = ZOOM_MIN;
-  const MOST = ZOOM_MAX;
   const pos = $derived(posOf(value));
   // The buttons that stand in for the slider on touch and in narrow panes.
   function step(dir: 1 | -1) {
-    value = stepZoom(value, dir);
+    value = stepZoom(value, dir, most);
     fit = null;
   }
 </script>
@@ -141,7 +155,7 @@
     class="tbtn tbtn-icon zstep"
     aria-label="Zoom in"
     title="Zoom in"
-    disabled={value >= MOST}
+    disabled={value >= most}
     onclick={() => step(1)}><Icon name="zoom-in" /></button
   >
   <button
@@ -160,8 +174,8 @@
       class:on={fit === "page"}
       aria-pressed={fit === "page"}
       onclick={() => (onfitpage ? onfitpage() : (fit = "page"))}
-      aria-label="Fit the whole page"
-      title="Fit the whole page, top to bottom"><FitIcon kind="page" /></button
+      aria-label={fitPageName}
+      title={fitPageTitle}><FitIcon kind="page" /></button
     >
   {/if}
 </span>

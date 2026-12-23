@@ -5,33 +5,30 @@
   at the shown measure. On a phone the toolbar is in the sheet, and the preview
   is shown while a change is selected.
 -->
-<script module lang="ts">
-  // The pages' share of the work area's width, kept for the session.
-  let split = $state(0.58);
-</script>
-
 <script lang="ts">
   import PaneDivider from "$lib/components/PaneDivider.svelte";
   import ZoneDesk from "$lib/components/zones/ZoneDesk.svelte";
   import ZoneToolbar from "$lib/components/zones/ZoneToolbar.svelte";
   import type { ChangesView } from "$lib/setup/changes-view.svelte.ts";
-  import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
+  import { setupPanes } from "$lib/setup/setup-preview.svelte.ts";
+  import type { SetupEditor } from "$lib/setup/setup-editor.svelte.ts";
   import type { ComponentProps } from "svelte";
   import SetupPreviewPane from "./SetupPreviewPane.svelte";
 
   let {
     changes,
-    preview,
+    editor,
     canEdit,
     docked,
     lit,
     empty,
     groupsValid,
     movementValid,
+    onshowall,
     toolbar,
   }: {
     changes: ChangesView;
-    preview: SetupPreview;
+    editor: SetupEditor;
     canEdit: boolean;
     /** The panel is docked as a sheet below the pages. */
     docked: boolean;
@@ -42,10 +39,13 @@
     /** The movement's groups and its own time signature can be drawn. */
     groupsValid: boolean;
     movementValid: boolean;
+    /** Shows the staves hidden in the preview again. */
+    onshowall: () => void;
     /** The page toolbar, given whether it is one row at touch size. */
     toolbar: ComponentProps<typeof ZoneToolbar>["bar"];
   } = $props();
 
+  const { preview } = $derived(editor);
   const pages = $derived(changes.pages);
   const { sel, view } = $derived(pages);
   let desk = $state<HTMLDivElement>();
@@ -77,9 +77,11 @@
       style:flex-basis={changes.beside
         ? docked
           ? "50%"
-          : `${split * 100}%`
+          : `${setupPanes.source * 100}%`
         : "100%"}
       aria-label="Source"
+      bind:clientWidth={preview.facsW}
+      bind:clientHeight={preview.facsH}
     >
       <ZoneDesk
         editor={pages.ed}
@@ -100,7 +102,7 @@
       {#if !docked}
         <PaneDivider
           label="Resize the pages and the preview"
-          bind:value={split}
+          bind:value={setupPanes.source}
           min={0.2}
           max={0.8}
           step={0.05}
@@ -117,13 +119,17 @@
         {groupsValid}
         markable={false}
         picking={false}
+        pickable={editor.pickable}
         {lit}
         onpointerdown={() => {}}
         onpointermove={() => {}}
-        onclick={() => {}}
+        onclick={editor.sheetClick}
+        ondblclick={editor.sheetDblClick}
         label={changes.at ? `Preview · measure ${changes.at.label}` : "Preview"}
         {empty}
-        follow={view.desk}
+        {onshowall}
+        pages={view.desk}
+        zoom={changes.gesture}
       />
     {/if}
   </div>

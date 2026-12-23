@@ -6,13 +6,30 @@ import type {
   StaffGroupModel,
   StaffModel,
 } from "../mei-facsimile.ts";
-import { guessOneInstrument } from "../staff-groups.ts";
+import { guessOneInstrument, removeStaffFromGroups } from "../staff-groups.ts";
 
 /** `def` without the names of its staves and groups. */
 export const withoutNames = (def: ScoreDefModel): ScoreDefModel => ({
   ...def,
   staves: def.staves.map((staff) => ({ ...staff, label: "", labelAbbr: "" })),
   groups: def.groups.map((group) => ({ ...group, label: "", labelAbbr: "" })),
+});
+
+/** `def` without the staves at the places `hidden` (0-based), its groups over
+    the staves left. `def` keeps its own. */
+export const withoutStaves = (
+  def: ScoreDefModel,
+  hidden: number[],
+): ScoreDefModel => ({
+  ...def,
+  staves: def.staves.filter((_, i) => !hidden.includes(i)),
+  // From the last, so the places of the others stay.
+  groups: [...hidden]
+    .sort((a, b) => b - a)
+    .reduce(
+      (groups, i) => removeStaffFromGroups(groups, i),
+      def.groups.map((group) => ({ ...group })),
+    ),
 });
 
 export const METER_NAMES = { common: "Common time", cut: "Cut time" };

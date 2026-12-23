@@ -84,6 +84,9 @@ export class StaffListEditor {
     this.#marking.clearMark();
     const places = this.#model.staves.map((_, n) => n);
     this.#model.staves = this.#model.staves.filter((_, n) => n !== i);
+    // The removed staff was the last one shown in the preview.
+    if (this.#model.hiddenStaves.length === this.#model.staves.length)
+      this.#model.showAllStaves();
     this.#restaffed(places.filter((n) => n !== i));
   }
 

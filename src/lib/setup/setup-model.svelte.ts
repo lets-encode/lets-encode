@@ -40,6 +40,9 @@ export class SetupModel {
   /** Groups whose one-instrument value the volunteer set or the file holds;
       the others follow the guess from the labels and clefs. */
   readonly instrChosen = new SvelteSet<StaffGroupModel>();
+  // The staves hidden in the preview, held by the staff itself: it takes its
+  // state along when it is moved, and a loaded definition has none.
+  readonly #hidden = new SvelteSet<StaffModel>();
   /** The staves' transposition fields (StaffPitchSelects, StaffCustomPitch). */
   readonly pitch = new StaffPitchEditor(() => this.keysig);
   #labelsReadFor = $state<string | null>(null);
@@ -65,6 +68,21 @@ export class SetupModel {
   /** The groups in staff order, an outer group before the groups inside it. */
   ordered = $derived(sortGroups(this.groups));
 
+  /** The places (0-based) of the staves hidden in the preview. Hiding is part of
+      the view: neither the definition nor anything counted from it follows. */
+  hiddenStaves = $derived(
+    this.staves.flatMap((staff, i) => (this.#hidden.has(staff) ? [i] : [])),
+  );
+  /** Hide staff `i` in the preview, or show it again; the last one shown
+      stays. */
+  toggleStaff = (i: number) => {
+    const staff = this.staves[i];
+    if (this.#hidden.delete(staff)) return;
+    if (this.hiddenStaves.length < this.staves.length - 1)
+      this.#hidden.add(staff);
+  };
+  showAllStaves = () => this.#hidden.clear();
+
   constructor(host: SetupModelHost) {
     this.#host = host;
   }
@@ -73,6 +91,7 @@ export class SetupModel {
   load(d: SetupInput, def: ScoreDefModel = d.model.scoreDef) {
     this.#hasNotation = d.hasNotation;
     this.#saved = Boolean(d.workSource);
+    this.#hidden.clear();
     this.staves = def.staves.map((s) => ({ ...s }));
     this.groups = def.groups.map((g) => ({ ...g }));
     // A loaded group's one-instrument value is kept, not guessed again.

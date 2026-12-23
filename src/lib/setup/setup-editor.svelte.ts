@@ -2,11 +2,14 @@
 // definition, the preview, the group marking and the staff list, wired to each
 // other and to the page that hosts it.
 
+import { untrack } from "svelte";
 import { GroupMarking } from "./group-marking.svelte.ts";
 import type { SetupInput } from "./host.ts";
+import type { StaffField } from "./preview-fields.ts";
 import { SetupModel } from "./setup-model.svelte.ts";
 import { SetupPreview, type StaffLevel } from "./setup-preview.svelte.ts";
 import type { ScoreDefModel } from "../mei-facsimile.ts";
+import { withoutStaves } from "./score-def.ts";
 import { firstMeasureOf, measureFrameOf } from "./source-frame.ts";
 import { StaffListEditor } from "./staff-list.svelte.ts";
 
@@ -33,8 +36,13 @@ export interface SetupEditorHost {
   /** A measure with its music to preview in place of the opening
       (SetupPreviewHost), in a piece with an uploaded encoding. */
   music?(): string | null | undefined;
-  /** Whether the preview of the music scrolls (SetupPreviewHost). */
+  /** Whether the staves take the height of a phone (SetupPreviewHost). */
   tall?(): boolean;
+  /** In that part, whether the panel can list the staves: a change is
+      selected. */
+  hasStaves?(): boolean;
+  /** Puts the cursor into a field of staff `i`. */
+  openField?(i: number, field: StaffField): void;
   /** The staves were moved, removed or added (StaffListEditor). */
   restaffed?(from: (number | null)[]): void;
 }
@@ -65,7 +73,10 @@ export class SetupEditor {
       definition: () => this.previewDef,
       firstMeasure: () => this.firstMeasure,
       anchorPage: () => this.anchorPage,
-      markable: () => this.markable,
+      staves: () => ({
+        count: model.staves.length,
+        hidden: model.hiddenStaves,
+      }),
       music: () => host.music?.(),
       tall: () => host.tall?.() ?? false,
       level: () => host.level?.(),
@@ -76,9 +87,14 @@ export class SetupEditor {
       picking: () => host.picking(),
       pickStaff: (i) => host.pickStaff(i),
     }));
-    this.staffList = new StaffListEditor(model, marking, (from) =>
-      host.restaffed?.(from),
-    );
+    this.staffList = new StaffListEditor(model, marking, (from) => {
+      const { pickedStaff } = preview;
+      if (pickedStaff !== null) {
+        const to = from.indexOf(pickedStaff);
+        preview.pickedStaff = to < 0 ? null : to;
+      }
+      host.restaffed?.(from);
+    });
 
     // The effects, in this order: the preview's measuring, the draft, the
     // groups' one-instrument guess, the transpositions from the labels, the
@@ -90,7 +106,46 @@ export class SetupEditor {
     $effect(() => preview.render());
     $effect(() => preview.lightStaves(marking.lit));
     $effect(() => preview.observeSheet());
+    // Another part, or a change let go, has another list or none.
+    $effect(() => {
+      void [this.step, this.#inChanges, this.pickable];
+      untrack(() => (preview.pickedStaff = null));
+    });
   }
+
+  #inChanges = $derived.by(() => this.#host.changeDef?.() !== undefined);
+
+  /** Whether a click in the preview picks a staff, whose row is then marked:
+      where the panel lists the staves. */
+  pickable = $derived.by(() =>
+    this.#inChanges ? !!this.#host.hasStaves?.() : this.step === 1,
+  );
+  /** A click in the preview: in "Groups" it marks a group's staves, while a
+      change request is written it names the staff in it, else it picks the
+      staff, or lets it go. */
+  sheetClick = (e: MouseEvent) => {
+    const naming = !this.#inChanges && this.#host.picking();
+    if (naming || (!this.#inChanges && this.step === 2))
+      this.marking.sheetClick(e);
+    if (!this.pickable) return;
+    const i = this.preview.staffAt(e.clientY);
+    this.preview.pickedStaff =
+      i === this.preview.pickedStaff && !naming ? null : i;
+  };
+  /** A double click in the preview: opens the field of what was clicked. */
+  sheetDblClick = (e: MouseEvent) => {
+    if (!this.pickable || (!this.#inChanges && this.#host.picking())) return;
+    const at = this.preview.fieldAt(e.clientX, e.clientY);
+    if (!at) return;
+    this.preview.pickedStaff = at.staff;
+    if (at.field && this.#host.canEdit())
+      this.#host.openField?.(at.staff, at.field);
+  };
+  /** Escape: drops a group's first marked staff and the picked staff. */
+  escape = () => {
+    this.marking.clearMark();
+    this.preview.pickedStaff = null;
+  };
 
   // The source side of the work area: the page of the first measure, or of
   // the measure the host names, framed on the measure and the names in
@@ -102,13 +157,17 @@ export class SetupEditor {
       ? measureFrameOf(pages, at, this.#host.music?.() !== undefined)
       : firstMeasureOf(pages);
   });
-  // The definition the preview renders; null while its values are invalid.
+  // The definition the preview renders, without the staves hidden in it; null
+  // while its values are invalid.
   previewDef = $derived.by(() => {
     const change = this.#host.changeDef?.();
-    if (change !== undefined) return change;
-    return this.model.meterValid && this.model.groupsValid
-      ? this.model.scoreDef
-      : null;
+    const def =
+      change !== undefined
+        ? change
+        : this.model.meterValid && this.model.groupsValid
+          ? this.model.scoreDef
+          : null;
+    return def && withoutStaves(def, this.model.hiddenStaves);
   });
   shownPage = $derived.by(
     () => this.anchorPage ?? this.firstMeasure?.page ?? 0,
@@ -120,8 +179,15 @@ export class SetupEditor {
       this.#host.canEdit() &&
       this.step === 2 &&
       this.model.staves.length > 1 &&
-      this.#host.changeDef?.() === undefined,
+      !this.#inChanges,
   );
+
+  /** Bring the framed measure back with a fit of the source. */
+  refit = (fit: "width" | "page") => {
+    this.anchorPage = null;
+    this.preview.fit = fit;
+    this.preview.refits++;
+  };
 
   goStep = (step: 1 | 2) => {
     this.step = step;

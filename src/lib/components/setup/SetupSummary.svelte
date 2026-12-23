@@ -8,6 +8,7 @@
   import MusicGlyph from "$lib/components/MusicGlyph.svelte";
   import StepGlyph from "$lib/components/StepGlyph.svelte";
   import EncodingChanges from "./EncodingChanges.svelte";
+  import StaffEye from "./StaffEye.svelte";
   import { staffKeysig } from "$lib/mei-facsimile.ts";
   import type { StaffGroupModel } from "$lib/mei-facsimile.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
@@ -120,6 +121,7 @@
               onmouseenter={() => (preview.hoveredStaff = i)}
               onmouseleave={() => (preview.hoveredStaff = null)}
               onclick={() => onpickstaff(i)}
+              {@attach preview.rowOf(i)}
             >
               <span class="setup-staffno staffno">{i + 1}</span>
               <span class="sumbody">
@@ -154,6 +156,7 @@
                   >
                 {/if}
               </span>
+              <StaffEye {model} {i} />
             </li>
           {/each}
         </ol>
@@ -244,6 +247,9 @@
     border-radius: 8px;
     background: var(--bg-tint);
   }
+  .sumstaves > li > :global(.btn-icon) {
+    align-self: center;
+  }
   .sumstaves > li.pointed {
     background: var(--accent-tint-strong);
   }
@@ -252,6 +258,7 @@
     text-align: right;
   }
   .sumbody {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;

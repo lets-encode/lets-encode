@@ -1213,6 +1213,14 @@ select.ctl:disabled {
   font-size: 11.5px;
   color: var(--ink-soft);
 }
+/* The label of a pane beside another: one line, so both panes start level. */
+.panelabel {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ---- Notices ------------------------------------------------------------
    One line for every command result, error and page-wide state

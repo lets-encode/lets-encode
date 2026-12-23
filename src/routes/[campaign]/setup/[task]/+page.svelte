@@ -1,10 +1,3 @@
-<script module lang="ts">
-  // The source side's share of the work area's width in each step, kept
-  // across tasks for the session, as the wizard keeps its panes' sizes. Step
-  // 2 gives the preview, where the groups are marked, most of the width.
-  const split = $state<Record<1 | 2, number>>({ 1: 0.5, 2: 0.3 });
-</script>
-
 <script lang="ts">
   import { anchorCell } from "$lib/campaign-submit.ts";
   import { isReviewed } from "$lib/campaign-graph.ts";
@@ -38,6 +31,7 @@
   import SetupSummary from "$lib/components/setup/SetupSummary.svelte";
   import SetupForm from "$lib/components/setup/SetupForm.svelte";
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
+  import SetupToolbar from "$lib/components/setup/SetupToolbar.svelte";
   import ChangesDesk from "$lib/components/setup/ChangesDesk.svelte";
   import ChangesPart from "$lib/components/setup/ChangesPart.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
@@ -89,6 +83,9 @@
   );
   const runner = session.runner;
   const data = $derived(session.data);
+  // The open part's fields, which a double click in the preview leads to.
+  let form = $state<SetupForm>();
+  let changesPart = $state<ChangesPart>();
   // The setup: its working copy, preview, group marking and staff list.
   const editor: SetupEditor = new SetupEditor({
     data: () => data,
@@ -111,8 +108,11 @@
       return def && docked ? withoutNames(def) : def;
     },
     level: () => (changes.at ? changes.level : undefined),
+    hasStaves: () => changes.change !== null,
+    openField: (i, field) =>
+      void (changes.at ? changesPart : form)?.edit(i, field),
     music: () => staves.music,
-    tall: () => docked && encoded && !changes.at,
+    tall: () => docked,
     restaffed: (from) => {
       defs.restaff(from);
       changes.pages.ed.resetHistory();
@@ -129,6 +129,7 @@
   // shown and its music.
   const staves: EncodingStaves = new EncodingStaves(model, defs, staffList, {
     data: () => data,
+    preview: () => preview,
     unnamed: () => docked,
     at: () => changes.at?.measure ?? null,
   });
@@ -286,19 +287,13 @@
   // opened; the list of groups is in the opened sheet.
   let sheetOpen = $state(false);
   const compact = $derived(docked && !sheetOpen);
-  // The staff picked in the preview of a docked view.
-  const pickable = $derived(docked && encoded && part === "staves");
-  $effect(() => {
-    preview.pickedStaff = pickable ? staves.picked : null;
-  });
 </script>
 
 <svelte:window
   onpointerdown={changes.pages.closeViewOutside}
   onkeydown={(e) => {
     if (inChanges) changes.pages.keydown(e);
-    else if (e.key === "Escape" && marking.markFrom !== null)
-      marking.clearMark();
+    else if (e.key === "Escape") editor.escape();
   }}
 />
 
@@ -361,18 +356,19 @@
       {#if inChanges}
         <ChangesDesk
           {changes}
-          {preview}
+          {editor}
           {canEdit}
           {docked}
           lit={marking.lit}
           empty={staves.empty}
           groupsValid={model.groupsValid}
           movementValid={model.meterValid}
+          onshowall={model.showAllStaves}
           {toolbar}
         />
       {:else}
-        {#if encoded && !docked}
-          <div class="measurenav">{@render measureNav()}</div>
+        {#if !docked}
+          <div class="setupbar">{@render setupBar()}</div>
         {/if}
         <div class="desk" bind:this={desk}>
           {#if firstMeasure && data.imageUrls[shownPage]}
@@ -385,12 +381,8 @@
               measureName={encoded
                 ? `measure ${staves.label}`
                 : `measure ${defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.label ?? 1}`}
-              onfit={() => (editor.anchorPage = null)}
-              align={preview.align}
+              {preview}
               {desk}
-              bind:split={() => split[setupStep], (v) => (split[setupStep] = v)}
-              bind:facsW={preview.facsW}
-              bind:facsH={preview.facsH}
             />
           {/if}
           <SetupPreviewPane
@@ -402,19 +394,16 @@
             lit={marking.lit}
             onpointerdown={(e) => marking.sheetDown(e)}
             onpointermove={(e) => marking.sheetMove(e)}
-            onclick={(e) => {
-              if (!pickable || reviewAsking) return marking.sheetClick(e);
-              const i = preview.staffAt(e.clientY);
-              staves.picked = i === staves.picked ? null : i;
-            }}
+            onclick={editor.sheetClick}
+            ondblclick={editor.sheetDblClick}
             label={encoded
               ? docked
                 ? "Preview"
                 : "Preview · with the encoding's music"
               : undefined}
             empty={staves.empty}
-            tall={docked && encoded}
-            {pickable}
+            onshowall={model.showAllStaves}
+            pickable={editor.pickable}
           />
         </div>
       {/if}
@@ -437,8 +426,18 @@
       />
     {/snippet}
 
-    {#snippet measureBar()}
-      <div class="measurenav">{@render measureNav()}</div>
+    <!-- The toolbar of the parts "Staves" and "Groups": above the source and
+         the preview, or on a phone at the top of the sheet. -->
+    {#snippet setupBar()}
+      <SetupToolbar
+        {editor}
+        coarse={coarseQuery.current}
+        {docked}
+        end={encoded ? measureNav : undefined}
+      />
+    {/snippet}
+    {#snippet setupSheetBar()}
+      <div class="sheetbar">{@render setupBar()}</div>
     {/snippet}
 
     <!-- The page toolbar of the part "Changes": above the pages, or on a phone
@@ -470,6 +469,7 @@
     {#snippet setupForm()}
       {#if inChanges}
         <ChangesPart
+          bind:this={changesPart}
           {defs}
           segment={openId}
           selected={changes.selected}
@@ -512,6 +512,7 @@
         />
       {:else}
         <SetupForm
+          bind:this={form}
           {model}
           {staffList}
           {marking}
@@ -673,7 +674,7 @@
         composerHint={changes.selected
           ? `Comment on measure ${changes.selected.label}…`
           : ""}
-        bar={inChanges ? pageBar : encoded ? measureBar : undefined}
+        bar={inChanges ? pageBar : setupSheetBar}
         bind:tab={panelTab}
         bind:open={sheetOpen}
         footer={session.footerMode === "edit"
@@ -712,17 +713,11 @@
   .runrow:has(:global(.runstate)) {
     padding: 12px 16px 0;
   }
-  /* The source's first measure on the left, the preview of the setup
-     beside it, both at the work area's full height, the divider (.pane-grip
-     in ui.css) between them. */
-  /* The measure shown, above the page and the preview, or at the top of the
-     docked sheet. */
-  .measurenav {
+  /* The toolbar where that of the part "Changes" stands (ChangesDesk). */
+  .setupbar {
     flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
+    padding: 12px 16px 0;
+    container-type: inline-size;
   }
   /* The page toolbar at the top of the sheet, as in the measure correction:
      its padding holds the buttons' 44px press areas. */
@@ -735,14 +730,14 @@
     background: transparent;
     box-shadow: none;
   }
-  .workmain > .measurenav {
-    padding-top: 12px;
-  }
+  /* The source's first measure on the left, the preview of the setup
+     beside it, both at the work area's full height, the divider (.pane-grip
+     in ui.css) between them. */
   .desk {
     flex: 1;
     min-height: 0;
     display: flex;
-    padding: 12px 16px;
+    padding: 8px 16px 12px;
     box-sizing: border-box;
     overflow: hidden;
   }

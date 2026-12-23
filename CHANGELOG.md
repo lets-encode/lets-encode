@@ -5,6 +5,8 @@ parentheses.
 
 ## 2026-12-23
 
+- In the score definition an eye hides a staff in the preview, a click on a staff there marks its row and a double click opens its field.
+- In the score definition the page and the preview are zoomed together and keep one size in every part, and staves are readable on a phone.
 - The encoding alignment has undo, redo and a help, and the score viewer shows measure numbers of a readable size.
 - In the staff naming one button says that all names marked with a warning are right.
 - The segment list marks a refused ending at once and no longer checks off a segment that was only opened.

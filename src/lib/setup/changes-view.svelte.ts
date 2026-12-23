@@ -4,14 +4,15 @@
 // key and time signature the preview shows; and where that measure's staves
 // stand on the page, which the preview is drawn level with. On a phone the page
 // is alone until a change is selected, then enlarged at its measure beside the
-// preview.
+// preview; elsewhere it opens at the size the other parts have, and they take
+// over the size it is given.
 
 import { tick, untrack } from "svelte";
 import type { UnitWork } from "../editor-units.ts";
 import type { MeasureBox } from "../mei-facsimile.ts";
 import { Corrector } from "../zones/corrector.svelte.ts";
 import type { CorrectorInput } from "../zones/host.ts";
-import { ZOOM_MAX, ZOOM_MIN } from "../zones/page-view.svelte.ts";
+import { NARROW_TOOL, ZOOM_MAX, ZOOM_MIN } from "../zones/page-view.svelte.ts";
 import type { SegmentScope } from "../zones/segments.ts";
 import type { DefinitionStarts } from "./definition-starts.svelte.ts";
 import type { SetupInput } from "./host.ts";
@@ -49,6 +50,10 @@ export class ChangesView {
   // On a phone, the page is enlarged at a change; a zoom of the viewer's own is
   // left as it is.
   #enlarged = false;
+  // The width a page had in the other parts, and the zoom the pages were opened
+  // with for it; null while they are closed.
+  #pageWidth = 0;
+  #opened = $state.raw<number | null>(null);
   /** Where the shown measure's staves stand on the page. */
   level = $state.raw<StaffLevel | null>(null);
 
@@ -85,6 +90,20 @@ export class ChangesView {
       void tick().then(measure);
       desk.addEventListener("scroll", measure, { passive: true });
       return () => desk.removeEventListener("scroll", measure);
+    });
+
+    // One size in every part (SetupPreview.pageWidth).
+    $effect(() => {
+      const { preview } = editor();
+      if (!host.open()) {
+        this.#pageWidth = preview.pageWidth;
+        untrack(() => this.#close());
+      } else if (
+        !host.docked() &&
+        pages.view.deskW &&
+        (this.#pageWidth || preview.pageWidth)
+      )
+        untrack(() => void this.#open(this.#pageWidth || preview.pageWidth));
     });
 
     // On a phone a selected change enlarges the page at its measure; without
@@ -203,6 +222,69 @@ export class ChangesView {
     this.pages.segmentOpened(page);
     await tick();
     this.pages.view.showPage(page);
+    if (this.#opened) await this.#showSystem();
+  }
+
+  // The width of a page at the zoom 1: the desk's inside its padding
+  // (ZoneDesk), shared by the pages of a row.
+  #pageBasis() {
+    const { view } = this.pages;
+    const inner = view.deskW - (view.deskW < NARROW_TOOL ? 16 : 48);
+    return view.shownView === "double" ? (inner - 4) / 2 : inner;
+  }
+  async #open(width: number) {
+    if (this.#opened !== null) return;
+    this.#opened = 0;
+    const { view } = this.pages;
+    // The desk is laid out, and the page asked for is shown.
+    await tick();
+    if (this.#opened !== 0) return;
+    // Beyond the viewer's own largest zoom where the other parts are.
+    view.zoom = Math.max(ZOOM_MIN, width / this.#pageBasis());
+    view.fit = null;
+    this.#opened = view.zoom;
+    await this.#showSystem();
+  }
+  #close() {
+    const opened = this.#opened;
+    this.#opened = null;
+    const { view } = this.pages;
+    if (!opened || (view.fit === null && view.zoom === opened)) return;
+    this.#editor().preview.takePageWidth(
+      view.zoom * this.#pageBasis(),
+      view.fit === "width" ? "width" : null,
+    );
+  }
+  /** The zoom of a gesture (zoomGestures). */
+  readonly gesture = {
+    get: () => this.pages.view.zoom,
+    set: (zoom: number) => {
+      const { view } = this.pages;
+      view.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+      view.fit = null;
+    },
+  };
+
+  /** Scroll to the start of the system of the shown measure where it is out of
+      view, and on to the measure if it is selected. */
+  async #showSystem() {
+    await tick();
+    await new Promise(requestAnimationFrame);
+    const { view, model } = this.pages;
+    const { firstMeasure } = this.#editor();
+    const svg = firstMeasure && view.svgEls[firstMeasure.page];
+    if (!svg || !view.desk) return;
+    const page = svg.getBoundingClientRect();
+    const desk = view.desk.getBoundingClientRect();
+    const k = page.height / model.pages[firstMeasure.page].height;
+    view.desk.scrollLeft += page.left - desk.left - LEAD;
+    const { uly, lry } = firstMeasure.anchor;
+    if (
+      page.top + uly * k < desk.top ||
+      page.top + Math.min(lry, uly + desk.height / k / 2) * k > desk.bottom
+    )
+      view.desk.scrollTop += page.top + uly * k - desk.top - 2 * LEAD;
+    if (this.selected) void view.revealBox(firstMeasure.page, firstMeasure.box);
   }
 
   #measureLevel() {

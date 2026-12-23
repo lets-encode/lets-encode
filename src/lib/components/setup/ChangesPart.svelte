@@ -14,7 +14,12 @@
 
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
+  import { tick } from "svelte";
+  import KeyTimeFields, {
+    keyField,
+    meterField,
+  } from "$lib/components/KeyTimeFields.svelte";
+  import { focusField, type StaffField } from "$lib/setup/preview-fields.ts";
   import SelectionPanel from "$lib/components/SelectionPanel.svelte";
   import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
   import { staffKeysig } from "$lib/mei-facsimile.ts";
@@ -124,6 +129,22 @@
   const keyOf = ({ after, staves }: ChangeState, i: number) =>
     after.staffKeys?.[i + 1] ?? staffKeysig(after.keysig, staves[i]);
 
+  let values = $state<HTMLElement>();
+  let keys = $state<HTMLElement>();
+  /** Puts the cursor into a field of the selected change: the key of staff `i`,
+      whose list unfolds, or the time signature. The names and clefs are set in
+      the part "Staves". */
+  export async function edit(i: number, field: StaffField) {
+    if (!fields || !current) return;
+    if (field === "meter") focusField(meterField(values));
+    if (field !== "key") return;
+    if (unpitched(current.staves[i])) return focusField(keyField(values));
+    unfolded = true;
+    if (docked) onlist(true);
+    await tick();
+    focusField(keys?.querySelector(`[data-staff="${i}"] .key`));
+  }
+
   function fold() {
     unfolded = !(unfolded && !compact);
     if (docked) onlist(unfolded);
@@ -131,13 +152,18 @@
 </script>
 
 {#snippet staffKeys(change: ChangeState)}
-  <ol class="staffkeys">
+  <ol class="staffkeys" bind:this={keys}>
     {#each change.staves as staff, i (i)}
       {@const n = i + 1}
       {#if !unpitched(staff)}
         {@const key = keyOf(change, i)}
         {@const proposed = change.proposed?.staffKeys?.[n]}
-        <li class:pointed={preview.pointedStaff === i} {...preview.pointAt(i)}>
+        <li
+          class:pointed={preview.pointedStaff === i}
+          data-staff={i}
+          {...preview.pointAt(i)}
+          {@attach preview.rowOf(i)}
+        >
           <span class="setup-staffno">{n}</span>
           <span class="keyname" class:unnamed={!staff.label}
             >{staff.label ||
@@ -256,7 +282,7 @@
     {#if change}
       {#if canEdit && fields}
         <!-- An entered value is one undoable step once its field is left. -->
-        <fieldset onchange={oncommit}>
+        <fieldset onchange={oncommit} bind:this={values}>
           <KeyTimeFields
             bind:keysig={fields.keysig}
             bind:meterType={

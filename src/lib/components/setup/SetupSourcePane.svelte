@@ -2,14 +2,18 @@
   The score definition editor's source side: the first measure's page (or that
   of the measure the selected definition starts at), framed on the measure and
   the names in front of its system, the measure outlined, or a comment anchor's
-  page whole until the fit button returns; then the divider that moves the
-  boundary to the preview, each side keeping at least a fifth of the work area's
-  width.
+  page whole until a fit brings the measure back; then the divider that moves
+  the boundary to the preview, each side keeping at least a fifth of the work
+  area's width. The zoom is the preview's (SetupPreview).
 -->
 <script lang="ts">
   import FacsimileFrame from "$lib/components/FacsimileFrame.svelte";
   import PaneDivider from "$lib/components/PaneDivider.svelte";
   import type { PageModel } from "$lib/mei-facsimile.ts";
+  import {
+    setupPanes,
+    type SetupPreview,
+  } from "$lib/setup/setup-preview.svelte.ts";
   import type { FirstMeasure } from "$lib/setup/source-frame.ts";
 
   let {
@@ -18,12 +22,8 @@
     shownPage,
     firstMeasure,
     anchorPage,
-    onfit,
-    align,
+    preview,
     desk,
-    split = $bindable(),
-    facsW = $bindable(),
-    facsH = $bindable(),
     measureName = "first measure",
   }: {
     /** The shown page's image. */
@@ -34,15 +34,10 @@
     firstMeasure: FirstMeasure;
     /** The page a comment anchor shows whole; null while the first measure is shown. */
     anchorPage: number | null;
-    onfit: () => void;
-    align: { uly: number; lry: number; top: number; bottom: number } | null;
+    /** The preview beside it, which holds the size of both. */
+    preview: SetupPreview;
     /** The work area the divider divides. */
     desk: HTMLElement | undefined;
-    /** The source side's share of the work area's width. */
-    split: number;
-    /** The facsimile box's size, in CSS pixels. */
-    facsW: number;
-    facsH: number;
     /** The framed measure, as the label names it. */
     measureName?: string;
   } = $props();
@@ -50,37 +45,41 @@
 
 <section
   class="facscol"
-  style:flex-basis={`${split * 100}%`}
+  style:flex-basis={`${setupPanes.source * 100}%`}
   aria-label="Source"
 >
-  <span class="page-label"
+  <span class="page-label panelabel"
     >{anchorPage === null
       ? `Facsimile · ${measureName}`
       : `Page ${shownPage + 1} · Facsimile`}</span
   >
-  <div class="facsbox" bind:clientWidth={facsW} bind:clientHeight={facsH}>
+  <div
+    class="facsbox"
+    bind:clientWidth={preview.facsW}
+    bind:clientHeight={preview.facsH}
+  >
     <FacsimileFrame
       {url}
       width={page.width}
       height={page.height}
       frame={anchorPage === null
-        ? firstMeasure.frame
+        ? (preview.sourceFrame ?? firstMeasure.frame)
         : { ulx: 0, uly: 0, lrx: page.width, lry: page.height }}
       mark={shownPage === firstMeasure.page ? firstMeasure.box : undefined}
       label={`Page ${shownPage + 1} of the source`}
-      fitLabel={measureName === "first measure"
-        ? "Show the first measure"
-        : `Show ${measureName}`}
-      away={anchorPage !== null}
-      {onfit}
-      {align}
+      scale={preview.sourceScale}
+      flush={preview.sourceFlush}
+      refit={preview.refits}
       pin={anchorPage === null ? firstMeasure.pin : null}
+      zoom={preview.gesture}
+      bind:view={preview.sourceEl}
+      bind:pageTop={preview.pageTop}
     />
   </div>
 </section>
 <PaneDivider
   label="Resize the source and the preview"
-  bind:value={split}
+  bind:value={setupPanes.source}
   min={0.2}
   max={0.8}
   step={0.05}

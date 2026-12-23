@@ -1,73 +1,30 @@
 <!--
-  A facsimile page in a scrolling view that opens framed on one region of it
-  (`frame`, in the page image's pixels), fitted whole into the view below the
-  zoom controls, with a second region (`mark`) outlined. Scrolling or a mouse
-  drag pans; the − / + buttons, a pinch or Ctrl/Cmd + scroll zoom
-  (zoomGestures); the fit button brings the frame back. While framed, the
-  view keeps the frame fitted as it resizes; a new frame is fitted afresh.
-  Once moved away, a zoom or a resize keeps the point at the view's centre in
-  place. A host showing something other than its usual frame sets `away`:
-  the fit button then calls `onfit`.
-  Given `align`, the frame is not fitted but lined up: scaled so the image
-  heights `uly` and `lry` meet the screen heights `top` and `bottom`, the
-  frame's left edge at the view's left.
+  A facsimile page in a scrolling view at the scale its host gives, placed on one
+  region of it (`frame`, in the page image's pixels), with a second region
+  (`mark`) outlined. Scrolling or a mouse drag pans; a pinch or Ctrl/Cmd +
+  scroll zooms (zoomGestures). While the viewer has not moved the page, the
+  frame is centred, or with `flush` starts at the view's left edge; higher than
+  the view it starts at the view's top. A page moved sideways or up and down
+  keeps the point at the view's centre in place in that direction, and at
+  another frame the height within it. `refit` counts up to bring the frame back.
   Given `pin`, a region at the page's left edge, it stays at the view's left
-  while framed, over the page, and the frame stands beside it.
+  until the page is moved sideways, over the page, and the frame stands beside
+  it.
 -->
 <script module lang="ts">
   export type Box = { ulx: number; uly: number; lrx: number; lry: number };
-
-  /** Room left around the fitted frame, in CSS pixels. */
-  const MARGIN = 6;
-  /** The band at the view's top the zoom controls take; the fitted frame
-      stays below it. */
-  const BAND = 44;
 
   /** The share of the view's width that what stands before the marked region,
       or the pinned region, takes at most where the frame is wider than the
       view. */
   const LEAD_SHARE = 0.6;
-
-  /** The room a fitted frame takes in a view of the given size, in CSS
-      pixels from the view's top left: inside the margin, below the
-      controls. */
-  export function fitRoom(vw: number, vh: number) {
-    return {
-      left: MARGIN,
-      top: BAND,
-      width: Math.max(0, vw - 2 * MARGIN),
-      height: Math.max(0, vh - BAND - MARGIN),
-    };
-  }
-
-  /** CSS pixels per image pixel at which `frame` fits a view of the given
-      size. */
-  function fitScale(frame: Box, vw: number, vh: number): number {
-    const room = fitRoom(vw, vh);
-    const fw = Math.max(1, frame.lrx - frame.ulx);
-    const fh = Math.max(1, frame.lry - frame.uly);
-    return Math.min(room.width / fw, room.height / fh);
-  }
-
-  /** The height of the fitted frame's top edge in the view at scale `k`:
-      centred in the room. */
-  function fitTop(frame: Box, vh: number, k: number): number {
-    const room = fitRoom(0, vh);
-    const fh = Math.max(1, frame.lry - frame.uly);
-    return room.top + Math.max(0, (room.height - fh * k) / 2);
-  }
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { fitRoom } from "$lib/setup/source-frame.ts";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
-  import FitIcon from "./FitIcon.svelte";
-  import Icon from "./Icon.svelte";
   import Notice from "./Notice.svelte";
-  import {
-    ZOOM_MAX as ZOOM_MAX_PERCENT,
-    ZOOM_MIN as ZOOM_MIN_PERCENT,
-    stepZoom,
-  } from "./ZoomLevel.svelte";
 
   let {
     url,
@@ -76,11 +33,13 @@
     frame,
     mark,
     label,
-    fitLabel,
-    away = false,
-    onfit,
-    align = null,
+    scale: k,
+    flush,
+    refit,
     pin = null,
+    zoom,
+    view = $bindable(),
+    pageTop = $bindable(),
   }: {
     /** The page image. */
     url: string;
@@ -91,46 +50,25 @@
     mark?: Box;
     /** The view's accessible name. */
     label: string;
-    /** The fit button's name and tooltip. */
-    fitLabel: string;
-    /** The host shows something other than its usual frame. */
-    away?: boolean;
-    /** The fit button was pressed. */
-    onfit?: () => void;
-    /** Image heights and the viewport y coordinates, in CSS pixels, they
-        are lined up with while framed. */
-    align?: { uly: number; lry: number; top: number; bottom: number } | null;
+    /** CSS pixels per image pixel; 0 while it is not known. */
+    scale: number;
+    flush: boolean;
+    refit: number;
     /** The region that stays at the view's left: the page up to `lrx`, or
         only to `keep` where the view has no room for more. */
     pin?: { keep: number; lrx: number } | null;
+    /** The zoom a gesture sets (zoomGestures). */
+    zoom: { get: () => number; set: (zoom: number) => void };
+    /** The scrolling element. */
+    view: HTMLElement | null;
+    /** The height of the page's top edge in the view, in CSS pixels. */
+    pageTop: number;
   } = $props();
 
-  // The zoom range and step are ZoomLevel's, relative to the fitted frame.
-  const ZOOM_MIN = ZOOM_MIN_PERCENT / 100;
-  const ZOOM_MAX = ZOOM_MAX_PERCENT / 100;
-
-  let view = $state<HTMLDivElement>();
   let vw = $state(0);
   let vh = $state(0);
-  // The zoom relative to the fitted frame; 1 is the frame fitted.
-  let zoom = $state(1);
-  let framed = $state(true);
   const fw = $derived(Math.max(1, frame.lrx - frame.ulx));
-  // CSS pixels per image pixel. Fall back to fitting the frame when lining up
-  // with the preview would shrink the facsimile below half its fitted size.
   const pinned = $derived(pin?.lrx ?? 0);
-  const fitK = $derived(
-    !vw || !vh ? 0 : fitScale({ ...frame, lrx: frame.lrx + pinned }, vw, vh),
-  );
-  const alignK = $derived(
-    align && align.bottom > align.top && align.lry > align.uly
-      ? (align.bottom - align.top) / (align.lry - align.uly)
-      : 0,
-  );
-  const aligned = $derived(
-    align && fitK > 0 && alignK >= fitK * 0.5 ? align : null,
-  );
-  const k = $derived(!vw || !vh ? 0 : (aligned ? alignK : fitK) * zoom);
   // Where the pinned region ends on the page, and its width in the view; of a
   // wider one its right end shows.
   const pinEnd = $derived(
@@ -142,74 +80,83 @@
   // scales with the page, which keeps a pinch on the point under it.
   const top = (y: number) => (y + height) * k;
 
-  // Scrolls the frame into place: lined up with `aligned`, or centred below
-  // the controls, at a page edge as near as the page allows.
-  function centre() {
-    if (!view || !k) return;
-    if (aligned) {
-      view.scrollLeft = pin
-        ? frame.ulx * k - pinW
-        : Math.max(
-            frame.ulx * k - MARGIN,
-            fw * k > vw && mark ? mark.ulx * k - vw * LEAD_SHARE : 0,
-          );
-      view.scrollTop =
-        top(aligned.uly) - (aligned.top - view.getBoundingClientRect().top);
-    } else {
-      view.scrollLeft = (frame.ulx + fw / 2) * k - (vw + (pin ? pinW : 0)) / 2;
-      view.scrollTop = top(frame.uly) - fitTop(frame, vh, k);
-    }
-    hold();
-  }
-  // The drawing point at the view's centre, in image pixels at the drawing's
-  // scale 1, recorded on every scroll.
+  // Whether the frame has its own place, sideways and in height: until the
+  // viewer scrolls the page away from where place() put it.
+  let framedX = $state(true);
+  let framedY = $state(true);
+  let placed = { left: 0, top: 0 };
+  // The page point at the view's centre, in image pixels.
   let held: { x: number; y: number } | null = null;
   // The view's scrolled height, at which the pinned region is drawn.
   let scrolled = $state(0);
+
+  function place() {
+    if (!view || !k) return;
+    const room = fitRoom(vw, vh);
+    const wide = (fw + pinned) * k > room.width;
+    view.scrollLeft =
+      !framedX && held
+        ? held.x * k - vw / 2
+        : pin
+          ? flush || wide
+            ? frame.ulx * k - pinW
+            : (frame.ulx + fw / 2) * k - (vw + pinW) / 2
+          : flush || wide
+            ? Math.max(
+                frame.ulx * k - room.left,
+                wide && mark ? mark.ulx * k - vw * LEAD_SHARE : 0,
+              )
+            : (frame.ulx + fw / 2) * k - vw / 2;
+    view.scrollTop =
+      !framedY && held
+        ? top(held.y) - vh / 2
+        : top(frame.uly) -
+          room.top -
+          Math.max(0, (room.height - (frame.lry - frame.uly) * k) / 2);
+    placed = { left: view.scrollLeft, top: view.scrollTop };
+    hold();
+  }
   function hold() {
-    scrolled = view?.scrollTop ?? 0;
-    if (view && k)
-      held = {
-        x: (view.scrollLeft + vw / 2) / k,
-        y: (view.scrollTop + vh / 2) / k,
-      };
+    if (!view || !k) return;
+    scrolled = view.scrollTop;
+    pageTop = top(0) - scrolled;
+    held = {
+      x: (view.scrollLeft + vw / 2) / k,
+      y: (view.scrollTop + vh / 2) / k - height,
+    };
   }
-  let frameKey = "";
+  // Scrolled by the viewer or a pinch, not by place().
+  function moved() {
+    if (!view) return;
+    if (Math.abs(view.scrollLeft - placed.left) > 4) framedX = false;
+    if (Math.abs(view.scrollTop - placed.top) > 1) framedY = false;
+    hold();
+  }
+
+  let last: { key: string; frame: Box } | null = null;
+  let refitted = 0;
   $effect(() => {
-    const key = `${url} ${frame.ulx} ${frame.uly} ${frame.lrx} ${frame.lry} ${pinned}`;
-    if (key === frameKey) return;
-    frameKey = key;
-    zoom = 1;
-    framed = true;
+    void [k, vw, vh, flush, pinned, mark, frame.lry];
+    // The frame's lower edge may follow the preview: no other frame.
+    const key = `${url} ${frame.ulx} ${frame.uly} ${frame.lrx} ${pinned}`;
+    const again = refit !== refitted;
+    refitted = refit;
+    untrack(() => {
+      if (again) framedX = framedY = true;
+      else if (last && last.key !== key) {
+        framedX = true;
+        if ((frame.lry - frame.uly) * k <= fitRoom(vw, vh).height)
+          framedY = true;
+        else if (held)
+          held.y = Math.min(
+            frame.lry,
+            Math.max(frame.uly, held.y + frame.uly - last.frame.uly),
+          );
+      }
+      last = { key, frame };
+      place();
+    });
   });
-  $effect(() => {
-    void k;
-    void vw;
-    void vh;
-    void frame;
-    void align?.top;
-    if (framed) centre();
-    else if (held && view && k) {
-      view.scrollLeft = held.x * k - vw / 2;
-      view.scrollTop = held.y * k - vh / 2;
-    }
-  });
-  // The viewer's own scrolling leaves the frame; the view's resizing and
-  // the scroll positions it clamps do not.
-  function leave() {
-    if (framed) hold();
-    framed = false;
-  }
-  function fit() {
-    onfit?.();
-    zoom = 1;
-    framed = true;
-    centre();
-  }
-  function zoomStep(dir: 1 | -1) {
-    leave();
-    zoom = stepZoom(zoom * 100, dir) / 100;
-  }
 
   // A mouse drag pans; touch pans by the browser's own scrolling.
   let pan = $state<{ x: number; y: number; left: number; top: number } | null>(
@@ -227,8 +174,7 @@
     };
   }
   function move(e: PointerEvent) {
-    if (!pan || !view || (e.clientX === pan.x && e.clientY === pan.y)) return;
-    leave();
+    if (!pan || !view) return;
     view.scrollLeft = pan.left - (e.clientX - pan.x);
     view.scrollTop = pan.top - (e.clientY - pan.y);
   }
@@ -246,21 +192,14 @@
     bind:this={view}
     bind:clientWidth={vw}
     bind:clientHeight={vh}
-    onscroll={hold}
-    onwheel={(e) => {
-      if (!e.ctrlKey && !e.metaKey) leave();
-    }}
-    ontouchmove={leave}
+    onscroll={moved}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
     onpointercancel={up}
     {@attach zoomGestures({
-      get: () => zoom,
-      set: (z) => {
-        leave();
-        zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
-      },
+      get: () => zoom.get(),
+      set: (z) => zoom.set(z),
       follow: true,
     })}
   >
@@ -289,7 +228,7 @@
       </svg>
     {/if}
   </div>
-  {#if pin && framed && k && failedUrl !== url}
+  {#if pin && framedX && k && failedUrl !== url}
     <div class="ffpin" style:width="{pinW}px" aria-hidden="true">
       <svg
         width={width * k}
@@ -302,33 +241,6 @@
       </svg>
     </div>
   {/if}
-  <div class="fftools">
-    <button
-      type="button"
-      class="tbtn tbtn-icon press"
-      aria-label="Zoom out"
-      title="Zoom out"
-      disabled={zoom <= ZOOM_MIN}
-      onclick={() => zoomStep(-1)}><Icon name="zoom-out" size={16} /></button
-    >
-    <button
-      type="button"
-      class="tbtn tbtn-icon press"
-      aria-label="Zoom in"
-      title="Zoom in"
-      disabled={zoom >= ZOOM_MAX}
-      onclick={() => zoomStep(1)}><Icon name="zoom-in" size={16} /></button
-    >
-    <button
-      type="button"
-      class="tbtn tbtn-icon press"
-      class:on={framed && !away}
-      aria-pressed={framed && !away}
-      aria-label={fitLabel}
-      title={fitLabel}
-      onclick={fit}><FitIcon kind="page" /></button
-    >
-  </div>
 </div>
 
 <style>
@@ -377,26 +289,5 @@
     fill: none;
     stroke: var(--st-solid);
     stroke-width: 2;
-  }
-  /* The zoom controls in the view's top band. 32px buttons with a 44px
-     press (.press). */
-  .fftools {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-    /* In a narrow pane the buttons take a second row. */
-    max-width: calc(100% - 12px);
-  }
-  .fftools .tbtn-icon {
-    box-sizing: border-box;
-    min-width: 32px;
-    min-height: 32px;
-    justify-content: center;
-    --btn-bg: var(--card);
-    --btn-shadow: var(--shadow-sm);
   }
 </style>

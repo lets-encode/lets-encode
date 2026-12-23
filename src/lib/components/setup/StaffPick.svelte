@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
+  import StaffEye from "./StaffEye.svelte";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
 
@@ -44,6 +45,7 @@
       >
       {#if !canEdit && encoding.moved.has(i)}<span class="chip">moved</span
         >{/if}
+      <StaffEye {model} {i} small={false} />
       <button
         type="button"
         class="btn btn-icon"

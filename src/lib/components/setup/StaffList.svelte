@@ -1,7 +1,7 @@
 <!--
   The score definition editor's staves, step 1: a row per staff with its handle
-  and number, the instrument, the clef and the transposition or the line count,
-  and "Add staff" below. The staves of a grand staff (a brace of one instrument)
+  and number, the instrument, the eye that hides it in the preview, the clef and
+  the transposition or the line count, and "Add staff" below. The staves of a grand staff (a brace of one instrument)
   stand in one box with a brace before them. In a piece with an uploaded
   encoding each row also says which staff of it its music comes from.
 -->
@@ -12,6 +12,7 @@
   import StepGlyph from "$lib/components/StepGlyph.svelte";
   import StaffPitchSelects from "$lib/components/StaffPitchSelects.svelte";
   import StaffCustomPitch from "$lib/components/StaffCustomPitch.svelte";
+  import StaffEye from "./StaffEye.svelte";
   import { MAX_STAVES } from "$lib/setup/score-def.ts";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
@@ -74,6 +75,7 @@
       class:dragged={reorder.dragging === i && reorder.picked < 0}
       class:picked={reorder.picked === i}
       {...preview.pointAt(i)}
+      {@attach preview.rowOf(i)}
     >
       {#if canEdit && model.staves.length > 1 && !stavesFixed}
         <button
@@ -108,6 +110,7 @@
           aria-label={`Staff ${i + 1}: instrument`}
           title="The instrument or voice name printed in front of this staff. Leave empty for none. A name with a pitch, like Clarinetto in B, sets the transposition."
         />
+        <StaffEye {model} {i} />
         {#if canEdit}
           <button
             type="button"

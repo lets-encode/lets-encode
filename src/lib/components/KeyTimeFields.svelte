@@ -3,6 +3,16 @@
   edits them: the key, the time signature as numbers or a symbol, and for
   numbers the beats and the beat unit.
 -->
+<script module lang="ts">
+  /** The key signature's field in `el`, which holds the fields. */
+  export const keyField = (el: HTMLElement | undefined) =>
+    el?.querySelector<HTMLElement>("select");
+  /** The time signature's: the beats, or a symbol's select. */
+  export const meterField = (el: HTMLElement | undefined) =>
+    el?.querySelector<HTMLElement>("input") ??
+    el?.querySelector<HTMLElement>(".gsel");
+</script>
+
 <script lang="ts">
   import GlyphSelect from "$lib/components/GlyphSelect.svelte";
   import { KEY_SIGNATURES } from "$lib/staff-edit.ts";

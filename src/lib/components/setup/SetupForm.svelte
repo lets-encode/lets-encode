@@ -4,7 +4,11 @@
 -->
 <script lang="ts">
   import { tick } from "svelte";
-  import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
+  import KeyTimeFields, {
+    keyField,
+    meterField,
+  } from "$lib/components/KeyTimeFields.svelte";
+  import { focusField, type StaffField } from "$lib/setup/preview-fields.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
@@ -55,13 +59,23 @@
     onshow?: (measure: number) => void;
   } = $props();
 
-  // Opens the sheet at staff `i` of the list.
-  async function edit(i: number) {
-    onlist();
+  let meter = $state<HTMLElement>();
+  /** Puts the cursor into a field of staff `i`, in the docked sheet with the
+      list open. A staff without a key of its own leads to the score's; the
+      time signature is the score's. */
+  export async function edit(i: number, field: StaffField = "name") {
+    if (docked) onlist();
     await tick();
     const row = staffList.list?.querySelectorAll<HTMLElement>(".staffrow")[i];
-    row?.scrollIntoView({ block: "center" });
-    row?.querySelector("input")?.focus({ preventScroll: true });
+    if (docked) row?.scrollIntoView({ block: "center" });
+    focusField(
+      {
+        name: () => row?.querySelector("input"),
+        clef: () => row?.querySelector(".clef"),
+        key: () => row?.querySelector(".key") ?? keyField(meter),
+        meter: () => meterField(meter),
+      }[field](),
+    );
   }
 </script>
 
@@ -74,7 +88,7 @@
   {#if step === 1 && encoding && compact}
     <StaffPick {model} {encoding} {canEdit} {tapWord} {onlist} onedit={edit} />
   {:else if step === 1}
-    <fieldset disabled={!canEdit} class="sec-meter">
+    <fieldset disabled={!canEdit} class="sec-meter" bind:this={meter}>
       <p class="setup-grouphead">Key and time signature</p>
       <KeyTimeFields
         bind:keysig={model.keysig}

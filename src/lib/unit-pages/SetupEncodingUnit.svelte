@@ -25,6 +25,7 @@
   import SetupPreviewPane from "$lib/components/setup/SetupPreviewPane.svelte";
   import SetupSourcePane from "$lib/components/setup/SetupSourcePane.svelte";
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
+  import SetupToolbar from "$lib/components/setup/SetupToolbar.svelte";
   import SetupSummary from "$lib/components/setup/SetupSummary.svelte";
   import StaffPick from "$lib/components/setup/StaffPick.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
@@ -45,10 +46,10 @@
   const count = Number(page.url.searchParams.get("staves")) || 5;
   const dockedQuery = new MediaQuery(DOCKED_QUERY, false);
   const docked = $derived(dockedQuery.current);
+  const coarseQuery = new MediaQuery("(pointer: coarse)", false);
 
   let data = $state.raw<SetupInput | null>(null);
   let desk = $state<HTMLDivElement>();
-  let split = $state(0.5);
   let sheetOpen = $state(false);
   let sidePanel = $state(readSidePanel());
   let submitted = $state("");
@@ -62,6 +63,9 @@
   // The panel runs no command here, but takes the campaign views' runner.
   type Runner = ComponentProps<typeof TaskPageSidePanel>["runner"];
 
+  // The open part's fields, which a double click in the preview leads to.
+  let form = $state<SetupForm>();
+  let changesPart = $state<ChangesPart>();
   const editor: SetupEditor = new SetupEditor({
     data: () => data,
     canEdit: () => !review,
@@ -79,8 +83,11 @@
       return def && docked ? withoutNames(def) : def;
     },
     level: () => (changes.at ? changes.level : undefined),
+    hasStaves: () => changes.change !== null,
+    openField: (i, field) =>
+      void (changes.at ? changesPart : form)?.edit(i, field),
     music: () => encoding.music,
-    tall: () => docked && encoded && !changes.at,
+    tall: () => docked,
     restaffed: (from) => defs.restaff(from),
   });
   const { model, preview, marking, staffList } = editor;
@@ -90,6 +97,7 @@
   });
   const encoding: EncodingStaves = new EncodingStaves(model, defs, staffList, {
     data: () => data,
+    preview: () => preview,
     unnamed: () => docked,
     at: () => changes.at?.measure ?? null,
   });
@@ -118,10 +126,6 @@
     () => editor,
   );
   const nested = $derived(walk.steps.steps.length > 1);
-  $effect(() => {
-    preview.pickedStaff =
-      docked && encoded && walk.part === "staves" ? encoding.picked : null;
-  });
   function show(measure: number) {
     encoding.shown = measure;
     sheetOpen = false;
@@ -171,20 +175,30 @@
   onpointerdown={changes.pages.closeViewOutside}
   onkeydown={(e) => {
     if (walk.inChanges) changes.pages.keydown(e);
+    else if (e.key === "Escape") editor.escape();
   }}
 />
 
 {#snippet nav()}
-  <div class="measurenav">
-    <PageNav
-      item="measure"
-      label={`Measure ${encoding.label}`}
-      total={0}
-      atStart={!encoding.canStep(-1)}
-      atEnd={!encoding.canStep(1)}
-      ongo={encoding.step}
-    />
-  </div>
+  <PageNav
+    item="measure"
+    label={`Measure ${encoding.label}`}
+    total={0}
+    atStart={!encoding.canStep(-1)}
+    atEnd={!encoding.canStep(1)}
+    ongo={encoding.step}
+  />
+{/snippet}
+{#snippet setupBar()}
+  <SetupToolbar
+    {editor}
+    coarse={coarseQuery.current}
+    {docked}
+    end={encoded ? nav : undefined}
+  />
+{/snippet}
+{#snippet setupSheetBar()}
+  <div class="sheetbar">{@render setupBar()}</div>
 {/snippet}
 
 {#snippet toolbar(narrow: boolean)}
@@ -215,17 +229,18 @@
       {#if walk.inChanges}
         <ChangesDesk
           {changes}
-          {preview}
+          {editor}
           canEdit={!review}
           {docked}
           lit={marking.lit}
           empty={encoding.empty}
           groupsValid={model.groupsValid}
           movementValid={model.meterValid}
+          onshowall={model.showAllStaves}
           {toolbar}
         />
       {:else}
-        {#if encoded && !docked}{@render nav()}{/if}
+        {#if !docked}<div class="setupbar">{@render setupBar()}</div>{/if}
         <div class="desk" bind:this={desk}>
           {#if editor.firstMeasure}
             <SetupSourcePane
@@ -234,13 +249,9 @@
               shownPage={editor.shownPage}
               firstMeasure={editor.firstMeasure}
               anchorPage={editor.anchorPage}
-              onfit={() => (editor.anchorPage = null)}
               measureName={`measure ${encoded ? encoding.label : 1}`}
-              align={preview.align}
+              {preview}
               {desk}
-              bind:split
-              bind:facsW={preview.facsW}
-              bind:facsH={preview.facsH}
             />
           {/if}
           <SetupPreviewPane
@@ -252,18 +263,14 @@
             lit={marking.lit}
             onpointerdown={(e) => marking.sheetDown(e)}
             onpointermove={(e) => marking.sheetMove(e)}
-            onclick={(e) => {
-              if (!docked || !encoded || editor.step === 2)
-                return marking.sheetClick(e);
-              const i = preview.staffAt(e.clientY);
-              encoding.picked = i === encoding.picked ? null : i;
-            }}
+            onclick={editor.sheetClick}
+            ondblclick={editor.sheetDblClick}
             label={docked || !encoded
               ? "Preview"
               : "Preview · with the encoding's music"}
             empty={encoding.empty}
-            tall={docked && encoded}
-            pickable={docked && encoded && editor.step === 1}
+            onshowall={model.showAllStaves}
+            pickable={editor.pickable}
           />
         </div>
       {/if}
@@ -298,6 +305,7 @@
     {#snippet selection()}
       {#if walk.inChanges}
         <ChangesPart
+          bind:this={changesPart}
           {defs}
           segment={walk.segment?.id ?? ""}
           selected={changes.selected}
@@ -337,6 +345,7 @@
         />
       {:else}
         <SetupForm
+          bind:this={form}
           {model}
           {staffList}
           {marking}
@@ -403,7 +412,7 @@
       {selection}
       selectionLabel="Setup"
       selectionActive={!review || docked}
-      bar={walk.inChanges ? pageBar : encoded ? nav : undefined}
+      bar={walk.inChanges ? pageBar : setupSheetBar}
       {footer}
       bind:open={sheetOpen}
       oncomment={async () => null}
@@ -413,21 +422,16 @@
 {/if}
 
 <style>
-  .measurenav {
+  .setupbar {
     flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-  }
-  .workmain > .measurenav {
-    padding-top: 12px;
+    padding: 12px 16px 0;
+    container-type: inline-size;
   }
   .desk {
     flex: 1;
     min-height: 0;
     display: flex;
-    padding: 12px 16px;
+    padding: 8px 16px 12px;
     box-sizing: border-box;
     overflow: hidden;
   }

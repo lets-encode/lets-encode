@@ -3,42 +3,39 @@
 // signature and meter can be read back before they are submitted. A one-measure
 // blank score rather than the full rebuild: a facsimile piece has no measures
 // to render before its measure correction runs. A piece with an uploaded
-// encoding shows a measure with its music instead.
+// encoding shows a measure with its music instead. Staves hidden in the form
+// are left out of it, and only of it.
 //
-// The preview's sheet is measured to size the rendering, to line the
-// source up with it and to place the staff numbers beside it; the staves a
-// row of the form or the summary points at are coloured in it.
+// The preview's sheet is measured to size the rendering (preview-size.ts), to
+// put it level with the source beside it and to place the staff numbers; the
+// staves a row of the form or the summary points at are coloured in it.
 
 import { tick } from "svelte";
 import type { SetupInput } from "./host.ts";
-import { fitRoom } from "../components/FacsimileFrame.svelte";
+import { ZOOM_MAX, ZOOM_MIN } from "../components/ZoomLevel.svelte";
 import { buildBlankScoreMei, type ScoreDefModel } from "../mei-facsimile.ts";
 import { getVerovio, loadSnippet, renderPage } from "../verovio-render.ts";
+import { fieldAt, type StaffField } from "./preview-fields.ts";
 import {
-  staffMatch,
-  type FirstMeasure,
-  type StaffSpan,
-} from "./source-frame.ts";
+  automaticSize,
+  levelOffset,
+  scalePerWidth,
+  SHEET_PAD,
+  type Rendering,
+  type SourceRoom,
+} from "./preview-size.ts";
+import { fitRoom, fittedScale, type FirstMeasure } from "./source-frame.ts";
 
-// The preview's size. The rendering is measured once per render, its
-// staves as fractions of its width; it is then drawn at the largest width
-// at which a staff is at most STAFF_MAX high, the rendering fits the
-// sheet, and, at the scale that lines the source up, the source's frame
-// and the preview's staves together fit the source's view: the frame's
-// part above the first staff, then the longer of the frame's part below
-// it and the preview's staves with a staff's height of room below the
-// last. That height is centred in the view, which
-// places the first staff on both sides.
-// While groups are marked, each staff keeps at least MARK_PITCH of height
-// up to the sheet's width, the sheet scrolling.
-const STAFF_MAX = 44;
-const MARK_PITCH = 32;
-// On a phone the music of an uploaded encoding is read at this height per
-// staff or more, up to the sheet's width; the sheet scrolls.
-const MUSIC_PITCH = 44;
-// The sheet's content lies inside its padding (.sheet), 9px below the top
-// of the facsimile box with the border.
-const SHEET_PAD = { top: 9, x: 36, y: 16 };
+// On a phone each staff takes at least this height, up to the sheet's width;
+// the sheet scrolls.
+const PHONE_PITCH = 44;
+
+// The room at the sheet's top for the button that shows the hidden staves.
+const SHOW_ALL_ROOM = 32;
+
+/** The source's share of the work area's width in every part, kept for the
+    session. */
+export const setupPanes = $state({ source: 0.5 });
 
 export interface SetupPreviewHost {
   data: () => SetupInput | null;
@@ -48,13 +45,13 @@ export interface SetupPreviewHost {
   firstMeasure: () => FirstMeasure | null;
   /** The page a comment anchor shows whole; null while the first measure is shown. */
   anchorPage: () => number | null;
-  /** Whether groups are being marked in the preview. */
-  markable: () => boolean;
+  /** How many staves the definition has, and the places (0-based) of those
+      left out of the rendering. */
+  staves: () => { count: number; hidden: number[] };
   /** A measure with its music to render in place of the opening: null while
       a value is invalid, undefined for none. */
   music: () => string | null | undefined;
-  /** Whether the music scrolls where its staves need more than the sheet's
-      height. */
+  /** Whether the staves take the height of a phone (PHONE_PITCH). */
   tall: () => boolean;
   /** Where the staves the preview stands level with are drawn on the page
       beside it; null while the page is not drawn, undefined where the source's
@@ -79,107 +76,206 @@ export class SetupPreview {
   facsH = $state(0);
   sheetW = $state(0);
   sheetH = $state(0);
+  /** The source's scrolling element, and the height of its page's top edge in
+      it. */
+  sourceEl = $state<HTMLElement | null>(null);
+  pageTop = $state(0);
   // The staves a row of the form or the summary points at: hovered, else
   // focused.
   hoveredStaff = $state<number | null>(null);
   focusedStaff = $state<number | null>(null);
-  /** The staff picked in the preview, coloured while no row points at one. */
+  /** The staff picked in the preview, whose row is marked in the panel; coloured
+      while no row points at one. */
   pickedStaff = $state<number | null>(null);
   pointedStaff = $derived(
     this.hoveredStaff ?? this.focusedStaff ?? this.pickedStaff,
   );
-  rendering = $state<
-    (StaffSpan & { aspect: number; staffHeight: number }) | null
-  >(null);
-  previewStaves = $state<StaffSpan | null>(null);
+  /** The places (0-based) of the staves in the rendering, top to bottom. */
+  drawn = $state.raw<number[]>([]);
+  #complete = $state(true);
+  // The rendering, measured once per render, and the last one with every
+  // staff, by which the source keeps its size while staves are hidden.
+  rendering = $state.raw<Rendering | null>(null);
+  #whole = $state.raw<Rendering | null>(null);
   // The staff numbers beside the preview, for orientation: each at the
   // middle of its rendered staff, measured in the sheet's scrolled content,
   // again after every render and every change of the sheet's size.
   staffMarks = $state<number[]>([]);
 
-  /** The source's first system lined up with the preview's staves. */
-  align = $derived.by(() =>
-    this.previewStaves &&
-    this.#host.firstMeasure() &&
-    this.#host.anchorPage() === null
-      ? staffMatch(this.previewStaves, this.#host.firstMeasure()!)
+  // One zoom for the source and the preview: the source's page as a share of
+  // the width of its pane, or without a source the preview as a share of its
+  // sheet. A fit computes it: "width" is 1, "page" the automatic size.
+  #ownZoom = $state(1);
+  fit = $state<"width" | "page" | null>("page");
+  /** Counts up to bring the source's frame back into place. */
+  refits = $state(0);
+
+  #room = $derived({
+    width: Math.max(0, this.sheetW - SHEET_PAD.x),
+    height: Math.max(0, this.sheetH - SHEET_PAD.y),
+  });
+  #source = $derived.by((): SourceRoom | null => {
+    const frame = this.#host.firstMeasure();
+    const data = this.#host.data();
+    return frame && data?.imageUrls[frame.page] && this.facsW && this.facsH
+      ? {
+          frame,
+          pageWidth: data.model.pages[frame.page].width,
+          width: this.facsW,
+          height: this.facsH,
+        }
+      : null;
+  });
+  #sizeOf = (r: Rendering, source: SourceRoom | null, room = this.#room) =>
+    automaticSize(r, room, source, this.#host.tall() ? PHONE_PITCH : 0);
+  // The automatic size with every staff shown.
+  #auto = $derived.by(() =>
+    this.#whole && this.#room.width && this.#room.height
+      ? this.#sizeOf(this.#whole, this.#source)
       : null,
+  );
+  // The width that is the zoom 1.
+  #basis = $derived.by(() =>
+    this.#source
+      ? fitRoom(this.#source.width, this.#source.height).width
+      : this.#room.width,
+  );
+  /** The zoom of the automatic size. */
+  fitZoom = $derived.by(() => {
+    const auto = this.#auto;
+    if (!auto || !this.#basis) return 1;
+    return (
+      (this.#source ? auto.scale * this.#source.pageWidth : auto.width) /
+      this.#basis
+    );
+  });
+  /** The largest zoom: beyond that of the other viewers where the automatic
+      size is close to it, as on a page of many small systems. */
+  mostZoom = $derived(Math.max(ZOOM_MAX / 100, 3 * this.fitZoom));
+  get zoom(): number {
+    return this.fit === "page"
+      ? this.fitZoom
+      : this.fit === "width"
+        ? 1
+        : this.#ownZoom;
+  }
+  set zoom(zoom: number) {
+    this.#ownZoom = Math.min(this.mostZoom, Math.max(ZOOM_MIN / 100, zoom));
+  }
+  /** The zoom of a gesture (zoomGestures). */
+  readonly gesture = {
+    get: () => this.zoom,
+    set: (zoom: number) => {
+      this.zoom = zoom;
+      this.fit = null;
+    },
+  };
+
+  /** The width of the source's page in CSS pixels; 0 while it is not known. */
+  pageWidth = $derived.by(() =>
+    this.#source && this.#auto ? this.zoom * this.#basis : 0,
+  );
+  /** Take over the size another view of the page was given: its page's width. */
+  takePageWidth(width: number, fit: "width" | null) {
+    if (!this.#basis) return;
+    this.zoom = width / this.#basis;
+    this.fit = fit;
+  }
+
+  /** The scale of the source in CSS pixels per image pixel: that of the framed
+      measure's page, or of a comment anchor's page shown whole. */
+  sourceScale = $derived.by(() => {
+    const source = this.#source;
+    if (!source) return 0;
+    const at = this.#host.anchorPage();
+    if (at === null)
+      return this.#auto
+        ? (this.zoom * this.#basis) / source.pageWidth
+        : fittedScale(source.frame.frame, source.width, source.height);
+    const { width, height } = this.#host.data()!.model.pages[at];
+    return (
+      (fittedScale(
+        { ulx: 0, uly: 0, lrx: width, lry: height },
+        source.width,
+        source.height,
+      ) *
+        this.zoom) /
+      this.fitZoom
+    );
+  });
+  /** Whether the source starts at its pane's left edge, as beside a preview of
+      its staves. */
+  sourceFlush = $derived.by(
+    () => !!this.#auto?.level && this.#host.anchorPage() === null,
+  );
+  /** The source's frame with the height the preview's staves take. */
+  sourceFrame = $derived.by(() => {
+    const at = this.#host.firstMeasure();
+    if (!at) return null;
+    const r = this.#whole;
+    return r && this.#auto?.level
+      ? {
+          ...at.frame,
+          lry: Math.max(
+            at.frame.lry,
+            at.anchor.uly +
+              (r.bottom - r.top + r.staffHeight) / scalePerWidth(r, at),
+          ),
+        }
+      : at.frame;
+  });
+
+  /** The number of staves hidden in the preview. */
+  hiddenCount = $derived.by(() => this.#host.staves().hidden.length);
+
+  /** Whether the preview stands level with the source: not while a staff is
+      hidden, another page is shown, or the staves of both are too unlike in
+      size. */
+  levelled = $derived.by(
+    () =>
+      this.#complete &&
+      !!this.#auto?.level &&
+      this.#host.anchorPage() === null &&
+      this.#host.level() !== null,
   );
 
   previewSize = $derived.by(() => {
     const r = this.rendering;
-    const cw = this.sheetW - SHEET_PAD.x;
-    const ch = this.sheetH - SHEET_PAD.y;
-    if (!r || cw <= 0 || ch <= 0) return null;
-    const level = this.#host.level();
-    if (level !== undefined) {
-      // At the page's scale, as wide as the sheet at most; level with the page,
-      // but not out of the sheet's view.
-      const fm = this.#host.firstMeasure();
-      const m = level && fm ? staffMatch(r, fm) : null;
-      const width = Math.min(
-        cw,
-        m ? (level!.bottom - level!.top) / (m.bottom - m.top) : ch / r.aspect,
-      );
-      // It may move up by what does not fit below, or by the blank margin above
-      // its first staff, and down by the room below it.
-      const room = ch - width * r.aspect;
-      const blank = Math.max(0, r.top - 1.5 * r.staffHeight) * width;
-      const offset = m ? level!.top - m.top * width - SHEET_PAD.top : 0;
+    const auto = this.#auto;
+    const source = this.#source;
+    if (!r || !auto) return null;
+    // In the part "Changes" the page beside the preview has its own zoom.
+    const page = this.#host.level();
+    const { anchor } = source?.frame ?? {};
+    const scale =
+      page && anchor
+        ? (page.bottom - page.top) / (anchor.lry - anchor.uly)
+        : this.sourceScale;
+    if (this.levelled && source && anchor) {
+      const width = scale / scalePerWidth(r, source.frame);
+      const top = page ? page.top : this.pageTop + anchor.uly * scale;
       return {
         width: Math.floor(width),
-        offset: Math.round(
-          Math.max(Math.min(room, -blank), Math.min(Math.max(0, room), offset)),
-        ),
+        offset: Math.round(levelOffset(r, width, this.#room.height, top)),
       };
     }
-    let width = Math.min(cw, STAFF_MAX / Math.max(r.staffHeight, 1e-6));
-    const fm = this.#host.firstMeasure();
-    const facs =
-      fm &&
-      this.#host.anchorPage() === null &&
-      this.#host.data()?.imageUrls[fm.page] &&
-      this.facsW &&
-      this.facsH;
-    const m = facs ? staffMatch(r, fm) : null;
-    const room = fitRoom(this.facsW, this.facsH);
-    // Per unit of the preview's width: the source's scale, and the heights
-    // above and below the first staff.
-    let kw = 0;
-    let above = 0;
-    let below = 0;
-    if (m && fm) {
-      kw = (m.bottom - m.top) / (m.lry - m.uly);
-      above = (fm.anchor.uly - fm.frame.uly) * kw;
-      below = Math.max(
-        (fm.frame.lry - fm.anchor.uly) * kw,
-        r.bottom - r.top + r.staffHeight,
-      );
-      width = Math.min(
-        width,
-        room.width / ((fm.frame.lrx - fm.frame.ulx + (fm.pin?.lrx ?? 0)) * kw),
-        room.height / (above + below),
-      );
-    } else width = Math.min(width, ch / r.aspect);
-    const pitch = this.#host.tall()
-      ? MUSIC_PITCH
-      : this.#host.markable()
-        ? MARK_PITCH
-        : 0;
-    if (pitch && r.count > 1)
-      width = Math.min(
-        cw,
-        Math.max(width, (pitch * (r.count - 1)) / (r.lastTop - r.top)),
-      );
-    let offset = 0;
-    if (kw) {
-      const staffTop =
-        room.top +
-        Math.max(0, (room.height - (above + below) * width) / 2) +
-        above * width;
-      offset = Math.max(0, staffTop - SHEET_PAD.top - r.top * width);
-    }
-    return { width: Math.floor(width), offset: Math.round(offset) };
+    // By itself: its automatic size, zoomed as the page is; with staves hidden
+    // it stands below the button that shows all again.
+    const least = this.#complete ? 0 : SHOW_ALL_ROOM;
+    const height = this.#room.height - least;
+    const own = this.#complete
+      ? auto
+      : this.#sizeOf(r, null, { ...this.#room, height });
+    const width =
+      own.width *
+      (page && auto.scale ? scale / auto.scale : this.zoom / this.fitZoom);
+    const room = Math.max(0, height - width * r.aspect);
+    return {
+      width: Math.floor(width),
+      offset: Math.round(
+        this.#complete ? Math.min(own.offset, room) : least + room / 2,
+      ),
+    };
   });
 
   constructor(host: SetupPreviewHost) {
@@ -206,21 +302,28 @@ export class SetupPreview {
       return { top, bottom };
     });
 
-  previewLines(): StaffSpan | null {
-    const lines = this.staffLines();
-    const first = lines[0];
-    const last = lines[lines.length - 1];
-    return first && last && last.bottom > first.top
-      ? {
-          top: first.top,
-          lastTop: last.top,
-          bottom: last.bottom,
-          count: lines.length,
-        }
-      : null;
+  // The staff at the top of the sheet's view and its height there, before a
+  // rendering with other staves takes the place of this one.
+  #held: { n: number; y: number } | null = null;
+  #hold() {
+    const top = this.sheetEl?.getBoundingClientRect().top ?? 0;
+    const i = this.staffLines().findIndex((l) => l.bottom > top);
+    this.#held =
+      i < 0
+        ? null
+        : { n: this.drawn[i] ?? i, y: this.staffLines()[i].top - top };
   }
-
-  measurePreviewStaves = () => (this.previewStaves = this.previewLines());
+  // Scrolls a sheet that is not level with the source to the held staff, or the
+  // next one shown.
+  #restore() {
+    const held = this.#held;
+    this.#held = null;
+    if (!held || !this.sheetEl || this.levelled) return;
+    const i = this.drawn.findIndex((n) => n >= held.n);
+    const line = this.staffLines()[i < 0 ? this.drawn.length - 1 : i];
+    const top = this.sheetEl.getBoundingClientRect().top;
+    if (line) this.sheetEl.scrollTop += line.top - top - held.y;
+  }
 
   /** Run inside an `$effect`: measures the rendering after each render. */
   measureRendering() {
@@ -229,8 +332,11 @@ export class SetupPreview {
       const svg = this.sheetEl?.querySelector("svg");
       const box = svg?.getBoundingClientRect();
       const vb = svg?.viewBox.baseVal;
-      const p = this.previewLines();
-      if (!box?.width || !box.height || !vb?.width || !vb.height || !p) return;
+      const lines = this.staffLines();
+      const first = lines[0];
+      const last = lines[lines.length - 1];
+      if (!box?.width || !box.height || !vb?.width || !vb.height) return;
+      if (!first || !(last.bottom > first.top)) return;
       // The drawing is fitted into the element's box and centred in it, so
       // where the box is cut to the sheet's height it is narrower than the
       // box.
@@ -238,14 +344,15 @@ export class SetupPreview {
       const w = vb.width * scale;
       const top = box.top + (box.height - vb.height * scale) / 2;
       this.rendering = {
-        top: (p.top - top) / w,
-        lastTop: (p.lastTop - top) / w,
-        bottom: (p.bottom - top) / w,
-        count: p.count,
+        top: (first.top - top) / w,
+        lastTop: (last.top - top) / w,
+        bottom: (last.bottom - top) / w,
+        count: lines.length,
         aspect: vb.height / vb.width,
-        staffHeight:
-          Math.max(...this.staffLines().map((l) => l.bottom - l.top)) / w,
+        staffHeight: Math.max(...lines.map((l) => l.bottom - l.top)) / w,
       };
+      if (this.#complete) this.#whole = this.rendering;
+      void tick().then(() => this.#restore());
     });
   }
 
@@ -257,13 +364,20 @@ export class SetupPreview {
     const data = this.#host.data();
     if (!data || !(def || music)) return;
     const mei = music || buildBlankScoreMei(data.model.headXml, def!);
+    const { count, hidden } = this.#host.staves();
     let dropped = false;
     getVerovio()
       .then((tk) => {
         if (dropped) return;
         if (!loadSnippet(tk, mei))
           throw new Error("the score could not be rendered.");
-        this.previewSvg = renderPage(tk, 1);
+        const svg = renderPage(tk, 1);
+        this.#hold();
+        this.previewSvg = svg;
+        this.drawn = Array.from({ length: count }, (_, i) => i).filter(
+          (i) => !hidden.includes(i),
+        );
+        this.#complete = !hidden.length;
         this.previewError = "";
       })
       .catch((e: Error) => {
@@ -275,12 +389,13 @@ export class SetupPreview {
   /** Run inside an `$effect`: colours the staves in `range` (1-based). */
   lightStaves(range: { start: number; end: number } | null) {
     void this.previewSvg;
-    this.staffEls().forEach((g, i) =>
+    this.staffEls().forEach((g, i) => {
+      const n = (this.drawn[i] ?? i) + 1;
       g.classList.toggle(
         "pointed",
-        !!range && i + 1 >= range.start && i + 1 <= range.end,
-      ),
-    );
+        !!range && n >= range.start && n <= range.end,
+      );
+    });
   }
 
   placeStaffMarks() {
@@ -293,32 +408,27 @@ export class SetupPreview {
     });
   }
 
-  /** Run inside an `$effect`: places the staff numbers and measures the
-      staves after every render, resize and scroll of the sheet. */
+  /** Run inside an `$effect`: places the staff numbers after every render and
+      resize of the sheet. */
   observeSheet() {
     void this.previewSvg;
     void this.previewSize;
     const el = this.sheetEl;
     if (!el) return;
-    const place = () => {
-      this.placeStaffMarks();
-      this.measurePreviewStaves();
-    };
+    // Level with the source it moves with it (previewSize), not by its own
+    // scrolling.
+    if (this.levelled) el.scrollTop = 0;
+    const place = () => this.placeStaffMarks();
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
     const svg = el.querySelector("svg");
     if (svg) observer.observe(svg);
-    // The source follows the preview scrolled while groups are marked.
-    el.addEventListener("scroll", this.measurePreviewStaves, { passive: true });
-    return () => {
-      observer.disconnect();
-      el.removeEventListener("scroll", this.measurePreviewStaves);
-    };
+    return () => observer.disconnect();
   }
 
-  // Marking: a staff's target is the band of the preview's full width
-  // nearest its middle.
+  // The place (0-based) of the staff at a height: a staff's target is the band
+  // of the preview's full width nearest its middle.
   staffAt(y: number): number | null {
     let best: number | null = null;
     let distance = Infinity;
@@ -327,17 +437,53 @@ export class SetupPreview {
       const d = Math.abs(y - (box.top + box.bottom) / 2);
       if (d < distance) {
         distance = d;
-        best = i;
+        best = this.drawn[i] ?? i;
       }
     });
     return best;
   }
 
-  /** The handlers that make a row point at staff `i`. */
+  /** The staff at a place in the viewport and which of its fields stands there;
+      null field for the music. */
+  fieldAt(
+    x: number,
+    y: number,
+  ): {
+    staff: number;
+    field: StaffField | null;
+  } | null {
+    const staff = this.staffAt(y);
+    const g = this.staffEls()[this.drawn.indexOf(staff ?? -1)];
+    const line = [...(g?.children ?? [])].find((c) => c.tagName === "path");
+    if (staff === null || !line) return null;
+    // The first of a kind is the one at the staff's opening.
+    const box = (kind: string) =>
+      g.querySelector(kind)?.getBoundingClientRect();
+    return {
+      staff,
+      field: fieldAt(x, line.getBoundingClientRect().left, {
+        clef: box(".clef"),
+        key: box(".keySig"),
+        meter: box(".meterSig"),
+      }),
+    };
+  }
+
+  /** Attached to the row of staff `i`: scrolls to it when the staff is picked
+      in the preview. */
+  rowOf = (i: number) => (row: HTMLElement) => {
+    if (this.pickedStaff === i) row.scrollIntoView({ block: "nearest" });
+  };
+
+  /** The handlers that make a row point at staff `i`; a staff picked in the
+      preview gives way to the row that takes the focus. */
   pointAt = (i: number) => ({
     onmouseenter: () => (this.hoveredStaff = i),
     onmouseleave: () => (this.hoveredStaff = null),
-    onfocusin: () => (this.focusedStaff = i),
+    onfocusin: () => {
+      this.focusedStaff = i;
+      if (this.pickedStaff !== null) this.pickedStaff = i;
+    },
     onfocusout: (e: FocusEvent) => {
       const row = e.currentTarget as HTMLElement;
       if (!row.contains(e.relatedTarget as Node | null))

@@ -2,8 +2,35 @@
 // on the measure and the names in front of its system, and the line-up of the
 // source's first system with the preview's staves.
 
-import type { PageModel } from "../mei-facsimile.ts";
+import type { MeasureBox, PageModel } from "../mei-facsimile.ts";
 import { pageSystems } from "../omr-layout.ts";
+
+/** Room left around the fitted frame, in CSS pixels. */
+const MARGIN = 6;
+
+/** The room a fitted frame takes in a pane of the given size, in CSS pixels
+    from the pane's top left. */
+export const fitRoom = (width: number, height: number) => ({
+  left: MARGIN,
+  top: MARGIN,
+  width: Math.max(0, width - 2 * MARGIN),
+  height: Math.max(0, height - 2 * MARGIN),
+});
+
+/** CSS pixels per image pixel at which `frame`, with `beside` image pixels of
+    the page's start beside it, fits a pane of the given size. */
+export function fittedScale(
+  frame: Pick<MeasureBox, "ulx" | "uly" | "lrx" | "lry">,
+  width: number,
+  height: number,
+  beside = 0,
+): number {
+  const room = fitRoom(width, height);
+  return Math.min(
+    room.width / Math.max(1, frame.lrx - frame.ulx + beside),
+    room.height / Math.max(1, frame.lry - frame.uly),
+  );
+}
 
 /** How far the pinned start of a system reaches into its first measure, as a
     share of the page's width. */

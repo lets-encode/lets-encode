@@ -22,8 +22,9 @@ import {
 import { buildFacsimileMei, type StaffModel } from "../mei-facsimile.ts";
 import type { DefinitionStarts } from "./definition-starts.svelte.ts";
 import type { SetupInput } from "./host.ts";
-import { MAX_STAVES, withoutNames } from "./score-def.ts";
+import { MAX_STAVES, withoutNames, withoutStaves } from "./score-def.ts";
 import type { SetupModel } from "./setup-model.svelte.ts";
+import type { SetupPreview } from "./setup-preview.svelte.ts";
 import type { StaffListEditor } from "./staff-list.svelte.ts";
 
 /** A staff of the encoding by its number and name. */
@@ -32,6 +33,7 @@ export const encodingStaffText = (n: number, label: string): string =>
 
 export interface EncodingStavesHost {
   data: () => SetupInput | null;
+  preview: () => Pick<SetupPreview, "pickedStaff">;
   /** Only the staff numbers stand before the staves in the preview, not their
       names. */
   unnamed: () => boolean;
@@ -48,7 +50,12 @@ export class EncodingStaves {
   /** The measure shown, by its index in the score. */
   shown = $state(0);
   /** The staff (0-based) picked in the preview; null for none. */
-  picked = $state<number | null>(null);
+  get picked(): number | null {
+    return this.#host.preview().pickedStaff;
+  }
+  set picked(i: number | null) {
+    this.#host.preview().pickedStaff = i;
+  }
   // Where the removed staves of the encoding stood, by the movement's first
   // measure and the staff's number.
   #stood = new Map<string, StaffNeighbours>();
@@ -215,15 +222,16 @@ export class EncodingStaves {
       : "";
   });
 
-  /** The measure shown with its music, as a score to render: null while a
-      value is invalid, undefined in a piece without an uploaded encoding. */
+  /** The measure shown with its music, without the staves hidden in the
+      preview, as a score to render: null while a value is invalid, undefined in a piece without an uploaded encoding. */
   music = $derived.by((): string | null | undefined => {
     const { movement } = this;
     const { placed } = this.#defs;
     const data = this.#host.data();
     if (!movement || !placed || !data) return undefined;
-    const def = this.#defs.defAt(this.#at);
-    if (!def) return null;
+    const inForce = this.#defs.defAt(this.#at);
+    if (!inForce) return null;
+    const def = withoutStaves(inForce, this.#model.hiddenStaves);
     const shown = this.#host.unnamed() ? withoutNames(def) : def;
     return measurePreview(
       placed,

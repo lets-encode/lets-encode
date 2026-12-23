@@ -17,15 +17,16 @@
 
   let data = $state<SetupInput | null>(null);
   let desk = $state<HTMLDivElement>();
-  let split = $state(0.5);
   let submitted = $state("");
 
+  let form = $state<SetupForm>();
   const editor = new SetupEditor({
     data: () => data,
     canEdit: () => true,
     taskId: () => "fixture",
     picking: () => false,
     pickStaff: () => {},
+    openField: (i, field) => void form?.edit(i, field),
   });
   const { model, preview, marking, staffList } = editor;
 
@@ -42,7 +43,7 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === "Escape" && marking.markFrom !== null) marking.clearMark();
+    if (e.key === "Escape") editor.escape();
   }}
 />
 
@@ -56,12 +57,8 @@
           shownPage={editor.shownPage}
           firstMeasure={editor.firstMeasure}
           anchorPage={editor.anchorPage}
-          onfit={() => (editor.anchorPage = null)}
-          align={preview.align}
+          {preview}
           {desk}
-          bind:split
-          bind:facsW={preview.facsW}
-          bind:facsH={preview.facsH}
         />
       {/if}
       <SetupPreviewPane
@@ -73,7 +70,10 @@
         lit={marking.lit}
         onpointerdown={(e) => marking.sheetDown(e)}
         onpointermove={(e) => marking.sheetMove(e)}
-        onclick={(e) => marking.sheetClick(e)}
+        pickable={editor.pickable}
+        onclick={editor.sheetClick}
+        ondblclick={editor.sheetDblClick}
+        onshowall={model.showAllStaves}
       />
     </div>
     <aside class="panel">
@@ -86,6 +86,7 @@
         onpick={(part) => editor.goStep(part === "groups" ? 2 : 1)}
       />
       <SetupForm
+        bind:this={form}
         {model}
         {staffList}
         {marking}
