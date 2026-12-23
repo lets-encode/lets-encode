@@ -28,6 +28,12 @@ export const namingSteps = (canEdit: boolean): string[] =>
         "If a warning says an instrument is possibly named twice, such as Flöte and Flöte I, request changes: Flöte I should be Flöte with the part I.",
       ];
 
+/** The title of the button that shows where two boxes overlap. */
+export const overlapTitle = (boxName: string): string =>
+  boxName === "measure"
+    ? "Show or hide the red mark where two boxes share more than half of the smaller one"
+    : "Show or hide the colour on areas where two boxes overlap";
+
 /** What the help says depends on. */
 export interface HelpState {
   /** The instruments step is in view. */
@@ -174,5 +180,13 @@ export const helpLines = (s: HelpState): HelpPart[][] =>
               { text: "blue bracket before the number", tone: "system" },
               ": system start",
             ],
+            ...(s.boxName === "measure"
+              ? [
+                  [
+                    { text: "red", tone: "overlap" },
+                    `: two boxes that share more than half of the smaller one, as two boxes on one measure do.${s.canEdit ? " Delete or resize one of them." : ""}`,
+                  ],
+                ]
+              : []),
             ["Measure labels: the measure number."],
           ];

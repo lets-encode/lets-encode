@@ -81,7 +81,7 @@ test("a measure correction waits for every page with measures to be shown", () =
   const pages = [page("a", { zones: 2 }), page("b"), page("c", { zones: 1 })];
   assert.equal(
     submitBlock(state({ pages, seen: seen({ measures: [0] }) })),
-    "Show page 3 before submitting.",
+    "Look at page 3 before submitting.",
   );
   assert.equal(
     submitBlock(state({ pages, seen: seen({ measures: [0, 2] }) })),
@@ -111,12 +111,12 @@ test("the staff layout asks for its own steps and for staves on every page with 
   const pages = [page("a", { zones: 2, staves: 1 }), page("b", { zones: 1 })];
   assert.equal(
     submitBlock(state({ ...steps, pages })),
-    "Show page 1 in step 1 before submitting.",
+    "Look at page 1 in step 1 before submitting.",
   );
   const shown = seen({ staves: [0], grandstaves: [0] });
   assert.equal(
     submitBlock(state({ ...steps, pages, seen: shown })),
-    "Page 2 has measures but no staff boxes.",
+    "Page 2 has measures but no staff boxes. Draw the staff boxes before submitting.",
   );
   assert.equal(
     submitBlock(state({ ...steps, pages: [pages[0]], seen: shown })),
@@ -125,7 +125,7 @@ test("the staff layout asks for its own steps and for staves on every page with 
   // The measure correction of the same piece looks at the measures only.
   assert.equal(
     submitBlock(state({ omr: true, steps: [3], pages: [pages[1]] })),
-    "Show page 1 before submitting.",
+    "Look at page 1 before submitting.",
   );
 });
 
@@ -133,7 +133,7 @@ test("a staff layout waits for each step's pages, then for measures on every pag
   const pages = [page("a", { staves: 2 }), page("b", { staves: 1, zones: 1 })];
   assert.equal(
     submitBlock(state({ omr: true, pages, seen: seen({ staves: [0] }) })),
-    "Show page 2 in step 1 before submitting.",
+    "Look at page 2 in step 1 before submitting.",
   );
   assert.equal(
     submitBlock(
@@ -143,7 +143,7 @@ test("a staff layout waits for each step's pages, then for measures on every pag
         seen: seen({ staves: [0, 1], measures: [1] }),
       }),
     ),
-    "Page 1 has staff boxes but no measures.",
+    "Page 1 has staff boxes but no measures. Delete the staff boxes before submitting.",
   );
 });
 

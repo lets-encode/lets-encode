@@ -289,7 +289,7 @@ test("cardSummary describes the task by kind and stage", () => {
   );
   assert.equal(
     cardSummary({ ...card, column: "validation" }),
-    "Compare the encoding with the scan and approve it or request changes.",
+    "Compare the encoding with the facsimile and approve it or request changes.",
   );
   assert.equal(cardSummary({ ...card, column: "done" }), "");
 });

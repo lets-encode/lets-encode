@@ -80,7 +80,7 @@ export function submitBlock(s: SubmitState): string | null {
   if (!s.omr) {
     const pending = unseen("measures");
     return pending.length
-      ? `Show ${pagesWord(pending)} before submitting.`
+      ? `Look at ${pagesWord(pending)} before submitting.`
       : outside("measures");
   }
   for (const [i, step] of s.steps.entries()) {
@@ -89,7 +89,7 @@ export function submitBlock(s: SubmitState): string | null {
     const where = s.steps.length > 1 ? ` in step ${i + 1}` : "";
     const pending = unseen(layer);
     if (pending.length) {
-      return `Show ${pagesWord(pending)}${where} before submitting.`;
+      return `Look at ${pagesWord(pending)}${where} before submitting.`;
     }
     const block = outside(layer, where);
     if (block) return block;
@@ -109,13 +109,13 @@ export function submitBlock(s: SubmitState): string | null {
       pg.staves.length && !pg.zones.length ? [p] : [],
     );
     if (noMeasures.length) {
-      return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures.`;
+      return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures. Delete the staff boxes before submitting.`;
     }
     const noStaves = s.pages.flatMap((pg, p) =>
       pg.zones.length && !pg.staves.length ? [p] : [],
     );
     if (noStaves.length)
-      return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes.`;
+      return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes. Draw the staff boxes before submitting.`;
   }
   if (!s.naming) return null;
   if (!s.named.fixed)

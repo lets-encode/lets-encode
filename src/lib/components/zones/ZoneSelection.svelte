@@ -75,6 +75,10 @@
   const selectedLabel = $derived(sel.selectedLabel);
   const boxName = $derived(boxNameOf(tool));
   const boxNames = $derived(boxNamesOf(tool));
+  // On a phone's sheet the editing controls take the room of its button.
+  const ondeselect = $derived(
+    docked && canEdit ? undefined : () => ed.select(0, null),
+  );
   // The active layer's glyph in the side panel's heading.
   const toolGlyph = $derived(
     tool === "staves"
@@ -110,8 +114,8 @@
     type="button"
     class="btn btn-small"
     onclick={sel.newBox}
-    title={`New ${boxName} beside this one (N)`}
-    ><Icon name="plus" />New {boxName}</button
+    aria-label={`New ${boxName}`}
+    title={`New ${boxName} beside this one (N)`}><Icon name="plus" />New</button
   >
   <button
     type="button"
@@ -127,9 +131,7 @@
     glyph={toolGlyph.kind}
     tone={toolGlyph.tone}
     page={selectedItem.p}
-    ondeselect={coarse && !(docked && canEdit)
-      ? () => ed.select(0, null)
-      : undefined}
+    {ondeselect}
     deselectTitle={`Deselect the ${boxNames}`}
   >
     {#snippet name()}{groupZs.length} {boxNames}{/snippet}
@@ -170,9 +172,7 @@
     actions={canEdit && !locked ? editActions : undefined}
     oncomment={selectedLabel && oncompose ? () => oncompose() : undefined}
     commentTitle={`Comment on measure ${selectedLabel}`}
-    ondeselect={coarse && !(docked && canEdit)
-      ? () => ed.select(0, null)
-      : undefined}
+    {ondeselect}
     deselectTitle={`Deselect the ${boxName}`}
   >
     {#snippet name()}
@@ -238,9 +238,9 @@
         to edit it.</span
       >
     {:else}
-      {coarse ? "Tap" : "Click"} a box on the page to {canEdit
-        ? "edit it"
-        : "select it"}.
+      {coarse ? "Tap" : "Click"} a box {canEdit
+        ? "to correct it, or drag on the page to draw a new one"
+        : "on the page to select it"}.
     {/if}
   </p>
 {/if}

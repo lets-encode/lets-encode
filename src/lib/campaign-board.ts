@@ -279,7 +279,7 @@ export function cardSummary(
   if (card.column === "validation")
     return card.pre
       ? "Check the submitted work and approve it or request changes."
-      : "Compare the encoding with the scan and approve it or request changes.";
+      : "Compare the encoding with the facsimile and approve it or request changes.";
   if (card.pre) return preTaskInstruction(card.locator);
   return card.omr
     ? "Correct the notes read automatically from this segment."

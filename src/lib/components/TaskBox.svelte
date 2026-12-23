@@ -169,8 +169,8 @@
         : card.pre
           ? `Check the submitted work${inView ? "" : ` in the ${editorName}`} and approve it or request changes.`
           : inView
-            ? `Compare ${encoding} with the scan and approve it or request changes.`
-            : `Compare ${encoding} with the scan in the review view and approve it or request changes.`;
+            ? `Compare ${encoding} with the facsimile and approve it or request changes.`
+            : `Compare ${encoding} with the facsimile in the review view and approve it or request changes.`;
     }
     if (card.pre) return preTaskInstruction(card.locator, true);
     return card.omr
@@ -219,7 +219,7 @@
       >
     {/if}
     {#if help}
-      <p class="help">{help}</p>
+      <p class="help" class:inview={inView}>{help}</p>
     {/if}
   </div>
   {#if card.rejected && !runState}
@@ -437,6 +437,17 @@
     font-size: 12px;
     line-height: 1.45;
     color: var(--ink-soft);
+  }
+  /* In the task's own view beside the pages it has room for two lines also
+     where it takes one, so the controls below keep their place while the
+     panel's width changes. */
+  .help.inview {
+    min-height: 2.9em;
+  }
+  @media (orientation: portrait) and (max-width: 1100px) {
+    .help.inview {
+      min-height: 0;
+    }
   }
   .section {
     padding: 12px 16px;

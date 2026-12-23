@@ -246,17 +246,19 @@ test("endingRuns joins measures of one ending in a system and closes a bracket a
   ]);
 });
 
-test("overlaps gives the intersection of each overlapping pair on a layer", () => {
+test("overlaps gives the intersection of the pairs on a layer, of measures those sharing half of the smaller box", () => {
   const pg = editPage(
     [
       editZone(box(0, 0, 100, 100)),
-      editZone(box(50, 50, 150, 150)),
-      editZone(box(300, 300, 400, 400)),
+      // Reaches into its neighbour, as the detector's boxes do.
+      editZone(box(58, 0, 158, 100)),
+      // A second box on the first half of that measure.
+      editZone(box(90, 0, 130, 100)),
     ],
-    { staves: [{ box: box(0, 0, 10, 10) }] },
+    { staves: [{ box: box(0, 0, 100, 10) }, { box: box(0, 8, 100, 18) }] },
   );
-  assert.deepEqual(overlaps(pg, "measures"), [box(50, 50, 100, 100)]);
-  assert.deepEqual(overlaps(pg, "staves"), []);
+  assert.deepEqual(overlaps(pg, "measures"), [box(90, 0, 130, 100)]);
+  assert.deepEqual(overlaps(pg, "staves"), [box(0, 8, 100, 10)]);
 });
 
 test("staffRoom measures the free space to the nearest box above and below", () => {

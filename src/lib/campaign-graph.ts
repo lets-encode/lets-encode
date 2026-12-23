@@ -154,8 +154,8 @@ const PRE_TASKS: Record<
     stage: "encoding alignment",
     name: "Encoding alignment",
     brief:
-      "Check which measure of the uploaded encoding each measure box received and correct the wrong ones.",
-    full: "Check which measure of the uploaded encoding each measure box received and correct the wrong ones.",
+      "Check that each measure on the pages holds the right measure of the encoding, and correct the wrong ones.",
+    full: "Check that each measure on the pages holds the right measure of the encoding, and correct the wrong ones.",
   },
   segmentation: {
     route: "zones",

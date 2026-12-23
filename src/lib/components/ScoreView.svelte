@@ -228,7 +228,6 @@
         {runner}
         bind:panel
         inScore
-        emptyLine="Select a task on the board to show it here."
         composerHint={selectionAnchor() && selected
           ? `Comment on measure ${selected.label}…`
           : ""}

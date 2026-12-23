@@ -14,7 +14,7 @@
   boxes and the alignment record.
 -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
   import { commands, invoke, type CommentAnchorInput } from "$lib/commands.ts";
@@ -62,6 +62,7 @@
     {
       loaded(d) {
         boxInput = null;
+        seen = [];
         editor.load(d.alignment, d.model.pages);
       },
     },
@@ -133,6 +134,25 @@
       : null;
   });
 
+  // The pages in view and those shown since the task was loaded: submission
+  // waits until every page with measures has been on screen.
+  let inView = $state.raw<number[]>([]);
+  let seen = $state.raw<number[]>([]);
+  $effect(() => {
+    void data;
+    const shown = inView;
+    untrack(() => (seen = [...new Set([...seen, ...shown])]));
+  });
+  const unseen = $derived(
+    aligned
+      ? editor
+          .boxes()
+          .flatMap((page, p) =>
+            page.zones.length && !seen.includes(p) ? [p] : [],
+          )
+      : [],
+  );
+
   // The score viewer.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
   let scoreW = $state(0);
@@ -201,14 +221,16 @@
   };
 
   let reviewAsking = $state(false);
-  const reviewPrefill = () => {
+  const measurePick = $derived.by(() => {
     const at = selectedAnchor();
-    return {
-      page: at?.page ?? "",
-      m1: at?.measure_start ?? "",
-      m2: at?.measure_end ?? "",
-    };
-  };
+    return at
+      ? {
+          page: at.page ?? "",
+          m1: at.measure_start ?? "",
+          m2: at.measure_end ?? "",
+        }
+      : null;
+  });
 
   let sidePanel = $state(readSidePanel());
   let panelTab = $state<"selection" | "comments">("selection");
@@ -271,6 +293,7 @@
             editor.selectedAt = index;
           }}
           onunmark={() => (anchor = null)}
+          onpagesshown={(pages) => (inView = pages)}
         />
       {/if}
       <DraftBubble {session} />
@@ -358,6 +381,7 @@
         {canEdit}
         reviewed={!session.card || isReviewed(session.card)}
         busy={session.busy}
+        {unseen}
         {status}
         onsubmit={submit}
       />
@@ -370,7 +394,8 @@
           task={session.card.task}
           sub={session.reviewSub}
           runner={session.runner}
-          prefill={reviewPrefill}
+          prefill={() => measurePick ?? { page: "", m1: "", m2: "" }}
+          {measurePick}
           bind:asking={reviewAsking}
           onvalidate={(sub, verdict, comments) =>
             session.validate(sub, verdict, comments)}

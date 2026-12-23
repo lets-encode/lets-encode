@@ -42,6 +42,7 @@
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
   import ZoomLevel, { ZOOM_MAX, ZOOM_MIN } from "./ZoomLevel.svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { atViewButton } from "$lib/view-menu.ts";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
   import type { PreviewPane } from "$lib/preview-pane.ts";
 
@@ -56,6 +57,7 @@
     initialZones = true,
     onmeasureselect,
     onunmark,
+    onpagesshown,
   }: {
     /** The score to show; null while the caller is still reading it. */
     score: UnitScore | null;
@@ -87,6 +89,8 @@
     onmeasureselect?: (label: string | null, index: number | null) => void;
     /** Takes the mark of `anchor` away: Escape, once no measure is selected. */
     onunmark?: () => void;
+    /** Reports the pages in view (0-based) whenever they change. */
+    onpagesshown?: (pages: number[]) => void;
   } = $props();
 
   /** One facsimile page in the preview: image plus its measure zones. */
@@ -148,15 +152,11 @@
 
   const PV_ZOOM_MIN = ZOOM_MIN / 100;
   const PV_ZOOM_MAX = ZOOM_MAX / 100;
-  /** Below this preview width the zoom slider gives way to zoom out and in
-      either side of the readout. */
-  const PV_STEPS = 900;
   /** Below this preview width the toolbar keeps only the panes and the page
       navigation (the narrow rule in the styles). */
   const PV_NARROW = 560;
-  /** Below this preview width the toolbar's page label shows the numbers
-      only (the compact rule in the styles). */
-  const PV_COMPACT = 1100;
+  /** Below this preview width the view options fold into the ⋯ menu. */
+  const PV_FOLD = 740;
   // The fit in force, if any: it keeps the zoom at the fit as the pane
   // resizes or the view changes, until the slider is moved.
   let pvFit = $state<"width" | "page" | null>("page");
@@ -168,7 +168,9 @@
   // page-count switch; the chosen view returns when it widens.
   let pvW = $state(0);
   const pvNarrow = $derived(pvW > 0 && pvW < PV_NARROW);
-  const pvCompact = $derived(pvW > 0 && pvW < PV_COMPACT);
+  const pvFolded = $derived(!pvNarrow && pvW > 0 && pvW < PV_FOLD);
+  const uid = $props.id();
+  let viewOpen = $state(false);
   const coarse = new MediaQuery("(pointer: coarse)", false);
   const pvShownView = $derived(pvNarrow ? "single" : pvView);
   const pvSpreads = $derived(
@@ -231,6 +233,12 @@
       pvPageTotal,
     ),
   );
+
+  $effect(() => {
+    if (!preview || preview.loading || preview.error) return;
+    const pages = pvShownRows.flatMap((r) => pvSpreads[r]?.pages ?? []);
+    untrack(() => onpagesshown?.(pages));
+  });
 
   const pvRows = () => pvRowEls.slice(0, pvSpreads.length);
   function pvScrolled() {
@@ -651,12 +659,21 @@
   });
 </script>
 
-<!-- Escape clears a measure selection, then the red mark, before the page's own
-     Escape (closing the score view) sees it: the capture phase runs first, and
+<!-- Escape closes the view options, clears a measure selection, then the red
+     mark, before the page's own Escape (closing the score view) sees it: the capture phase runs first, and
      the page skips a handled key. A and D select the measure before and
      after. -->
 <svelte:window
+  onpointerdown={(e) => {
+    if (viewOpen && !(e.target as Element).closest(".viewmenu, .viewbtn"))
+      viewOpen = false;
+  }}
   onkeydowncapture={(e) => {
+    if (e.key === "Escape" && viewOpen && !e.defaultPrevented) {
+      e.preventDefault();
+      viewOpen = false;
+      return;
+    }
     const marked = onunmark && flagged.size > 0;
     if (e.defaultPrevented || (selected === null && !marked)) return;
     if (
@@ -682,99 +699,134 @@
   }}
 />
 
+<!-- The view options, in the toolbar as icons or in its ⋯ menu with their
+     names. The boxes concern the facsimile, the empty staves the rendered
+     encoding: where the other pane alone shows they are off and keep their
+     place; a phone's row leaves them out. -->
+{#snippet zonesButton(icons: boolean)}
+  <button
+    type="button"
+    class="tbtn"
+    class:tbtn-icon={icons}
+    class:on={showZones}
+    aria-pressed={showZones}
+    disabled={!facsVisible}
+    aria-label={icons ? "Show the measure boxes" : undefined}
+    onclick={() => (showZones = !showZones)}
+    title="Show or hide the measure boxes on the page"
+    >{#if icons}<Icon name="eye" />{:else}Show the measure boxes{/if}</button
+  >
+{/snippet}
+{#snippet stavesButton(icons: boolean)}
+  <button
+    type="button"
+    class="tbtn"
+    class:tbtn-icon={icons}
+    class:on={showEmptyStaves}
+    aria-pressed={showEmptyStaves}
+    disabled={!encVisible}
+    aria-label={icons ? "Empty staves" : undefined}
+    onclick={() => (emptyStaves = !showEmptyStaves)}
+    title="Show or hide the staves without notes in the rendered encoding. The first system always has all staves; while they are hidden, a system without any notes is blank."
+    >{#if icons}<Icon name="empty-staves" />{:else}Empty staves{/if}</button
+  >
+{/snippet}
+{#snippet viewOptions(icons: boolean)}
+  {#if preview?.facs?.length}{@render zonesButton(icons)}{/if}
+  {#if preview?.pageCount}{@render stavesButton(icons)}{/if}
+  <PageSpreadControls
+    view={pvView}
+    firstOnRight={pvFirstOnRight}
+    onview={pvSetView}
+    onfirstonright={pvSetFirstOnRight}
+    {icons}
+  />
+{/snippet}
+
 <div class="preview" bind:clientWidth={pvW}>
-  <ViewerToolbar class="ptoolbar" narrow={pvNarrow}>
-    {#if preview?.facs?.length}
-      <!-- Where the toolbar is too narrow for the labels, the buttons carry
-           their icon alone; the label stays for screen readers. -->
-      <div class="seg paneseg" role="group" aria-label="Panes">
+  <div class="ptoolbar">
+    <ViewerToolbar narrow={pvNarrow}>
+      <ZoomLevel
+        bind:value={() => Math.round(pvZoom * 100), (v) => (pvZoom = v / 100)}
+        bind:fit={pvFit}
+        fitPage={pvNarrow ? undefined : pvFitPage * 100}
+        layout={pvNarrow && coarse.current ? "pinch" : "steps"}
+        onfitpage={pvFitWholePage}
+      />
+      <span class="vline"></span>
+      {#if preview?.facs?.length}
+        <div class="seg paneseg" role="group" aria-label="Panes">
+          <button
+            type="button"
+            class:on={pane === "facs"}
+            aria-pressed={pane === "facs"}
+            aria-label="Facsimile"
+            onclick={() => setPane("facs")}
+            title="Show the page images of the source"
+            ><Icon name="facsimile" /></button
+          >
+          <button
+            type="button"
+            class:on={pane === "enc"}
+            aria-pressed={pane === "enc"}
+            aria-label="Rendered encoding"
+            onclick={() => setPane("enc")}
+            title="Show the encoding rendered as notation"
+            ><Icon name="notes" /></button
+          >
+          <button
+            type="button"
+            class:on={pane === "both"}
+            aria-pressed={pane === "both"}
+            aria-label="Side by side"
+            onclick={() => setPane("both")}
+            title="Show the facsimile and the rendered encoding next to each other"
+            ><Icon name="side-by-side" /></button
+          >
+        </div>
+      {/if}
+      {#if pvNarrow}
+        <!-- A phone shows one page per row, and side by side its row has no
+             room for the empty staves beside the boxes. -->
+        {#if facsVisible}{@render zonesButton(true)}{/if}
+        {#if showEnc && !showFacs}{@render stavesButton(true)}{/if}
+      {:else if pvFolded}
         <button
           type="button"
-          class:on={pane === "facs"}
-          aria-pressed={pane === "facs"}
-          onclick={() => setPane("facs")}
-          title="Show the page images of the source"
-          ><Icon name="facsimile" /><span class="lbl">Facsimile</span></button
+          class="tbtn tbtn-icon viewbtn"
+          class:on={viewOpen}
+          aria-label="View options"
+          aria-expanded={viewOpen}
+          aria-controls={`${uid}-view`}
+          onclick={() => (viewOpen = !viewOpen)}
+          ><Icon name="more" size={18} /></button
         >
-        <button
-          type="button"
-          class:on={pane === "enc"}
-          aria-pressed={pane === "enc"}
-          onclick={() => setPane("enc")}
-          title="Show the encoding rendered as notation"
-          ><Icon name="notes" /><span class="lbl">Rendered encoding</span
-          ></button
-        >
-        <button
-          type="button"
-          class:on={pane === "both"}
-          aria-pressed={pane === "both"}
-          onclick={() => setPane("both")}
-          title="Show the facsimile and the rendered encoding next to each other"
-          ><Icon name="side-by-side" /><span class="lbl">Side by side</span
-          ></button
-        >
+      {:else}
+        {@render viewOptions(true)}
+      {/if}
+      {#snippet end()}
+        <PageNav
+          label={pvLabel}
+          total={pvPageTotal}
+          compact
+          atStart={pvAtTop}
+          atEnd={pvAtEnd}
+          ongo={pvGo}
+        />
+      {/snippet}
+    </ViewerToolbar>
+    {#if viewOpen && pvFolded}
+      <div
+        id={`${uid}-view`}
+        class="popover viewmenu presses-docked"
+        {@attach atViewButton}
+        role="group"
+        aria-label="View options"
+      >
+        {@render viewOptions(false)}
       </div>
     {/if}
-    <!-- A narrow preview shows one page per row: nothing to group. -->
-    {#if !pvNarrow}
-      <PageSpreadControls
-        class="viewseg"
-        view={pvView}
-        firstOnRight={pvFirstOnRight}
-        onview={pvSetView}
-        onfirstonright={pvSetFirstOnRight}
-      />
-    {/if}
-    {#if facsVisible}
-      <button
-        type="button"
-        class="tbtn tbtn-icon zonesw"
-        class:on={showZones}
-        aria-pressed={showZones}
-        aria-label="Show the measure zones"
-        onclick={() => (showZones = !showZones)}
-        title="Show or hide the measure zones on the page"
-        ><Icon name="eye" /></button
-      >
-    {/if}
-    <!-- Side by side, a narrow toolbar has no room for it beside the zones. -->
-    {#if showEnc && !(pvNarrow && showFacs)}
-      <button
-        type="button"
-        class="tbtn stavesw"
-        class:on={showEmptyStaves}
-        aria-pressed={showEmptyStaves}
-        onclick={() => (emptyStaves = !showEmptyStaves)}
-        title="Show or hide the staves without notes in the rendered encoding. The first system always has all staves; while they are hidden, a system without any notes is blank."
-        ><Icon name="empty-staves" /><span class="lbl">Empty staves</span
-        ></button
-      >
-    {/if}
-    <span class="vline zoomline"></span>
-    <ZoomLevel
-      bind:value={() => Math.round(pvZoom * 100), (v) => (pvZoom = v / 100)}
-      bind:fit={pvFit}
-      fitPage={pvNarrow ? undefined : pvFitPage * 100}
-      layout={pvNarrow && coarse.current
-        ? "pinch"
-        : pvW > 0 && pvW < PV_STEPS
-          ? "steps"
-          : "slider"}
-      onfitpage={pvFitWholePage}
-    />
-    {#snippet end()}
-      <!-- A compact toolbar has room for the numbers only ("1 of 4"). -->
-      <PageNav
-        label={pvLabel}
-        total={pvPageTotal}
-        compact={pvCompact}
-        atStart={pvAtTop}
-        atEnd={pvAtEnd}
-        ongo={pvGo}
-      />
-    {/snippet}
-  </ViewerToolbar>
+  </div>
   <div
     class="pbody-panes"
     {@attach zoomGestures({
@@ -1000,68 +1052,24 @@
   }
 
   /* -------------------------------------------------------------- toolbar */
-  /* The shared viewer toolbar (ViewerToolbar), on one line: as the
-     preview narrows, labels give way to icons, then the zoom slider to zoom
-     out and in. What still does not fit scrolls sideways. */
-  .preview :global(.ptoolbar) {
+  /* The shared viewer toolbar (ViewerToolbar) on one line, and the menu that
+     opens from it. */
+  .ptoolbar {
+    flex: none;
+    position: relative;
     margin-bottom: 10px;
   }
   .paneseg {
     flex: none;
   }
-  .stavesw {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-  }
-  /* Below this the labels no longer fit beside the paging and zoom controls, so
-     these buttons keep their icon and hide their label from sight only. */
-  @container (max-width: 1200px) {
-    .paneseg .lbl,
-    .stavesw .lbl {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    /* The label is out of the flow, so no gap follows the icon. */
-    .stavesw {
-      box-sizing: border-box;
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      justify-content: center;
-    }
-  }
-  /* Compact (PV_COMPACT): the page-count buttons keep their icon, the page
-     label its numbers. */
-  @container (max-width: 1099px) {
-    .preview :global(.viewseg .lbl) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
-  @container (max-width: 799px) {
-    .zoomline {
-      display: none;
-    }
-  }
   /* Narrow (PV_NARROW, a phone): the toolbar is one row at touch size
-     (ViewerToolbar) in the same order: the pane switch, the zone or the
-     empty-staves button, the zoom and the paging. The page-count switch (a
-     phone shows one page) and fit page are left out. On a touch screen the
-     toolbar moves below the pages, within thumb reach, and a pinch zooms: no
-     zoom buttons or readout. */
+     (ViewerToolbar) in the same order: the zoom, the pane switch, the boxes or
+     the empty staves, the paging. On a touch screen the toolbar moves below the
+     pages, within thumb reach, and a pinch zooms: no zoom buttons or
+     readout. */
   @media (pointer: coarse) {
     @container (max-width: 559px) {
-      .preview :global(.ptoolbar) {
+      .ptoolbar {
         order: 2;
         margin: 8px 0 0;
       }

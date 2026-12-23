@@ -1,7 +1,7 @@
 <!--
   A task workspace's footer at the side panel's bottom (.wfoot): one wrapping
-  row with the task's summary and why the submission is refused each on a
-  line of their own, the host's status, and the task's buttons at the right
+  row with the task's summary, what is to be done before the submission and why
+  it is refused each on a line of their own, the host's status, and the task's buttons at the right
   end.
 -->
 <script lang="ts">
@@ -9,6 +9,7 @@
 
   let {
     summary,
+    todo = null,
     problem = null,
     status,
     children,
@@ -16,6 +17,9 @@
   }: {
     /** The task's counts, on a line of their own above the row. */
     summary?: Snippet;
+    /** What is to be done before the submission, on a line of its own; null for
+        nothing. */
+    todo?: string | null;
     /** Why the submission is refused, on a line of its own above the
         buttons; null when it is not. */
     problem?: string | null;
@@ -30,6 +34,7 @@
 
 <div class="wfoot {extra}">
   {#if summary}<span class="abcount wsum">{@render summary()}</span>{/if}
+  {#if todo}<p class="blockline">{todo}</p>{/if}
   {#if problem}<p class="blockline err">{problem}</p>{/if}
   {#if status}<span class="wstatus">{@render status()}</span>{/if}
   {@render children()}

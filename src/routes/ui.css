@@ -616,12 +616,12 @@ button.chip {
 /* ---- Viewer toolbar -----------------------------------------------------
    Every page viewer with paging and zoom (measure correction, and the score
    preview of review and View score) has one toolbar, .vtoolbar, in one
-   order at every
-   width: undo and redo · the view options · the zoom, then at the right end
-   the paging (.pgnav: PageNav's .pgbtn arrows around a .pglabel), the help
-   and the ⋯ menu (ViewerToolbar). Groups are divided by a .vline; where the
-   toolbar narrows, groups give way or move into the ⋯ menu, none changes
-   place. It sits above the pages, below them only on a narrow touch screen.
+   order at every width: what is always there first, the zoom with both fits;
+   then undo and redo; then the view options, a control that shows only at
+   times last; at the right end the paging (.pgnav: PageNav's .pgbtn arrows
+   around a .pglabel) and the help (ViewerToolbar). Groups are divided by a
+   .vline; where the toolbar narrows, the view options fold into the ⋯ menu in
+   their place, and nothing else moves. The buttons are icons at every width. It sits above the pages, below them only on a narrow touch screen.
    Its icon buttons are 32px soft circles, .tbtn-icon. */
 .vtoolbar {
   flex: none;
@@ -986,6 +986,26 @@ select.ctl:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow);
+}
+
+/* A page viewer's view options, folded behind its toolbar's ⋯ button: they
+   open over the pages, below the button (atViewButton). Docked as a sheet
+   the buttons are 32px high, with a 44px press (.presses-docked). */
+.viewmenu {
+  position: absolute;
+  top: 100%;
+  z-index: 5;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+@media (orientation: portrait) and (max-width: 1100px) {
+  .viewmenu :is(.btn, .tbtn) {
+    min-height: 32px;
+  }
 }
 
 /* ---- Page sheets --------------------------------------------------------
@@ -1489,13 +1509,16 @@ select.ctl:disabled {
 
 /* ------------------------------------------------------- selection controls
    The selected box or measure in a score workspace's side panel (its
-   Selection tab, SidePanel.svelte): the item as the heading (its name, for
-   a measure the number field, where it is, and previous and next at the
-   right end), its actions (.selactions of labelled buttons) and its on/off
-   properties (.selflags of .chip-switch). Markup: <div class="selpanel"><div class="selhead"><span
-   class="selname"/> <span class="selwhere"/> <span class="selnav">buttons
-   </span></div> <div class="selflags"/> <div class="selactions"/></div>, or
-   <p class="selnone">. */
+   Selection tab, SidePanel.svelte), in rows that are the same at every width
+   of the panel: the item as the heading (its name, for a measure the number
+   field, where it is, and previous, next and deselect at the right end); what
+   the view says about it, on one line (.selflagtext); its actions on one row
+   (.selactions of labelled buttons, .selcomment at the right end); its on/off
+   properties (.selflags of .chip-switch, in two or three columns with
+   .selgrid). Lists stand below. Markup: <div class="selpanel"><div
+   class="selhead"><span class="selname"/> <span class="selwhere"/> <span
+   class="selnav">buttons</span></div> <div class="selactions"/> <div
+   class="selprops"/></div>, or <p class="selnone">. */
 .selpanel {
   display: flex;
   flex-direction: column;
@@ -1504,13 +1527,13 @@ select.ctl:disabled {
 .selhead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 32px;
 }
 .selname {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-weight: 600;
   font-size: 16px;
   white-space: nowrap;
@@ -1519,16 +1542,26 @@ select.ctl:disabled {
   font-size: 12px;
   color: var(--ink-faint);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-/* Previous and next: small, at the heading's right end. */
+/* Previous, next and deselect: small, at the heading's right end. */
 .selnav {
+  flex: none;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
 }
 .selnav .btn-icon {
   width: 28px;
   min-height: 28px;
+}
+/* The narrowest panel has no room for the glyph beside the name. */
+@container spsel (max-width: 249px) {
+  .selhead .selname > svg {
+    display: none;
+  }
 }
 /* A measure's number field in the heading. */
 .selnum {
@@ -1551,8 +1584,30 @@ select.ctl:disabled {
 .selflags,
 .selactions {
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
+}
+.selflags {
+  flex-wrap: wrap;
+}
+.selcomment {
+  margin-left: auto;
+}
+/* Toggles or buttons in two columns, or three (.three), as wide as the
+   narrowest editor panel's row, so that a wider panel moves none of them. */
+.selgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 286px;
+}
+.selgrid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.selgrid > button {
+  justify-content: flex-start;
+}
+.selgrid.three > button {
+  justify-content: center;
 }
 /* Named groups of properties: <div class="selprops"> of .selgroup and
    .selflags pairs. */
@@ -1567,34 +1622,17 @@ select.ctl:disabled {
   font: 600 12px var(--font);
   color: var(--ink-soft);
 }
-/* A wide panel (a sheet on an upright tablet): the actions on the heading's
-   row and each group's name left of its toggles. */
-@container spsel (min-width: 560px) {
-  .selpanel {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    column-gap: 16px;
-  }
-  .selpanel > * {
-    grid-column: 1 / -1;
-  }
-  .selpanel > .selhead:has(+ .selactions),
-  .selhead + .selactions {
-    grid-column: auto;
-  }
-  .selhead + .selactions {
-    justify-content: flex-end;
-    align-self: center;
-  }
-  .selprops {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 8px 12px;
-  }
-  .selprops .selgroup {
-    margin: 0;
-  }
+/* A line about the selected item: one row, in full as its title. */
+.selline {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What is listed for the view below the selected item's controls. */
+.sellists {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 /* A toggle's label in full (.sellong) and short (.selshort); a toggle with
    a symbol has no short label and shows the symbol alone. */
@@ -1608,8 +1646,10 @@ select.ctl:disabled {
 .selflags .chip-switch:not(.on) {
   font-weight: 400;
 }
-/* The three actions fit one row of the narrowest panel. */
-.selactions .btn {
+/* The three actions fit one row of the narrowest panel, and a pair its two
+   columns. */
+.selactions .btn,
+.selgrid .btn {
   padding-inline: 11px;
   font-size: 12px;
 }
@@ -1642,15 +1682,51 @@ select.ctl:disabled {
   }
   .selnav .btn-icon,
   .selflags .chip-switch,
-  .selactions .btn {
+  .selactions .btn,
+  .selgrid .btn {
     position: relative;
   }
   .selnav .btn-icon::after,
   .selflags .chip-switch::after,
-  .selactions .btn::after {
+  .selactions .btn::after,
+  .selgrid .btn::after {
     content: "";
     position: absolute;
     inset: -6px -3px;
+  }
+  /* The toggles in rows, as wide as their labels. */
+  .selflags.selgrid {
+    display: flex;
+    max-width: none;
+  }
+  /* A wide sheet (an upright tablet): the actions on the heading's row and
+     each group's name left of its toggles. */
+  @container spsel (min-width: 560px) {
+    .selpanel {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      column-gap: 16px;
+    }
+    .selpanel > * {
+      grid-column: 1 / -1;
+    }
+    .selpanel > .selhead:has(+ .selactions),
+    .selhead + .selactions {
+      grid-column: auto;
+    }
+    .selhead + .selactions {
+      justify-content: flex-end;
+      align-self: center;
+    }
+    .selprops {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 8px 12px;
+    }
+    .selprops .selgroup {
+      margin: 0;
+    }
   }
   /* A narrow sheet (a phone): the short labels, so each group fits a row,
      and no group names, which a group's aria-label still gives; a text
@@ -1658,6 +1734,12 @@ select.ctl:disabled {
   @container spsel (max-width: 559px) {
     .selprops .selgroup:not(label) {
       display: none;
+    }
+    .selprops:has(> .selgrid) {
+      flex-flow: row wrap;
+    }
+    .selprops .selgrid.three {
+      flex-basis: 100%;
     }
     .sellong {
       display: none;

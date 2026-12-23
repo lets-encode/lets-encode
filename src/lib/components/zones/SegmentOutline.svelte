@@ -10,8 +10,9 @@
   measures join. A closed sheet shows one line with the button that opens
   the list. In the repeats and endings (`repeats`) the list "Marks" of the
   open segment instead: each of its measures that carries a mark, with its
-  marks; a row selects the measure. As a step's part (`nested`) it has no
-  heading, and a closed sheet shows the marks in one line. Where the piece starts from an uploaded
+  marks; a row selects the measure. In a sheet it is a part of its segment's
+  step (`nested`), without a heading, and a closed sheet shows the marks in one
+  line. Where the piece starts from an uploaded
   encoding, a line above the list, or above the closed sheet's line, gives
   what the encoding holds, with a button that takes it over, until the
   pages carry it.
@@ -37,6 +38,7 @@
     summary,
     onlist,
     repeats = false,
+    several = false,
     nested = false,
     tasks = null,
   }: {
@@ -49,6 +51,8 @@
     onlist: () => void;
     /** The list of the marks of the open segment. */
     repeats?: boolean;
+    /** The piece has several segments. */
+    several?: boolean;
     /** The list stands below its segment's step. */
     nested?: boolean;
     /** How many tasks the segments get; null when that is not known. */
@@ -139,7 +143,7 @@
         class="btn btn-small"
         onclick={() => model.takeProposal()}
         title={repeats
-          ? `Set the barlines, repeats, endings and signs${nested ? " of this segment" : ""} as in the uploaded encoding. Marks already set${nested ? " in this segment" : ""} are replaced; undo brings them back.`
+          ? `Set the barlines, repeats, endings and signs${several ? " of this segment" : ""} as in the uploaded encoding. Marks already set${several ? " in this segment" : ""} are replaced; undo brings them back.`
           : "Set the movements and sections as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
         >Take over</button
       >
@@ -158,7 +162,10 @@
     </div>
   {:else if repeats}
     {#if !nested}
-      <div class="olhead"><b>Marks</b><span>{extent}</span></div>
+      <!-- With several segments the open one's step names its measures. -->
+      <div class="olhead">
+        <b>Marks</b>{#if !several}<span>{extent}</span>{/if}
+      </div>
     {/if}
     {#each marked as m (`${m.at.p}-${m.at.z}`)}
       <div

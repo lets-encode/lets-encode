@@ -2,8 +2,9 @@
   The measure selected in a ScorePreview, for the side panel's Selection tab:
   its name and page (SelectionPanel), stepping to the previous and next
   measure (also A and D), commenting on it and clearing the selection. Without a selection it shows `empty`. A view
-  adds what it says about the measure below the heading (`children`) and its
-  own actions before Comment (`actions`).
+  adds what it says about the measure below the heading (`children`), its
+  own actions left of Comment (`actions`) and what stands below them
+  (`details`).
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -18,6 +19,7 @@
     empty,
     children,
     actions,
+    details,
   }: {
     /** The selected measure's label; null when none is selected. */
     label: string | null;
@@ -37,6 +39,8 @@
     children?: Snippet;
     /** The view's own actions on the selected measure. */
     actions?: Snippet;
+    /** Below the actions. */
+    details?: Snippet;
   } = $props();
 </script>
 
@@ -55,6 +59,7 @@
     ondeselect={() => preview?.clearSelection()}
     deselectTitle="Clear the measure selection"
     {children}
+    {details}
   >
     {#snippet name()}Measure {label}{/snippet}
   </SelectionPanel>

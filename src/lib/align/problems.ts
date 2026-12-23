@@ -1,6 +1,11 @@
 // The problems of an encoding alignment worth a look, each one line.
 
-import { labelRanges, type MeasureInfo, type Pin } from "../encoding-align.ts";
+import {
+  emptyBoxes,
+  labelRanges,
+  type MeasureInfo,
+  type Pin,
+} from "../encoding-align.ts";
 import type { AlignedEncoding, MergeResult } from "../encoding-merge.ts";
 
 export interface AlignmentProblem {
@@ -48,6 +53,14 @@ export function alignmentProblems(
         "The pages do not decide which encoding measures go here, so they have to be checked against the encoding.",
       measures: alignment.ambiguous,
     });
+  const empty = emptyBoxes(file, alignment);
+  if (empty.length)
+    out.push({
+      text: `${measuresWord(empty)} ${labelRanges(layout, empty)}: empty`,
+      title:
+        "The score holds no music here. If the page has music there, its notes are entered in the encoding task.",
+      measures: empty,
+    });
   const conflicts = alignment.conflicts.flatMap((c, i) => (c ? [i] : []));
   if (conflicts.length)
     out.push({
@@ -66,11 +79,30 @@ export function alignmentProblems(
   for (const p of aligned.problems)
     out.push({
       text: p.text,
-      title:
-        "The merged score names something it does not contain. Submit is held until this is fixed.",
+      title: "The score has this error. Correct it before submitting.",
       measures: p.measure === null ? [] : [p.measure],
     });
   return out;
+}
+
+/** What to confirm before an alignment is submitted: how many placements are
+    not certain and how many measures are empty; null with neither. */
+export function submitQuestion({
+  alignment,
+  summary: { empty },
+}: Pick<AlignedEncoding, "alignment" | "summary">): string | null {
+  const uncertain = alignment.ambiguous.length;
+  const parts = [
+    ...(uncertain
+      ? [
+          `${uncertain} ${uncertain === 1 ? "placement is" : "placements are"} not certain`,
+        ]
+      : []),
+    ...(empty
+      ? [`${empty} ${empty === 1 ? "measure is" : "measures are"} empty`]
+      : []),
+  ];
+  return parts.length ? `${parts.join(", ")}. Submit?` : null;
 }
 
 /** Why the layout measure `box` holds no measure of the encoding. */
@@ -104,12 +136,17 @@ export function emptyTexts(
       none: "no encoding measure fits there",
     }[cause];
     const other = {
-      anchored: `release ${it}`,
+      anchored: "",
       held: `release the anchored ${after === 1 ? "measure" : "measures"} after ${it}`,
       none: `choose an encoding measure for ${it}`,
     }[cause];
+    const name = `${measuresWord(own)} ${labelRanges(layout, own)}`;
+    if (ways && cause === "anchored")
+      return [
+        `${name} ${one ? "holds" : "hold"} no encoding measure. If the page has music there, leave ${it}: the notes are entered in the encoding task. If not, remove ${its} with "Correct boxes".`,
+      ];
     return [
-      `${measuresWord(own)} ${labelRanges(layout, own)} ${one ? "is" : "are"} empty because ${why}.` +
+      `${name} ${one ? "is" : "are"} empty because ${why}.` +
         (ways
           ? ` Remove ${its} with "Correct boxes" if the page has no measure there, or ${other}.`
           : ""),

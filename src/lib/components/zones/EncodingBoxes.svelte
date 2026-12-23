@@ -27,7 +27,7 @@
   const text = $derived.by(() => {
     if (!placed) return "";
     if (unknown)
-      return "The uploaded encoding holds measure boxes. Choose the page its first page with boxes shows to see them.";
+      return "The uploaded encoding has measure boxes. To see them, choose the page its first boxes belong to.";
     const left = placed.unplaced
       ? ` ${pagesOf(placed.unplaced)} of the encoding with boxes ${placed.unplaced === 1 ? "has" : "have"} no place here.`
       : "";
@@ -85,7 +85,7 @@
           title="Put the encoding's boxes in place of the measure boxes on {pagesOf(
             open.length,
           )}. Corrections, numbers and marks set on the boxes there go; undo brings them back."
-          >Take over{open.length > 1 ? " all" : ""}</button
+          >{open.length > 1 ? "Use all boxes" : "Use the boxes"}</button
         >
         {#if open.length > 1 && inView.length}
           <button
@@ -95,7 +95,7 @@
             title="Put the encoding's boxes in place of the measure boxes on {pagesWord(
               inView,
             )} only, as with all pages; undo brings them back."
-            >Take over {pagesWord(inView)}</button
+            >Use the boxes of {pagesWord(inView)}</button
           >
         {/if}
       </div>

@@ -201,6 +201,9 @@
     font-size: 12px;
     color: var(--ink-faint);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   /* The closed sheet's row. */
   .segnow {

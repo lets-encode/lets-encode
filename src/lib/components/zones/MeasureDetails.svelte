@@ -1,6 +1,6 @@
 <!--
   The selected measure's properties in the side panel: its breaks, barlines,
-  repeats, ending and signs as toggles; read-only, the ones that apply as one
+  repeats and signs as toggles in columns, its ending as a choice; read-only, the ones that apply as one
   line. `breaks` and `marks` show the breaks and the barlines, repeats, ending
   and signs. Of the barlines at the measure's end one can be on.
 -->
@@ -75,7 +75,7 @@
   <div class="selprops">
     {#if breaks}
       <p class="selgroup">Breaks</p>
-      <div class="selflags" role="group" aria-label="Breaks">
+      <div class="selflags selgrid" role="group" aria-label="Breaks">
         <button
           type="button"
           class="chip-switch"
@@ -103,7 +103,11 @@
     {/if}
     {#if marks}
       <p class="selgroup">Barlines and repeats</p>
-      <div class="selflags" role="group" aria-label="Barlines and repeats">
+      <div
+        class="selflags selgrid"
+        role="group"
+        aria-label="Barlines and repeats"
+      >
         <button
           type="button"
           class="chip-switch"
@@ -128,6 +132,9 @@
             ><Icon name={icon} /><span class="sellong">{name}</span></button
           >
         {/each}
+      </div>
+      <p class="selgroup">Ending</p>
+      <div class="selflags">
         <div
           class="seg"
           role="group"
@@ -148,7 +155,7 @@
         </div>
       </div>
       <p class="selgroup">Signs</p>
-      <div class="selflags" role="group" aria-label="Signs">
+      <div class="selflags selgrid three" role="group" aria-label="Signs">
         {#each MEASURE_SIGNS as sign (sign)}
           <button
             type="button"

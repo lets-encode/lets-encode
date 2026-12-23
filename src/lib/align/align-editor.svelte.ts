@@ -413,7 +413,7 @@ export class AlignEditor {
     const { measure } = selectedMatch;
     const firsts = this.#together(measure);
     if (firsts.map((i) => i + 1).join() !== this.#together(measure + 1).join())
-      return "The two measures cannot be merged: a passage written out again starts or ends between them.";
+      return "The two measures cannot be merged: a written-out repeat starts or ends between them.";
     const edits = firsts.map((i): MeasureEdit => {
       return { kind: "merge", first: file[i].id, second: file[i + 1].id };
     });

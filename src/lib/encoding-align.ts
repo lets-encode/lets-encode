@@ -922,6 +922,15 @@ export interface AlignmentSummary {
   conflicts: number;
 }
 
+/** The layout measures with no file measure, or an empty one. */
+export const emptyBoxes = (
+  file: MeasureInfo[],
+  { matches }: Pick<Alignment, "matches">,
+): number[] =>
+  matches.flatMap((slot, i) =>
+    slot && !isEmpty(file[slot.measure]) ? [] : [i],
+  );
+
 /**
  * Complete: every layout measure has a file measure with events and every
  * file measure has a place. Different: too many file measures without a place
@@ -931,13 +940,12 @@ export function summariseAlignment(
   file: MeasureInfo[],
   alignment: Alignment,
 ): AlignmentSummary {
-  const filled = alignment.matches.filter(
-    (slot) => slot !== null && !isEmpty(file[slot.measure]),
-  ).length;
+  const empty = emptyBoxes(file, alignment).length;
   const matched = alignment.matches.filter((slot) => slot !== null).length;
   const unplaced = alignment.unplaced.length;
   const conflicts = alignment.conflicts.filter(Boolean).length;
   const boxes = alignment.matches.length;
+  const filled = boxes - empty;
   const kind: AlignmentKind =
     unplaced >
       Math.max(DIFFERENT_UNPLACED_MIN, boxes * DIFFERENT_UNPLACED_SHARE) ||
@@ -946,7 +954,7 @@ export function summariseAlignment(
       : filled === boxes && unplaced === 0
         ? "complete"
         : "partial";
-  return { kind, filled, empty: boxes - filled, unplaced, conflicts };
+  return { kind, filled, empty, unplaced, conflicts };
 }
 
 /**

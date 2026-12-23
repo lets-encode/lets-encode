@@ -1,9 +1,11 @@
 <!--
   The selected item's block in the side panel's Selection tab (.selpanel,
   ui.css): its glyph, name and page, stepping to the previous and next item,
-  then what the view says about it (`children`), its actions (the view's own,
-  Comment, Deselect) and its properties (`details`). The keys named in
-  `keys` go into the stepping buttons' titles.
+  and clearing the selection at the heading's right end, then what the view says
+  about it on one line (`children`), its actions on one row (the view's own at
+  the left, Comment at the right end) and its properties (`details`). Every row
+  is the same at every width of the panel. The keys named in `keys` go into the
+  stepping buttons' titles.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -46,7 +48,7 @@
     keys?: [string, string];
     /** A button before the stepping buttons. */
     tool?: Snippet;
-    /** The view's own actions, before Comment. */
+    /** The view's own actions, left of Comment. */
     actions?: Snippet;
     /** Opens the comment composer; without it there is no Comment button. */
     oncomment?: () => void;
@@ -70,39 +72,44 @@
       ><StepGlyph kind={glyph} {tone} size={20} />{@render name()}</span
     >
     {#if page >= 0}<span class="selwhere">page {page + 1}</span>{/if}
-    {#if onstep}
+    {#if onstep || ondeselect}
       <span class="selnav">
         {@render tool?.()}
-        {#each [-1, 1] as const as dir (dir)}
+        {#if onstep}
+          {#each [-1, 1] as const as dir (dir)}
+            <button
+              type="button"
+              class="btn btn-icon"
+              onclick={() => onstep(dir)}
+              disabled={!canStep?.(dir)}
+              aria-label={`${dir < 0 ? "Previous" : "Next"} ${item}`}
+              title={stepTitle(dir)}
+              ><Icon
+                name={dir < 0 ? "chevron-left" : "chevron-right"}
+              /></button
+            >
+          {/each}
+        {/if}
+        {#if ondeselect}
           <button
             type="button"
             class="btn btn-icon"
-            onclick={() => onstep(dir)}
-            disabled={!canStep?.(dir)}
-            aria-label={`${dir < 0 ? "Previous" : "Next"} ${item}`}
-            title={stepTitle(dir)}
-            ><Icon name={dir < 0 ? "chevron-left" : "chevron-right"} /></button
+            onclick={ondeselect}
+            aria-label="Deselect"
+            title={deselectTitle}><Icon name="close" /></button
           >
-        {/each}
+        {/if}
       </span>
     {/if}
   </div>
   {@render children?.()}
-  {#if actions || oncomment || ondeselect}
+  {#if actions || oncomment}
     <div class="selactions">
-      {#if ondeselect}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={ondeselect}
-          title={deselectTitle}><Icon name="close" />Deselect</button
-        >
-      {/if}
       {@render actions?.()}
       {#if oncomment}
         <button
           type="button"
-          class="btn btn-small"
+          class="btn btn-small selcomment"
           onclick={oncomment}
           aria-label={commentTitle}
           title={commentTitle}><Icon name="comment" />Comment</button

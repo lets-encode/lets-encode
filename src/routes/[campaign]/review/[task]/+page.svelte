@@ -229,6 +229,9 @@
     };
   };
 
+  // The selected measure, for the form while it is open.
+  const measurePick = $derived(selected ? prefill() : null);
+
   // The side panel beside the score; the tables it reads are the ones this
   // page already loads.
   let sidePanel = $state(readSidePanel());
@@ -528,6 +531,7 @@
           sub={reviewSub}
           {runner}
           {prefill}
+          {measurePick}
           onvalidate={(sub, verdict, comments) =>
             validate(card.task, sub, verdict, comments)}
           onreviewedit={(sub, comment) => reviewEdit(card.task, sub, comment)}

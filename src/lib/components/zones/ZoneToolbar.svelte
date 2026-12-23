@@ -1,7 +1,7 @@
 <!--
   The measure correction's toolbar row above the pages (below them on a
   narrow touch screen), with the editor help and the View options behind
-  the ⋯ button opening over the pages. At the top of the phone sheet the
+  the ⋯ button opening over the pages, below it. At the top of the phone sheet the
   toolbar itself moves into the side panel and this row keeps only what
   opens from it.
 -->
@@ -9,8 +9,9 @@
   import type { Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
-  import { helpLines } from "$lib/zones/editor-help.ts";
+  import { helpLines, overlapTitle } from "$lib/zones/editor-help.ts";
   import type { PageView } from "$lib/zones/page-view.svelte.ts";
+  import { atViewButton } from "$lib/view-menu.ts";
 
   let {
     view,
@@ -100,15 +101,10 @@
     <div
       id="zone-view"
       class="popover viewmenu presses-docked"
+      {@attach atViewButton}
       role="group"
       aria-label={view.inSheet ? "View options and help" : "View options"}
     >
-      {#if !view.narrow && !step4}<PageSpreadControls
-          view={view.view}
-          firstOnRight={view.firstOnRight}
-          onview={(v) => (view.view = v)}
-          onfirstonright={(on) => (view.firstOnRight = on)}
-        />{/if}
       {#if view.viewCompact && !step4}
         <button
           type="button"
@@ -124,10 +120,12 @@
             class:on={view.showOverlaps}
             aria-pressed={view.showOverlaps}
             disabled={!view.showBoxes}
-            title="Show or hide the colour on areas where two boxes overlap"
+            title={overlapTitle(boxName)}
             onclick={() => (view.showOverlaps = !view.showOverlaps)}
             >Show overlaps</button
           >{/if}
+      {/if}
+      {#snippet wholePage()}
         {#if view.hasPartPages}
           <button
             type="button"
@@ -139,6 +137,15 @@
             >Show the whole page</button
           >
         {/if}
+      {/snippet}
+      {#if !step4}
+        {#if view.narrow}{@render wholePage()}{:else}<PageSpreadControls
+            view={view.view}
+            firstOnRight={view.firstOnRight}
+            onview={(v) => (view.view = v)}
+            onfirstonright={(on) => (view.firstOnRight = on)}
+            children={wholePage}
+          />{/if}
       {/if}
       {#if view.inSheet}
         <button
@@ -205,6 +212,9 @@
   .tone-system {
     color: var(--ink-system);
   }
+  .tone-overlap {
+    color: var(--danger);
+  }
   /* On a narrow touch screen the toolbar moves below the pages, within
      thumb reach; the help and the ⋯ menu open above it, over the pages, so
      the desk keeps its height. A pinch zooms: no zoom buttons or readout. */
@@ -227,32 +237,10 @@
   .tbar.bare {
     padding: 0;
   }
-  /* The View options open over the pages, below the ⋯ button, or above it
-     where the toolbar sits under the pages (the 559px rule). */
-  .viewmenu {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    z-index: 5;
-    margin: 8px 0 0;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
   /* In draw mode the toolbar takes the stage's wash and line, so the mode
      shows over the pages. */
   .tbar :global(.vtoolbar.drawing) {
     background: var(--st-wash);
     border-color: var(--st);
-  }
-  /* Docked as a sheet the View options' buttons are 32px high, with a 44px
-     press (.presses-docked). */
-  @media (orientation: portrait) and (max-width: 1100px) {
-    .viewmenu :global(.tbtn),
-    .viewmenu .btn {
-      min-height: 32px;
-    }
   }
 </style>

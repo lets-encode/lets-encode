@@ -5,12 +5,16 @@ import {
   alignmentProblems,
   emptyTexts,
   leftOutText,
+  submitQuestion,
 } from "../align/problems.ts";
 import type { MeasureInfo, Pin } from "../encoding-align.ts";
 import type { AlignedEncoding } from "../encoding-merge.ts";
 
 const measures = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({ label: String(i + 1) }));
+  Array.from({ length: n }, (_, i) => ({
+    label: String(i + 1),
+    events: new Map([[1, 1]]),
+  }));
 
 /** An aligned encoding with nothing to report, changed by `over`. */
 const aligned = (over: Record<string, unknown> = {}): AlignedEncoding =>
@@ -19,7 +23,11 @@ const aligned = (over: Record<string, unknown> = {}): AlignedEncoding =>
     upload: "",
     layout: measures(4),
     file: measures(4),
-    alignment: { ambiguous: [], conflicts: [null, null, null, null] },
+    alignment: {
+      ambiguous: [],
+      conflicts: [null, null, null, null],
+      matches: [0, 1, 2, 3].map((measure) => ({ measure, part: 0 })),
+    },
     merged: {
       movedEvents: 0,
       crossStaffRemoved: 0,
@@ -49,10 +57,14 @@ test("alignmentProblems lists only the measures without a place for another piec
   );
 });
 
-test("alignmentProblems lists uncertain, differing and unplaced measures with their layout measures", () => {
+test("alignmentProblems lists uncertain, empty, differing and unplaced measures with their layout measures", () => {
   const out = alignmentProblems(
     aligned({
-      alignment: { ambiguous: [1, 2], conflicts: [null, null, null, {}] },
+      alignment: {
+        ambiguous: [1, 2],
+        conflicts: [null, null, null, {}],
+        matches: [null, ...[0, 1, 2].map((measure) => ({ measure, part: 0 }))],
+      },
     }),
     new Set([0, 1, 2]),
   );
@@ -60,6 +72,7 @@ test("alignmentProblems lists uncertain, differing and unplaced measures with th
     out.map((p) => [p.text, p.measures]),
     [
       ["Measures 2–3: placement not certain", [1, 2]],
+      ["Measure 1: empty", [0]],
       ["Measure 4: differs from the encoding", [3]],
       ["Encoding measure 4: no place on the pages", []],
     ],
@@ -93,6 +106,18 @@ test("alignmentProblems counts the moved marks and the cross-staff notes", () =>
   );
 });
 
+test("submitQuestion names the uncertain placements and the empty measures", () => {
+  const ask = (ambiguous: number[], empty: number) =>
+    submitQuestion(aligned({ alignment: { ambiguous }, summary: { empty } }));
+  assert.equal(ask([], 0), null);
+  assert.equal(
+    ask([0, 1], 1),
+    "2 placements are not certain, 1 measure is empty. Submit?",
+  );
+  assert.equal(ask([0], 0), "1 placement is not certain. Submit?");
+  assert.equal(ask([], 2), "2 measures are empty. Submit?");
+});
+
 test("leftOutText names what is left out", () => {
   assert.equal(
     leftOutText(["hairpin", "annot", "trill", "dynam", "hairpin", "turn"]),
@@ -116,7 +141,7 @@ test("emptyTexts says why a measure is empty and what can be done", () => {
     "Measure 3 is empty because the anchored measure after it does not move up.",
   ]);
   assert.deepEqual(texts([2, 7], [pin(2, null)]), [
-    'Measure 3 is empty because it is anchored without an encoding measure. Remove its box with "Correct boxes" if the page has no measure there, or release it.',
+    'Measure 3 holds no encoding measure. If the page has music there, leave it: the notes are entered in the encoding task. If not, remove its box with "Correct boxes".',
     'Measure 8 is empty because no encoding measure fits there. Remove its box with "Correct boxes" if the page has no measure there, or choose an encoding measure for it.',
   ]);
   assert.deepEqual(texts([6, 7], [pin(0, 0)], false), [

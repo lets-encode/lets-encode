@@ -1116,7 +1116,7 @@
     min-height: 0;
     overflow-y: visible;
   }
-  .sphead:not(.bare):not(.hidden) + .empty {
+  .sphead:not(.bare):not(.hidden) + :is(.empty, .spsel) {
     margin-top: 10px;
   }
   .empty {

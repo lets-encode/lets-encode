@@ -1,8 +1,9 @@
 <!--
   The encoding alignment's panel: the selected measure with the encoding measure it
-  holds, the passages the file writes out again, the anchored measures and the
-  edits of the file's measures, splitting and merging them among these; below
-  them, the problems worth a look.
+  holds, chosen and anchored in rows that keep their place, and the edits of the
+  file's measures behind one button; below them the measure boxes, the problems
+  worth a look, the repeats the file writes out, the anchored measures and the
+  changes to the file's measures.
 -->
 <script lang="ts">
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
@@ -43,7 +44,10 @@
   } = $props();
 
   const aligned = $derived(editor.aligned!);
+  const uid = $props.id();
   let askingRelease = $state(false);
+  // The edits of the file's measures are shown, for every measure selected.
+  let changing = $state(false);
 
   // The mark goes with the line whose Show set it.
   const isShown = (measures: number[]) => shown?.join() === measures.join();
@@ -102,6 +106,20 @@
   );
   const fileName = (i: number) =>
     editor.ownLabel(aligned.file[i].id, aligned.file[i].label);
+  // What the selected measure holds.
+  const holds = $derived.by(() => {
+    const { selectedBox, selectedMatch: match, selectedRepeats } = editor;
+    if (selectedBox === null) return "";
+    const held = !match
+      ? "Holds no encoding measure"
+      : editor.addedIds.has(aligned.file[match.measure].id)
+        ? "Holds an added empty measure"
+        : `Holds encoding ${selectedRepeats.length ? "measures" : "measure"} ${[
+            editor.fileLabel(match),
+            ...selectedRepeats.map(fileName),
+          ].join(" and ")}`;
+    return held + (editor.selectedFixed ? " · anchored" : "");
+  });
 </script>
 
 {#snippet showing(measures: number[])}
@@ -130,20 +148,8 @@
   {oncomment}
   empty="Select a measure on the score to see which encoding measure it holds."
 >
-  {#if editor.selectedBox !== null}
-    <p class="selflagtext">
-      {!editor.selectedMatch
-        ? "Holds no encoding measure"
-        : editor.addedIds.has(aligned.file[editor.selectedMatch.measure].id)
-          ? "Holds an added empty measure"
-          : `Holds encoding ${editor.selectedRepeats.length ? "measures" : "measure"} ${[
-              editor.fileLabel(editor.selectedMatch),
-              ...editor.selectedRepeats.map(fileName),
-            ].join(" and ")}`}{editor.selectedFixed ? " · anchored" : ""}
-    </p>
-    {#each editor.emptyLines as line (line)}
-      <p class="compare" role="status">{line}</p>
-    {/each}
+  {#if holds}
+    <p class="selflagtext selline" title={holds}>{holds}</p>
   {/if}
   {#snippet actions()}
     {#if canEdit && editor.selectedBox !== null}
@@ -174,93 +180,133 @@
           >
         {/each}
       </select>
-      {#if editor.selectedFixed}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => editor.act(editor.release)}
-          title="Place this measure automatically again; later changes can move it"
-          ><Icon name="wand" />Release</button
-        >
-      {:else}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => editor.fixPlaced()}
-          title="Keep this measure as it is: later changes do not move it"
-          ><Icon name="lock" />Anchor</button
-        >
-      {/if}
-      {#if editor.looseBefore}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => editor.fixPlaced(true)}
-          title="Keep this measure and all measures before it as they are: later changes do not move them"
-          ><Icon name="lock" />Anchor up to here</button
-        >
-      {/if}
-      {#if editor.selectedMatch}
-        {@const m = editor.selectedMatch.measure}
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => editor.act(() => editor.addMeasure("before"))}
-          title="Insert an empty measure into the encoding before the encoding measure this measure holds, and place it here"
-          ><Icon name="plus" />Add encoding measure before</button
-        >
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => editor.act(() => editor.addMeasure("after"))}
-          title="Insert an empty measure into the encoding after the encoding measure this measure holds, and place it in the next measure"
-          ><Icon name="plus" />Add encoding measure after</button
-        >
-        <button
-          type="button"
-          class="btn btn-small btn-danger"
-          onclick={() => editor.act(() => editor.leaveOut([m]))}
-          title="Take the encoding measure this measure holds out of the encoding. The ones after it move up, but only as far as the next anchored measure: anchored measures stay where they are."
-          ><Icon name="trash" />Remove encoding measure</button
-        >
-        {#if editor.canDivide}
+    {/if}
+  {/snippet}
+  {#snippet details()}
+    {#if canEdit && editor.selectedBox !== null}
+      {@const match = editor.selectedMatch}
+      <div class="selactions">
+        {#if editor.selectedFixed}
           <button
             type="button"
-            class="btn btn-small"
-            aria-expanded={!!dividing}
-            onclick={() => (dividing ? (dividing = null) : startDividing())}
-            title="The pages print the encoding measure this measure holds as two: split it at a beat"
-            ><Icon name="side-by-side" />Split encoding measure …</button
+            class="btn btn-small anchor"
+            onclick={() => editor.act(editor.release)}
+            title="Place this measure automatically again; later changes can move it"
+            ><Icon name="wand" />Release</button
+          >
+        {:else}
+          <button
+            type="button"
+            class="btn btn-small anchor"
+            onclick={() => editor.fixPlaced()}
+            title="Keep this measure as it is: later changes do not move it"
+            ><Icon name="lock" />Anchor</button
           >
         {/if}
-        {#if editor.canMerge}
+        {#if editor.looseBefore}
           <button
             type="button"
             class="btn btn-small"
+            onclick={() => editor.fixPlaced(true)}
+            title="Keep this measure and all measures before it as they are: later changes do not move them"
+            >Anchor up to here</button
+          >
+        {/if}
+      </div>
+      <div class="selactions">
+        <button
+          type="button"
+          class="btn btn-small"
+          aria-expanded={changing}
+          onclick={() => {
+            changing = !changing;
+            repeating = dividing = mergeRefused = null;
+          }}
+          title="Add, split, merge or remove measures of the encoding where it differs from the pages"
+          >Change the encoding<Icon
+            name={changing ? "chevron-down" : "chevron-right"}
+          /></button
+        >
+      </div>
+      {#if changing}
+        <p class="selgroup" id={`${uid}-change`}>
+          {match
+            ? `Encoding measure ${fileName(match.measure)}`
+            : "No encoding measure"}
+        </p>
+        <!-- What is not possible at this measure is off, so that every
+             change keeps its place. -->
+        <div
+          class="selgrid changes"
+          role="group"
+          aria-labelledby={`${uid}-change`}
+        >
+          <button
+            type="button"
+            class="btn btn-small"
+            disabled={!match}
+            onclick={() => editor.act(() => editor.addMeasure("before"))}
+            title="Insert an empty measure into the encoding before the encoding measure this measure holds, and place it here"
+            ><Icon name="plus" />Add before</button
+          >
+          <button
+            type="button"
+            class="btn btn-small"
+            disabled={!match}
+            onclick={() => editor.act(() => editor.addMeasure("after"))}
+            title="Insert an empty measure into the encoding after the encoding measure this measure holds, and place it in the next measure"
+            ><Icon name="plus" />Add after</button
+          >
+          <button
+            type="button"
+            class="btn btn-small"
+            class:on={!!dividing}
+            disabled={!editor.canDivide}
+            aria-expanded={!!dividing}
+            onclick={() => (dividing ? (dividing = null) : startDividing())}
+            title={editor.canDivide
+              ? "The pages print the encoding measure this measure holds as two: split it at a beat"
+              : "An encoding measure can be split where it is one of the uploaded encoding's and stands for a single measure"}
+            ><Icon name="side-by-side" />Split …</button
+          >
+          <button
+            type="button"
+            class="btn btn-small"
+            disabled={!editor.canMerge}
             onclick={() => {
               repeating = dividing = null;
               mergeRefused = editor.act(editor.merge);
             }}
-            title="The pages print the encoding measure this measure holds and the next one as a single measure: join them"
-            ><Icon name="square" />Merge with next encoding measure</button
+            title={editor.canMerge
+              ? "The pages print the encoding measure this measure holds and the next one as a single measure: join them"
+              : "Two encoding measures can be merged where both are the uploaded encoding's and each stands for a single measure"}
+            ><Icon name="square" />Merge with next</button
           >
-        {/if}
-        {#if m + 1 < aligned.file.length}
           <button
             type="button"
             class="btn btn-small"
+            class:on={!!repeating}
+            disabled={!match || match.measure + 1 >= aligned.file.length}
             aria-expanded={!!repeating}
             onclick={() => (repeating ? (repeating = null) : startRepeating())}
-            title="The encoding writes a passage out again that the pages print once from this measure on: give its measures to these too"
+            title="The encoding writes out a repeat that the pages print once. Assign the measures of the second time to these measures."
             ><Icon name="repeat-both" />Also holds …</button
           >
-        {/if}
+          <button
+            type="button"
+            class="btn btn-small btn-danger"
+            disabled={!match}
+            onclick={() => editor.act(() => editor.leaveOut([match!.measure]))}
+            title="Take the encoding measure this measure holds out of the encoding. The ones after it move up, but only as far as the next anchored measure: anchored measures stay where they are."
+            ><Icon name="trash" />Remove</button
+          >
+        </div>
       {/if}
     {/if}
   {/snippet}
 </MeasureSelection>
 {#if mergeRefused}
-  <p class="compare refused" role="status">{mergeRefused}</p>
+  <p class="compare refused below" role="status">{mergeRefused}</p>
 {/if}
 {#if dividing && editor.selectedMatch}
   <div class="filechanges">
@@ -363,6 +409,9 @@
     </div>
   </div>
 {/if}
+{#each editor.emptyLines as line (line)}
+  <p class="compare below" role="status">{line}</p>
+{/each}
 {#if editor.boxList || (canEdit && oncorrectboxes)}
   <div class="filechanges">
     <p class="selgroup">Measure boxes</p>
@@ -393,9 +442,41 @@
     </div>
   </div>
 {/if}
+{#if aligned.summary.kind === "different"}
+  <div class="different">
+    <Notice
+      tone="err"
+      {...splitMessage(differentReason(aligned.summary))}
+      live={false}
+    />
+  </div>
+{/if}
+{#if editor.problems.length}
+  <div class="filechanges">
+    <p class="selgroup">To check</p>
+    <ul class="problems">
+      {#each editor.problems as problem, i (i)}
+        <li>
+          <Icon name="warning" size={14} />
+          <span class="ptext" title={problem.title}>{problem.text}</span>
+          {@render showing(problem.measures)}
+          {#if canEdit && problem.unplaced}
+            <button
+              type="button"
+              class="btn btn-small"
+              onclick={() => editor.leaveOut(problem.unplaced!)}
+              title="Take these measures out of the encoding. Each can be put back in the list of changes."
+              >Leave out</button
+            >
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
+{/if}
 {#if editor.passageList.length || editor.foundPassages.length}
   <div class="filechanges">
-    <p class="selgroup">Passages written out again</p>
+    <p class="selgroup">Written-out repeats</p>
     <ul class="problems">
       {#each editor.passageList as passage (passage.key)}
         <li>
@@ -493,35 +574,6 @@
     </ul>
   </div>
 {/if}
-{#if aligned.summary.kind === "different"}
-  <div class="different">
-    <Notice
-      tone="err"
-      {...splitMessage(differentReason(aligned.summary))}
-      live={false}
-    />
-  </div>
-{/if}
-{#if editor.problems.length}
-  <ul class="problems">
-    {#each editor.problems as problem, i (i)}
-      <li>
-        <Icon name="warning" size={14} />
-        <span class="ptext" title={problem.title}>{problem.text}</span>
-        {@render showing(problem.measures)}
-        {#if canEdit && problem.unplaced}
-          <button
-            type="button"
-            class="btn btn-small"
-            onclick={() => editor.leaveOut(problem.unplaced!)}
-            title="Take these measures out of the encoding. Each can be put back in the list of changes."
-            >Leave out</button
-          >
-        {/if}
-      </li>
-    {/each}
-  </ul>
-{/if}
 {#if editor.comparison}
   {@const { file, pages, title, numbers } = editor.comparison}
   <div class="filechanges">
@@ -556,6 +608,23 @@
     font-size: 12.5px;
     line-height: 1.5;
     color: var(--ink-soft);
+  }
+  .below {
+    margin-top: 12px;
+  }
+  select.ctl {
+    min-width: 0;
+  }
+  /* Anchor and Release are of one width, so the button after them keeps its
+     place. */
+  .anchor {
+    min-width: 88px;
+  }
+  /* The narrowest panel has no room for the icons beside the labels. */
+  @container spsel (max-width: 249px) {
+    .changes .btn > :global(svg) {
+      display: none;
+    }
   }
   .compare.refused {
     color: var(--danger);

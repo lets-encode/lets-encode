@@ -238,6 +238,12 @@
     }
     return { ...at, m1: anchorCell(at.m1), m2: anchorCell(at.m2) };
   }
+  // The selected box's page, and its number where it is a measure.
+  const measurePick = $derived.by(() => {
+    if (!sel.selected) return null;
+    const m = anchorCell(sel.selectedLabel);
+    return { page: String(sel.selected.p + 1), m1: m, m2: m };
+  });
   const boxName = $derived(c.boxName);
   const setLayoutStep = c.setLayoutStep;
   // The side panel's tab; selecting a box shows its controls.
@@ -410,7 +416,9 @@
       </div>
     {/snippet}
 
-    <!-- The marks of the open segment. -->
+    <!-- The marks of the open segment: below the selected measure, whose
+         controls keep their place while the list grows; in a sheet below the
+         segment's step. -->
     {#snippet marksList()}
       <SegmentOutline
         {model}
@@ -419,7 +427,8 @@
         summary={view.docked && !sheetOpen}
         onlist={() => (sheetOpen = true)}
         repeats
-        nested={segSteps.steps.length > 1}
+        several={segSteps.steps.length > 1}
+        nested={segSteps.steps.length > 1 && view.docked}
       />
     {/snippet}
 
@@ -437,7 +446,7 @@
           summary={!sheetOpen}
           onopen={openSegment}
           onlist={(open) => (sheetOpen = open)}
-          parts={marksList}
+          parts={view.docked ? marksList : undefined}
         />
       {:else if segmentation}
         <SegmentOutline
@@ -478,6 +487,9 @@
         {repeats}
         several={segSteps.steps.length > 1}
       />
+      {#if repeats && !view.docked}
+        <div class="sellists">{@render marksList()}</div>
+      {/if}
     {/snippet}
 
     {#snippet status()}
@@ -539,6 +551,7 @@
           sub={session.reviewSub}
           runner={session.runner}
           prefill={notePlace}
+          {measurePick}
           places={segSteps.steps}
           place={segment?.id}
           bind:noted={writing}

@@ -32,13 +32,10 @@ export const ZOOM_MAX = ZOOM_MAX_PERCENT / 100;
     and the toolbar keeps only undo, redo, the page navigation, fit width
     and the ⋯ menu (the 559px container rule in the styles). */
 export const NARROW_TOOL = 560;
-/** Below this tool-column width (a tablet) the page-count switch and
-    "Page 1 right" move into the ⋯ menu and zoom steps by buttons, so the
-    toolbar stays one row (the 959px container rule in the styles). */
-export const MEDIUM_TOOL = 960;
-// Below VIEW_COMPACT pixels of tool column the boxes, overlaps and
-// whole-page buttons move from the toolbar into the ⋯ menu.
-const VIEW_COMPACT = 720;
+/** Below this tool-column width the view options (the boxes, the overlaps, the
+    page count, the whole page) fold into the ⋯ menu, so the toolbar stays one
+    row; the zoom, undo and redo and the paging do not. */
+const VIEW_COMPACT = 800;
 // Where the piece covers only part of a page, the page shows that part:
 // its regions widened by REGION_MARGIN of the page width, unless the whole
 // page is asked for.
@@ -171,13 +168,12 @@ export class PageView {
   }
 
   narrow = $derived(this.toolW > 0 && this.toolW < NARROW_TOOL);
-  medium = $derived(this.toolW > 0 && this.toolW < MEDIUM_TOOL);
   viewCompact = $derived(this.toolW > 0 && this.toolW < VIEW_COMPACT);
   docked = $derived.by(() => this.#dockedQuery.current);
   inSheet = $derived(this.narrow && this.docked);
-  // The View options behind the toolbar's ⋯ button: the page-count switch
-  // below MEDIUM_TOOL, and on a phone sheet (inSheet) the help.
-  viewMenu = $derived(this.inSheet || this.medium);
+  // The toolbar has the ⋯ button; on a phone sheet (inSheet) the help is
+  // behind it too.
+  viewMenu = $derived(this.inSheet || this.viewCompact);
   shownView = $derived(this.narrow ? "single" : this.view);
   // The rows of the whole piece; with a range, only those that hold a page
   // of it, each with those pages, so two pages keep the pairs of the whole.

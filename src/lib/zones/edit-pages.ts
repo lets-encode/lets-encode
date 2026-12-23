@@ -227,7 +227,15 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
   }));
 }
 
-/** Intersections of every pair of a page's boxes on one layer. */
+/** The share of the smaller box from which on two measure boxes overlap by
+    mistake, as two boxes on one measure do. The measure detector's boxes reach
+    into their neighbours by up to 0.42 of the smaller one (512 overlaps on 44
+    pages). */
+const OVERLAP_SHARE = 0.5;
+const areaOf = (b: MeasureBox) => (b.lrx - b.ulx) * (b.lry - b.uly);
+
+/** Where two of a page's boxes on one layer overlap; two measure boxes by at
+    least OVERLAP_SHARE of the smaller one. */
 export function overlaps(pg: EditPage, layer: Layer): MeasureBox[] {
   const boxes = (
     layer === "measures"
@@ -236,6 +244,7 @@ export function overlaps(pg: EditPage, layer: Layer): MeasureBox[] {
         ? pg.grandstaves
         : pg.staves
   ).map((b) => b.box);
+  const least = layer === "measures" ? OVERLAP_SHARE : 0;
   const out: MeasureBox[] = [];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -245,7 +254,10 @@ export function overlaps(pg: EditPage, layer: Layer): MeasureBox[] {
       const uly = Math.max(a.uly, b.uly);
       const lrx = Math.min(a.lrx, b.lrx);
       const lry = Math.min(a.lry, b.lry);
-      if (lrx > ulx && lry > uly) out.push({ ulx, uly, lrx, lry });
+      if (lrx <= ulx || lry <= uly) continue;
+      const shared = { ulx, uly, lrx, lry };
+      if (areaOf(shared) >= least * Math.min(areaOf(a), areaOf(b)))
+        out.push(shared);
     }
   }
   return out;

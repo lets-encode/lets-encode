@@ -4,14 +4,14 @@
   in. They sit in the side panel's footer of a task's own view, with Give
   back task (onabandon) at the row's start and Approve at its end. With
   `staffs` the note form has a staff field, which the host fills from a
-  click on a staff or group (staffPick) and which leads the note when sent. A
-  measure selected while the form is open (measurePick) fills its anchor.
+  click on a staff or group (staffPick) and which leads the note when sent. The
+  page and the measures follow the selection (measurePick) until they are typed.
   In a task with a step per segment (`places`) the form holds a note for each:
   it shows that of the open segment, and all are sent as one request.
   Commands run through callbacks the host passes in.
 -->
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import type { FailComment, Result } from "$lib/commands.ts";
   import {
@@ -22,6 +22,7 @@
   import { keepUnsent, storeUnsent, takeUnsent } from "$lib/unsent-text.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import AbandonButton from "./AbandonButton.svelte";
+  import ConfirmInline from "./ConfirmInline.svelte";
 
   let {
     repoId,
@@ -58,8 +59,9 @@
     /** The staff or group the viewer last clicked, e.g. "3 (Violine I)" or
         "2–4 (brace)"; a new object for each click. */
     staffPick?: { text: string } | null;
-    /** The selected measure with its page; a new object for each selection. */
-    measurePick?: { page: string; m1: string } | null;
+    /** The selected measure, or box, with its page; a new object for each
+        selection. */
+    measurePick?: { page: string; m1: string; m2?: string } | null;
     /** The note form is open. */
     asking?: boolean;
     /** The task's segments, each of which takes a note of its own; empty in
@@ -95,6 +97,8 @@
     page: string;
     m1: string;
     m2: string;
+    /** The page or a measure was typed: the selection no longer sets them. */
+    typed?: boolean;
   }
   // The open form's notes, by segment ("" in a task without segments).
   let notes = $state<Record<string, Note> | null>(null);
@@ -149,9 +153,10 @@
       if (
         pick &&
         failForm &&
+        !failForm.typed &&
         (pick.page !== failForm.page || pick.m1 !== failForm.m1)
       )
-        Object.assign(failForm, pick, { m2: "" });
+        Object.assign(failForm, { m2: "" }, pick);
     });
   });
   // Where the host asks for another anchor (measures or staves), a note
@@ -164,6 +169,23 @@
     untrack(() => {
       if (notes && failForm && !failForm.body.trim()) notes[place] = newNote();
     });
+  });
+  let noteField = $state<HTMLTextAreaElement>();
+  let failButton = $state<HTMLButtonElement>();
+  // A text of the form is asked about before it is thrown away.
+  let discarding = $state(false);
+  async function openForm() {
+    notes = { [place]: newNote() };
+    await tick();
+    noteField?.focus();
+  }
+  async function closeForm() {
+    notes = null;
+    await tick();
+    failButton?.focus();
+  }
+  $effect(() => {
+    if (!written.length) discarding = false;
   });
   /** The note with its staff in front: "Staff 3 (Violine I): …". A field
       typed starting with a word is put in front as it is. */
@@ -249,41 +271,6 @@
 </script>
 
 <div class="ractions">
-  <AbandonButton
-    review
-    disabled={runner.busy || processing}
-    onabandon={() => onabandon(sub)}
-  />
-  <span class="rverdict">
-    {#if approveBlock !== null && instead}
-      <span class="approve instead">{@render instead()}</span>
-    {:else}
-      <button
-        type="button"
-        class="btn btn-primary btn-finish approve"
-        onclick={() => onvalidate(sub, "pass")}
-        disabled={runner.busy || processing || approveHeld !== null}
-        title={approveHeld ?? "Approve the submitted work."}>Approve</button
-      >
-    {/if}
-    <button
-      type="button"
-      class="btn btn-danger failbtn"
-      class:on={!!notes}
-      onclick={() => (notes = notes ? null : { [place]: newNote() })}
-      disabled={runner.busy || processing}
-      title={notes
-        ? "Close the change request without sending it."
-        : "Ask for changes — a request carries a note saying what needs to change."}
-      ><!-- Both labels share one grid cell, so the button keeps the width
-        of the longer one. --><span
-        class="faillabel"
-        ><span class:off={!!notes}>Request changes</span><span
-          class:off={!notes}>Cancel request</span
-        ></span
-      ></button
-    >
-  </span>
   {#if failForm}
     <div class="failform">
       {#if places.length > 1}
@@ -296,6 +283,7 @@
       <textarea
         class="ctl"
         rows="3"
+        bind:this={noteField}
         bind:value={failForm.body}
         aria-label="What needs to change"
         placeholder="What needs to change? (required)"
@@ -313,7 +301,12 @@
           aria-live="polite">{noteLength}/{MAX_COMMENT_LENGTH} characters</span
         >
       {/if}
-      <div class="failform-anchor">
+      <div
+        class="failform-anchor"
+        oninput={(e) => {
+          if (!(e.target as Element).matches(".staffin")) failForm.typed = true;
+        }}
+      >
         <label
           >p. <input
             class="ctl"
@@ -358,36 +351,81 @@
           Also with a note: {others.map((p) => p.label).join(", ")}.
         </p>
       {/if}
-      <p class="editnote">
-        Edit yourself gives you the task to edit. Your edit is then reviewed by
-        someone else.
-      </p>
-      <div class="failacts">
-        <button
-          type="button"
-          class="btn btn-small"
-          onclick={() => submitFail(true)}
-          disabled={sendHeld || written.length > 1}
-          title={written.length > 1
-            ? "Available with one note only."
-            : "Requests changes with this note and gives you the task to edit. Your edit is then reviewed by someone else."}
-          >Edit yourself</button
-        >
-        <button
-          type="button"
-          class="btn btn-small btn-danger"
-          onclick={() => submitFail(false)}
-          disabled={sendHeld}
-          title={written.length > 1
-            ? "Sends one change request with these notes."
-            : "Sends the change request with this note."}
-          >{written.length > 1
-            ? `Send ${written.length} notes`
-            : "Send request"}</button
-        >
-      </div>
+      {#if discarding}
+        <ConfirmInline
+          question={written.length > 1
+            ? "Discard the notes of this change request?"
+            : "Discard the text of this change request?"}
+          confirm="Discard"
+          stacked
+          small
+          onconfirm={closeForm}
+          oncancel={() => {
+            discarding = false;
+            noteField?.focus();
+          }}
+        />
+      {:else}<div class="failacts">
+          <button
+            type="button"
+            class="btn btn-small edityourself"
+            onclick={() => submitFail(true)}
+            disabled={sendHeld || written.length > 1}
+            title={written.length > 1
+              ? "Available with one note only."
+              : "Requests changes with this note and gives you the task to edit. Your edit is then reviewed by someone else."}
+            >Edit yourself</button
+          >
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={() => (written.length ? (discarding = true) : closeForm())}
+            title="Close the change request without sending it.">Cancel</button
+          >
+          <button
+            type="button"
+            class="btn btn-small btn-danger"
+            onclick={() => submitFail(false)}
+            disabled={sendHeld}
+            title={written.length > 1
+              ? "Sends one change request with these notes."
+              : "Sends the change request with this note."}
+            >{written.length > 1
+              ? `Send ${written.length} notes`
+              : "Send request"}</button
+          >
+        </div>{/if}
     </div>
   {/if}
+  <AbandonButton
+    review
+    disabled={runner.busy || processing}
+    onabandon={() => onabandon(sub)}
+  />
+  <span class="rverdict">
+    <button
+      type="button"
+      class="btn btn-danger"
+      bind:this={failButton}
+      onclick={openForm}
+      disabled={runner.busy || processing || !!notes}
+      title={notes
+        ? "Send or cancel the change request first."
+        : "Ask for changes — a request carries a note saying what needs to change."}
+      >Request changes</button
+    >
+    {#if approveBlock !== null && instead}
+      <span class="instead">{@render instead()}</span>
+    {:else}
+      <button
+        type="button"
+        class="btn btn-primary btn-finish"
+        onclick={() => onvalidate(sub, "pass")}
+        disabled={runner.busy || processing || approveHeld !== null}
+        title={approveHeld ?? "Approve the submitted work."}>Approve</button
+      >
+    {/if}
+  </span>
 </div>
 
 <style>
@@ -408,9 +446,6 @@
     gap: 6px;
     margin-left: auto;
   }
-  .approve {
-    order: 2;
-  }
   /* The host's button in Approve's place. */
   .instead {
     display: inline-flex;
@@ -429,23 +464,7 @@
       font-size: 11.5px;
     }
   }
-  /* The open fail form keeps its trigger tinted, still an outline. */
-  .failbtn.on {
-    background: var(--danger-bg);
-    border-color: var(--danger);
-  }
-  .faillabel {
-    display: inline-grid;
-  }
-  .faillabel > span {
-    grid-area: 1 / 1;
-    text-align: center;
-  }
-  .faillabel > .off {
-    visibility: hidden;
-  }
   .failform {
-    order: -1;
     flex-basis: 100%;
     border: 1px solid var(--danger-line);
     border-radius: 10px;
@@ -497,6 +516,9 @@
     display: flex;
     justify-content: flex-end;
     gap: 6px;
+  }
+  .edityourself {
+    margin-right: auto;
   }
   .failform-anchor .staffin {
     width: 12em;

@@ -1,7 +1,7 @@
 <!--
   A page viewer's toolbar (.vtoolbar, ui.css): the viewer's controls in one
-  order, then at the right end the paging and what follows it (the help,
-  the ⋯ menu), or the step's own actions in the wizard. In the wizard's
+  order, then at the right end the paging and the help, or the step's own
+  actions in the wizard. In the wizard's
   material card it is the card's top band. A narrow toolbar (a phone) is one
   row at touch size: its dividers give way, the page label gives up its
   reserved width, and its buttons take a 44px press area, as they do on any
@@ -17,7 +17,7 @@
     class: extra = "",
   }: {
     children: Snippet;
-    /** The right end: the paging, then the help and the ⋯ menu. */
+    /** The right end: the paging, then the help. */
     end?: Snippet;
     narrow?: boolean;
     /** Classes the viewer adds for its own styles. */
