@@ -5,6 +5,7 @@
   Ctrl/Cmd+scroll zooms the pages.
 -->
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import Notice from "$lib/components/Notice.svelte";
   import InstrumentNaming from "$lib/components/InstrumentNaming.svelte";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
@@ -32,6 +33,7 @@
     locked = false,
     segmentation = false,
     marks = true,
+    changeText = null,
     measuresBehind = false,
   }: {
     editor: ZoneEditor;
@@ -52,6 +54,8 @@
     segmentation?: boolean;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
+    /** The changes of key or time signature drawn (ZonePageCanvas). */
+    changeText?: ComponentProps<typeof ZonePageCanvas>["changeText"];
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
     measuresBehind?: boolean;
   } = $props();
@@ -122,6 +126,7 @@
               {locked}
               {segmentation}
               {marks}
+              {changeText}
               {measuresBehind}
             />
           </div>

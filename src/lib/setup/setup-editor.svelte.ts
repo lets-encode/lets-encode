@@ -5,7 +5,7 @@
 import { GroupMarking } from "./group-marking.svelte.ts";
 import type { SetupInput } from "./host.ts";
 import { SetupModel } from "./setup-model.svelte.ts";
-import { SetupPreview } from "./setup-preview.svelte.ts";
+import { SetupPreview, type StaffLevel } from "./setup-preview.svelte.ts";
 import type { ScoreDefModel } from "../mei-facsimile.ts";
 import { firstMeasureOf, measureFrameOf } from "./source-frame.ts";
 import { StaffListEditor } from "./staff-list.svelte.ts";
@@ -20,13 +20,16 @@ export interface SetupEditorHost {
   pickStaff(i: number): void;
   /** Run inside an effect after each change of the setup: saves a draft. */
   draft?(): void;
-  /** The measure the source side shows (a segment's selected definition
-      start); absent or null for the source's first measure. */
+  /** The measure the source side shows; absent or null for the source's first
+      measure. */
   measure?(): { page: number; zone: number } | null;
-  /** What the preview renders while a change of key and time signature is
-      selected, null while its values are invalid; undefined while the
-      form's definition is shown. */
+  /** What the preview renders in the part "Changes": the definition in force at
+      a measure, null while its values are invalid; undefined while the form's
+      definition is shown. */
   changeDef?(): ScoreDefModel | null | undefined;
+  /** In that part, where the staves of the measure stand on the page
+      (SetupPreviewHost). */
+  level?(): StaffLevel | null | undefined;
   /** A measure with its music to preview in place of the opening
       (SetupPreviewHost), in a piece with an uploaded encoding. */
   music?(): string | null | undefined;
@@ -65,6 +68,7 @@ export class SetupEditor {
       markable: () => this.markable,
       music: () => host.music?.(),
       tall: () => host.tall?.() ?? false,
+      level: () => host.level?.(),
     }));
     const marking = (this.marking = new GroupMarking(model, preview, {
       markable: () => this.markable,

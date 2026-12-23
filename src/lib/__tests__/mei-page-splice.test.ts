@@ -199,7 +199,7 @@ test("spliceSegment rejects a change of key or meter removed, added, moved or wi
         `<measure xml:id="measure-5"`,
         `<scoreDef xml:id="scoredef-change-9"/><measure xml:id="measure-5"`,
       ),
-      "The submission adds a change of key or time signature to Movement 1 · Section 2; changes are set in the segmentation.",
+      "The submission adds a change of key or time signature to Movement 1 · Section 2; changes are set in the score definition task.",
     ],
     [
       segmented

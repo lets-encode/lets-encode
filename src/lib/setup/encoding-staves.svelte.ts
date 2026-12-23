@@ -22,7 +22,7 @@ import {
 import { buildFacsimileMei, type StaffModel } from "../mei-facsimile.ts";
 import type { DefinitionStarts } from "./definition-starts.svelte.ts";
 import type { SetupInput } from "./host.ts";
-import { MAX_STAVES } from "./score-def.ts";
+import { MAX_STAVES, withoutNames } from "./score-def.ts";
 import type { SetupModel } from "./setup-model.svelte.ts";
 import type { StaffListEditor } from "./staff-list.svelte.ts";
 
@@ -35,6 +35,9 @@ export interface EncodingStavesHost {
   /** Only the staff numbers stand before the staves in the preview, not their
       names. */
   unnamed: () => boolean;
+  /** The measure to show in place of the one stepped to (`shown`), by its
+      index; null for none. */
+  at?: () => number | null;
 }
 
 export class EncodingStaves {
@@ -75,6 +78,9 @@ export class EncodingStaves {
       if (this.#list.reorder.dragging === null) this.#settled = sources;
     });
   }
+
+  /** The measure whose page and music are shown. */
+  #at = $derived.by(() => this.#host.at?.() ?? this.shown);
 
   /** What the encoding has in the movement in the form; null in a piece
       without an uploaded encoding. */
@@ -193,7 +199,7 @@ export class EncodingStaves {
       uploaded encoding. */
   place = $derived.by(() => {
     if (!this.movement) return null;
-    let zone = this.shown;
+    let zone = this.#at;
     const pages = this.#host.data()?.model.pages ?? [];
     for (const [page, { zones }] of pages.entries()) {
       if (zone < zones.length) return { page, zone };
@@ -216,27 +222,13 @@ export class EncodingStaves {
     const { placed } = this.#defs;
     const data = this.#host.data();
     if (!movement || !placed || !data) return undefined;
-    const def = this.#defs.defAt(this.shown);
+    const def = this.#defs.defAt(this.#at);
     if (!def) return null;
-    const shown = this.#host.unnamed()
-      ? {
-          ...def,
-          staves: def.staves.map((staff) => ({
-            ...staff,
-            label: "",
-            labelAbbr: "",
-          })),
-          groups: def.groups.map((group) => ({
-            ...group,
-            label: "",
-            labelAbbr: "",
-          })),
-        }
-      : def;
+    const shown = this.#host.unnamed() ? withoutNames(def) : def;
     return measurePreview(
       placed,
       movement,
-      this.shown,
+      this.#at,
       shown,
       data.model.headXml,
     );

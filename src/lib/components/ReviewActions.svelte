@@ -4,7 +4,8 @@
   in. They sit in the side panel's footer of a task's own view, with Give
   back task (onabandon) at the row's start and Approve at its end. With
   `staffs` the note form has a staff field, which the host fills from a
-  click on a staff or group (staffPick) and which leads the note when sent.
+  click on a staff or group (staffPick) and which leads the note when sent. A
+  measure selected while the form is open (measurePick) fills its anchor.
   In a task with a step per segment (`places`) the form holds a note for each:
   it shows that of the open segment, and all are sent as one request.
   Commands run through callbacks the host passes in.
@@ -31,6 +32,7 @@
     measures = true,
     staffs = false,
     staffPick = null,
+    measurePick = null,
     asking = $bindable(false),
     places = [],
     place = "",
@@ -56,6 +58,8 @@
     /** The staff or group the viewer last clicked, e.g. "3 (Violine I)" or
         "2–4 (brace)"; a new object for each click. */
     staffPick?: { text: string } | null;
+    /** The selected measure with its page; a new object for each selection. */
+    measurePick?: { page: string; m1: string } | null;
     /** The note form is open. */
     asking?: boolean;
     /** The task's segments, each of which takes a note of its own; empty in
@@ -136,6 +140,12 @@
     const pick = staffPick;
     untrack(() => {
       if (pick && failForm) failForm.staff = pick.text;
+    });
+  });
+  $effect(() => {
+    const pick = measurePick;
+    untrack(() => {
+      if (pick && failForm) Object.assign(failForm, pick);
     });
   });
   /** The note with its staff in front: "Staff 3 (Violine I): …". A field

@@ -25,7 +25,6 @@ import {
   sbActive,
   setDivision,
   startsMovement,
-  toggleDefChange,
   zoneTitle,
 } from "../zones/measures.ts";
 
@@ -394,14 +393,13 @@ test("setDivision sets what a measure starts and renumbers from the movements", 
   );
 });
 
-test("setDivision drops the names and the score definition change that no longer apply", () => {
+test("setDivision drops the names that no longer apply", () => {
   const pages = [
     editPage([
       editZone(box(0, 0, 100, 100), { sectionName: "Intro" }),
       editZone(box(100, 0, 200, 100), {
         division: "section",
         sectionName: "Trio",
-        defChange: true,
       }),
       editZone(box(200, 0, 300, 100), {
         division: "mdiv",
@@ -411,11 +409,9 @@ test("setDivision drops the names and the score definition change that no longer
       editZone(box(300, 0, 400, 100), { division: "section" }),
     ]),
   ];
-  // A section start that becomes a movement start drops its change, and
-  // the name of a first section in a movement without sections; its name
-  // names the movement.
+  // A section start that becomes a movement start drops the name of a first
+  // section in a movement without sections; its name names the movement.
   setDivision(pages, 0, 1, "mdiv");
-  assert.equal(pages[0].zones[1].defChange, undefined);
   assert.equal(pages[0].zones[1].sectionName, undefined);
   assert.equal(pages[0].zones[1].mdivName, "Trio");
   // Movement 1 lost its sections: its first section's name goes.
@@ -461,21 +457,4 @@ test("setDivision carries a name across a change of level where the new level ha
   setDivision(pages, 0, 3, "section");
   assert.equal(pages[0].zones[3].sectionName, "Coda");
   assert.equal(pages[0].zones[3].mdivName, undefined);
-});
-
-test("toggleDefChange marks a change of the key or time signature, never at a movement start", () => {
-  const pages = [
-    editPage([
-      editZone(box(0, 0, 100, 100)),
-      editZone(box(100, 0, 200, 100), { division: "section" }),
-      editZone(box(200, 0, 300, 100), { division: "mdiv" }),
-    ]),
-  ];
-  assert.equal(toggleDefChange(pages, 0, 1), true);
-  assert.equal(pages[0].zones[1].defChange, true);
-  assert.equal(toggleDefChange(pages, 0, 1), true);
-  assert.equal(pages[0].zones[1].defChange, undefined);
-  assert.equal(toggleDefChange(pages, 0, 0), false);
-  assert.equal(toggleDefChange(pages, 0, 2), false);
-  assert.equal(pages[0].zones[2].defChange, undefined);
 });

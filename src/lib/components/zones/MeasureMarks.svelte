@@ -8,8 +8,7 @@
   not drawn. In the segmentation a movement start has a double bar at the box's
   left edge and a filled label above the box, a section start a single bar and a
   label on paper (a movement start also its first section's name, when it has
-  one), and a change of the key or time signature a smaller label with a dashed
-  edge beside them.
+  one).
 -->
 <svelte:options namespace="svg" />
 
@@ -37,15 +36,12 @@
     /** The barlines and signs are drawn. */
     marks?: boolean;
     /** In the segmentation: the division the measure starts with its
-        label's text and, at a movement start, its first section's name;
-        and whether the key or time signature changes. */
+        label's text and, at a movement start, its first section's name. */
     seg?: {
       start: { movement: boolean; text: string; section?: string } | null;
-      defChange: boolean;
     } | null;
   } = $props();
 
-  const DEF_CHANGE = "Key / time signature";
   const showMarks = $derived(marks && !seg);
   const lbl = $derived(zone.label);
   const inset = $derived(fs * 0.6);
@@ -164,8 +160,7 @@
   {/each}
 {/if}
 <!-- The division's bar at the box's left edge, over its height, and its
-     label above the box; the key or time signature change's label beside
-     it. Text widths are estimated from the character count. -->
+     label above the box. Text widths are estimated from the character count. -->
 {#if seg}
   {@const h = fs * 1.55}
   {@const y = Math.max(0, b.uly - fs * 0.45 - h)}
@@ -221,23 +216,6 @@
       </g>
     {/if}
   {/if}
-  {#if seg.defChange}
-    {@const ch = fs * 1.35}
-    {@const cx = start ? sx + (sec ? secW + fs * 0.3 : 0) : b.ulx}
-    <g aria-hidden="true" class="defchange">
-      <rect
-        vector-effect="non-scaling-stroke"
-        x={cx}
-        y={y + h - ch}
-        width={DEF_CHANGE.length * fs * 0.48 + fs}
-        height={ch}
-        rx={fs * 0.28}
-      />
-      <text x={cx + fs * 0.5} y={y + h - ch + fs * 0.98} font-size={fs * 0.85}
-        >{DEF_CHANGE}</text
-      >
-    </g>
-  {/if}
 {/if}
 
 <style>
@@ -290,8 +268,7 @@
   }
   /* A division in the movement ink: a movement's double bar and filled
      label, a section's single bar and label on paper. */
-  .division,
-  .defchange {
+  .division {
     pointer-events: none;
   }
   .division line {
@@ -306,8 +283,7 @@
   .division .thin {
     stroke-width: calc(1.5px * var(--stroke-scale, 1));
   }
-  .division rect,
-  .defchange rect {
+  .division rect {
     fill: rgb(var(--paper-label));
     stroke: rgb(var(--layer-movement));
     stroke-width: 1px;
@@ -315,18 +291,13 @@
   .division.movement rect {
     fill: rgb(var(--layer-movement));
   }
-  .division text,
-  .defchange text {
+  .division text {
     font-family: var(--font);
     font-weight: 600;
     fill: rgb(var(--layer-movement));
   }
   .division.movement text {
     fill: rgb(var(--paper-label));
-  }
-  /* The key or time signature change: smaller, its edge dashed. */
-  .defchange rect {
-    stroke-dasharray: 3 2;
   }
   /* The selected measure's number label in the measure colour; in the
      segmentation in the movement ink. */

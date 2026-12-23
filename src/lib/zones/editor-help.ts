@@ -42,17 +42,25 @@ export interface HelpState {
   readonly segmentation: boolean;
   /** The task sets the repeats and endings. */
   readonly repeats: boolean;
+  /** The task sets the changes of key and time signature. */
+  readonly changes?: boolean;
 }
 
 // How the barlines, repeats, endings and signs are drawn.
 const MARKS_LINE =
   "A repeat start shows in the measure's label, a repeat end, double repeat, double or final barline in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.";
 
-// The repeats and endings set marks on the measures of the open segment and
-// edit no box.
-const repeatsHelp = (s: HelpState): HelpPart[][] => [
+// A change of key or time signature on the page and in the preview.
+const CHANGES_LINES = [
+  "A measure where the key or time signature changes has a line at its start and the new values above it.",
+  "The preview shows the key and time signature in force at the selected measure, else at the first measure of the page. If the page prints something else, a change is missing.",
+];
+
+// The repeats and endings and the changes of key and time signature are set on
+// the measures of the open segment; no box is edited.
+const measuresHelp = (s: HelpState, marks: string[]): HelpPart[][] => [
   ["Measures outside the open segment are dimmed and cannot be selected."],
-  [MARKS_LINE],
+  ...marks.map((line) => [line]),
   s.coarse
     ? [
         "A tap on a measure selects it, a finger drag scrolls the pages, a pinch zooms.",
@@ -66,9 +74,6 @@ const repeatsHelp = (s: HelpState): HelpPart[][] => [
 const segmentationHelp = (s: HelpState): HelpPart[][] => [
   [
     "A movement start is a double bar with a filled label. A section start is a single bar with a label. The measures of one segment share a colour, that of its dot in the list.",
-  ],
-  [
-    "A label with a dashed edge, “Key / time signature”, marks a measure where the key or time signature changes.",
   ],
   s.coarse
     ? [
@@ -118,8 +123,8 @@ const namingHelp = (s: HelpState): HelpPart[][] => [
 export const helpLines = (s: HelpState): HelpPart[][] =>
   s.segmentation
     ? segmentationHelp(s)
-    : s.repeats
-      ? repeatsHelp(s)
+    : s.repeats || s.changes
+      ? measuresHelp(s, s.changes ? CHANGES_LINES : [MARKS_LINE])
       : s.step4
         ? namingHelp(s)
         : [

@@ -1,17 +1,15 @@
 <!--
-  The score definition editor's action at the side panel's bottom: the setup's
-  summary line, the draft's state, and "Next: groups" in step 1 or "Submit score
-  definition" in step 2 or while a change of key and time signature is selected,
-  with the reason the submission is refused. Where a further change starts in
-  the segment, or a segment was not opened yet, a button that goes there takes
-  the place of Submit.
+  The score definition editor's action at the side panel's bottom: a summary
+  line, the draft's state, and the button that goes on to the next part, page or
+  segment, or, once all were shown, "Submit score definition" with the reason the
+  submission is refused.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
+  import { meterText } from "$lib/setup/setup-text.ts";
 
   let {
     status,
@@ -20,13 +18,9 @@
     reviewed,
     busy,
     checking,
-    step,
-    ongo,
-    onsubmit,
-    change = null,
     next = null,
-    onnext,
-    nextSegment = null,
+    pages = "",
+    onsubmit,
     problem = null,
     onshow,
   }: {
@@ -40,38 +34,20 @@
     busy: boolean;
     /** The submitted setup is being checked. */
     checking: boolean;
-    step: 1 | 2;
-    ongo: (step: 1 | 2) => void;
+    /** The next part, page or segment not shown yet; null after the last. */
+    next?: { label: string; go: () => void } | null;
+    /** In the part "Changes", the page shown and the number of changes; ''
+        else. */
+    pages?: string;
     onsubmit: () => void;
-    /** The selected change of key and time signature; null for the
-        form's definition. */
-    change?: ChangeFields | null;
-    /** The number of the measure the open segment's next score definition
-        starts at; null after the last. */
-    next?: string | null;
-    onnext?: () => void;
-    /** The next segment not opened yet; null after the last. */
-    nextSegment?: { label: string; go: () => void } | null;
     /** Why the submission is refused; null when it is not. */
     problem?: string | null;
     /** Goes to what `problem` is about; absent when it is shown. */
     onshow?: () => void;
   } = $props();
 
-  const meterText = (m: {
-    meterType: string;
-    meterCount: string;
-    meterUnit: string;
-  }) =>
-    m.meterType === "numeric"
-      ? `${m.meterCount}/${m.meterUnit}`
-      : m.meterType === "common"
-        ? "common time"
-        : "cut time";
-  const showGroups = $derived(step === 1 && !change);
-  const showSubmit = $derived(!showGroups && next === null && !nextSegment);
   const activeProblem = $derived(
-    !showSubmit
+    next
       ? null
       : (problem ??
           (!model.meterValid
@@ -83,39 +59,25 @@
 </script>
 
 <WorkspaceFooter
-  class="presses-docked"
+  class="presses-docked setupfoot"
   {status}
   problem={canEdit ? activeProblem : null}
 >
   {#snippet summary()}
-    {#if change}
-      measure {change.label} · {meterText(change)}
+    {#if pages}
+      {pages}
     {:else}
       {model.staves.length}
       {model.staves.length === 1 ? "staff" : "staves"}
-      · {meterText(model)}
+      · {meterText(model.scoreDef)}
     {/if}
   {/snippet}
-  {#if showGroups}
-    <button
-      type="button"
-      class="btn"
-      onclick={() => ongo(2)}
-      title="Go on to step 2: the braces and brackets that join staves. Submission is in step 2."
-    >
-      Next: groups
-    </button>
-  {:else if next !== null}
-    <button
-      type="button"
-      class="btn"
-      onclick={onnext}
-      title="Go on to the change of key or time signature at measure {next}. It is in this segment as well."
-    >
-      Next: measure {next}
-    </button>
-  {:else if nextSegment}
-    <SegmentNext segment={nextSegment} action="Submission" />
+  {#if next}
+    <SegmentNext
+      segment={next}
+      action="Submission"
+      until="page has been shown"
+    />
   {:else}
     {#if problem && onshow}
       <button type="button" class="btn" onclick={onshow}>Show</button>
@@ -132,3 +94,12 @@
     </button>
   {/if}
 </WorkspaceFooter>
+
+<style>
+  /* A phone's sheet has the page in its toolbar and the counts above. */
+  @media (orientation: portrait) and (max-width: 559px) {
+    :global(.setupfoot .wsum) {
+      display: none;
+    }
+  }
+</style>

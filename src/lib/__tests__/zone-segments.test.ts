@@ -70,7 +70,7 @@ const piece = () => {
   const pages = [
     page(1, {
       0: { mdivName: "Walzer", sectionName: "Intro" },
-      2: { division: "section", sectionName: "Trio", defChange: true },
+      2: { division: "section", sectionName: "Trio" },
     }),
     page(2, { 1: { division: "section" } }),
     page(3, { 0: { division: "mdiv" } }),
@@ -207,7 +207,6 @@ test("segmentedPages takes only the segmentation onto the campaign's pages and n
         division: undefined,
         mdivName: undefined,
         sectionName: undefined,
-        defChange: undefined,
       }),
     ),
   );
@@ -237,7 +236,6 @@ test("segmentedPages takes only the segmentation onto the campaign's pages and n
   );
   assert.deepEqual(merged[0].zones[0].box, campaign.pages[0].zones[0].box);
   assert.equal(merged[0].zones[1].rptEnd, true);
-  assert.equal(merged[0].zones[2].defChange, true);
   assert.deepEqual(
     merged.flatMap((pg) => pg.zones.map((z) => z.label)),
     ["1", "2", "3", "4", "5", "6", "10a", "11", "1", "2", "3", "4"],
@@ -249,7 +247,7 @@ test("segmentedPages takes only the segmentation onto the campaign's pages and n
   );
 });
 
-test("segmentedPages drops the submitted names and changes that do not apply", () => {
+test("segmentedPages drops the submitted names that do not apply", () => {
   const campaign = parseFacsimileMei(
     buildFacsimileMei(
       { headXml: "<meiHead></meiHead>", pages: toPageModels(piece(), false) },
@@ -258,10 +256,9 @@ test("segmentedPages drops the submitted names and changes that do not apply", (
   );
   const submitted = toPageModels(piece(), false);
   Object.assign(submitted[0].zones[1], { mdivName: "Stray" });
-  Object.assign(submitted[2].zones[0], { defChange: true, sectionName: "X" });
+  Object.assign(submitted[2].zones[0], { sectionName: "X" });
   const merged = segmentedPages(campaign, submitted);
   assert.ok(Array.isArray(merged));
   assert.equal(merged[0].zones[1].mdivName, undefined);
-  assert.equal(merged[2].zones[0].defChange, undefined);
   assert.equal(merged[2].zones[0].sectionName, undefined);
 });

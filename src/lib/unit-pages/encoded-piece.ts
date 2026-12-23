@@ -1,5 +1,5 @@
-// A piece of two movements with an uploaded encoding, for the unit page of its
-// score definition, and its page drawn as an image.
+// A piece of two movements on two pages with an uploaded encoding, for the unit
+// page of its score definition, and its pages drawn as images.
 
 import { HEAD, upload } from "../__tests__/encoding-fixture.ts";
 import {
@@ -74,10 +74,10 @@ export function encodedPiece(count: number): {
   ).replace(
     "</mdiv>",
     () =>
-      `</mdiv><mdiv><score>${scoreDef(second)}<section>${bar(4, second)}${bar(5, second)}<scoreDef keysig="2f"/>${bar(6, second)}</section></score></mdiv>`,
+      `</mdiv><mdiv><score>${scoreDef(second)}<section>${bar(4, second)}${bar(5, second)}<scoreDef keysig="2f"/>${bar(6, second)}${bar(7, second)}${bar(8, second)}${bar(9, second)}<scoreDef keysig="1s" meter.count="2" meter.unit="4"/>${bar(10, second)}${bar(11, second)}${bar(12, second)}</section></score></mdiv>`,
   );
-  const zones: ZoneModel[] = Array.from({ length: 6 }, (_, i) => {
-    const row = i < 3 ? 0 : 1;
+  const zones: ZoneModel[] = Array.from({ length: 12 }, (_, i) => {
+    const row = Math.floor((i % 6) / 3);
     return {
       box: {
         ulx: 320 + (i % 3) * 540,
@@ -85,18 +85,22 @@ export function encodedPiece(count: number): {
         lrx: 320 + ((i % 3) + 1) * 540,
         lry: 1330 + row * 1370,
       },
-      label: String((i % 3) + 1),
-      pb: i === 0,
-      sb: i === 3,
+      label: String(i < 3 ? i + 1 : i - 2),
+      pb: i % 6 === 0,
+      sb: i % 6 === 3,
       ...(i === 3 ? { division: "mdiv" as const } : {}),
-      ...(i === 5 ? { defChange: true } : {}),
     };
   });
   return {
     score: buildFacsimileMei(
       {
         headXml: HEAD,
-        pages: [{ image: "page.png", width: 2000, height: 2800, zones }],
+        pages: [zones.slice(0, 6), zones.slice(6)].map((zones, p) => ({
+          image: `page-${p + 1}.png`,
+          width: 2000,
+          height: 2800,
+          zones,
+        })),
       },
       { withBreaks: true },
     ),

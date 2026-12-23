@@ -789,10 +789,6 @@ const submitSegmentation: CommandDef<
       (n, p) => n + p.zones.filter((z) => z.division === "section").length,
       0,
     ),
-    changes: pages.reduce(
-      (n, p) => n + p.zones.filter((z) => z.defChange).length,
-      0,
-    ),
   }),
   run: ({ task_id, pages }, ctx, envelope) =>
     submitFacsimile(ctx, task_id, pages, envelope, "segmentation"),

@@ -1,20 +1,15 @@
 <!--
   The score definition form in the side panel: in step 1 the key and time
-  signature and the staves, in step 2 the groups; for a change of key and
-  time signature its key and time
-  signature, or that nothing changes, and the key of each staff.
+  signature and the staves, in step 2 the groups.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
-  import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
-  import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import type { StaffListEditor } from "$lib/setup/staff-list.svelte.ts";
-  import { transposes, unpitched } from "$lib/staff-edit.ts";
   import GroupsStep from "./GroupsStep.svelte";
   import EncodingChanges from "./EncodingChanges.svelte";
   import StaffPick from "./StaffPick.svelte";
@@ -32,7 +27,6 @@
     markable,
     compact,
     tapWord,
-    change = null,
     encoding = null,
     onlist = () => {},
     onshow = () => {},
@@ -53,9 +47,6 @@
     compact: boolean;
     /** "Tap" on a touch screen, else "Click". */
     tapWord: string;
-    /** The selected change of key and time signature; null for the form's
-        definition. */
-    change?: ChangeFields | null;
     /** The staves of the piece's uploaded encoding; null without one. */
     encoding?: EncodingStaves | null;
     /** Opens the docked sheet with the list of staves. */
@@ -72,9 +63,6 @@
     row?.scrollIntoView({ block: "center" });
     row?.querySelector("input")?.focus({ preventScroll: true });
   }
-
-  // Whether it is stated that nothing changes at the selected change.
-  const nothing = $derived(change?.none === true);
 </script>
 
 <form
@@ -83,58 +71,7 @@
   class:presses-docked={docked}
   onsubmit={(e) => e.preventDefault()}
 >
-  {#if change}
-    <fieldset disabled={!canEdit} class="sec-meter">
-      <p class="setup-grouphead">Key and time signature</p>
-      <KeyTimeFields
-        bind:keysig={change.keysig}
-        bind:meterType={change.meterType}
-        bind:meterCount={change.meterCount}
-        bind:meterUnit={change.meterUnit}
-        meterValid={change.meterValid}
-      />
-      <button
-        type="button"
-        class="chip-switch nochange"
-        class:on={nothing}
-        aria-pressed={nothing}
-        onclick={() => (change.none = !change.none)}
-        title="The key signature and the time signature stay the same at this measure: it was marked as a change by mistake."
-        >No change here</button
-      >
-    </fieldset>
-    <fieldset disabled={!canEdit}>
-      <p
-        class="setup-grouphead"
-        title="A staff whose key signature is printed differently from the score's has its own here."
-      >
-        Key signature of each staff
-      </p>
-      <ol class="staffkeys">
-        {#each change.staves as staff, i (i)}
-          {@const n = i + 1}
-          {#if !unpitched(staff) || change.staffKey(n) !== undefined}
-            <li
-              class:pointed={preview.pointedStaff === i}
-              {...preview.pointAt(i)}
-            >
-              <span class="setup-staffno">{n}</span>
-              <span class="keyname" class:unnamed={!staff.label}
-                >{staff.label || "No instrument name"}</span
-              >
-              <StaffKeySelect
-                value={change.staffKey(n)}
-                followed={change.followedKey(n)}
-                transposing={transposes(staff)}
-                name={`Staff ${n}`}
-                onchange={(key) => change.setStaffKey(n, key)}
-              />
-            </li>
-          {/if}
-        {/each}
-      </ol>
-    </fieldset>
-  {:else if step === 1 && encoding && compact}
+  {#if step === 1 && encoding && compact}
     <StaffPick {model} {encoding} {canEdit} {tapWord} {onlist} onedit={edit} />
   {:else if step === 1}
     <fieldset disabled={!canEdit} class="sec-meter">
@@ -212,41 +149,6 @@
      and end at the panel's lower edge. */
   .encoding {
     margin-bottom: -12px;
-  }
-  .nochange {
-    margin-top: 10px;
-  }
-  /* The staves of a change, a line each: number, instrument, key. */
-  .staffkeys {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .staffkeys li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 6px;
-    margin-inline: -6px;
-    border-radius: 8px;
-  }
-  .staffkeys li.pointed {
-    background: var(--bg-tint);
-  }
-  .keyname {
-    flex: 1;
-    min-width: 0;
-    font-size: 13px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .keyname.unnamed {
-    color: var(--ink-faint);
-  }
-  .staffkeys :global(.ctl.key) {
-    flex: 0 0 96px;
-    min-height: 32px;
   }
   /* The glyph select takes the look of the shared compact control (.ctl). */
   .setup :global(.gsel) {

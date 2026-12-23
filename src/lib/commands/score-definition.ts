@@ -28,23 +28,23 @@ import {
   definitionStarts,
   movementIdOf,
   withDefinitions,
-  type DefinitionStart,
   type DefinitionValue,
+  type MovementStart,
 } from "../setup/segment-definitions.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { muteOnce, openAndFinishInBackground } from "./change-request.ts";
 import { openPreTaskSubmission, readEncoding } from "./pre-task.ts";
 
 /** The staves of the uploaded encoding that `definitions` choose, per movement
-    of the score whose definitions start at `starts`. */
+    of the score, whose movements start at `movements`. */
 const chosenStaves = (
-  starts: DefinitionStart[],
+  movements: MovementStart[],
   definitions: DefinitionValue[],
   model: FacsimileModel,
 ): MovementStaves =>
   Object.fromEntries(
     definitions.flatMap((value) => {
-      const start = starts.find((s) => s.measure === value.measure);
+      const start = movements.find((s) => s.measure === value.measure);
       return value.kind === "movement" && start
         ? [[movementIdOf(start, model), sourcesOf(value.scoreDef)]]
         : [];
@@ -84,7 +84,7 @@ async function scoreDefinitionScore(
   if ("error" in found) return { error: found.error };
   const model = withDefinitions(
     parsed,
-    found.starts,
+    found.movements,
     definitions.map((value) =>
       value.kind === "movement"
         ? { ...value, scoreDef: withoutSources(value.scoreDef) }
@@ -97,7 +97,7 @@ async function scoreDefinitionScore(
   const encoding = path
     ? {
         ...(await readEncoding(ctx, task, path)),
-        staves: chosenStaves(found.starts, definitions, parsed),
+        staves: chosenStaves(found.movements, definitions, parsed),
       }
     : null;
   const record =
@@ -112,7 +112,7 @@ async function scoreDefinitionScore(
 }
 
 // Submit the full definition of each movement that has one of its own, and
-// the key and meter of each marked change, as the campaign's score rebuilt
+// the changes of key and meter with their places, as the campaign's score rebuilt
 // with them, and for a piece with an uploaded encoding the staves chosen per
 // movement in the alignment record. The coordinator takes from the submission
 // only the definitions and these staves. The validation subtask reviews the entered values.

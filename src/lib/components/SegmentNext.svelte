@@ -1,15 +1,19 @@
 <!--
-  The button to the next segment not opened yet, in the place of the
-  submission or the approval, which wait until every segment was opened.
+  The button to the next segment not opened yet, or to the next part or page of
+  the open one, in the place of the submission or the approval, which wait until
+  all were shown.
 -->
 <script lang="ts">
   let {
     segment,
     action,
+    until = "segment has been opened",
   }: {
     segment: { label: string; go: () => void };
     /** What waits for the last segment. */
     action: "Submission" | "Approve";
+    /** What it waits for: every … */
+    until?: string;
   } = $props();
 </script>
 
@@ -17,7 +21,7 @@
   type="button"
   class="btn segnext"
   onclick={segment.go}
-  title={`Go on to ${segment.label}. ${action} is available once every segment has been opened.`}
+  title={`Go on to ${segment.label}. ${action} is available once every ${until}.`}
   ><span>Next: {segment.label}</span></button
 >
 

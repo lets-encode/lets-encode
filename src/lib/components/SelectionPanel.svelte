@@ -20,6 +20,7 @@
     onstep,
     canStep,
     keys,
+    tool,
     actions,
     oncomment,
     commentTitle,
@@ -43,6 +44,8 @@
     canStep?: (dir: -1 | 1) => boolean;
     /** The keys that step back and on, e.g. ["A", "D"]. */
     keys?: [string, string];
+    /** A button before the stepping buttons. */
+    tool?: Snippet;
     /** The view's own actions, before Comment. */
     actions?: Snippet;
     /** Opens the comment composer; without it there is no Comment button. */
@@ -69,6 +72,7 @@
     {#if page >= 0}<span class="selwhere">page {page + 1}</span>{/if}
     {#if onstep}
       <span class="selnav">
+        {@render tool?.()}
         {#each [-1, 1] as const as dir (dir)}
           <button
             type="button"

@@ -54,7 +54,7 @@
   const stateOf = (i: number, id: string) =>
     noted.includes(id)
       ? "note"
-      : i !== steps.open && steps.opened(id)
+      : i !== steps.open && steps.done(i)
         ? "done"
         : "";
   const textOf = (id: string) =>
@@ -107,7 +107,10 @@
   </div>
 {:else if many && docked}
   <div class="seghead">
-    <b>Segments</b><span>{steps.count} of {steps.steps.length} opened</span>
+    <b>Segments</b><span
+      >{steps.count} of {steps.steps.length}
+      {steps.steps.some((s) => s.parts) ? "looked through" : "opened"}</span
+    >
   </div>
   <div class="segrows" role="group" aria-label="Segments">
     {#each steps.steps as s, i (s.id)}

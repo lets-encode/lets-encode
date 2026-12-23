@@ -6,6 +6,7 @@ import {
   DEFAULT_SCORE_DEF,
   initialFacsimileModel,
   parseFacsimileMei,
+  type DefChangeModel,
   type ParsedFacsimile,
   type ScoreDefModel,
   type ZoneModel,
@@ -75,6 +76,26 @@ function forkOf(
   return buildFacsimileMei({ ...model, headXml: head }, { withBreaks: true });
 }
 
+/** Set the changes of key or meter of a model to `changes`, by measure. */
+function setChanges(
+  model: ParsedFacsimile,
+  changes: Record<number, DefChangeModel>,
+) {
+  zonesOf(model).forEach((zone, i) => {
+    delete zone.defChange;
+    if (changes[i]) zone.defChange = true;
+  });
+  model.defChanges = changes;
+}
+/** The measures of `mei` with a change, and the changes' values. */
+const changesOf = (mei: string) => {
+  const model = parseFacsimileMei(mei);
+  return {
+    places: zonesOf(model).flatMap((zone, i) => (zone.defChange ? [i] : [])),
+    values: model.defChanges ?? {},
+  };
+};
+
 // Four pages of three measures, as the measure correction commits them.
 const corrected = tidyMei(
   buildFacsimileMei(
@@ -93,12 +114,11 @@ const corrected = tidyMei(
   ),
 );
 
-// Movement 1 has sections 1-1 (measures 0–2), 1-2 (3–5, the key or meter
-// changes at 4) and 1-3 (6–8); movement 2 (9–11) has none.
+// Movement 1 has sections 1-1 (measures 0–2), 1-2 (3–5) and 1-3 (6–8);
+// movement 2 (9–11) has none.
 const divide = (zones: ZoneModel[]) => {
   Object.assign(zones[0], { mdivName: "Allegro", sectionName: "A" });
   Object.assign(zones[3], { division: "section", sectionName: "B" });
-  Object.assign(zones[4], { defChange: true });
   Object.assign(zones[6], { division: "section", sectionName: "C" });
   Object.assign(zones[9], { division: "mdiv", mdivName: "Finale" });
 };
@@ -147,14 +167,14 @@ const defOf = (
 
 // --- Segmentation -----------------------------------------------------------
 
-test("a segmentation takes the fork's divisions, names and change marks and nothing else", () => {
+test("a segmentation takes the fork's divisions and names and nothing else", () => {
   const segments = scoreSegments(segmented);
   assert.ok(segments.ok);
   assert.deepEqual(
     segments.segments.map((s) => [s.id, s.label, s.measures, s.definitions]),
     [
       ["section-1-1", "A", 3, ["scoreDef-1"]],
-      ["section-1-2", "B", 3, ["scoredef-change-1"]],
+      ["section-1-2", "B", 3, []],
       ["section-1-3", "C", 3, []],
       ["mdiv-2", "Finale", 3, ["scoreDef-2"]],
     ],
@@ -162,7 +182,7 @@ test("a segmentation takes the fork's divisions, names and change marks and noth
   assert.match(segmented, /<mdiv xml:id="mdiv-1" n="1" label="Allegro">/);
 
   // Everything else of the fork is ignored: a moved box, another label, a
-  // repeat, a header, a change's values, a score definition.
+  // repeat, a header, a change of key, a score definition.
   const noisy = forkOf(
     corrected,
     (zones, model) => {
@@ -170,7 +190,7 @@ test("a segmentation takes the fork's divisions, names and change marks and noth
       zones[1].box = { ulx: 0, uly: 0, lrx: 5, lry: 5 };
       zones[2].label = "99";
       zones[5].rptEnd = true;
-      model.defChanges = { 4: { keysig: "3s" } };
+      setChanges(model, { 4: { keysig: "3s" } });
       model.scoreDef = defOf([staff, staff]);
     },
     OTHER_HEAD,
@@ -180,14 +200,14 @@ test("a segmentation takes the fork's divisions, names and change marks and noth
   assert.ok(ownHead(merged));
 });
 
-test("a segmentation keeps the score's definitions where a movement or change still starts", () => {
+test("a segmentation keeps the score's changes, and the definitions where a movement still starts", () => {
   // Movement 2 has staves of its own and the change at 4 has values.
   const set = tidyMei(
     mergeScoreDefinition(
       segmented,
       forkOf(segmented, (_, model) => {
         model.movementDefs = { 9: defOf([staff, staff]) };
-        model.defChanges = { 4: { keysig: "2f" } };
+        setChanges(model, { 4: { keysig: "2f" } });
       }),
     ),
   );
@@ -345,7 +365,7 @@ test("a repeats and endings task takes the marks of every segment and nothing el
       // Outside the task: a moved box, another name, another definition.
       zones[4].box = { ulx: 0, uly: 0, lrx: 5, lry: 5 };
       zones[9].mdivName = "Rondo";
-      model.defChanges = { 4: { keysig: "4s" } };
+      setChanges(model, { 4: { keysig: "4s" } });
       model.scoreDef = defOf([staff, staff]);
     },
     OTHER_HEAD,
@@ -411,7 +431,7 @@ test("a score definition task takes every definition and nothing else", () => {
     segmented,
     (zones, model) => {
       model.scoreDef = defOf([staff, clarinet], "2s");
-      model.defChanges = { 4: { keysig: "3f", meterSym: "cut" } };
+      setChanges(model, { 4: { keysig: "3f", meterSym: "cut" } });
       model.movementDefs = { 9: defOf([staff, staff, staff]) };
       // Outside the task: a repeat and a moved box.
       zones[4].rptEnd = true;
@@ -437,7 +457,7 @@ test("a score definition task takes every definition and nothing else", () => {
       merged,
       forkOf(merged, (_, m) => {
         delete m.movementDefs;
-        m.defChanges = {};
+        setChanges(m, {});
       }),
     ),
   );
@@ -458,7 +478,7 @@ test("a key change restates the key of a transposing staff", () => {
     mergeScoreDefinition(
       withClarinet,
       forkOf(withClarinet, (_, model) => {
-        model.defChanges = { 4: { keysig: "3f" } };
+        setChanges(model, { 4: { keysig: "3f" } });
       }),
     ),
   );
@@ -491,7 +511,7 @@ test("a key change restates the key of a transposing staff", () => {
     mergeScoreDefinition(
       merged,
       forkOf(merged, (_, model) => {
-        model.defChanges = { 4: { keysig: "4f" } };
+        setChanges(model, { 4: { keysig: "4f" } });
       }),
     ),
   );
@@ -515,7 +535,7 @@ test("a change of meter moves the signs after it", () => {
   const merged = mergeScoreDefinition(
     base,
     forkOf(base, (_, model) => {
-      model.defChanges = { 4: { meterCount: "3" } };
+      setChanges(model, { 4: { meterCount: "3" } });
     }),
   );
   assert.equal(tstamp(tidyMei(merged)), "4");
@@ -523,7 +543,7 @@ test("a change of meter moves the signs after it", () => {
 
 test("a score definition task is refused when a segment holds notation", () => {
   const fork = forkOf(segmented, (_, model) => {
-    model.defChanges = { 4: { keysig: "1s" } };
+    setChanges(model, { 4: { keysig: "1s" } });
   });
   for (const [id, name] of [
     ["section-1-1", "A"],
@@ -641,10 +661,16 @@ test("repeats and definitions made from the same score give the same score in ei
     Object.assign(zones[7], { signs: ["daCapo"] });
     Object.assign(zones[9], { rptStart: true });
     Object.assign(zones[11], { rptEnd: true, ending: "1" });
+    // Before the change of meter at 4, and at the end of movement 1.
+    Object.assign(zones[3], { barline: "dbl" });
+    Object.assign(zones[8], { barline: "end" });
   });
   const definitions = forkOf(segmented, (_, model) => {
     model.scoreDef = defOf([staff, clarinet, staff], "1s");
-    model.defChanges = { 4: { meterCount: "3", meterUnit: "4" } };
+    setChanges(model, {
+      4: { meterCount: "3", meterUnit: "4" },
+      10: { keysig: "2f" },
+    });
     model.movementDefs = { 9: defOf([staff, staff]) };
   });
   const one = inOrder(
@@ -667,6 +693,113 @@ test("repeats and definitions made from the same score give the same score in ei
   assert.equal(tidyMei(mergeScoreDefinition(one, definitions)), one);
   assert.notEqual(one, tidyMei(mergeRepeats(segmented, repeats)));
   assert.notEqual(one, tidyMei(mergeScoreDefinition(segmented, definitions)));
+  assert.deepEqual(changesOf(one).places, [4, 10]);
+  assert.deepEqual(
+    zonesOf(parseFacsimileMei(one)).flatMap((z, i) =>
+      z.barline ? [`${i}: ${z.barline}`] : [],
+    ),
+    ["3: dbl", "5: dbl", "8: end"],
+  );
+});
+
+test("a score definition sets, moves and takes away the places of changes, in several movements", () => {
+  const define = (base: string, changes: Record<number, DefChangeModel>) =>
+    tidyMei(
+      mergeScoreDefinition(
+        base,
+        forkOf(base, (_, model) => setChanges(model, changes)),
+      ),
+    );
+  // In a later section, at the start of a section, and in movement 2.
+  const first = {
+    1: { keysig: "1s" },
+    6: { meterSym: "cut" },
+    10: { keysig: "2f", meterCount: "3", meterUnit: "8" },
+  };
+  const one = define(segmented, first);
+  assert.deepEqual(changesOf(one), { places: [1, 6, 10], values: first });
+  const segments = scoreSegments(one);
+  assert.ok(segments.ok);
+  assert.deepEqual(
+    segments.segments.map((s) => s.definitions),
+    [
+      ["scoreDef-1", "scoredef-change-1"],
+      [],
+      ["scoredef-change-2"],
+      ["scoreDef-2", "scoredef-change-3"],
+    ],
+  );
+  // The one at 1 moves to 2, those at 6 and 10 go.
+  const two = define(one, { 2: { keysig: "1s" } });
+  assert.deepEqual(changesOf(two), {
+    places: [2],
+    values: { 2: { keysig: "1s" } },
+  });
+  // Without changes the score is what it was before.
+  assert.equal(define(two, {}), define(segmented, {}));
+  // A repeats and endings task keeps them, wherever they stand.
+  assert.deepEqual(
+    changesOf(tidyMei(mergeRepeats(one, forkOf(segmented, repeatsOf)))),
+    changesOf(one),
+  );
+});
+
+test("a score definition with a change that changes nothing is refused", () => {
+  const define = (changes: Record<number, DefChangeModel>) => () =>
+    mergeScoreDefinition(
+      segmented,
+      forkOf(segmented, (_, model) => setChanges(model, changes)),
+    );
+  const refusal = (label: string) =>
+    new RegExp(
+      `Measure ${label}: the key and time signature are the same as before it\\. Enter what changes here, or remove the change\\.`,
+    );
+  assert.throws(define({ 4: {} }), refusal("5"));
+  assert.throws(define({ 4: { keysig: "0" } }), refusal("5"));
+  // The same key again after a change to it; back to the first key is one.
+  assert.throws(
+    define({ 1: { keysig: "2s" }, 4: { keysig: "2s" } }),
+    refusal("5"),
+  );
+  assert.doesNotThrow(define({ 1: { keysig: "2s" }, 4: { keysig: "0" } }));
+  // Movement 2 starts with its own key: the change before it does not count.
+  assert.doesNotThrow(define({ 8: { keysig: "2s" }, 10: { keysig: "2s" } }));
+  // One at a movement start is left out.
+  const start = mergeScoreDefinition(
+    segmented,
+    forkOf(segmented, (_, model) => setChanges(model, { 9: {} })),
+  );
+  assert.deepEqual(changesOf(start).places, []);
+});
+
+test("a score with an empty mark of an earlier segmentation can still be read and defined", () => {
+  const marked = (type = "") =>
+    segmented.replace(
+      '<measure xml:id="measure-5"',
+      (tag) => `<scoreDef xml:id="scoredef-change-1"${type}/>${tag}`,
+    );
+  assert.deepEqual(changesOf(marked(' type="unchanged"')).places, [4]);
+  const base = marked();
+  assert.deepEqual(changesOf(base), { places: [4], values: {} });
+  const merged = mergeScoreDefinition(
+    base,
+    forkOf(base, (_, model) => setChanges(model, { 7: { keysig: "1f" } })),
+  );
+  assert.deepEqual(changesOf(merged), {
+    places: [7],
+    values: { 7: { keysig: "1f" } },
+  });
+  // The segmentation and the repeats and endings leave it where it is.
+  for (const merge of [mergeSegmentation, mergeRepeats])
+    assert.deepEqual(
+      changesOf(
+        merge(
+          base,
+          forkOf(base, () => {}),
+        ),
+      ).places,
+      [4],
+    );
 });
 
 // --- Ids ---------------------------------------------------------------------
@@ -741,13 +874,21 @@ test("assembleSubmission joins each kind of task by its locator", () => {
   const spliced = assemble("segment-mdiv-2", segmented, fork);
   assert.equal(spliced, tidyMei(spliceSegment(segmented, fork, "mdiv-2")));
   assert.match(spliced, /label="Allegro"/);
+  const changed = tidyMei(
+    mergeScoreDefinition(
+      segmented,
+      forkOf(segmented, (_, model) =>
+        setChanges(model, { 4: { keysig: "2s" } }),
+      ),
+    ),
+  );
   assert.throws(
     () =>
       assemble(
         "segment-section-1-2",
-        segmented,
-        segmented.replace(
-          '<scoreDef xml:id="scoredef-change-1"/>',
+        changed,
+        changed.replace(
+          '<scoreDef xml:id="scoredef-change-1" keysig="2s"/>',
           '<scoreDef xml:id="scoredef-change-1" keysig="1s"/>',
         ),
       ),

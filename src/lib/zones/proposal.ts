@@ -1,7 +1,6 @@
 // The marks an uploaded encoding proposes (encoding-proposal.ts) put on the
-// edit pages: in the segmentation its movements, sections and changes of key
-// or time signature, in the repeats and endings a segment's barlines, repeats,
-// endings and signs.
+// edit pages: in the segmentation its movements and sections, in the repeats
+// and endings a segment's barlines, repeats, endings and signs.
 
 import type { ProposedMeasure } from "../encoding-proposal.ts";
 import { clonePages, type EditPage, type EditZone } from "./edit-pages.ts";
@@ -9,12 +8,7 @@ import { dropStale, renumber } from "./measures.ts";
 import type { SegmentScope } from "./segments.ts";
 
 /** The marks a segmentation takes from the encoding, and those the repeats and endings take. */
-const SEGMENTATION = [
-  "division",
-  "mdivName",
-  "sectionName",
-  "defChange",
-] as const;
+const SEGMENTATION = ["division", "mdivName", "sectionName"] as const;
 const REPEATS = [
   "rptStart",
   "rptEnd",
@@ -53,7 +47,7 @@ function carries(
 
 /**
  * A copy of `pages` with the marks of `proposal` in place of their own: the
- * divisions, names and changes of every measure, or with `segment` the
+ * divisions and names of every measure, or with `segment` the
  * barlines, repeats, endings and signs of its measures. Null when the proposal
  * covers another number of measures than the pages have, or the pages carry all
  * its marks.
@@ -83,7 +77,6 @@ export function withProposal(
         division: marks.division,
         mdivName: marks.mdivName,
         sectionName: marks.sectionName,
-        defChange: marks.defChange,
       });
   }
   if (!segment) {
@@ -94,8 +87,8 @@ export function withProposal(
 }
 
 /**
- * What `proposal` holds, as a list of counts ("7 sections, 5 changes of key
- * or time signature"); '' when it holds nothing the task sets.
+ * What `proposal` holds, as a list of counts ("2 movements, 7 sections"); ''
+ * when it holds nothing the task sets.
  */
 export function proposalText(
   proposal: ProposedMeasure[],
@@ -148,10 +141,5 @@ export function proposalText(
   return [
     ...words(movements && movements + 1, "movement"),
     ...words(starts + divided, "section"),
-    ...words(
-      count((m) => !!m.defChange),
-      "change of key or time signature",
-      "changes of key or time signature",
-    ),
   ].join(", ");
 }

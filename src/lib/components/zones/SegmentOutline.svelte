@@ -140,7 +140,7 @@
         onclick={() => model.takeProposal()}
         title={repeats
           ? `Set the barlines, repeats, endings and signs${nested ? " of this segment" : ""} as in the uploaded encoding. Marks already set${nested ? " in this segment" : ""} are replaced; undo brings them back.`
-          : "Set the movements, sections and changes of key or time signature as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
+          : "Set the movements and sections as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
         >Take over</button
       >
     </div>

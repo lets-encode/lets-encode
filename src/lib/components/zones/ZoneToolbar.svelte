@@ -22,6 +22,7 @@
     omr,
     segmentation = false,
     repeats = false,
+    changes = false,
     helpOpen = $bindable(),
     viewOpen = $bindable(),
   }: {
@@ -41,6 +42,8 @@
     segmentation?: boolean;
     /** The task sets the repeats and endings. */
     repeats?: boolean;
+    /** The task sets the changes of key and time signature. */
+    changes?: boolean;
     helpOpen: boolean;
     viewOpen: boolean;
   } = $props();
@@ -55,6 +58,7 @@
       omr,
       segmentation,
       repeats,
+      changes,
     }),
   );
 </script>
@@ -114,7 +118,7 @@
           title="Show or hide the boxes on the page"
           onclick={view.toggleBoxes}>Show the boxes</button
         >
-        {#if !segmentation && !repeats}<button
+        {#if !segmentation && !repeats && !changes}<button
             type="button"
             class="tbtn"
             class:on={view.showOverlaps}

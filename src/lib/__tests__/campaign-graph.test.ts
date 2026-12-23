@@ -450,7 +450,7 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
   );
   assert.match(
     preTaskInstruction("segmentation", true),
-    /name them, and mark where the key or time signature changes/,
+    /start and name them\. Each segment/,
   );
   assert.equal(
     preTaskInstruction("repeats", true),

@@ -78,10 +78,12 @@
     </div>
     <aside class="panel">
       <SetupSteps
-        step={editor.step}
-        staves={model.staves.length}
-        groups={model.groups.length}
-        ongo={editor.goStep}
+        parts={[
+          { part: "staves", count: model.staves.length },
+          { part: "groups", count: model.groups.length },
+        ]}
+        part={editor.step === 1 ? "staves" : "groups"}
+        onpick={(part) => editor.goStep(part === "groups" ? 2 : 1)}
       />
       <SetupForm
         {model}
@@ -104,8 +106,9 @@
         reviewed
         busy={false}
         checking={false}
-        step={editor.step}
-        ongo={editor.goStep}
+        next={editor.step === 1
+          ? { label: "groups", go: () => editor.goStep(2) }
+          : null}
         onsubmit={() => (submitted = JSON.stringify(model.scoreDef, null, 2))}
       />
       {#if submitted}<pre class="submitted">{submitted}</pre>{/if}

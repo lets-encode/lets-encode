@@ -162,7 +162,7 @@ const PRE_TASKS: Record<
     stage: "segmentation",
     name: "Segmentation",
     brief: "Mark where the movements and sections of the piece start.",
-    full: "Mark where the movements and sections of the piece start, name them, and mark where the key or time signature changes. Each segment is encoded as a separate task.",
+    full: "Mark where the movements and sections of the piece start and name them. Each segment is encoded as a separate task.",
   },
   repeats: {
     route: "zones",
@@ -177,7 +177,7 @@ const PRE_TASKS: Record<
     name: "Score definition",
     brief:
       "Enter the staves, clefs, key signature and time signature of each movement and the changes within it.",
-    full: "Enter the staves, clefs, key signature and time signature where each movement starts, and the key signature or time signature at each marked change.",
+    full: "Enter the staves, clefs, key signature and time signature where each movement starts, and mark where the key signature or time signature changes, with the new values.",
   },
 };
 

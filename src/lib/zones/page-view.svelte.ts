@@ -67,7 +67,7 @@ export class PageView {
   // loaded task opens at one page per row and the whole-page fit; on a
   // touch screen (a tablet) at the page width.
   fit = $state<"width" | "page" | null>("page");
-  #zoomInitFor = $state<CorrectorInput | null>(null);
+  #zoomInitFor = $state.raw<CorrectorInput | null>(null);
 
   // The pages scroll as rows of one or two pages. `view` is one or two pages
   // per row; `firstOnRight` places page 1 as a right-hand page (recto), so a
@@ -306,6 +306,10 @@ export class PageView {
   async showTop(page = 0) {
     this.anchor = { page, frac: 0 };
     this.shownRows = [];
+    this.rowIndex = Math.max(
+      0,
+      this.spreads.findIndex((s) => s.pages.includes(page)),
+    );
     await tick();
     this.desk?.scrollTo({ top: 0 });
     this.deskScrolled();

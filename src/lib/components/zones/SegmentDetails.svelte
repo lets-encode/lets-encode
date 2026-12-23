@@ -1,17 +1,12 @@
 <!--
   The selected measure in the segmentation's Selection tab: what it starts,
-  whether the key or time signature changes at it, and the names of the
-  movement and the section it lies in, which are kept on their first
-  measures; read-only, these as lines. Docked as a sheet, the segment it
-  lies in as one line.
+  and the names of the movement and the section it lies in, which are kept on
+  their first measures; read-only, these as lines. Docked as a sheet, the
+  segment it lies in as one line.
 -->
 <script lang="ts">
   import type { Division } from "$lib/mei-facsimile.ts";
-  import {
-    divisionAt,
-    sectionLocked,
-    startsMovement,
-  } from "$lib/zones/measures.ts";
+  import { divisionAt, sectionLocked } from "$lib/zones/measures.ts";
   import { divisionLabel, pageRange } from "$lib/zones/segments.ts";
   import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
 
@@ -62,7 +57,6 @@
         "A new movement or a new variation, or a place where the braces, the grouping or the instruments are set anew. A system that only leaves out staves that rest is not one.",
     },
   ];
-  const DEF_CHANGE = "Key or time signature changes here";
 
   const pages = $derived(model.pages);
   const outline = $derived(model.outline);
@@ -70,8 +64,6 @@
   const movement = $derived(outline.movements[segment.movement - 1]);
   const division = $derived(divisionAt(pages, p, z));
   const locked = $derived(sectionLocked(p, z));
-  const movementStart = $derived(startsMovement(pages, p, z));
-  const defChange = $derived(movementStart || !!pages[p].zones[z].defChange);
   const segmentLine = $derived(
     `${segment.label} · ${segment.measures} measure${segment.measures === 1 ? "" : "s"} · ${pageRange(segment.pages)}`,
   );
@@ -125,18 +117,6 @@
           >
         {/each}
       </div>
-      <button
-        type="button"
-        class="chip-switch"
-        class:on={defChange}
-        aria-pressed={defChange}
-        disabled={movementStart}
-        onclick={() => model.toggleDefChange(p, z)}
-        title={movementStart
-          ? "A movement always starts with its own score definition."
-          : "The key signature or the time signature changes at this measure. The values are entered in the score definition task. A change of the staves or instruments is a new movement."}
-        >{DEF_CHANGE}</button
-      >
     </div>
     {@render nameField("Movement name", "mdiv", movement.first, movement.name)}
     {#if movement.divided}
@@ -153,12 +133,9 @@
   </div>
 {:else}
   <!-- Read-only: what the measure starts and the segment it lies in. -->
-  {@const flags = [
-    divisionLabel(outline, p, z)?.title ?? "",
-    pages[p].zones[z].defChange ? DEF_CHANGE : "",
-  ].filter(Boolean)}
-  {#if flags.length}
-    <p class="selflagtext">{flags.join(" · ")}</p>
+  {@const start = divisionLabel(outline, p, z)}
+  {#if start}
+    <p class="selflagtext">{start.title}</p>
   {/if}
   <p class="selflagtext">{segmentLine}</p>
 {/if}

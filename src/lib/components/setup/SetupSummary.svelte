@@ -40,6 +40,7 @@
     onpickgroup,
     encoding = null,
     onshow = () => {},
+    step = null,
   }: {
     model: SetupModel;
     /** The pointed staff, coloured in the preview. */
@@ -54,6 +55,9 @@
     encoding?: EncodingStaves | null;
     /** Shows the measure with this index in the score. */
     onshow?: (measure: number) => void;
+    /** The part shown: the staves with the key and time signature (1) or the
+        groups (2); null for both. */
+    step?: 1 | 2 | null;
   } = $props();
 
   // The summary's columns for the groups beside the staves: one per level
@@ -67,94 +71,98 @@
 </script>
 
 <div class="summary">
-  <dl class="sumrest">
-    <dt>Key signature</dt>
-    <dd>
-      {KEY_SIGNATURES.find((k) => k.value === model.keysig)?.label ??
-        model.keysig}
-    </dd>
-    <dt>Time signature</dt>
-    <dd>
-      {#if model.meterType === "numeric"}
-        {model.meterCount}/{model.meterUnit}
-      {:else}
-        <MusicGlyph name={model.meterType} />
-        {METER_NAMES[model.meterType]}
-      {/if}
-    </dd>
-  </dl>
-  <section>
-    <p class="setup-grouphead">Staves</p>
-    <!-- The groups drawn beside the staves they join, an outer group
+  {#if step !== 2}
+    <dl class="sumrest">
+      <dt>Key signature</dt>
+      <dd>
+        {KEY_SIGNATURES.find((k) => k.value === model.keysig)?.label ??
+          model.keysig}
+      </dd>
+      <dt>Time signature</dt>
+      <dd>
+        {#if model.meterType === "numeric"}
+          {model.meterCount}/{model.meterUnit}
+        {:else}
+          <MusicGlyph name={model.meterType} />
+          {METER_NAMES[model.meterType]}
+        {/if}
+      </dd>
+    </dl>
+    <section>
+      <p class="setup-grouphead">Staves</p>
+      <!-- The groups drawn beside the staves they join, an outer group
        nearer the staves than the groups inside it. -->
-    <div
-      class="sumstaffs"
-      style:grid-template-columns={`repeat(${groupColumns}, 12px) minmax(0, 1fr)`}
-      style:grid-template-rows={`repeat(${model.staves.length}, auto)`}
-    >
-      {#each model.ordered as group (group)}
-        <span
-          class="summark"
-          class:bracket={group.symbol !== "brace"}
-          class:pointed={marking.hoveredGroup === group}
-          style:grid-row={`${group.start} / ${group.end + 1}`}
-          style:grid-column={groupColumns - groupDepth(model.groups, group)}
-          aria-hidden="true"
-          >{#if group.symbol === "brace"}<MusicGlyph
-              name="brace"
-              stretch
-            />{/if}</span
-        >
-      {/each}
-      <ol class="sumstaves">
-        {#each model.staves as staff, i (i)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <li
-            class:pointed={preview.pointedStaff === i}
-            class:pickable={picking}
-            onmouseenter={() => (preview.hoveredStaff = i)}
-            onmouseleave={() => (preview.hoveredStaff = null)}
-            onclick={() => onpickstaff(i)}
+      <div
+        class="sumstaffs"
+        style:grid-template-columns={`repeat(${groupColumns}, 12px) minmax(0, 1fr)`}
+        style:grid-template-rows={`repeat(${model.staves.length}, auto)`}
+      >
+        {#each model.ordered as group (group)}
+          <span
+            class="summark"
+            class:bracket={group.symbol !== "brace"}
+            class:pointed={marking.hoveredGroup === group}
+            style:grid-row={`${group.start} / ${group.end + 1}`}
+            style:grid-column={groupColumns - groupDepth(model.groups, group)}
+            aria-hidden="true"
+            >{#if group.symbol === "brace"}<MusicGlyph
+                name="brace"
+                stretch
+              />{/if}</span
           >
-            <span class="setup-staffno staffno">{i + 1}</span>
-            <span class="sumbody">
-              <span class="sumname" class:unnamed={!staff.label}
-                >{staff.label || "No instrument name"}</span
-              >
-              <span class="summeta">
-                <span class="clefname"
-                  >{#if clefGlyph(staff)}<MusicGlyph
-                      name={clefGlyph(staff)!}
-                    />{/if}
-                  {clefText(staff)}</span
+        {/each}
+        <ol class="sumstaves">
+          {#each model.staves as staff, i (i)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <li
+              class:pointed={preview.pointedStaff === i}
+              class:pickable={picking}
+              onmouseenter={() => (preview.hoveredStaff = i)}
+              onmouseleave={() => (preview.hoveredStaff = null)}
+              onclick={() => onpickstaff(i)}
+            >
+              <span class="setup-staffno staffno">{i + 1}</span>
+              <span class="sumbody">
+                <span class="sumname" class:unnamed={!staff.label}
+                  >{staff.label || "No instrument name"}</span
                 >
-                {#if transposes(staff)}
-                  <span>{transText(staff)}</span>
-                {/if}
-                {#if !unpitched(staff) && staffKeysig(model.keysig, staff) !== model.keysig}
-                  <span
-                    >Key: {keysigText(staffKeysig(model.keysig, staff))}</span
+                <span class="summeta">
+                  <span class="clefname"
+                    >{#if clefGlyph(staff)}<MusicGlyph
+                        name={clefGlyph(staff)!}
+                      />{/if}
+                    {clefText(staff)}</span
+                  >
+                  {#if transposes(staff)}
+                    <span>{transText(staff)}</span>
+                  {/if}
+                  {#if !unpitched(staff) && staffKeysig(model.keysig, staff) !== model.keysig}
+                    <span
+                      >Key: {keysigText(staffKeysig(model.keysig, staff))}</span
+                    >
+                  {/if}
+                </span>
+                {#if encoding}
+                  <span class="sumsource"
+                    >{#if staff.source}<StepGlyph kind="staff" size={14} />{/if}
+                    {encoding.sourceText(staff)}
+                    {#if encoding.moved.has(i)}<span
+                        class="chip"
+                        title="In the encoding this staff stands at another place"
+                        >moved</span
+                      >{/if}</span
                   >
                 {/if}
               </span>
-              {#if encoding}
-                <span class="sumsource"
-                  >{#if staff.source}<StepGlyph kind="staff" size={14} />{/if}
-                  {encoding.sourceText(staff)}
-                  {#if encoding.moved.has(i)}<span
-                      class="chip"
-                      title="In the encoding this staff stands at another place"
-                      >moved</span
-                    >{/if}</span
-                >
-              {/if}
-            </span>
-          </li>
-        {/each}
-      </ol>
-    </div>
-  </section>
-  {#if model.groups.length}
+            </li>
+          {/each}
+        </ol>
+      </div>
+    </section>
+  {/if}
+  {#if step === 2 && !model.groups.length}
+    <p class="note">No groups.</p>
+  {:else if step !== 1 && model.groups.length}
     <section>
       <p class="setup-grouphead">Groups</p>
       <ul class="sumgroups">
@@ -178,7 +186,7 @@
       </ul>
     </section>
   {/if}
-  {#if encoding}
+  {#if encoding && step !== 2}
     <div class="encoding">
       <EncodingChanges
         {encoding}

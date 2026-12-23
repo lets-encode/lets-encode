@@ -32,7 +32,9 @@ import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
   definitionStarts,
-  withEncodingValues,
+  proposedChange,
+  proposedPlaces,
+  withEncodingStaves,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
@@ -73,19 +75,34 @@ const accepted = (
   });
 
 /** What the score definition editor submits for `score` with the values it
-    opens with. */
-async function definitionsOf(score: string, upload: string, record: string) {
+    opens with; `edit` changes the changes of key and meter. */
+async function definitionsOf(
+  score: string,
+  upload: string,
+  record: string,
+  edit: (changes: Map<number, DefChangeModel>) => void = () => {},
+) {
   const model = parseFacsimileMei(score);
   const found = definitionStarts(score, model.pages);
   assert.ok(!("error" in found));
   const placed = placedEncoding(upload, record);
-  const { starts } = withEncodingValues(
-    found.starts,
+  const { movements } = withEncodingStaves(
+    found.movements,
     model,
     placed,
-    proposalOf(placed),
     movementStavesOf(record),
   );
+  const proposal = proposalOf(placed);
+  const starts = movements.map((m) => m.measure);
+  const stavesAt = (measure: number) =>
+    movements.findLast((m) => m.measure <= measure)!.scoreDef.staves;
+  const changes = new Map(
+    proposedPlaces(proposal, starts).map((measure) => [
+      measure,
+      proposedChange(proposal, measure, stavesAt(measure))!,
+    ]),
+  );
+  edit(changes);
   const files: Record<string, string> = {
     [FRAGMENT]: score,
     "sources/upload.mei": upload,
@@ -103,7 +120,22 @@ async function definitionsOf(score: string, upload: string, record: string) {
   const built = await scoreDefinitionScore(
     ctx,
     { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
-    starts as DefinitionValue[],
+    [
+      ...movements.map(
+        ({ measure, scoreDef }): DefinitionValue => ({
+          kind: "movement",
+          measure,
+          scoreDef,
+        }),
+      ),
+      ...[...changes].map(
+        ([measure, change]): DefinitionValue => ({
+          kind: "change",
+          measure,
+          change,
+        }),
+      ),
+    ],
   );
   if ("error" in built) throw new Error(built.error);
   return { ...built, record: built.record! };
@@ -336,7 +368,6 @@ test("the approved keys of single staves take the place of the encoding's, its c
     pins: [],
   });
   const model = parseFacsimileMei(aligned.score);
-  model.pages[0].zones[2].defChange = true;
   model.pages[0].zones[2].division = "section";
   const score = accepted(
     aligned.score,
@@ -352,11 +383,13 @@ test("the approved keys of single staves take the place of the encoding's, its c
   const parsed = parseFacsimileMei(built.content);
   assert.deepEqual(parsed.defChanges, {
     2: { keysig: "1f", staffKeys: { 2: "3f" } },
+    // The score starts no movement here, so the encoding's is a change.
+    5: { keysig: "2f", meterCount: "3", meterUnit: "4" },
   });
 
   const submitted = (change: DefChangeModel) => {
     const fork = buildFacsimileMei(
-      { ...parsed, defChanges: { 2: change } },
+      { ...parsed, defChanges: { ...parsed.defChanges, 2: change } },
       { withBreaks: true },
     );
     const mei = accepted(score, fork, "scoredef", files);
@@ -368,4 +401,59 @@ test("the approved keys of single staves take the place of the encoding's, its c
   const corrected = submitted({ keysig: "1f" });
   assert.deepEqual(corrected.keys, ["1f", "1s"]);
   await assertScore(corrected.mei, notesIn(file), "corrected");
+});
+
+test("a change of the encoding that is removed stays out of the score, with its keys of single staves, and can be used again", async () => {
+  // The clarinet gets a key that is not the score's transposed.
+  const file = FILE.replace('n="2"><keySig sig="1s"', 'n="2"><keySig sig="3f"');
+  assert.notEqual(file, FILE);
+  const { score, record } = alignEncoding({
+    current: correctedScore(
+      buildPieceHead({ title: "Removed", composer: "" }, emptySourceMetadata()),
+    ),
+    upload: file,
+    pins: [],
+  });
+  const defined = async (
+    mei: string,
+    own: string,
+    edit?: Parameters<typeof definitionsOf>[3],
+  ) => {
+    const built = await definitionsOf(mei, file, own, edit);
+    const files = { upload: file, record: own, submitted: built.record };
+    const merged = accepted(mei, built.content, "scoredef", files);
+    return { mei: merged, record: acceptedRecord(merged, files) };
+  };
+  const keysAt = (mei: string, i: number) => {
+    const { def } = definitionStates(mei)[i];
+    return [def.keysig, ...def.staves.map((s) => staffKeysig(def.keysig, s))];
+  };
+  // The segmentation has no part in the changes: movement 2 starts none here,
+  // so the encoding's key and meter there are a change too.
+  const all = await defined(score, record);
+  assert.deepEqual(Object.keys(parseFacsimileMei(all.mei).defChanges ?? {}), [
+    "2",
+    "5",
+  ]);
+  assert.deepEqual(keysAt(all.mei, 3), ["1f", "1f", "3f"]);
+  const without = await defined(score, record, (changes) => changes.delete(2));
+  assert.deepEqual(
+    Object.keys(parseFacsimileMei(without.mei).defChanges ?? {}),
+    ["5"],
+  );
+  assert.deepEqual(keysAt(without.mei, 3), ["0", "0", "2s"]);
+  await assertScore(without.mei, notesIn(file), "removed");
+  // After a change request it is used again, onto the score with the notation.
+  const again = await defined(without.mei, without.record);
+  assert.deepEqual(parseFacsimileMei(again.mei), parseFacsimileMei(all.mei));
+  assert.deepEqual(keysAt(again.mei, 3), keysAt(all.mei, 3));
+  await assertScore(again.mei, notesIn(file), "used again");
+  // A change of one's own elsewhere.
+  const own = await defined(score, record, (changes) => {
+    changes.set(1, { meterSym: "cut" });
+  });
+  assert.deepEqual(parseFacsimileMei(own.mei).defChanges?.[1], {
+    meterSym: "cut",
+  });
+  await assertScore(own.mei, notesIn(file), "added");
 });

@@ -96,7 +96,8 @@ const keyXml = (fifths: number): string =>
   `<key><fifths>${fifths}</fifths></key>`;
 
 /** A difference in fifths as the nearest of its enharmonic equivalents: -5 to 6. */
-const wrapFifths = (d: number): number => ((((d + 5) % 12) + 12) % 12) - 5;
+export const wrapFifths = (d: number): number =>
+  ((((d + 5) % 12) + 12) % 12) - 5;
 
 const timeXml = (time: Meter): string =>
   `<time${time.symbol ? ` symbol="${time.symbol}"` : ""}><beats>${time.beats}</beats><beat-type>${time.beatType}</beat-type></time>`;
@@ -116,7 +117,7 @@ function meterOf(time: string): Meter | null {
 
 // Common and cut time are 4/4 and 2/2 with a symbol; the staff model writes
 // the numbers without it, so the symbol does not make a meter another one.
-const sameMeter = (a: Meter | null, b: Meter | null): boolean =>
+export const sameMeter = (a: Meter | null, b: Meter | null): boolean =>
   !!a && !!b && a.beats === b.beats && a.beatType === b.beatType;
 
 /** The `<measure>` elements of a single-part MusicXML document, in order. */
@@ -194,6 +195,25 @@ function openingAttributes(measure: string): string | null {
   if (!attributes) return null;
   const note = body.search(/<note\b/);
   return note < 0 || body.indexOf(attributes) < note ? attributes : null;
+}
+
+/** The key and meter a staff's transcription reads at the start of each of its
+    measures; null for what it does not read, and for a measure before it
+    starts. */
+export function signaturesRead(
+  musicxml: string,
+): ({ fifths: number | null; time: Meter | null } | null)[] {
+  const measures = measuresOf(musicxml);
+  const late = lateStart(measures);
+  return measures.map((measure, m) => {
+    if (m < late) return null;
+    const attributes = openingAttributes(measure) ?? "";
+    const time = element(attributes, "time");
+    return {
+      fifths: fifthsOf(element(attributes, "key") ?? ""),
+      time: time ? meterOf(time) : null,
+    };
+  });
 }
 
 /** Per element: undefined leaves it, null removes it, a string sets it. */

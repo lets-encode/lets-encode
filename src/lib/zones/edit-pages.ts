@@ -6,6 +6,7 @@
 import {
   labelOverrides,
   type Barline,
+  type DefChangeModel,
   type Division,
   type MeasureSign,
 } from "../mei-facsimile.ts";
@@ -30,12 +31,16 @@ export type EditZone = {
   sb: boolean;
   sbOverride: boolean | null;
   pickup: boolean;
-  // The division the measure starts, its names and the score definition
-  // change (ZoneModel).
+  // The division the measure starts, its names and the mark of a change of key
+  // or time signature (ZoneModel).
   division?: Division;
   mdivName?: string;
   sectionName?: string;
   defChange?: boolean;
+  // In the score definition, the change of key or time signature at the measure
+  // with the values entered; replaced as a whole, as the editor's history
+  // shares it.
+  change?: DefChangeModel;
   // The barlines, the ending and the navigation signs (ZoneModel).
   rptStart?: boolean;
   rptEnd?: boolean;

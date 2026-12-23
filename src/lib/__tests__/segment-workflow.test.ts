@@ -26,7 +26,8 @@ import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
 import {
   definitionStarts,
-  type DefinitionStart,
+  type ChangeStart,
+  type MovementStart,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 import { plainStaff } from "../setup/score-def.ts";
@@ -87,7 +88,7 @@ const accepted = (baseMei: string, forkMei: string, locator: string) =>
  */
 async function scoreDefinition(
   current: string,
-  edit: (starts: DefinitionStart[]) => DefinitionValue[],
+  edit: (starts: Starts) => DefinitionValue[],
   draft = false,
 ): Promise<string> {
   // The editor reads the starts from the score as the builder writes it.
@@ -105,21 +106,21 @@ async function scoreDefinition(
   if ("error" in built) throw new Error(built.error);
   return built.content;
 }
-/** The definition starts of `mei` as the editor reads them. */
-function startsIn(mei: string): DefinitionStart[] {
+type Starts = { movements: MovementStart[]; changes: ChangeStart[] };
+/** The definitions of `mei` as the editor reads them. */
+function startsIn(mei: string): Starts {
   const model = parseFacsimileMei(mei);
   const found = definitionStarts(
     buildFacsimileMei(model, { withBreaks: true }),
     model.pages,
   );
   assert.ok(!("error" in found));
-  return found.starts;
+  return found;
 }
 
 // Movement 1 opens with one staff in no key; its definition gets a key of
 // two flats and a second staff without an id, as the editor adds one.
-const definition1 = (start: DefinitionStart): DefinitionValue => {
-  assert.ok(start.kind === "movement");
+const definition1 = (start: MovementStart): DefinitionValue => {
   return {
     kind: "movement",
     measure: start.measure,
@@ -135,14 +136,12 @@ const definition1 = (start: DefinitionStart): DefinitionValue => {
 };
 
 // Movement 2 starts from a copy of movement 1's definition without its ids,
-// as the editor makes it, gets a third staff, and its change becomes one
-// sharp in 3/4.
-const definitions = (starts: DefinitionStart[]): DefinitionValue[] => {
-  const [movement1, movement2, change] = starts;
+// as the editor makes it, gets a third staff, and a change to one sharp in 3/4
+// at its third measure.
+const definitions = ({ movements }: Starts): DefinitionValue[] => {
+  const [movement1, movement2] = movements;
   const one = definition1(movement1);
   assert.ok(one.kind === "movement");
-  assert.equal(movement2.kind, "movement");
-  assert.equal(change.kind, "change");
   return [
     one,
     {
@@ -155,7 +154,7 @@ const definitions = (starts: DefinitionStart[]): DefinitionValue[] => {
     },
     {
       kind: "change",
-      measure: change.measure,
+      measure: movement2.measure + 2,
       change: { keysig: "1s", meterCount: "3", meterUnit: "4" },
     },
   ];
@@ -192,8 +191,7 @@ const corrected = tidyMei(
   ),
 );
 
-// Movement 1 with sections A (measures 0–2) and B (3–5); movement 2
-// (6–11) with a change of key or meter at 8.
+// Movement 1 with sections A (measures 0–2) and B (3–5); movement 2 (6–11).
 const segmented = tidyMei(
   accepted(
     corrected,
@@ -204,7 +202,6 @@ const segmented = tidyMei(
         division: "mdiv",
         mdivName: "Andante da capo",
       });
-      Object.assign(zones[8], { defChange: true });
     }),
     "segmentation",
   ),
@@ -302,24 +299,27 @@ test("a score definition draft gives the editor back its definitions, and an unc
   // change without values yet.
   const draft = await scoreDefinition(
     segmented,
-    ([movement1, , change]) => [
-      definition1(movement1),
-      { kind: "change", measure: change.measure, change: {} },
+    ({ movements }) => [
+      definition1(movements[0]),
+      { kind: "change", measure: 8, change: {} },
     ],
     true,
   );
   await assertValid(draft, "draft");
   const reopened = parseFacsimileMei(draft);
   assert.equal(reopened.movementDefs, undefined);
-  const [movement1, movement2, change] = startsIn(draft);
-  assert.ok(movement1.kind === "movement" && movement2.kind === "movement");
+  const { movements, changes } = startsIn(draft);
+  const [movement1, movement2] = movements;
   assert.equal(movement1.scoreDef.staves.length, 2);
   // It shows movement 1's definition as it is now.
   assert.deepEqual(
     withoutIds(movement2.scoreDef),
     withoutIds(movement1.scoreDef),
   );
-  assert.deepEqual(change.kind === "change" && change.change, {});
+  assert.deepEqual(
+    changes.map((c) => [c.measure, c.change]),
+    [[8, {}]],
+  );
 
   // With every definition set, the draft reads back as entered and is
   // submitted as a valid score.
@@ -329,16 +329,19 @@ test("a score definition draft gives the editor back its definitions, and an unc
     (starts) => (values = definitions(starts)),
     true,
   );
-  const reread = startsIn(full).map(
-    (start): DefinitionValue =>
-      start.kind === "movement"
-        ? {
-            kind: "movement",
-            measure: start.measure,
-            scoreDef: start.scoreDef,
-          }
-        : { kind: "change", measure: start.measure, change: start.change },
-  );
+  const read = startsIn(full);
+  const reread: DefinitionValue[] = [
+    ...read.movements.map(({ measure, scoreDef }) => ({
+      kind: "movement" as const,
+      measure,
+      scoreDef,
+    })),
+    ...read.changes.map(({ measure, change }) => ({
+      kind: "change" as const,
+      measure,
+      change,
+    })),
+  ];
   const plain = (list: DefinitionValue[]) =>
     list.map((v) =>
       v.kind === "movement" ? withoutIds(v.scoreDef) : v.change,

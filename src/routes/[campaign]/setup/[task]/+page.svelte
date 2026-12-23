@@ -7,12 +7,11 @@
 
 <script lang="ts">
   import { anchorCell } from "$lib/campaign-submit.ts";
-  import { usesOmr } from "$lib/campaign-init.ts";
   import { isReviewed } from "$lib/campaign-graph.ts";
   import { commentAnchor } from "$lib/campaign-tables.ts";
   import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
@@ -38,17 +37,21 @@
   import SetupSummary from "$lib/components/setup/SetupSummary.svelte";
   import SetupForm from "$lib/components/setup/SetupForm.svelte";
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
+  import ChangesDesk from "$lib/components/setup/ChangesDesk.svelte";
+  import ChangesPart from "$lib/components/setup/ChangesPart.svelte";
+  import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
+  import { ChangesView } from "$lib/setup/changes-view.svelte.ts";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import PageNav from "$lib/components/PageNav.svelte";
   import StaffPick from "$lib/components/setup/StaffPick.svelte";
-  import { startName } from "$lib/setup/segment-definitions.ts";
+  import { withoutNames } from "$lib/setup/score-def.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
-  import { SegmentSteps } from "$lib/segment-steps.svelte.ts";
-  import { scopeText, segmentAt, segmentScopes } from "$lib/zones/segments.ts";
+  import { SetupWalk } from "$lib/setup/setup-walk.svelte.ts";
+  import { scopeText, segmentAt } from "$lib/zones/segments.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -66,20 +69,18 @@
         const editing = d.holdsLock && d.status === "encoding_required";
         const fresh =
           editing && !d.workSource && session.openRequests.length === 0;
-        const transcribed = usesOmr(d.preparation);
-        defs.load(
-          d,
-          editing ? d.proposal : null,
-          transcribed,
-          d.encoding,
-          fresh,
-        );
-        segSteps.load({
-          steps: scopes,
-          ...session.stepsRecord(),
-          noted: requested,
-        });
-        openStart(segSteps.open);
+        changes.load(d);
+        defs.load(d, d.proposal, d.encoding, fresh, editing);
+        changes.pages.ed.resetHistory();
+        walk.load({ ...session.stepsRecord(), noted: requested });
+        // A request on the staves names no measure.
+        if (
+          walk.opens &&
+          session.openRequests.some(
+            (r) => !r.measure_start && segmentFor(r)?.id === openId,
+          )
+        )
+          walk.goPart("staves");
       },
     },
   );
@@ -93,22 +94,40 @@
     picking: () => reviewAsking,
     pickStaff: (i) => pickStaff(i),
     draft: () => {
-      if (session.canEdit && defs.starts.length > 0)
+      if (session.canEdit && defs.movements.length > 0)
         session.draft({ definitions: defs.draftValues });
     },
-    measure: () => staves.place ?? defs.current?.at ?? null,
-    changeDef: () => defs.changeDef,
+    measure: () =>
+      changes.at?.at ??
+      staves.place ??
+      defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.at ??
+      null,
+    changeDef: () => {
+      if (!changes.at) return undefined;
+      const def = defs.defAt(changes.at.measure);
+      return def && docked ? withoutNames(def) : def;
+    },
+    level: () => (changes.at ? changes.level : undefined),
     music: () => staves.music,
-    tall: () => docked && encoded,
-    restaffed: (from) => defs.restaff(from),
+    tall: () => docked && encoded && !changes.at,
+    restaffed: (from) => {
+      defs.restaff(from);
+      changes.pages.ed.resetHistory();
+    },
   });
   const { model, preview, marking, staffList } = editor;
-  const defs = new DefinitionStarts(model);
+  // The changes of key and time signature are held by the measures of the
+  // pages, whose undo history takes them back.
+  const defs: DefinitionStarts = new DefinitionStarts(model, {
+    pages: () => changes.pages.model.pages,
+    commit: () => changes.pages.ed.commit(),
+  });
   // The staves of the piece's uploaded encoding, checked with the measure
   // shown and its music.
   const staves: EncodingStaves = new EncodingStaves(model, defs, staffList, {
     data: () => data,
     unnamed: () => docked,
+    at: () => changes.at?.measure ?? null,
   });
   const encoded = $derived(defs.movement !== null);
   const encoding = $derived(encoded ? staves : null);
@@ -117,59 +136,38 @@
     editor.anchorPage = null;
     sheetOpen = false;
   }
-  // The segments a definition starts in, and the open one.
-  const segSteps = new SegmentSteps();
-  const scopes = $derived(
-    data ? segmentScopes(defs.segments, data.model.pages) : [],
-  );
+  // The segments as steps with their parts, and what comes next.
+  const walk: SetupWalk = new SetupWalk({
+    model: () => data?.model ?? null,
+    defs: () => defs,
+    changes: () => changes,
+    editor: () => editor,
+    opened: (measure) => {
+      staves.shown = measure;
+      staves.picked = null;
+    },
+    closeSheet: () => {
+      if (docked) sheetOpen = false;
+    },
+  });
+  const { steps: segSteps } = walk;
+  const scopes = $derived(walk.scopes);
   const openId = $derived(segSteps.current?.id ?? "");
-  // The starts of the open segment, by their indexes, and their entries in
-  // the list of its parts.
-  const startsHere = $derived(defs.startsIn(openId));
-  const startEntries = $derived(
-    startsHere.map((i) => ({
-      name: startName(defs.starts[i]),
-      short: `Measure ${defs.starts[i].label}`,
-      kind: defs.starts[i].kind,
-    })),
-  );
   const nested = $derived(segSteps.steps.length > 1);
-  function pickStart(i: number) {
-    defs.select(i);
-    staves.shown = defs.starts[i].measure;
-    staves.picked = null;
-    editor.anchorPage = null;
-    editor.goStep(1);
-  }
-  // The first definition of segment `i`.
-  function openStart(i: number) {
-    const [first] = defs.startsIn(segSteps.steps[i]?.id ?? "");
-    if (first !== undefined) pickStart(first);
-  }
-  function openSegment(i: number) {
-    segSteps.go(i);
-    openStart(i);
-  }
-  const nextSegment = $derived.by(() => {
-    const i = segSteps.next;
-    return i === null
-      ? null
-      : { label: segSteps.steps[i].label, go: () => openSegment(i) };
-  });
-  // The next definition of the open segment, by its index.
-  const nextHere = $derived(startsHere[startsHere.indexOf(defs.selected) + 1]);
-  // Goes to the definition the submission is refused for; undefined while it
-  // is shown.
-  const showProblem = $derived.by(() => {
-    const at = defs.problem?.at;
-    if (at === undefined || at === defs.selected) return undefined;
-    return () => {
-      segSteps.go(
-        segSteps.steps.findIndex((s) => s.id === defs.starts[at].segment),
-      );
-      pickStart(at);
-    };
-  });
+  const part = $derived(walk.part);
+  const inChanges = $derived(walk.inChanges);
+  const changes: ChangesView = new ChangesView(
+    {
+      segment: () => walk.segment,
+      open: () => walk.inChanges,
+      canEdit: () => canEdit,
+      docked: () => docked,
+      runner: session.runner,
+      taskId: () => taskId,
+    },
+    () => defs,
+    () => editor,
+  );
   const extentOf = (id: string) => {
     const s = scopes.find((s) => s.id === id);
     return s && data ? scopeText(s, data.model.pages) : "";
@@ -189,7 +187,6 @@
   const shownPage = $derived(editor.shownPage);
   const setupStep = $derived(editor.step);
   const markable = $derived(editor.markable);
-  const goStep = editor.goStep;
   const holds = $derived(session.holds);
   // Only the volunteer holding the task edits it; everyone else, and everyone
   // once it is done, sees its values read-only without the editing buttons.
@@ -206,22 +203,37 @@
   // The side panel beside the tool. Posting and resolving refresh the tables
   // only: a full reload would discard unsubmitted form values.
   let sidePanel = $state(readSidePanel());
-  // A comment anchor shows its page whole until the fit button returns.
-  function showAnchorFor(c: CommentRow) {
+  // A comment on a measure shows it in the part "Changes"; one on a page alone
+  // shows the page whole in the open part until the fit button returns.
+  async function showAnchorFor(c: CommentRow) {
     const id = segmentFor(c)?.id;
     const i = segSteps.steps.findIndex((s) => s.id === id);
-    if (i >= 0 && i !== segSteps.open) openSegment(i);
+    if (i >= 0 && i !== segSteps.open) walk.openSegment(i);
+    if (inChanges || c.measure_start) {
+      walk.goPart("changes");
+      await tick();
+      changes.pages.sel.showAnchorFor(c);
+      return;
+    }
     const p = commentAnchor(c).page - 1;
     editor.anchorPage =
       data && p >= 0 && p < data.model.pages.length ? p : null;
   }
-  // The anchor a change request opens with: the page shown, and the measure
-  // the selected definition starts at.
+  // The anchor a change request opens with: the page shown and the selected
+  // measure, or the page the movement starts on.
   const reviewPrefill = () => ({
-    page: String((defs.current?.at.page ?? shownPage) + 1),
-    m1: anchorCell(defs.current?.label ?? ""),
+    page: String((changes.at?.at.page ?? shownPage) + 1),
+    m1: anchorCell(changes.selected?.label ?? ""),
     m2: "",
   });
+  const measurePick = $derived(
+    changes.selected && {
+      page: String(changes.selected.at.page + 1),
+      m1: anchorCell(changes.selected.label),
+    },
+  );
+  // A comment button counts up to open the panel's comment field.
+  let compose = $state(0);
 
   // The divider moves the boundary between the source and the preview; each
   // keeps at least a fifth of the width.
@@ -272,17 +284,18 @@
   let sheetOpen = $state(false);
   const compact = $derived(docked && !sheetOpen);
   // The staff picked in the preview of a docked view.
-  const pickable = $derived(
-    docked && encoded && !defs.change && editor.step === 1,
-  );
+  const pickable = $derived(docked && encoded && part === "staves");
   $effect(() => {
     preview.pickedStaff = pickable ? staves.picked : null;
   });
 </script>
 
 <svelte:window
+  onpointerdown={changes.pages.closeViewOutside}
   onkeydown={(e) => {
-    if (e.key === "Escape" && marking.markFrom !== null) marking.clearMark();
+    if (inChanges) changes.pages.keydown(e);
+    else if (e.key === "Escape" && marking.markFrom !== null)
+      marking.clearMark();
   }}
 />
 
@@ -339,54 +352,66 @@
     <div class="workmain">
       <h1 class="vh">Score definition · {scope}</h1>
       <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
-      {#if encoded && !docked}
-        <div class="measurenav">{@render measureNav()}</div>
-      {/if}
-      <div class="desk" bind:this={desk}>
-        {#if firstMeasure && data.imageUrls[shownPage]}
-          <SetupSourcePane
-            url={data.imageUrls[shownPage]}
-            page={data.model.pages[shownPage]}
-            {shownPage}
-            {firstMeasure}
-            {anchorPage}
-            measureName={encoded
-              ? `measure ${staves.label}`
-              : defs.current
-                ? `measure ${defs.current.label}`
-                : undefined}
-            onfit={() => (editor.anchorPage = null)}
-            align={preview.align}
-            {desk}
-            bind:split={() => split[setupStep], (v) => (split[setupStep] = v)}
-            bind:facsW={preview.facsW}
-            bind:facsH={preview.facsH}
-          />
-        {/if}
-        <SetupPreviewPane
+      {#if inChanges}
+        <ChangesDesk
+          {changes}
           {preview}
-          meterValid={defs.change ? defs.change.meterValid : model.meterValid}
-          groupsValid={model.groupsValid}
-          {markable}
-          picking={reviewAsking}
+          {canEdit}
+          {docked}
           lit={marking.lit}
-          onpointerdown={(e) => marking.sheetDown(e)}
-          onpointermove={(e) => marking.sheetMove(e)}
-          onclick={(e) => {
-            if (!pickable || reviewAsking) return marking.sheetClick(e);
-            const i = preview.staffAt(e.clientY);
-            staves.picked = i === staves.picked ? null : i;
-          }}
-          label={encoded
-            ? docked
-              ? "Preview"
-              : "Preview · with the encoding's music"
-            : undefined}
           empty={staves.empty}
-          tall={docked && encoded}
-          {pickable}
+          groupsValid={model.groupsValid}
+          movementValid={model.meterValid}
+          {toolbar}
         />
-      </div>
+      {:else}
+        {#if encoded && !docked}
+          <div class="measurenav">{@render measureNav()}</div>
+        {/if}
+        <div class="desk" bind:this={desk}>
+          {#if firstMeasure && data.imageUrls[shownPage]}
+            <SetupSourcePane
+              url={data.imageUrls[shownPage]}
+              page={data.model.pages[shownPage]}
+              {shownPage}
+              {firstMeasure}
+              {anchorPage}
+              measureName={encoded
+                ? `measure ${staves.label}`
+                : `measure ${defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.label ?? 1}`}
+              onfit={() => (editor.anchorPage = null)}
+              align={preview.align}
+              {desk}
+              bind:split={() => split[setupStep], (v) => (split[setupStep] = v)}
+              bind:facsW={preview.facsW}
+              bind:facsH={preview.facsH}
+            />
+          {/if}
+          <SetupPreviewPane
+            {preview}
+            meterValid={model.meterValid}
+            groupsValid={model.groupsValid}
+            {markable}
+            picking={reviewAsking}
+            lit={marking.lit}
+            onpointerdown={(e) => marking.sheetDown(e)}
+            onpointermove={(e) => marking.sheetMove(e)}
+            onclick={(e) => {
+              if (!pickable || reviewAsking) return marking.sheetClick(e);
+              const i = preview.staffAt(e.clientY);
+              staves.picked = i === staves.picked ? null : i;
+            }}
+            label={encoded
+              ? docked
+                ? "Preview"
+                : "Preview · with the encoding's music"
+              : undefined}
+            empty={staves.empty}
+            tall={docked && encoded}
+            {pickable}
+          />
+        </div>
+      {/if}
       <DraftBubble {session} />
     </div>
 
@@ -410,9 +435,55 @@
       <div class="measurenav">{@render measureNav()}</div>
     {/snippet}
 
-    <!-- The setup form, in the side panel's Setup tab. -->
+    <!-- The page toolbar of the part "Changes": above the pages, or on a phone
+         at the top of the sheet. -->
+    {#snippet toolbar(narrow: boolean)}
+      {@const { ed, view, sel, coarse, boxName } = changes.pages}
+      <ZoneViewerToolbar
+        {narrow}
+        editor={ed}
+        {view}
+        total={data?.model.pages.length ?? 0}
+        {canEdit}
+        {coarse}
+        {boxName}
+        step4={false}
+        locked
+        onundo={sel.undo}
+        onredo={sel.redo}
+        bind:helpOpen={changes.pages.helpOpen}
+        bind:viewOpen={changes.pages.viewOpen}
+      />
+    {/snippet}
+
+    {#snippet pageBar()}
+      <div class="sheetbar">{@render toolbar(true)}</div>
+    {/snippet}
+
+    <!-- The open part, in the side panel's Setup tab. -->
     {#snippet setupForm()}
-      {#if !holds && !defs.change && encoding && compact && !reviewAsking}
+      {#if inChanges}
+        <ChangesPart
+          {defs}
+          segment={openId}
+          selected={changes.selected}
+          {preview}
+          {canEdit}
+          {docked}
+          {compact}
+          {tapWord}
+          onselect={walk.select}
+          onstep={changes.step}
+          canStep={(dir) =>
+            dir < 0 ? changes.pages.sel.hasPrev : changes.pages.sel.hasNext}
+          onlist={(open) => (sheetOpen = open)}
+          oncommit={() => changes.pages.ed.commit()}
+          oncompose={auth.user ? () => compose++ : undefined}
+          ondeselect={coarseQuery.current && !(docked && canEdit)
+            ? () => changes.pages.ed.select(0, null)
+            : undefined}
+        />
+      {:else if !holds && encoding && compact && !reviewAsking}
         <StaffPick
           {model}
           {encoding}
@@ -421,8 +492,9 @@
           onlist={() => (sheetOpen = true)}
           onedit={() => {}}
         />
-      {:else if !holds && !defs.change}
+      {:else if !holds}
         <SetupSummary
+          step={part === "groups" ? 2 : 1}
           {model}
           {preview}
           {marking}
@@ -445,7 +517,6 @@
           {markable}
           {compact}
           {tapWord}
-          change={defs.change}
           {encoding}
           onlist={() => (sheetOpen = true)}
           onshow={showMeasure}
@@ -453,18 +524,15 @@
       {/if}
     {/snippet}
 
-    <!-- The definitions of the open segment. -->
+    <!-- The parts of the open segment. -->
     {#snippet parts()}
       <SetupSteps
-        step={setupStep}
-        staves={model.staves.length}
-        groups={model.groups.length}
-        ongo={goStep}
-        starts={startEntries}
-        selected={startsHere.indexOf(defs.selected)}
-        onpick={(i) => pickStart(startsHere[i])}
-        showSteps={canEdit}
-        {docked}
+        parts={walk.parts}
+        {part}
+        onpick={(to) =>
+          to === "changes"
+            ? void walk.goPage(changes.page + 1)
+            : walk.goPart(to)}
         {nested}
       />
     {/snippet}
@@ -474,11 +542,11 @@
       <SegmentStepList
         steps={segSteps}
         extent={extentOf}
-        content={defs.summary}
+        content={walk.content}
         {noted}
         {docked}
         summary={!sheetOpen}
-        onopen={openSegment}
+        onopen={walk.openSegment}
         onlist={(open) => (sheetOpen = open)}
         {parts}
       />
@@ -497,22 +565,22 @@
         reviewed={!session.card || isReviewed(session.card)}
         {busy}
         checking={submittingDefs && runner.busy && !runner.overlay}
-        step={setupStep}
-        ongo={goStep}
+        next={walk.next}
+        pages={walk.pageLine}
         onsubmit={submitDefinitions}
-        change={defs.change}
-        next={defs.starts[nextHere]?.label ?? null}
-        onnext={() => pickStart(nextHere)}
-        nextSegment={canEdit ? nextSegment : null}
         problem={defs.problem?.text ?? null}
-        onshow={showProblem}
+        onshow={walk.showProblem}
       />
     {/snippet}
 
-    <!-- Approve's place until every segment was opened: the next one. -->
+    <!-- Approve's place until every page was shown: the next part or page. -->
     {#snippet reviewNext()}
-      {#if nextSegment}
-        <SegmentNext segment={nextSegment} action="Approve" />
+      {#if walk.next}
+        <SegmentNext
+          segment={walk.next}
+          action="Approve"
+          until="page has been shown"
+        />
       {/if}
     {/snippet}
 
@@ -525,15 +593,16 @@
           sub={session.reviewSub}
           runner={session.runner}
           prefill={reviewPrefill}
-          measures={false}
-          staffs
+          measures={inChanges}
+          staffs={!inChanges}
           {staffPick}
+          {measurePick}
           bind:asking={reviewAsking}
           places={segSteps.steps}
           place={openId}
           bind:noted={writing}
-          approveBlock={nextSegment
-            ? "Open every segment before approving."
+          approveBlock={walk.next
+            ? "Look at every page before approving."
             : null}
           instead={reviewNext}
           onvalidate={(sub, verdict, comments) =>
@@ -576,12 +645,17 @@
           ? PANEL_MIN_REVIEW
           : undefined}
         {taskBox}
-        tools={canEdit || nested || startEntries.length > 1 ? tools : undefined}
+        tools={docked && changes.change ? undefined : tools}
         requestHere={nested ? (r) => segmentFor(r)?.id === openId : undefined}
         selection={setupForm}
         selectionLabel="Setup"
-        selectionActive={canEdit || (docked && encoded)}
-        bar={encoded ? measureBar : undefined}
+        selectionActive={canEdit || inChanges || (docked && encoded)}
+        selected={changes.pages.sel.selected}
+        {compose}
+        composerHint={changes.selected
+          ? `Comment on measure ${changes.selected.label}…`
+          : ""}
+        bar={inChanges ? pageBar : encoded ? measureBar : undefined}
         bind:tab={panelTab}
         bind:open={sheetOpen}
         footer={session.footerMode === "edit"
@@ -590,7 +664,16 @@
             ? reviewFooter
             : undefined}
         onanchor={showAnchorFor}
-        oncomment={(...args) => session.postComment(...args)}
+        oncomment={(task, kind, body, parent_id) =>
+          session.postComment(
+            task,
+            kind,
+            body,
+            parent_id,
+            kind === "comment" && changes.selected
+              ? changes.pages.sel.commentAnchor()
+              : undefined,
+          )}
         onresolve={(id) => session.resolveComment(id)}
       />
     {/if}
@@ -620,6 +703,17 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
+  }
+  /* The page toolbar at the top of the sheet, as in the measure correction:
+     its padding holds the buttons' 44px press areas. */
+  .sheetbar :global(.vtoolbar.narrow) {
+    min-height: 32px;
+    padding: 6px 3px;
+    margin: -6px -3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
   .workmain > .measurenav {
     padding-top: 12px;

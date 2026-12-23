@@ -40,8 +40,7 @@ export interface Segment extends Extent {
   name: string;
   /** Its name, or "Movement K" or "Section J" without one. */
   label: string;
-  /** A score definition starts in it: with its movement, or where the key
-      or time signature changes. */
+  /** Its movement's score definition starts in it. */
   definition: boolean;
 }
 
@@ -116,7 +115,6 @@ export function outline(pages: EditPage[]): Outline {
       }
       add(mv, p, z);
       add(mv.segments.at(-1)!, p, z);
-      if (zone.defChange) mv.segments.at(-1)!.definition = true;
       segmentOf[p][z] = segments.length - 1;
     }),
   );
@@ -230,8 +228,8 @@ export function divisionLabel(
 
 /**
  * The campaign's pages `base` with the segmentation of `submitted` (what
- * each measure starts, the names, the score definition changes), matched by
- * position and numbered anew; everything else stays as in `base`. A message
+ * each measure starts and the names), matched by position and numbered anew;
+ * everything else stays as in `base`. A message
  * when a page of `submitted` holds another number of measures.
  */
 export function segmentedPages(
@@ -250,9 +248,8 @@ export function segmentedPages(
   });
   pages.forEach((pg, p) =>
     pg.zones.forEach((zone, z) => {
-      const { division, mdivName, sectionName, defChange } =
-        submitted[p].zones[z];
-      Object.assign(zone, { division, mdivName, sectionName, defChange });
+      const { division, mdivName, sectionName } = submitted[p].zones[z];
+      Object.assign(zone, { division, mdivName, sectionName });
     }),
   );
   dropStale(pages);

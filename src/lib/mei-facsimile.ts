@@ -447,15 +447,10 @@ export interface DefChangeModel {
    * it holds until the next change of key.
    */
   staffKeys?: Record<number, string>;
-  /** Stated that nothing changes here (`@type="unchanged"`); no other field
-      is set. */
-  unchanged?: true;
 }
 
 /** The xml:id prefix of the `<scoreDef>` that marks a change (ZoneModel.defChange). */
 export const DEF_CHANGE_PREFIX = "scoredef-change-";
-/** Its `@type` where nothing changes (DefChangeModel.unchanged). */
-const UNCHANGED = "unchanged";
 
 /** The score definition a piece carries until its setup task replaces it. */
 export const DEFAULT_SCORE_DEF: ScoreDefModel = {
@@ -1063,7 +1058,6 @@ function defChangeAttributes(change: DefChangeModel): string {
   const attribute = (name: string, value: string | undefined) =>
     value ? ` ${name}="${xmlEscape(value)}"` : "";
   return (
-    attribute("type", change.unchanged && UNCHANGED) +
     attribute("keysig", change.keysig) +
     (change.meterSym
       ? attribute("meter.sym", change.meterSym)
@@ -1672,7 +1666,6 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
           const value = attribute(name);
           if (value !== undefined) values[field] = value;
         }
-        if (attribute("type") === UNCHANGED) values.unchanged = true;
         const el = elementAt.get(tag.start);
         for (const def of elementsNamed(el?.inner ?? "", "staffDef", true)) {
           const n = Number(tagAttribute(def.tag, "n"));

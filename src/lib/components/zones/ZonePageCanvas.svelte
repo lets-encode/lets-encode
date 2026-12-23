@@ -5,7 +5,9 @@
   the overlaps, the first corner of a box drawn by two clicks and a Shift+drag's
   rectangle; over the page the selected box's handles. With the boxes locked a
   click selects a measure, a click beside the boxes deselects it, and no box is
-  drawn or changed. In the segmentation the measures take their segment's colour,
+  drawn or changed. In the score definition a change of key or time signature
+  stands above its measure, and a click on the selected measure deselects it. In
+  the segmentation the measures take their segment's colour,
   the pieces' colours in turn, with their divisions' bars and labels. In
   a task limited to one segment the measures outside it are veiled, with their
   numbers only, and cannot be selected. Cropped to the piece's part of the page,
@@ -51,6 +53,7 @@
     locked = false,
     segmentation = false,
     marks = true,
+    changeText = null,
     measuresBehind = false,
   }: {
     /** The page's index. */
@@ -71,6 +74,9 @@
     segmentation?: boolean;
     /** The barlines, repeats, endings and signs are drawn. */
     marks?: boolean;
+    /** The score definition: what the change of key or time signature at a
+        measure changes, null for none. */
+    changeText?: ((p: number, z: number) => string | null) | null;
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
     measuresBehind?: boolean;
   } = $props();
@@ -80,17 +86,11 @@
   // In the segmentation, what a measure starts and its title.
   const startOf = (p: number, z: number) =>
     segmentation ? divisionLabel(outline, p, z) : null;
-  const segTitle = (p: number, z: number) =>
-    [
-      startOf(p, z)?.title ?? "",
-      pages[p].zones[z].defChange ? "Key or time signature changes here" : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
   // A measure's accessible name: its number and page, what it starts and
   // carries, and what can be done with it.
   const zoneLabel = (zone: EditZone, p: number, z: number, title: string) => {
     const name = `Measure ${zone.override ?? zone.label}, page ${p + 1}`;
+    if (changeText) return `${name}${title ? `, ${title}` : ""}`;
     if (segmentation)
       return `${name}${title ? `, ${title[0].toLowerCase()}${title.slice(1)}` : ""}`;
     const facts = [
@@ -284,13 +284,19 @@
               font-size={fs}>{zone.label}</text
             >
           {:else}
-            {@const title = segmentation
-              ? segTitle(p, z)
-              : zoneTitle(pages, p, z)}
+            {@const change = changeText?.(p, z) ?? null}
+            {@const title = changeText
+              ? change === null
+                ? ""
+                : `change: ${change}`
+              : segmentation
+                ? (startOf(p, z)?.title ?? "")
+                : zoneTitle(pages, p, z)}
             <rect
               class="zonebox-measure zone"
               class:selected={sel.inSelection(p, z)}
               class:segment={segmentation}
+              class:changed={change !== null}
               style:--zone={segmentation
                 ? pieceColour(outline.segmentOf[p][z])
                 : undefined}
@@ -307,7 +313,13 @@
               width={zone.box.lrx - zone.box.ulx}
               height={zone.box.lry - zone.box.uly}
               onpointerdown={locked ? undefined : (e) => ed.boxDown(e, p, zone)}
-              onclick={locked ? () => ed.select(p, zone) : undefined}
+              onclick={locked
+                ? () =>
+                    ed.select(
+                      p,
+                      changeText && sel.inSelection(p, z) ? null : zone,
+                    )
+                : undefined}
               onkeydown={(e) => sel.zoneKeydown(e, p, z)}
             >
               {#if title}
@@ -327,7 +339,6 @@
                       text: startOf(p, z)!.label,
                       section: startOf(p, z)!.section,
                     },
-                    defChange: !!zone.defChange,
                   }
                 : null}
             />
@@ -358,6 +369,42 @@
             </g>
           {/each}
         {/if}
+        <!-- The changes of key or time signature: a line where each starts
+             and its values above the box, over the boxes around it. -->
+        {#each view.showBoxes && changeText ? pg.zones : [] as { box }, z (z)}
+          {@const text = sel.inScope(p, z) ? changeText!(p, z) : null}
+          {#if text !== null}
+            {@const fs = labelFont(p, pg.width)}
+            {@const h = fs * 1.55}
+            {@const w = text.length * fs * 0.56 + fs * 0.9}
+            {@const x = Math.max(0, Math.min(box.ulx, pg.width - w))}
+            {@const y = Math.max(0, box.uly - fs * 0.3 - h)}
+            <g
+              aria-hidden="true"
+              class="change"
+              class:on={sel.inSelection(p, z)}
+            >
+              <line
+                vector-effect="non-scaling-stroke"
+                x1={box.ulx}
+                x2={box.ulx}
+                y1={y + h}
+                y2={box.lry}
+              />
+              <rect
+                vector-effect="non-scaling-stroke"
+                {x}
+                {y}
+                width={w}
+                height={h}
+                rx={fs * 0.28}
+              />
+              <text x={x + fs * 0.45} y={y + fs * 1.12} font-size={fs}
+                >{text}</text
+              >
+            </g>
+          {/if}
+        {/each}
         <!-- The uploaded encoding's measure boxes, over the page's own until
              they are taken over. -->
         {#each view.showBoxes && tool === "measures" && model.encodingShown && model.encodingOpen.includes(p) ? model.encodingPlaced!.boxes[p] : [] as box, i (i)}
@@ -520,6 +567,35 @@
     fill-opacity: 0.42;
     stroke: rgb(var(--layer-movement));
     stroke-width: calc(3px * var(--stroke-scale, 1));
+  }
+  /* A change of key or time signature, in the movement ink: the measure tinted,
+     a line at its start and its values on paper above it, filled while it is
+     selected. */
+  .changed:not(.selected) {
+    fill: rgba(var(--layer-movement), 0.14);
+  }
+  .change {
+    pointer-events: none;
+  }
+  .change line {
+    stroke: rgb(var(--layer-movement));
+    stroke-width: calc(2.5px * var(--stroke-scale, 1));
+  }
+  .change rect {
+    fill: rgb(var(--paper-label));
+    stroke: rgb(var(--layer-movement));
+    stroke-width: 1px;
+  }
+  .change text {
+    font-family: var(--font);
+    font-weight: 600;
+    fill: rgb(var(--layer-movement));
+  }
+  .change.on rect {
+    fill: rgb(var(--layer-movement));
+  }
+  .change.on text {
+    fill: rgb(var(--paper-label));
   }
   /* A measure outside the task's segment: veiled on the facsimile with a
      dashed edge, its number in the faint ink without a label. */

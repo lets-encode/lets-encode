@@ -50,7 +50,6 @@ export type ProposedMeasure = Pick<
   | "division"
   | "mdivName"
   | "sectionName"
-  | "defChange"
   | "rptStart"
   | "rptEnd"
   | "rptBoth"
@@ -200,7 +199,6 @@ export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
           delete earlier.meterUnit;
         }
         out[i].change = { ...earlier, ...change };
-        out[i].defChange = true;
       }
     }
     if (mark.rptStart && first.has(m)) out[first.get(m)!].rptStart = true;
@@ -223,8 +221,6 @@ export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
     if (ending) out[i].ending = ending;
     if (bars.has(i) && !out[i].rptEnd && !out[i].rptBoth)
       out[i].barline = bars.get(i);
-    // A movement start has a score definition of its own.
-    if (i === 0 || out[i].division === "mdiv") delete out[i].defChange;
   });
   return out;
 }

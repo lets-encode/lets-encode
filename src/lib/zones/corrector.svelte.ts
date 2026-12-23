@@ -247,12 +247,13 @@ export class Corrector {
     return this.#host.segment?.() ?? null;
   }
 
-  /** Another segment was opened: its first page, nothing selected, and a new
-      undo history, so that undo changes nothing out of view. */
-  segmentOpened() {
+  /** Another segment was opened: its first page, or `page` (0-based), nothing
+      selected, and a new undo history, so that undo changes nothing out of
+      view. */
+  segmentOpened(page = this.segment?.pages[0] ?? 0) {
     this.ed.clear();
     this.ed.resetHistory();
-    void this.view.showTop(this.segment?.pages[0] ?? 0);
+    void this.view.showTop(page);
   }
 
   /** A touch screen. */

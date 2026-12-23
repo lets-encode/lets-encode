@@ -52,6 +52,7 @@ import {
   sourcesProblem,
   type PlacedEncoding,
 } from "./encoding-movements.ts";
+import { proposalOf } from "./encoding-proposal.ts";
 import {
   buildFacsimileMei,
   DEF_CHANGE_PREFIX,
@@ -75,15 +76,18 @@ import {
   type SegmentRange,
 } from "./mei-segments.ts";
 import { applicationsIn, recordApplications } from "./mei-provenance.ts";
+import {
+  emptyChange,
+  emptyChangeProblem,
+  proposedPlaces,
+} from "./setup/segment-definitions.ts";
 import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
 
 /** The fields of a measure the segmentation sets. */
-const SEGMENTATION_FIELDS = [
-  "division",
-  "mdivName",
-  "sectionName",
-  "defChange",
-] as const;
+const SEGMENTATION_FIELDS = ["division", "mdivName", "sectionName"] as const;
+
+/** The field of a measure a score definition task sets. */
+const DEFINITION_FIELDS = ["defChange"] as const;
 
 /** The fields of a measure a repeats and endings task sets. */
 const REPEAT_FIELDS = [
@@ -97,6 +101,7 @@ const REPEAT_FIELDS = [
 
 type OwnedField =
   | (typeof SEGMENTATION_FIELDS)[number]
+  | (typeof DEFINITION_FIELDS)[number]
   | (typeof REPEAT_FIELDS)[number];
 
 /** `to` with the `fields` of `from`; a field `from` lacks is removed. */
@@ -492,10 +497,9 @@ const writerFor =
 
 /**
  * The score a segmentation makes: the campaign's score built again with the
- * divisions, names and marks of a change of key or meter (`division`,
- * `mdivName`, `sectionName`, `defChange`) of the submitted score's measures,
- * matched by position, and everything else from the campaign's score, its
- * header included. The measure numbers are counted again (measureLabels)
+ * divisions and names (`division`, `mdivName`, `sectionName`) of the submitted
+ * score's measures, matched by position, and everything else from the
+ * campaign's score, its header included. The measure numbers are counted again (measureLabels)
  * with the movements of the submission; a number that differs from the one
  * the counting gives with the score's own movements (labelOverrides) stays.
  * A movement's score definition, or a change's values, at a measure that no
@@ -632,7 +636,6 @@ function encodingWriters(
   fork: ParsedFacsimile,
   movements: Movement[],
   segments: SegmentRange[],
-  rekeyed: ReadonlySet<number>,
   encoding: UploadedEncoding,
 ): Record<"base" | "merged", (model: ParsedFacsimile) => string> {
   const placed = placedIn(encoding, base);
@@ -654,6 +657,9 @@ function encodingWriters(
     );
     if (problem) throw new Error(`${segmentTitle(movement)}: ${problem}.`);
   }
+  // The keys of single staves come from the score where it sets a change, and
+  // where the encoding has one that the score may leave out.
+  const proposed = proposedPlaces(proposalOf(placed), []);
   const writer =
     (staves: MovementStaves) =>
     (model: ParsedFacsimile): string =>
@@ -665,7 +671,10 @@ function encodingWriters(
           to,
           sources: staves[firstId],
         })),
-        rekeyed,
+        new Set([
+          ...proposed,
+          ...zonesOf(model).flatMap((zone, i) => (zone.defChange ? [i] : [])),
+        ]),
       );
   const recorded = movementStavesOf(encoding.record);
   const noted = differing(baseMei, build(base), segments);
@@ -688,19 +697,21 @@ function encodingWriters(
  * The score a score definition task makes. Of the submitted score only the
  * definitions are taken, by the position of their measure: the opening one
  * (`scoreDef`), that of each later movement with one of its own
- * (`movementDefs`; the others have a copy of the one before), and the values
- * of each marked change of key or meter (`defChanges`). From the score
- * built with them, the campaign's score takes the opening `<scoreDef>` of
- * every movement and the content of every segment, whose staves follow the
- * definitions and whose signs stand at beats of the meter in force.
+ * (`movementDefs`; the others have a copy of the one before), and the changes
+ * of key or meter with their places (`defChange`) and values (`defChanges`),
+ * in place of the score's own. From the score built with them, the campaign's
+ * score takes the opening `<scoreDef>` of every movement and the content of
+ * every segment, whose staves follow the definitions and whose signs stand at
+ * beats of the meter in force.
  *
  * With `encoding` the notation of the piece's uploaded encoding is merged into
  * the built score, movement by movement, from the staves the submission
  * chooses; where the score holds it already, it is merged anew. Throws as
  * parseFork does, when a segment holds other notation (encodingWriters), when
- * the merged score names a staff or an element it does not have, when the
- * staves of a movement prepared by OMR are given and the submission defines
- * another number, and as spliceSegments does (fromBuilt).
+ * the merged score names a staff or an element it does not have, when a change
+ * changes nothing (emptyChange), when the staves of a movement prepared by OMR
+ * are given and the submission defines another number, and as spliceSegments
+ * does (fromBuilt).
  */
 export function mergeScoreDefinition(
   baseMei: string,
@@ -753,23 +764,20 @@ export function mergeScoreDefinition(
     fork.movementDefs,
     (i) => i > 0 && starts.has(i),
   );
-  const rekeyed = new Set(
-    baseZones.flatMap((zone, i) =>
-      zone.defChange && !starts.has(i) ? [i] : [],
-    ),
+  const forkZones = zonesOf(fork);
+  zonesOf(merged).forEach((zone, i) => {
+    take(zone, forkZones[i], DEFINITION_FIELDS);
+    if (starts.has(i)) delete zone.defChange;
+  });
+  merged.defChanges = valuesAt(
+    fork.defChanges,
+    (i) => zonesOf(merged)[i]?.defChange ?? false,
   );
-  merged.defChanges = valuesAt(fork.defChanges, (i) => rekeyed.has(i));
+  const empty = emptyChange(merged);
+  if (empty !== null) throw new Error(emptyChangeProblem(empty));
   const writers =
     encoding &&
-    encodingWriters(
-      baseMei,
-      base,
-      fork,
-      movements,
-      segments,
-      rekeyed,
-      encoding,
-    );
+    encodingWriters(baseMei, base, fork, movements, segments, encoding);
   const mei = fromBuilt(
     base,
     merged,
@@ -779,6 +787,7 @@ export function mergeScoreDefinition(
         built,
         segments.map((s) => s.id),
         openings.map((s) => s.mdiv),
+        true,
       ),
     writers
       ? (model) => writers[model === base ? "base" : "merged"](model)

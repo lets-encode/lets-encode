@@ -127,7 +127,6 @@ test("changes of key and meter and later movements open with what is printed the
     },
     // Only the key changes; the clefs are printed again at the new system.
     {
-      zone: { defChange: true },
       violin: clef("G", 2) + key(-1),
       cello: clef("F", 4) + key(-1),
     },
@@ -156,23 +155,49 @@ test("changes of key and meter and later movements open with what is printed the
   );
 });
 
-test("a change nothing is read for stays empty, and one the score holds is kept", () => {
+test("a change is proposed where more than half of the staves read it, whatever the score holds", () => {
+  const both = (attributes: string) => ({
+    violin: clef("G", 2) + attributes,
+    cello: clef("F", 4) + attributes,
+  });
   const { parsed, record, named } = piece([
-    { violin: clef("G", 2) + key(0), cello: clef("F", 4) + key(0) },
-    { zone: { defChange: true }, violin: clef("G", 2), cello: clef("F", 4) },
-    {
-      zone: { defChange: true },
-      violin: clef("G", 2) + key(3),
-      cello: clef("F", 4) + key(3),
-    },
+    both(key(0) + time(4, 4)),
+    // One staff alone is taken for a misreading.
+    { violin: clef("G", 2) + key(3), cello: clef("F", 4) + key(0) },
+    both(key(0) + time(6, 8)),
+    // Nothing is printed, and the same again.
+    both(""),
+    both(key(0) + time(6, 8)),
+    both(key(-2)),
   ]);
-  const out = transcribedDefinitions(
-    { ...parsed, defChanges: { 2: { meterCount: "6", meterUnit: "8" } } },
-    record,
-    named,
-  );
-  assert.deepEqual(out[1].change, {});
-  assert.deepEqual(out[2].change, { meterCount: "6", meterUnit: "8" });
+  const changes = (own?: typeof parsed.defChanges) =>
+    Object.entries(
+      transcribedDefinitions({ ...parsed, defChanges: own }, record, named),
+    ).map(([i, { change }]) => [Number(i), change]);
+  const proposed = [
+    [2, { meterCount: "6", meterUnit: "8" }],
+    [5, { keysig: "2f" }],
+  ];
+  assert.deepEqual(changes(), proposed);
+  // A draft with other changes is proposed the same, so a removed one can be
+  // told and used again.
+  assert.deepEqual(changes({ 1: { keysig: "4s" } }), proposed);
+});
+
+test("a change of key is read from transposing staves too, and not from a staff with a key of its own", () => {
+  const { parsed, record, named } = piece([
+    { violin: clef("G", 2) + key(2), cello: clef("F", 4) + key(0) },
+    { violin: clef("G", 2) + key(-1), cello: clef("F", 4) + key(0) },
+  ]);
+  // The violin's staff becomes a clarinet in B flat, two sharps above the
+  // score's key; the cello's keeps no key signature.
+  const [clarinet, plain] = parsed.scoreDef.staves;
+  parsed.scoreDef.staves = [
+    { ...clarinet, transDiat: -1, transSemi: -2 },
+    { ...plain, keysig: "0" },
+  ];
+  const out = transcribedDefinitions(parsed, record, named);
+  assert.deepEqual(out[1].change, { keysig: "3f" });
 });
 
 test("a movement read from the transcription keeps the names, transpositions and groups of the definition it is put over", () => {

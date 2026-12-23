@@ -8,6 +8,13 @@ import type {
 } from "../mei-facsimile.ts";
 import { guessOneInstrument } from "../staff-groups.ts";
 
+/** `def` without the names of its staves and groups. */
+export const withoutNames = (def: ScoreDefModel): ScoreDefModel => ({
+  ...def,
+  staves: def.staves.map((staff) => ({ ...staff, label: "", labelAbbr: "" })),
+  groups: def.groups.map((group) => ({ ...group, label: "", labelAbbr: "" })),
+});
+
 export const METER_NAMES = { common: "Common time", cut: "Cut time" };
 export const MAX_STAVES = 24;
 

@@ -88,8 +88,8 @@ export function setDivision(
 
 /**
  * Drop what does not apply to a measure's division: a movement's name
- * where no movement starts, a score definition change where one does, and
- * the first section's name of a movement without sections.
+ * where no movement starts, and the first section's name of a movement
+ * without sections.
  */
 export function dropStale(pages: EditPage[]) {
   let start: EditZone | null = null;
@@ -103,7 +103,6 @@ export function dropStale(pages: EditPage[]) {
         close();
         start = zone;
         divided = false;
-        zone.defChange = undefined;
       } else {
         zone.mdivName = undefined;
         if (zone.division === "section") divided = true;
@@ -111,17 +110,6 @@ export function dropStale(pages: EditPage[]) {
     }),
   );
   close();
-}
-
-/**
- * Toggle the score definition change at measure p, z; false at a movement
- * start, which always starts with its own score definition.
- */
-export function toggleDefChange(pages: EditPage[], p: number, z: number) {
-  if (startsMovement(pages, p, z)) return false;
-  const zone = pages[p].zones[z];
-  zone.defChange = zone.defChange ? undefined : true;
-  return true;
 }
 
 // The first box of every reading-order row of a page but its first row,

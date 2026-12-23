@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-23
 
+- The places where the key or time signature changes are set in the score definition, page by page, and no longer in the segmentation.
 - A campaign can be created with 0 reviews per task, for tests; an accepted submission then completes its task.
 - When every piece starts from an uploaded encoding, the wizard's last step is headed "Create the campaign".
 - In the segmentation every segment has a colour of its own on the page and in the list.

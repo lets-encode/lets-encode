@@ -1,7 +1,9 @@
 // The steps of a setup task that covers a piece segment by segment: which
-// segment is open and which have been opened. A submission or an approval
-// waits until every step was opened. The state is kept in the browser for the
-// claim or submission it belongs to, so a reload goes on where it was.
+// segment is open, which have been opened and, where a step has parts (the
+// score definition's staves, groups and pages), which of them were shown. A
+// submission or an approval waits until every step is done. The state is kept
+// in the browser for the claim or submission it belongs to, so a reload goes on
+// where it was.
 
 import { readLocalJson, writeLocal } from "./local-store.ts";
 
@@ -10,12 +12,18 @@ export interface SegmentStep {
   id: string;
   /** Its name. */
   label: string;
+  /** What has to be shown in it, in order; absent where opening it is enough. */
+  parts?: string[];
 }
+
+/** A part of a step as the browser keeps it. */
+const partKey = (id: string, part: string) => `${id} ${part}`;
 
 /** What the browser keeps per task and person. */
 interface Kept {
   /** The claim or submission the steps were opened in. */
   stamp: string;
+  /** The steps opened and the parts shown (partKey). */
   opened: string[];
   open: string;
 }
@@ -28,7 +36,8 @@ export interface StepsStart {
   /** The claim or submission the state belongs to. */
   stamp: string;
   /** The steps a change request names. When there are any and nothing is kept
-      for `stamp`, the others count as opened and the first of these opens. */
+      for `stamp`, the others count as opened, every part as shown, and the
+      first of these opens. */
   noted?: string[];
 }
 
@@ -50,7 +59,10 @@ export class SegmentSteps {
     this.#opened =
       known?.opened ??
       (noted.length
-        ? steps.map((s) => s.id).filter((id) => !noted.includes(id))
+        ? steps.flatMap(({ id, parts = [] }) => [
+            ...(noted.includes(id) ? [] : [id]),
+            ...parts.map((part) => partKey(id, part)),
+          ])
         : []);
     this.go(
       Math.max(
@@ -66,33 +78,54 @@ export class SegmentSteps {
 
   opened = (id: string) => this.#opened.includes(id);
 
+  /** The parts of step `i` not shown yet, in order. */
+  missing = (i: number): string[] => {
+    const { id, parts = [] } = this.steps[i] ?? { id: "" };
+    return parts.filter((part) => !this.opened(partKey(id, part)));
+  };
+  /** Whether step `i` was opened and all its parts were shown. */
+  done = (i: number): boolean =>
+    this.opened(this.steps[i]?.id ?? "") && !this.missing(i).length;
+
   go(i: number) {
     const step = this.steps[i];
     if (!step) return;
     this.open = i;
-    if (!this.opened(step.id)) this.#opened = [...this.#opened, step.id];
-    if (this.#key !== null)
+    this.#mark([step.id]);
+  }
+
+  /** Parts of the open step were shown; others than its own are ignored. */
+  show(parts: string[]) {
+    const missing = this.missing(this.open).filter((p) => parts.includes(p));
+    if (missing.length)
+      this.#mark(missing.map((part) => partKey(this.current!.id, part)));
+  }
+
+  #mark(keys: string[]) {
+    const added = keys.filter((key) => !this.opened(key));
+    if (added.length) this.#opened = [...this.#opened, ...added];
+    if (this.#key !== null && this.current)
       writeLocal(
         this.#key,
         JSON.stringify({
           stamp: this.#stamp,
           opened: this.#opened,
-          open: step.id,
+          open: this.current.id,
         } satisfies Kept),
       );
   }
 
-  /** The index of the next step not opened yet, after the open one and then
-      from the first; null when every step was opened. */
+  /** The index of the next step not done yet, after the open one and then
+      from the first; null when every other step is done. */
   next = $derived.by(() => {
     const n = this.steps.length;
     for (let k = 1; k < n; k++) {
       const i = (this.open + k) % n;
-      if (!this.opened(this.steps[i].id)) return i;
+      if (!this.done(i)) return i;
     }
     return null;
   });
 
-  /** How many steps were opened. */
-  count = $derived(this.steps.filter((s) => this.opened(s.id)).length);
+  /** How many steps are done. */
+  count = $derived(this.steps.filter((_, i) => this.done(i)).length);
 }

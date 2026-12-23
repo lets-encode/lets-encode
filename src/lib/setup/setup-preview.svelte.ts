@@ -56,6 +56,17 @@ export interface SetupPreviewHost {
   /** Whether the music scrolls where its staves need more than the sheet's
       height. */
   tall: () => boolean;
+  /** Where the staves the preview stands level with are drawn on the page
+      beside it; null while the page is not drawn, undefined where the source's
+      frame (`firstMeasure`) is shown instead. */
+  level: () => StaffLevel | null | undefined;
+}
+
+/** The first and last staff of a system on screen: their outer edges, in CSS
+    pixels from the top of the preview's sheet. */
+export interface StaffLevel {
+  top: number;
+  bottom: number;
 }
 
 export class SetupPreview {
@@ -100,6 +111,28 @@ export class SetupPreview {
     const cw = this.sheetW - SHEET_PAD.x;
     const ch = this.sheetH - SHEET_PAD.y;
     if (!r || cw <= 0 || ch <= 0) return null;
+    const level = this.#host.level();
+    if (level !== undefined) {
+      // At the page's scale, as wide as the sheet at most; level with the page,
+      // but not out of the sheet's view.
+      const fm = this.#host.firstMeasure();
+      const m = level && fm ? staffMatch(r, fm) : null;
+      const width = Math.min(
+        cw,
+        m ? (level!.bottom - level!.top) / (m.bottom - m.top) : ch / r.aspect,
+      );
+      // It may move up by what does not fit below, or by the blank margin above
+      // its first staff, and down by the room below it.
+      const room = ch - width * r.aspect;
+      const blank = Math.max(0, r.top - 1.5 * r.staffHeight) * width;
+      const offset = m ? level!.top - m.top * width - SHEET_PAD.top : 0;
+      return {
+        width: Math.floor(width),
+        offset: Math.round(
+          Math.max(Math.min(room, -blank), Math.min(Math.max(0, room), offset)),
+        ),
+      };
+    }
     let width = Math.min(cw, STAFF_MAX / Math.max(r.staffHeight, 1e-6));
     const fm = this.#host.firstMeasure();
     const facs =

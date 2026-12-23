@@ -22,6 +22,7 @@
     empty = [],
     tall = false,
     pickable = false,
+    follow = null,
   }: {
     preview: SetupPreview;
     meterValid: boolean;
@@ -43,7 +44,13 @@
     tall?: boolean;
     /** Whether a tap picks a staff. */
     pickable?: boolean;
+    /** The pages the preview is drawn level with: it moves with them, and
+        scrolling it scrolls them. */
+    follow?: HTMLElement | null;
   } = $props();
+
+  // A finger's last height while it drags the preview, and the pages with it.
+  let dragY: number | null = null;
 </script>
 
 <section class="previewbox" aria-label="Preview of the score definition">
@@ -63,6 +70,7 @@
       class:marking={markable}
       class:picking={picking || pickable}
       class:tall
+      class:follow={!!follow}
       class:sized={!!preview.previewSize}
       style:--w={preview.previewSize ? `${preview.previewSize.width}px` : null}
       style:--offset={preview.previewSize
@@ -71,8 +79,22 @@
       bind:this={preview.sheetEl}
       bind:clientWidth={preview.sheetW}
       bind:clientHeight={preview.sheetH}
-      {onpointerdown}
-      {onpointermove}
+      onpointerdown={(e) => {
+        if (follow && e.pointerType !== "mouse") dragY = e.clientY;
+        onpointerdown(e);
+      }}
+      onpointermove={(e) => {
+        if (follow && dragY !== null) {
+          follow.scrollTop += dragY - e.clientY;
+          dragY = e.clientY;
+        }
+        onpointermove(e);
+      }}
+      onpointerup={() => (dragY = null)}
+      onpointercancel={() => (dragY = null)}
+      onwheel={(e) => {
+        if (follow && !e.ctrlKey && !e.metaKey) follow.scrollTop += e.deltaY;
+      }}
       {onclick}
     >
       <!-- Rendered by Verovio and sanitised in verovio-render.ts. -->
@@ -167,6 +189,9 @@
   }
   .sheet.tall {
     overflow-y: auto;
+  }
+  .sheet.follow {
+    touch-action: none;
   }
   .sheet.marking {
     overflow-y: auto;

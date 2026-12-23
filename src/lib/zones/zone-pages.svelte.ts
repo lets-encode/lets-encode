@@ -32,7 +32,6 @@ import {
   resortStaves,
   rowStarts,
   setDivision,
-  toggleDefChange,
   toggleEndBarline,
   type EndBarline,
 } from "./measures.ts";
@@ -185,10 +184,9 @@ export class ZonePages {
     zone.sb = next;
     this.#host.commit();
   }
-  // The segmentation: what a measure starts (undefined: nothing), the names
-  // of a movement and a section, kept on their first measure, and the
-  // places where the key or time signature changes. Removing a division
-  // joins its measures to the segment before (setDivision).
+  // The segmentation: what a measure starts (undefined: nothing) and the names
+  // of a movement and a section, kept on their first measure. Removing a
+  // division joins its measures to the segment before (setDivision).
   setDivision(p: number, z: number, division: Division | undefined) {
     if (!this.#host.canEdit()) return;
     if (setDivision(this.pages, p, z, division)) this.#host.commit();
@@ -200,10 +198,6 @@ export class ZonePages {
     const name = value.trim() ? value : undefined;
     if (level === "mdiv") zone.mdivName = name;
     else zone.sectionName = name;
-  }
-  toggleDefChange(p: number, z: number) {
-    if (!this.#host.canEdit()) return;
-    if (toggleDefChange(this.pages, p, z)) this.#host.commit();
   }
 
   togglePickup(p: number, z: number) {

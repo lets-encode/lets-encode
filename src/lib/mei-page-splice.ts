@@ -208,9 +208,26 @@ interface SegmentMark {
   n: string;
 }
 
-/** The marks as their places are compared: without the measures' numbers. */
-const placed = (marks: SegmentMark[]): string =>
-  JSON.stringify(marks.map(({ n: _n, ...mark }) => mark));
+/** The marks as their places are compared: without the measures' numbers, and
+    with `changes` without the markers of a change of key or meter. */
+const placed = (marks: SegmentMark[], changes = false): string =>
+  JSON.stringify(
+    marks.flatMap(({ n: _n, ...mark }) =>
+      changes && mark.kind === "scoreDef" ? [] : [mark],
+    ),
+  );
+
+/** The segments as they are compared; with `changes` without the markers of a
+    change of key or meter among their definitions. */
+const divided = (segments: ScoreSegment[], changes = false): string =>
+  JSON.stringify(
+    segments.map((segment) => ({
+      ...segment,
+      definitions: segment.definitions.filter(
+        (id) => !changes || !id.startsWith(DEF_CHANGE_PREFIX),
+      ),
+    })),
+  );
 
 /** A measure by its number, or by its xml:id when it has none. */
 const measureName = (measure: { id: string; n: string }): string =>
@@ -440,7 +457,8 @@ const signName = (element: string): string => {
  * markerElement compares it where `strict`). With `strict` (an encoding),
  * also what encodingOwned reads must be the base's, but for a change of
  * `@left` or `@right` that involves no repeat barline and, at `@right`, takes
- * the place of no double or final one. The messages name
+ * the place of no double or final one. With `changes` the other score may set
+ * other markers, and none is compared. The messages name
  * the segment by its label or name and the other score as `other`. A fault
  * of the base is a BaseScoreError.
  */
@@ -450,6 +468,7 @@ function segmentParts(
   segment: ScoreSegment,
   other: string,
   strict: boolean,
+  changes = false,
 ): {
   base: { from: number; to: number };
   fork: { from: number; to: number };
@@ -535,8 +554,8 @@ function segmentParts(
       return mark.kind === "scoreDef" ? [{ ...mark, measures }] : [];
     });
   };
-  const baseMarkers = markersOf(baseMarks);
-  const forkMarkers = markersOf(forkMarks);
+  const baseMarkers = changes ? [] : markersOf(baseMarks);
+  const forkMarkers = changes ? [] : markersOf(forkMarks);
   // A marker stands before the measure it changes.
   const at = (marker: { id: string; measures: number }) => {
     const measure = baseMeasures[marker.measures];
@@ -562,7 +581,7 @@ function segmentParts(
   );
   if (extra)
     throw new Error(
-      `${capital(other)} adds a change of key or time signature to ${title}; changes are set in the segmentation.`,
+      `${capital(other)} adds a change of key or time signature to ${title}; changes are set in the score definition task.`,
     );
 
   if (strict) {
@@ -697,7 +716,8 @@ export function spliceSegment(
  * ScoreSegment.definitions[0] of its first segment); everything else stays
  * the base's, the header included. Each segment is checked as by
  * spliceSegment, except that its measures' content, its markers' attributes
- * and content, and what encodingOwned reads may differ. The messages call
+ * and content, and what encodingOwned reads may differ; with `changes`, for a
+ * score definition, also where its markers stand. The messages call
  * `builtMei` the rebuilt score. Throws on a difference those checks find,
  * when `builtMei` opens such an `<mdiv>` with another or no `<scoreDef>`, or
  * when the result divides into other segments than the base. A fault of the
@@ -710,6 +730,7 @@ export function spliceSegments(
   builtMei: string,
   segmentIds: string[],
   openingMdivs: string[] = [],
+  changes = false,
 ): string {
   const before = scoreSegments(baseMei);
   if (!before.ok) throw new BaseScoreError(before.message);
@@ -730,7 +751,7 @@ export function spliceSegments(
       throw new BaseScoreError(`The score has no ${segmentName(segmentId)}.`);
     return {
       segment,
-      ...segmentParts(baseMei, builtMei, segment, words.other, false),
+      ...segmentParts(baseMei, builtMei, segment, words.other, false, changes),
     };
   });
   const replacements = parts.map(({ base, fork }) => ({
@@ -796,7 +817,7 @@ export function spliceSegments(
     words,
   );
   for (const { segment, baseMarks, forkMarks } of parts)
-    if (placed(forkMarks) !== placed(baseMarks))
+    if (placed(forkMarks, changes) !== placed(baseMarks, changes))
       throw new Error(
         `A page break in ${segmentTitle(segment)} stands at another measure in the rebuilt score.`,
       );
@@ -805,7 +826,7 @@ export function spliceSegments(
     throw new Error(
       `The rebuilt score changes the sections of ${words.title}: ${after.message}`,
     );
-  if (JSON.stringify(after.segments) !== JSON.stringify(before.segments))
+  if (divided(after.segments, changes) !== divided(before.segments, changes))
     throw new Error(
       "The rebuilt score changes the movements or sections of the score.",
     );
