@@ -64,10 +64,9 @@ export function recorded<S>(
   history: S[],
   index: number,
   snap: S,
-  limit = HISTORY_LIMIT,
 ): { history: S[]; index: number } {
   const next = [
-    ...history.slice(Math.max(0, index + 2 - limit), index + 1),
+    ...history.slice(Math.max(0, index + 2 - HISTORY_LIMIT), index + 1),
     snap,
   ];
   return { history: next, index: next.length - 1 };

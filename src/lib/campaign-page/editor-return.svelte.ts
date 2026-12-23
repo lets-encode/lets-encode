@@ -83,10 +83,6 @@ export class EditorReturn {
     encodingClaimOf(this.#h.locks(), task, this.#h.viewer()) !== undefined;
 
   handle(task: string, status: string, msg: string) {
-    console.log("[editor-return]", task, status, {
-      holds: this.#holdsEncoding(task),
-      msg,
-    });
     // A status other than mei-friend's three is shown and keeps this
     // browser's record of the hand-off; any of the three uses it up.
     if (!["complete", "failed", "abandoned"].includes(status)) {

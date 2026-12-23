@@ -151,10 +151,8 @@
   --pre-btn: #7a56a3;
   --pre-btn-hover: #654689;
   --pre-wash: #f1ebf8;
-  /* Amber, marking the viewer's own campaigns and owner-only controls. */
+  /* Amber, marking the viewer's own campaigns. */
   --owner: #ad561c;
-  --owner-bg: #fff0e4;
-  --owner-line: #f0d2ab;
   /* The measure corrector's desk: the surface the page sheets float on.
      Same value as --bg-inset; pairs with --shadow-inset. */
   --desk: #e3e7f0;
@@ -286,8 +284,6 @@
   --pre-btn-hover: #7454a0;
   --pre-wash: rgba(184, 153, 221, 0.1);
   --owner: #ffa76d;
-  --owner-bg: rgba(255, 167, 109, 0.15);
-  --owner-line: #6e5530;
   --desk: #101423;
 
   --accent-tint: rgba(126, 202, 253, 0.07);

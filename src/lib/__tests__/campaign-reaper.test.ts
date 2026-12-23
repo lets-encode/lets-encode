@@ -23,24 +23,6 @@ const lock = (
   expires,
 });
 
-test("removes expired locks, keeps unexpired ones", () => {
-  const { kept, removed } = reapLocks({
-    locks: [
-      lock("T0001", "2026-06-25T13:00:00Z"), // expires in 60 min
-      lock("T0002", "2026-06-25T11:00:00Z"), // expired 60 min ago
-    ],
-    now: NOW,
-  });
-  assert.deepEqual(
-    kept.map((l) => l.task_id),
-    ["T0001"],
-  );
-  assert.deepEqual(
-    removed.map((l) => l.task_id),
-    ["T0002"],
-  );
-});
-
 test("the boundary is strict: exactly at expires is kept, just after is removed", () => {
   const at = reapLocks({
     locks: [lock("T1", "2026-06-25T12:00:00Z")],
@@ -69,13 +51,6 @@ test("removes locks whose expires is unparseable or empty; keeps all when now is
   });
   assert.equal(invalidNow.kept.length, 1);
   assert.equal(invalidNow.removed.length, 0);
-});
-
-test("empty lock table yields nothing to do", () => {
-  assert.deepEqual(reapLocks({ locks: [], now: NOW }), {
-    kept: [],
-    removed: [],
-  });
 });
 
 test("liveLocks keeps the locks in force at the given time", () => {

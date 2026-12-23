@@ -116,19 +116,6 @@ export class CampaignData {
       this.license = tables.license;
       this.passThreshold = tables.passThreshold;
       this.allowSelfValidation = tables.allowSelfValidation;
-      if (!this.notInitialised) {
-        console.log(
-          "[load] tables loaded:",
-          this.taskDefs.length,
-          "task(s),",
-          this.rows.length,
-          "state row(s),",
-          this.locks.length,
-          "lock(s),",
-          this.comments.length,
-          "comment(s)",
-        );
-      }
       this.loaded = true;
     } catch (e) {
       if (seq !== this.#loadSeq) return;
@@ -144,10 +131,6 @@ export interface TableSyncHooks {
   owner: () => string;
   repo: () => string;
   repoId: () => number;
-  /** Polling waits while this holds (the plan editor open). */
-  held: () => boolean;
-  /** The viewer changed: the owner's views are dropped. */
-  viewerChanged: () => void;
   /** A background verdict on any campaign settled, before the refresh. */
   settled: (entry: PendingVerdict) => void;
 }
@@ -164,7 +147,7 @@ export class TableSync {
       if (!h.owner() || !h.repo()) return;
       return startAutoRefresh({
         interval: () => (auth.user ? 10_000 : 300_000),
-        held: () => !data.loaded || data.loading || runner.busy || h.held(),
+        held: () => !data.loaded || data.loading || runner.busy,
         poll: async () => {
           const { sha } = await readForge().getRepoHead(h.owner(), h.repo());
           if (sha !== data.headSha) await data.load(true);
@@ -178,13 +161,12 @@ export class TableSync {
         data.load();
     });
 
-    // The push permission and the owner's views belong to the viewer the tables
-    // were read as. When the viewer changes (a logout or an expired session),
-    // they are dropped at once and the tables are read again as the new viewer.
+    // The push permission belongs to the viewer the tables were read as. When
+    // the viewer changes (a logout or an expired session), it is dropped at
+    // once and the tables are read again as the new viewer.
     $effect(() => {
       if (data.loaded && (auth.user?.login ?? null) !== data.readAs) {
         data.canPush = false;
-        h.viewerChanged();
         data.loaded = false;
       }
     });

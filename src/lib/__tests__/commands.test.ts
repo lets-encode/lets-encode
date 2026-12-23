@@ -20,7 +20,6 @@ import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import {
   HISTORY_COLUMNS,
   HISTORY_PATH,
-  serializeTaskCsv,
   TASK_PATH,
   type TaskRow,
 } from "../campaign-tables.ts";
@@ -195,7 +194,6 @@ test("a verdict from a coordinator on another contract is reported as an error, 
     const forge = claimForge(31, {
       getPullRequestState: async () => "closed",
       getLastIssueComment: async () => comment,
-      deleteBranch: async () => {},
     });
 
     const result = await withImmediateTimeouts(() =>
@@ -936,12 +934,6 @@ test("a claim still pending is followed and its accepted verdict deletes the tas
       return "closed";
     },
     getLastIssueComment: async () => bot("✅ Claim accepted."),
-    getRepoHead: async () => ({
-      sha: "head1",
-      treeSha: "tree1",
-      branch: "main",
-      canPush: false,
-    }),
     ensureFork: async () => ({ owner: "volunteer", repo: "campaign" }),
     deleteBranch: async (owner, _repo, branch) => {
       if (branch.startsWith("encode-")) deleted.push(`${owner}:${branch}`);
@@ -996,25 +988,6 @@ test("a late accepted release keeps the task branch of a claim made since", asyn
 
   assert.equal((await verdict).state, "accepted");
   assert.deepEqual(deleted, []);
-});
-
-test("a submission followed again after a reload settles with its verdict", async () => {
-  const forge = claimForge(19, {
-    getPullRequestState: async () => "closed",
-    getLastIssueComment: async () => bot("✅ Claim accepted."),
-  });
-  const verdict = captureVerdict();
-
-  resumeFollowing(
-    context(withDecision(forge, 19)),
-    "Encoding claim of T0001",
-    { kind: "claim", task: "T0001" },
-    "entry-1",
-    { number: 19, html_url: "https://example.test/pr/19" },
-    Date.now(),
-  );
-
-  assert.equal((await verdict).state, "accepted");
 });
 
 test("a verdict on another contract settles as a rejection naming both contracts, not as a failed run", async () => {
@@ -1555,57 +1528,6 @@ test("an encoding completed without changes gets a commit so its PR can open", a
     "pr",
   ]);
   assert.equal(verdict.state, "accepted");
-});
-
-test("savePlan refuses a plan edited from a task table that has changed since", async () => {
-  const row = (task_id: string, locator: string) => ({
-    task_id,
-    subtask_id: "",
-    fragment: "sources/piece.mei",
-    locator,
-    allowlist: "",
-    blocklist: "",
-    depends_on: "",
-  });
-  const opened = [row("T0001", "surface-1"), row("T0002", "surface-2")];
-  // A replan replaced T0002's page while the editor was open.
-  const current = [row("T0001", "surface-1"), row("T0003", "surface-3")];
-  const commits: string[] = [];
-  const forge = fakeForge({
-    getRepoHead: async () => ({
-      sha: "head1",
-      treeSha: "tree1",
-      branch: "main",
-      canPush: true,
-    }),
-    getRepoFile: async (_owner, _repo, path) =>
-      path === TASK_PATH
-        ? serializeTaskCsv(current)
-        : path === "tracking/state.csv"
-          ? "task_id,subtask_id,status,encoder,encoded_at\n"
-          : null,
-    commitFiles: async (_owner, _repo, _files, message) => {
-      commits.push(message);
-      return "commit1";
-    },
-  });
-
-  const result = await invoke(
-    commands.savePlan,
-    { tasks: [...opened, row("T0004", "surface-4")], base: opened },
-    context(forge),
-  );
-
-  assert.match(result.error ?? "", /changed while you were editing/);
-  assert.ok(!commits.includes("Edit the task plan"));
-
-  const whole = await invoke(
-    commands.savePlan,
-    { tasks: [...current, row("T0004", "")], base: current },
-    context(forge),
-  );
-  assert.match(whole.error ?? "", /^T0004: It would replace the work/);
-  assert.ok(!commits.includes("Edit the task plan"));
 });
 
 test("saveDraft refuses to overwrite a draft saved from another tab", async () => {

@@ -17,15 +17,12 @@ import {
   expiredLocks,
   expiryRows,
   reachedReviews,
-  reapAt,
   reapCommit,
   undecidedPullRequests,
   UNDECIDED_COMMENT,
 } from "../coordinator-maintenance.ts";
 
 const NOW = "2026-06-25T10:00:00.000Z";
-const HISTORY_HEADER =
-  "timestamp,task_id,subtask_id,user_id,action,outcome,detail,command,version,input,pr\n";
 const STATE_HEADER_2 =
   "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n";
 
@@ -38,51 +35,6 @@ const lock = (over: Partial<LockRow> = {}): LockRow => ({
   expires: "2026-06-25T09:00:00Z",
   ...over,
 });
-const openPr = (over: {
-  number: number;
-  created_at?: string;
-  ref?: string;
-  draft?: boolean;
-}) => ({
-  number: over.number,
-  created_at: over.created_at ?? "2026-06-25T08:30:00Z",
-  draft: over.draft ?? false,
-  user: { id: 42 },
-  head: { ref: over.ref ?? "encode-T0001" },
-});
-
-test("expired locks are dropped unless another open pull request still needs them", () => {
-  const expired = lock();
-  const live = lock({ task_id: "T0002", expires: "2026-06-25T12:00:00Z" });
-  assert.deepEqual(reapAt([expired, live], NOW, [], 0), {
-    kept: [live],
-    removed: [expired],
-  });
-  // The holder's PR #8 on the task, opened before the lock ran out, needs it.
-  assert.deepEqual(reapAt([expired, live], NOW, [openPr({ number: 8 })], 7), {
-    kept: [expired, live],
-    removed: [],
-  });
-  // The pull request being decided does not keep a lock for itself.
-  assert.deepEqual(reapAt([expired, live], NOW, [openPr({ number: 7 })], 7), {
-    kept: [live],
-    removed: [expired],
-  });
-  // A draft, or one opened after the lock ran out, does not either.
-  assert.deepEqual(
-    reapAt(
-      [expired],
-      NOW,
-      [
-        openPr({ number: 8, draft: true }),
-        openPr({ number: 9, created_at: "2026-06-25T09:30:00Z" }),
-      ],
-      7,
-    ).removed,
-    [expired],
-  );
-});
-
 test("an expired lock's history row says whether its work was kept", () => {
   const a = lock();
   const b = lock({ task_id: "T0002", subtask_id: "S0001", kind: "validation" });
@@ -109,30 +61,9 @@ test("an expired lock's history row says whether its work was kept", () => {
   assert.deepEqual(expiryRows([], NOW, new Set()), []);
 });
 
-test("the expired locks include those other runs reaped", () => {
+test("without a history table the expired locks are the dropped ones", () => {
   const removed = [lock()];
   assert.deepEqual(expiredLocks(removed, null), removed);
-  const reaped = expiredLocks(
-    removed,
-    HISTORY_HEADER + "t,T0003,,42,reap,released,encoding,,,,\n",
-  );
-  assert.deepEqual(
-    reaped.map((l) => [l.task_id, l.kind]),
-    [
-      ["T0001", "encoding"],
-      ["T0003", "encoding"],
-    ],
-  );
-  // A claim accepted after the reap holds the lock again.
-  assert.deepEqual(
-    expiredLocks(
-      [],
-      HISTORY_HEADER +
-        "t,T0003,,42,reap,released,encoding,,,,\n" +
-        "t,T0003,,42,claim_encoding,accepted,,,,,9\n",
-    ),
-    [],
-  );
 });
 
 const LOWERED_STATE =

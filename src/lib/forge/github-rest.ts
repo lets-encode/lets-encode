@@ -94,6 +94,5 @@ export {
   listWorkflowRuns,
   getWorkflowRun,
   getWorkflowRunJobs,
-  dispatchWorkflow,
 } from "./github-rest/runs.ts";
 export type { WorkflowRunInfo, WorkflowJobInfo } from "./github-rest/runs.ts";

@@ -12,7 +12,6 @@ import {
   initialFacsimileModel,
   type FacsimilePage,
 } from "../mei-facsimile.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 
 // Three pages with 3, 4 and 4 measure zones.
 const zones = (from: number, to: number) =>
@@ -110,40 +109,6 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       definitions: [],
     },
   ]);
-});
-
-test("scoreSegments: a score from buildFacsimileMei reads as one segment per mdiv", () => {
-  const box = (i: number) => ({
-    ulx: 100 * i,
-    uly: 10,
-    lrx: 100 * i + 90,
-    lry: 90,
-  });
-  const pages: FacsimilePage[] = [1, 2].map((p) => ({
-    image: `img/0${p}.jpg`,
-    width: 400,
-    height: 200,
-    measures: [box(0), box(1), box(2)],
-  }));
-  const model = initialFacsimileModel(pages);
-  // The second measure of page 2 starts a movement.
-  model.pages[1].zones[1].division = "mdiv";
-  const head = buildPieceHead(
-    { title: "Blank", composer: "" },
-    emptySourceMetadata(),
-    { date: "2026-12-21" },
-  );
-  const mei = buildFacsimileMei(
-    { ...model, headXml: head },
-    { withBreaks: true },
-  );
-  assert.deepEqual(
-    segmentsOf(mei).map((s) => [s.id, s.kind, s.measures, s.surfaces]),
-    [
-      ["mdiv-1", "mdiv", 4, ["surface-1", "surface-2"]],
-      ["mdiv-2", "mdiv", 2, ["surface-2"]],
-    ],
-  );
 });
 
 test("scoreSegments: a segment lists the score definitions that start in it", () => {

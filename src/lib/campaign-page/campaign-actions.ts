@@ -1,7 +1,6 @@
 // The commands the campaign page runs: claims, the editor hand-off,
-// submissions, comments, the reaper and plan saves. Each runs through the
-// page's command runner, which shows the busy overlay and its result, and
-// refreshes the tables afterwards.
+// submissions and comments. Each runs through the page's command runner, which
+// shows the busy overlay and its result, and refreshes the tables afterwards.
 
 import { goto } from "$app/navigation";
 import { forge } from "../auth.svelte.ts";
@@ -29,8 +28,6 @@ export interface CampaignActionHooks {
   actedOn: (task: string) => void;
   /** Open the task's detail in the side panel. */
   openTask: (task: string) => void;
-  /** A clean plan save leaves the manage takeover. */
-  planSaved: () => void;
 }
 
 export class CampaignActions {
@@ -128,17 +125,6 @@ export class CampaignActions {
 
   resolveCommentRow = (comment_id: string) =>
     this.run((c) => invoke(commands.resolveComment, { comment_id }, c));
-
-  reaper = () => this.run((c) => invoke(commands.runReaper, {}, c));
-
-  // Save the edited plan; a clean save leaves the manage takeover (run() has
-  // already refreshed the tables, so the board reflects the new plan).
-  savePlan = async (tasks: TaskRow[], base: TaskRow[]) => {
-    const result = await this.run((c) =>
-      invoke(commands.savePlan, { tasks, base }, c),
-    );
-    if (result?.ok) this.#h.planSaved();
-  };
 
   // Claim an open task where taskAction sends it: a page in the app, else
   // mei-friend through the editor command.

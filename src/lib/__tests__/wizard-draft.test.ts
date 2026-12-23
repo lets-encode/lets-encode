@@ -4,7 +4,6 @@ import {
   DRAFT_VERSION,
   discardDraft,
   draftDivisionOverride,
-  draftRepo,
   parseDraft,
   readDraft,
   resumableDrafts,
@@ -43,9 +42,14 @@ const entries = (over: Partial<DraftEntries> = {}): DraftEntries => ({
   title: "Symphony No. 9",
   description: "",
   license: "CC0-1.0",
+  reviews: 1,
+  selfReview: false,
   iiifManifestUrl: "",
   copyrightAccepted: true,
   imagePaths: ["img/01.jpg"],
+  imageSizes: [100],
+  imageCandidates: ["p1"],
+  piecesUpload: "",
   encodings: [],
   source: emptySourceMetadata(),
   pieces: [],
@@ -102,6 +106,8 @@ test("rejects records that are unreadable, of another version, or incomplete", (
     ["unknown step", withEntries({ step: "no-such-step" })],
     ["numeric title", withEntries({ title: 7 })],
     ["null license", withEntries({ license: null })],
+    ["no reviews", withEntries({ reviews: undefined })],
+    ["no image sizes", withEntries({ imageSizes: undefined })],
   ];
   for (const [label, text] of cases) {
     assert.equal(parseDraft(text), null, label);
@@ -120,22 +126,6 @@ test("lists the signed-in account’s unfinished setups, most recently changed f
     resumableDrafts("grace").map((d) => d.handle),
     ["someone-elses"],
   );
-});
-
-test("moves a setup stored under its name alone to the account's key", () => {
-  items.set("lets-encode:setup:symphony-9", JSON.stringify(draft()));
-  items.set(
-    "lets-encode:setup:other",
-    JSON.stringify(draft({ handle: "other", owner: "grace" })),
-  );
-  assert.deepEqual(
-    resumableDrafts("ada").map((d) => d.handle),
-    ["symphony-9"],
-  );
-  assert.deepEqual(readDraft("ada", "symphony-9"), draft());
-  assert.equal(items.has("lets-encode:setup:symphony-9"), false);
-  // Another account's record is left for that account to move.
-  assert.equal(items.has("lets-encode:setup:other"), true);
 });
 
 test("a finished setup leaves nothing to continue", () => {
@@ -170,15 +160,6 @@ test("a draft carries the division override 'page' or none", () => {
     draftDivisionOverride(entries({ divisionOverride: "page" })),
     "page",
   );
-  // Older drafts stored the division itself.
-  for (const division of ["segment", "page"]) {
-    const stored = JSON.stringify(
-      draft({ entries: { ...entries(), division } as DraftEntries }),
-    );
-    const read = parseDraft(stored);
-    assert.ok(read?.entries);
-    assert.equal(draftDivisionOverride(read.entries), null);
-  }
 });
 
 const repo = {
@@ -189,21 +170,9 @@ const repo = {
   id: 9,
 };
 
-test("a draft keeps whether its campaign is committed, and reads a registered name as committed", () => {
+test("a draft keeps whether its campaign is committed", () => {
   writeDraft(draft({ repo: { ...repo, committed: true } }));
-  const read = readDraft("ada", "symphony-9");
-  assert.ok(read);
-  assert.equal(draftRepo(read)?.committed, true);
-  // Drafts stored without the field.
-  assert.equal(draftRepo(draft()), null);
-  assert.deepEqual(draftRepo(draft({ repo })), repo);
-  const claim = { name: "symphony-9", token: "t" };
-  assert.deepEqual(draftRepo(draft({ repo, claim })), repo);
-  assert.equal(
-    draftRepo(draft({ repo, claim: { ...claim, registered: true } }))
-      ?.committed,
-    true,
-  );
+  assert.equal(readDraft("ada", "symphony-9")?.repo?.committed, true);
 });
 
 test("a committed setup is continued on the last step, with or without its images", () => {

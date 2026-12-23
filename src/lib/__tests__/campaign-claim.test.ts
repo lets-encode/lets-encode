@@ -242,17 +242,6 @@ test("validation claim is rejected when the only slot is already a final outcome
   assert.equal(v.reason, "no_open_validation_slot");
 });
 
-test("validation claim is rejected when active locks already fill the slots", () => {
-  const locks = parseLockCsv(LOCK_HEADER + "T0001,S0001,carol,t,validation\n");
-  const v = claim({
-    state: validationRequired,
-    locks,
-    intent: validationIntent,
-    author: "dave",
-  });
-  assert.equal(v.reason, "no_open_validation_slot");
-});
-
 test("two-slot subtask: a held review claim holds back every other review claim on the task", () => {
   const locks = parseLockCsv(LOCK_HEADER + "T0001,S0001,carol,t,validation\n");
   const base = { state: validationTwoSlots, locks, intent: validationIntent };

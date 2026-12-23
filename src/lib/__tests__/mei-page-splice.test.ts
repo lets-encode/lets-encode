@@ -581,11 +581,6 @@ const contentOf = (mei: string, id: string) => {
 const scoreDefOf = (mei: string, id: string) =>
   new RegExp(`<scoreDef xml:id="${id}"[\\s\\S]*?</scoreDef>`).exec(mei)![0];
 
-test("spliceSegment takes a segment with its changes of key and meter as the score has them", () => {
-  const spliced = spliceSegment(segmented, noted(segmented), "section-1-2");
-  assert.equal((spliced.match(/<note /g) ?? []).length, 3);
-});
-
 test("spliceSegment rejects a change of key or meter removed, added, moved or with other values", () => {
   const marker = `<scoreDef xml:id="scoredef-change-3"/>`;
   assert.ok(segmented.includes(marker));

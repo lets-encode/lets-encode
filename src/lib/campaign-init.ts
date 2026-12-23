@@ -144,7 +144,6 @@ export interface CampaignFields {
   name: string;
   title: string;
   description: string;
-  language?: string;
   license: string;
   sourceHeader: {
     title: string;
@@ -161,8 +160,6 @@ export interface CampaignFields {
   required_validations?: number;
   pass_threshold?: number;
   allow_self_validation?: boolean;
-  stale_after_minutes?: number;
-  max_claims_per_person?: number;
 }
 
 // Defaults for fields the create form does not surface.
@@ -243,7 +240,7 @@ export function buildCampaignConfig(
       description: fields.description,
       instigator,
       repo_id: repoId,
-      language: fields.language ?? DEFAULTS.language,
+      language: DEFAULTS.language,
       license: fields.license,
     },
     automation: { ...automation },
@@ -271,10 +268,8 @@ export function buildCampaignConfig(
       ...(fields.allow_self_validation ? { allow_self_validation: true } : {}),
     },
     locking: {
-      stale_after_minutes:
-        fields.stale_after_minutes ?? DEFAULTS.stale_after_minutes,
-      max_claims_per_person:
-        fields.max_claims_per_person ?? DEFAULTS.max_claims_per_person,
+      stale_after_minutes: DEFAULTS.stale_after_minutes,
+      max_claims_per_person: DEFAULTS.max_claims_per_person,
     },
   };
 }

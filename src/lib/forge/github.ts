@@ -53,8 +53,6 @@ export function createGitHubForge(token: string): ForgeClient {
       gh.createPullRequest(token, owner, repo, opts),
     openChangePr: (owner, repo, opts) =>
       gh.openChangePr(token, owner, repo, opts),
-    dispatchWorkflow: (owner, repo, workflow, ref) =>
-      gh.dispatchWorkflow(token, owner, repo, workflow, ref),
     getPullRequestState: (owner, repo, number) =>
       gh.getPullRequestState(token, owner, repo, number),
     getPullRequestHead: async (owner, repo, number) =>

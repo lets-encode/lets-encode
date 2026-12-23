@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   appendEnvelopeToPrBody,
   envelopeFromPrBody,
-  envelopeColumns,
 } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 
@@ -59,17 +58,4 @@ test("envelopeFromPrBody: rejects invalid envelope fields", () => {
     null,
   );
   assert.equal(envelopeFromPrBody(body({ ...ENVELOPE, input: [] })), null);
-});
-
-test("envelopeColumns: the command columns for a history row, empty without an envelope", () => {
-  assert.deepEqual(envelopeColumns(ENVELOPE), {
-    command: "campaign.claimValidation",
-    version: "1",
-    input: '{"task_id":"T0001","subtask_id":"S0001"}',
-  });
-  assert.deepEqual(envelopeColumns(null), {
-    command: "",
-    version: "",
-    input: "",
-  });
 });

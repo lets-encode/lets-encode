@@ -75,7 +75,6 @@ const stats: CampaignStats = {
   isPrivate: false,
   title: "Die Fledermaus",
   composer: "",
-  pages: 4,
   done: 0,
   total: 4,
   ready: 0,

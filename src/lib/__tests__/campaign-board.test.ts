@@ -18,24 +18,9 @@ import {
   parseTaskCsv,
 } from "../campaign-tables.ts";
 import { taskName, taskScope } from "../campaign-graph.ts";
-import type { NodeSlot } from "../campaign-graph.ts";
 
 const COMMENT_HEADER =
   "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body\n";
-
-const slot = (over: Partial<NodeSlot>): NodeSlot => ({
-  sub: "S0001",
-  slot: 0,
-  key: "open",
-  label: "",
-  who: "",
-  running: false,
-  claimable: false,
-  needsAnother: false,
-  user: "",
-  ts: "",
-  ...over,
-});
 
 test("cardTitle is the task's name, then its piece: config name, else piece directory, else basename", () => {
   const names = { "sources/piece-1/score.mei": "Sonata in C" };

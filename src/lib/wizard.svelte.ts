@@ -22,7 +22,6 @@ import {
   DRAFT_VERSION,
   discardDraft,
   draftDivisionOverride,
-  draftRepo,
   readDraft,
   resumeStep,
   writeDraft,
@@ -58,8 +57,8 @@ export interface WizardClaim {
   name: string;
   /** The right to register this name, or to give it back. */
   token: string;
-  /** When the hold runs out (ISO time); absent in drafts stored before. */
-  expiresAt?: string;
+  /** When the hold runs out (ISO time). */
+  expiresAt: string;
   /** The name is registered to the campaign's repository. */
   registered?: boolean;
 }
@@ -467,11 +466,11 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
     Math.max(Math.trunc(Number(entries.reviews)) || 1, 1),
     MAX_REVIEWS,
   );
-  wizard.selfReview = entries.selfReview === true;
+  wizard.selfReview = entries.selfReview;
   wizard.divisionOverride = draftDivisionOverride(entries);
   wizard.iiifManifestUrl = entries.iiifManifestUrl;
   wizard.copyrightAccepted = entries.copyrightAccepted;
-  wizard.repo = draftRepo(draft);
+  wizard.repo = draft.repo;
   // Fields added to SourceMetadata since a draft was stored default to empty.
   wizard.source = { ...emptySourceMetadata(), ...entries.source };
   wizard.pieces = entries.pieces.map((piece) => ({
@@ -480,8 +479,8 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   }));
   wizard.encodings = entries.encodings;
   wizard.preparation = entries.preparation;
-  wizard.imageCandidates = entries.imageCandidates ?? [];
-  wizard.piecesUpload = entries.piecesUpload ?? "";
+  wizard.imageCandidates = entries.imageCandidates;
+  wizard.piecesUpload = entries.piecesUpload;
   wizard.piecesRedone = false;
   wizard.images = images;
   // Picked files are not part of a draft; the upload step collects them again.

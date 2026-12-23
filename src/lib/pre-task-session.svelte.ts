@@ -124,8 +124,6 @@ export class PreTaskSession {
       this.runner.busy ||
       pendingVerdicts.taskProcessing(this.#taskId(), this.campaign.repoId),
   );
-  /** id → login for every user the tables mention. */
-  logins = $derived(this.tables?.logins ?? {});
   /** The display name of the task's piece; '' until the tables load. */
   pieceName = $derived.by(() => {
     const t = this.tables;

@@ -31,7 +31,6 @@ const slot = (over: Partial<NodeSlot>): NodeSlot => ({
   key: "open",
   label: "",
   who: "",
-  running: false,
   claimable: false,
   needsAnother: false,
   user: "",

@@ -110,15 +110,17 @@ Open <http://localhost:5173>. The routes:
 - `/campaigns` — the SPA's main screen: unresolved comments on the viewer's
   work, their open work, the campaign list (search, filter and sort) and
   unfinished setups.
-- `/new` — the seven-step campaign creation wizard (name, licence, upload,
-  pages, source, pieces, preparation). On a clean creation you land on the new
-  campaign's page.
+- `/new` — the eight-step campaign creation wizard (name, licence, tasks,
+  upload, pages, source, pieces, preparation). On a clean creation you land on
+  the new campaign's page.
 - `/<campaign>` — the campaign page (the campaign name; the repo it
   addresses is resolved via the registry).
 - `/<campaign>/zones/<task>`, `/<campaign>/align/<task>`,
   `/<campaign>/setup/<task>`, `/<campaign>/check/<task>`,
   `/<campaign>/review/<task>` — the zone editor, the encoding alignment, the
   score setup view, the score check and the review view for one task.
+- `/units/<unit>` — single editors with fixture documents, without a campaign,
+  a task or a login; `/units` lists them. Development server only.
 
 **Testing a branch's automation.** The dev server writes the branch checked
 out when it starts as `automation.ref` into the campaigns it creates, so they

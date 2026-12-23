@@ -20,7 +20,6 @@ import { spliceSegment } from "../mei-page-splice.ts";
 import { divisionContents, scoreSegments } from "../mei-segments.ts";
 import { tidyMei } from "../mei-format.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
-import { mergeSegmentation } from "../segment-submission.ts";
 import { assembleSubmission } from "../coordinator-policy.ts";
 import type { TaskRow } from "../campaign-tables.ts";
 import type { CommandContext } from "../commands/core.ts";

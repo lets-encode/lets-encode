@@ -13,8 +13,7 @@ import { measure, skeleton, upload } from "./encoding-fixture.ts";
 const facsimile = (surfaces: string, section = measure(1)) =>
   upload(section).replace("<body>", `<facsimile>${surfaces}</facsimile><body>`);
 
-const surface = (index: number, target = ""): EncodingSurface => ({
-  index,
+const surface = (target = ""): EncodingSurface => ({
   target,
   width: 1000,
   height: 1400,
@@ -55,7 +54,7 @@ test("encodingSurfaces takes the zones of measures, not those of staves", () => 
   );
   const own = { ulx: 100, uly: 0, lrx: 200, lry: 100 };
   assert.deepEqual(surfaces, [
-    { index: 2, target: "p.jpg", width: 1000, height: 1400, boxes: [own, own] },
+    { target: "p.jpg", width: 1000, height: 1400, boxes: [own, own] },
   ]);
 });
 
@@ -73,9 +72,9 @@ test("matchSurfaces goes by the IIIF address where one fits", () => {
   assert.deepEqual(
     matched(
       [
-        surface(0, `${service}3/full/800,/0/default.jpg`),
-        surface(1, `${service.replace("https", "http")}2/info.json`),
-        surface(2, "other.jpg"),
+        surface(`${service}3/full/800,/0/default.jpg`),
+        surface(`${service.replace("https", "http")}2/info.json`),
+        surface("other.jpg"),
       ],
       pages,
     ),
@@ -85,7 +84,7 @@ test("matchSurfaces goes by the IIIF address where one fits", () => {
   const plain = "https://ex.org/scan/7.jpg";
   assert.deepEqual(
     matchSurfaces(
-      [surface(0, plain)],
+      [surface(plain)],
       [page(true), { hasMeasures: false, iiif: plain }],
     ),
     { pages: [1], byAddress: true },
@@ -93,14 +92,14 @@ test("matchSurfaces goes by the IIIF address where one fits", () => {
 });
 
 test("matchSurfaces goes in order of the pages with measures, else leaves it open", () => {
-  const surfaces = [surface(1, "a.jpg"), surface(2, "b.jpg")];
+  const surfaces = [surface("a.jpg"), surface("b.jpg")];
   const pages = [page(false), page(true), page(false), page(true)];
   assert.deepEqual(matched(surfaces, pages), [1, 3]);
   assert.deepEqual(matched(surfaces, [...pages, page(true)]), [null, null]);
 });
 
 test("matchSurfaces follows the first page a person names", () => {
-  const surfaces = [surface(0), surface(1), surface(2)];
+  const surfaces = [surface(), surface(), surface()];
   const pages = [page(true), page(true), page(false), page(true)];
   assert.deepEqual(matched(surfaces, pages, 1), [1, 3, null]);
 });
@@ -108,11 +107,11 @@ test("matchSurfaces follows the first page a person names", () => {
 test("boxesOnPage scales to the page's image", () => {
   const boxes = [{ ulx: 100, uly: 140, lrx: 501, lry: 700 }];
   const size = { width: 2000, height: 2800 };
-  assert.deepEqual(boxesOnPage({ ...surface(0), boxes }, size), [
+  assert.deepEqual(boxesOnPage({ ...surface(), boxes }, size), [
     { ulx: 200, uly: 280, lrx: 1002, lry: 1400 },
   ]);
   assert.deepEqual(
-    boxesOnPage({ ...surface(0), width: 0, height: 0, boxes }, size),
+    boxesOnPage({ ...surface(), width: 0, height: 0, boxes }, size),
     boxes,
   );
 });

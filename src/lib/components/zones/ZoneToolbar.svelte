@@ -51,30 +51,14 @@
   // The editing hints and outline legend, shown by the toolbar's help icon.
   const lines = $derived(
     helpLines({
-      get step4() {
-        return step4;
-      },
-      get canEdit() {
-        return canEdit;
-      },
-      get coarse() {
-        return coarse;
-      },
-      get boxName() {
-        return boxName;
-      },
-      get omr() {
-        return omr;
-      },
-      get segmentation() {
-        return segmentation;
-      },
-      get repeats() {
-        return repeats;
-      },
-      get sections() {
-        return sections;
-      },
+      step4,
+      canEdit,
+      coarse,
+      boxName,
+      omr,
+      segmentation,
+      repeats,
+      sections,
     }),
   );
 </script>
@@ -220,29 +204,6 @@
   }
   .tone-system {
     color: var(--ink-system);
-  }
-  /* Each step carries the colour its boxes are drawn in. */
-  .swatch {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 5px;
-    border-radius: 2px;
-    vertical-align: -1px;
-    border: 2px solid;
-    box-sizing: border-box;
-  }
-  .swatch.staff {
-    border-color: var(--ink-staff);
-    background: rgba(var(--layer-staff), 0.2);
-  }
-  .swatch.grand {
-    border-color: var(--ink-grand);
-    background: rgba(var(--layer-grand), 0.2);
-  }
-  .swatch.measure {
-    border-color: var(--ink-measure);
-    background: rgba(var(--layer-measure), 0.2);
   }
   /* On a narrow touch screen the toolbar moves below the pages, within
      thumb reach; the help and the ⋯ menu open above it, over the pages, so

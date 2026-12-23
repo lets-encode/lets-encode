@@ -9,12 +9,10 @@ import {
 import type { HistoryRow, TaskRow } from "../campaign-tables.ts";
 import {
   checkPlan,
-  locatorProblem,
   nextTaskId,
   planSegmentTasks,
   replanPageTasks,
   taskStarted,
-  withSegmentDependencies,
 } from "../campaign-plan.ts";
 
 const STATE_HEADER =
@@ -624,46 +622,6 @@ test("planSegmentTasks refuses a started page task, no segments, a segment twice
   assert.equal(plan(segs(["A", true]), ["T0003"]).ok, true);
 });
 
-test("locatorProblem: a task that would replace other tasks' work is refused", () => {
-  const problem = (tasks: TaskRow[], locator: string) =>
-    locatorProblem(tasks, [...tasks, row("T0099", "", locator, "")])?.reason;
-  // Beside page tasks.
-  assert.equal(problem(twoTasks, ""), "overlapping_locator");
-  assert.equal(problem(twoTasks, "score-setup"), "overlapping_locator");
-  assert.equal(problem(twoTasks, "suface-3"), "unknown_locator");
-  assert.equal(problem(twoTasks, "segment-mdiv-1"), "unknown_locator");
-  assert.equal(problem(twoTasks, "surface-2"), "duplicate_locator");
-  assert.equal(problem(twoTasks, "surface-3"), undefined);
-  // Beside a task of the whole file.
-  const whole = [row("T0001", "", "", "")];
-  assert.equal(problem(whole, ""), "duplicate_locator");
-  assert.equal(problem(whole, "surface-1"), "overlapping_locator");
-  // A piece to be divided by segment.
-  const segmentation = [row("P0001", "", "segmentation", "")];
-  assert.equal(problem(segmentation, ""), "overlapping_locator");
-  assert.equal(problem(segmentation, "surface-1"), "overlapping_locator");
-  // The setup tasks of a piece's segments: only where it has segments.
-  assert.equal(problem(twoTasks, "repeats"), "unknown_locator");
-  const divided = [...segmentation, row("T0001", "", "segment-mdiv-1", "")];
-  assert.equal(problem(divided, "repeats"), undefined);
-  assert.equal(problem(divided, "scoredef"), undefined);
-  assert.equal(
-    problem([...divided, row("P0002", "", "repeats", "")], "repeats"),
-    "duplicate_locator",
-  );
-});
-
-test("locatorProblem reads only the tasks the edit adds or readdresses", () => {
-  const odd = [...copy(twoTasks), row("T0003", "", "", "")];
-  assert.equal(locatorProblem(odd, odd), null);
-  const moved = copy(odd);
-  moved[0].locator = "surface-x";
-  assert.deepEqual(locatorProblem(odd, moved), {
-    task: "T0001",
-    reason: "unknown_locator",
-  });
-});
-
 test("planSegmentTasks: the score definition of a piece prepared by OMR waits for its staff naming", () => {
   const omr = parseTaskCsv(
     TASK_HEADER +
@@ -685,44 +643,4 @@ test("planSegmentTasks: the score definition of a piece prepared by OMR waits fo
     `T0002:segment-${S2}:P0005 P0006`,
     `T0003:segment-${S3}:P0005 P0006`,
   ]);
-  assert.deepEqual(
-    withSegmentDependencies(r.tasks, () => false),
-    r.tasks,
-  );
-});
-
-test("withSegmentDependencies: with a setup task removed, the encodings wait for the other", () => {
-  const divided = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
-  assert.ok(divided.ok);
-  const none = () => false;
-  // The planned dependencies are the computed ones.
-  assert.deepEqual(withSegmentDependencies(divided.tasks, none), divided.tasks);
-  const encodings = (removed: string[], started: (task: string) => boolean) =>
-    planned(
-      withSegmentDependencies(
-        divided.tasks
-          .filter((r) => !removed.includes(r.task_id))
-          .map((r) => ({ ...r, depends_on: "" })),
-        started,
-      ),
-    ).filter((r) => r.includes(":segment-"));
-  assert.deepEqual(encodings(["P0005"], none), [
-    `T0004:segment-${S1}:P0006`,
-    `T0005:segment-${S2}:P0006`,
-    `T0006:segment-${S3}:P0006`,
-  ]);
-  // Without the score definition: for what it would wait for.
-  assert.equal(
-    encodings(["P0006"], none)[0],
-    `T0004:segment-${S1}:P0005 P0002`,
-  );
-  assert.equal(
-    encodings(["P0005", "P0006"], none)[0],
-    `T0004:segment-${S1}:P0002`,
-  );
-  // A started task stays as it is.
-  assert.equal(
-    encodings(["P0005"], (task) => task === "T0005")[1],
-    `T0005:segment-${S2}:`,
-  );
 });

@@ -117,7 +117,7 @@ export async function ensureCampaignRepo(
   if (!repo) {
     // Once the repository exists the name is fixed, so a hold that has run
     // out is renewed first: a name taken meanwhile can still be changed.
-    if (claim.expiresAt && Date.parse(claim.expiresAt) <= Date.now()) {
+    if (Date.parse(claim.expiresAt) <= Date.now()) {
       log({ step: `Renewing the reservation of “${claim.name}”` });
       const setup = currentSetup();
       const renewed = await claimName(claim.name, claim.token);

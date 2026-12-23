@@ -99,7 +99,6 @@
   $effect(() => {
     if (tables) recordCampaignTitle(campaign, tables.title);
   });
-  const holds = $derived(session.holds);
   const canEdit: boolean = $derived(session.canEdit);
   const busy = $derived(session.busy);
   const owner = $derived(session.campaign.owner);

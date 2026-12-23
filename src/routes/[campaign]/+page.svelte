@@ -21,7 +21,6 @@
   import RefreshNotice from "$lib/components/RefreshNotice.svelte";
   import PieceRail from "$lib/components/PieceRail.svelte";
   import PageState from "$lib/components/PageState.svelte";
-  import PlanEditor from "$lib/components/PlanEditor.svelte";
   import ScoreView from "$lib/components/ScoreView.svelte";
   import SidePanel from "$lib/components/SidePanel.svelte";
   import TaskBox from "$lib/components/TaskBox.svelte";
@@ -30,7 +29,6 @@
   import BoardHero from "$lib/components/board/BoardHero.svelte";
   import BranchNotice from "$lib/components/board/BranchNotice.svelte";
   import CampaignInfo from "$lib/components/board/CampaignInfo.svelte";
-  import ManageBar from "$lib/components/board/ManageBar.svelte";
   import PieceStrip from "$lib/components/board/PieceStrip.svelte";
   import ScopeToggle from "$lib/components/board/ScopeToggle.svelte";
   import VolunteerHeader from "$lib/components/board/VolunteerHeader.svelte";
@@ -81,11 +79,9 @@
     () => data.canPush && !data.isPrivate,
   );
 
-  // UI-only state — the board, with the owner's manage takeover and the score
-  // view (?score=) over it, and the side panel showing the ?task= task or the
-  // campaign. Everything else derives from the tracking tables.
-  let manage = $state(false);
-  let planEditor = $state<ReturnType<typeof PlanEditor>>();
+  // UI-only state — the board, with the score view (?score=) over it, and the
+  // side panel showing the ?task= task or the campaign. Everything else derives
+  // from the tracking tables.
   // The side panel's size (side-panels.ts).
   let sidePanel = $state(readSidePanel());
   // The board row's rail takes its wide form only while four lanes fit
@@ -151,9 +147,6 @@
     owner: () => owner,
     repo: () => repo,
     repoId: () => repoId,
-    // The plan editor holds polling while it is open, not under the score view.
-    held: () => manage && !nav.scoreView,
-    viewerChanged: () => (manage = false),
     settled: (entry) => editorReturn.settled(entry),
   });
   const editorReturn: EditorReturn = new EditorReturn({
@@ -172,7 +165,6 @@
     load: () => data.load(),
     actedOn: editorReturn.actedOn,
     openTask: selection.openTask,
-    planSaved: () => (manage = false),
   });
   new DeepLink(data, selection, editorReturn, {
     campaign: () => campaign,
@@ -210,10 +202,7 @@
 {/if}
 
 <!-- The last command's result: in the task box of a selected task, else at
-     the top of the side panel; above the plan editor, which has no panel. -->
-{#snippet resultBanner()}
-  <RunnerBanner {runner} isPrivate={data.isPrivate} />
-{/snippet}
+     the top of the side panel. -->
 {#snippet resultNote()}
   <RunnerBanner {runner} surface="inline" isPrivate={data.isPrivate} />
 {/snippet}
@@ -322,9 +311,6 @@
         action={{ label: "Log in with GitHub", run: () => login() }}
       />
     {/if}
-    {#if manage && data.canPush && !nav.scoreView}
-      {@render resultBanner()}
-    {/if}
     {#if editorReturn.returnedGone}
       <Notice
         tone="err"
@@ -410,27 +396,6 @@
                   )}{/if}{/snippet}
             </ScoreView>
           {/key}
-        {:else if manage && data.canPush}
-          <ManageBar
-            name={data.title || repo}
-            history={data.history}
-            busy={runner.busy}
-            onback={() => (planEditor ? planEditor.close() : (manage = false))}
-            onreap={() => actions.reaper()}
-          />
-          <PlanEditor
-            bind:this={planEditor}
-            taskDefs={data.taskDefs}
-            rows={data.rows}
-            validationColumns={data.validationColumns}
-            locks={data.locks}
-            history={data.history}
-            logins={data.logins}
-            pieceNames={model.pieceNames}
-            busy={runner.busy}
-            onsave={actions.savePlan}
-            oncancel={() => (manage = false)}
-          />
         {:else if !data.canPush}
           <!-- Split (panelOut): the list scrolls above or beside the panel. -->
           <div class="volsplit" class:split={panelOut}>
@@ -494,8 +459,6 @@
                 name={data.title || repo}
                 repoLabel={`${owner}/${repo}`}
                 repoUrl={readForge().repoWebUrl(owner, repo)}
-                canManage={!!auth.user && data.canPush}
-                busy={runner.busy}
                 canViewScore={nav.canViewScore}
                 scoreHint={nav.scoreHint}
                 bind:viewScoreButton={nav.viewScoreButton}
@@ -503,7 +466,6 @@
                 attentionCards={model.attentionCards}
                 bind:showAttention={model.showAttention}
                 bind:scope={model.boardScope}
-                onmanage={() => (manage = true)}
                 onviewscore={nav.viewContextScore}
                 onopen={selection.openTask}
               />
@@ -595,10 +557,6 @@
 </div>
 
 <style>
-  /* The result card above the plan editor, inset like the editor. */
-  .console > :global(.live) > :global(.notice) {
-    margin: 12px 32px 0;
-  }
   .console {
     flex: 1;
     min-height: 0;
@@ -608,9 +566,6 @@
     background-image:
       radial-gradient(60% 90% at 15% 0%, var(--glow-blue), transparent 60%),
       radial-gradient(60% 90% at 85% 10%, var(--glow-green), transparent 60%);
-    /* Board-only aliases onto the global recessed-surface tokens. */
-    --well: var(--bg-inset);
-    --track: var(--bg-tint);
     --hairline: var(--line);
   }
 

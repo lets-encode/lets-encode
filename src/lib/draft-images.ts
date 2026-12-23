@@ -72,7 +72,7 @@ export async function readDraftImages(
   owner: string,
   handle: string,
   paths: string[],
-  sizes?: number[],
+  sizes: number[],
 ): Promise<PageImage[] | null> {
   if (typeof indexedDB === "undefined") return null;
   try {
@@ -86,7 +86,7 @@ export async function readDraftImages(
     const images: PageImage[] = [];
     for (const [i, path] of paths.entries()) {
       const image = byPath.get(path);
-      if (!image?.blob || (sizes && image.blob.size !== sizes[i])) return null;
+      if (!image?.blob || image.blob.size !== sizes[i]) return null;
       images.push(image);
     }
     return images;
@@ -95,27 +95,6 @@ export async function readDraftImages(
       `the page images could not be read from this browser's storage (${(err as Error).message})`,
     );
   }
-}
-
-/**
- * Move the page images stored under a setup's name alone (before drafts were
- * kept per account) to `owner`'s key. Best-effort, in the background.
- */
-export function moveUnkeyedDraftImages(owner: string, handle: string): void {
-  void (async () => {
-    try {
-      const stored = await inStore<unknown>("readonly", (store) =>
-        store.get(handle),
-      );
-      if (stored === undefined) return;
-      await inStore("readwrite", (store) =>
-        store.put(stored, imagesKey(owner, handle)),
-      );
-      await inStore("readwrite", (store) => store.delete(handle));
-    } catch {
-      // A failed move leaves the images where they were.
-    }
-  })();
 }
 
 /** Remove a setup's stored page images, if any. */

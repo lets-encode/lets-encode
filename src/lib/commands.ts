@@ -39,7 +39,6 @@ import { openEditor } from "./commands/editor.ts";
 import { submitEncoding } from "./commands/encoding.ts";
 import { reviewEdit, submitValidation } from "./commands/review.ts";
 import { submitComment, resolveComment } from "./commands/comments.ts";
-import { savePlan, runReaper } from "./commands/maintenance.ts";
 import {
   readFacsimile,
   submitZones,
@@ -63,8 +62,6 @@ export const commands = {
   submitValidation,
   submitComment,
   resolveComment,
-  savePlan,
-  runReaper,
   readFacsimile,
   claimTask,
   submitZones,

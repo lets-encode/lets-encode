@@ -20,7 +20,7 @@ import type { EncodingSource } from "./prepare-images.ts";
 import type { SourceMetadata } from "./source-metadata.ts";
 import type { Piece } from "./pieces.ts";
 import type { WizardClaim, WizardRepo, WizardStepId } from "./wizard.svelte.ts";
-import { discardDraftImages, moveUnkeyedDraftImages } from "./draft-images.ts";
+import { discardDraftImages } from "./draft-images.ts";
 import {
   localKeys,
   readLocal,
@@ -40,22 +40,22 @@ export interface DraftEntries {
   title: string;
   description: string;
   license: string;
-  /** Reviews per task; absent in drafts stored before. */
-  reviews?: number;
-  /** The encoder may review their own work; absent in drafts stored before. */
-  selfReview?: boolean;
+  /** Reviews per task. */
+  reviews: number;
+  /** The encoder may review their own work. */
+  selfReview: boolean;
   /** 'page' when /new?division=page divided this setup's encoding by page. */
   divisionOverride?: "page";
   iiifManifestUrl: string;
   copyrightAccepted: boolean;
   /** Paths of the prepared page images, in page order; the bytes are in IndexedDB. */
   imagePaths: string[];
-  /** The byte size of each of those images; absent in drafts stored before. */
-  imageSizes?: number[];
-  /** The candidate each image was prepared from; absent in drafts stored before. */
-  imageCandidates?: string[];
-  /** The upload the pieces were set up for; absent in drafts stored before. */
-  piecesUpload?: string;
+  /** The byte size of each of those images. */
+  imageSizes: number[];
+  /** The candidate each image was prepared from. */
+  imageCandidates: string[];
+  /** The upload the pieces were set up for. */
+  piecesUpload: string;
   encodings: EncodingSource[];
   source: SourceMetadata;
   pieces: Piece[];
@@ -121,29 +121,20 @@ export function parseDraft(text: string | null): WizardDraft | null {
   if (typeof entries.title !== "string") return null;
   if (typeof entries.description !== "string") return null;
   if (typeof entries.license !== "string") return null;
+  if (typeof entries.reviews !== "number") return null;
+  if (typeof entries.piecesUpload !== "string") return null;
   if (!Array.isArray(entries.imagePaths)) return null;
+  if (!Array.isArray(entries.imageSizes)) return null;
+  if (!Array.isArray(entries.imageCandidates)) return null;
   if (!Array.isArray(entries.encodings)) return null;
   if (!Array.isArray(entries.pieces)) return null;
   if (!entries.source || typeof entries.source !== "object") return null;
   return draft;
 }
 
-/**
- * The division override a draft carries: 'page' or none. A `division` field,
- * which older drafts carry, is not read.
- */
+/** The division override a draft carries: 'page' or none. */
 export const draftDivisionOverride = (entries: DraftEntries): "page" | null =>
   entries.divisionOverride === "page" ? "page" : null;
-
-/**
- * The repository a draft carries. A name is registered only after the campaign
- * is committed, so a registered name marks the repository as committed in a
- * draft stored without that field.
- */
-export const draftRepo = (draft: WizardDraft): WizardRepo | null =>
-  draft.repo && draft.claim?.registered
-    ? { ...draft.repo, committed: true }
-    : draft.repo;
 
 /**
  * The step a draft is continued on. A committed campaign has only the last
@@ -155,7 +146,7 @@ export function resumeStep(
   draft: WizardDraft,
   withoutImages: boolean,
 ): WizardStepId {
-  if (draftRepo(draft)?.committed) return "preparation";
+  if (draft.repo?.committed) return "preparation";
   const { step } = draft.entries;
   return step === "pages" || withoutImages ? "upload" : step;
 }
@@ -182,28 +173,10 @@ export function discardDraft(owner: string, handle: string): void {
 /**
  * The setups `owner` can continue, most recently changed first. Records of other
  * accounts are left out: continuing a setup creates the repository on the
- * account that is signed in. `owner`'s records stored under the name alone
- * (before drafts were kept per account) are moved to the account's key, with
- * their page images.
+ * account that is signed in.
  */
 export function resumableDrafts(owner: string): WizardDraft[] {
-  const drafts: WizardDraft[] = [];
-  for (const key of localKeys(KEY_PREFIX)) {
-    const draft = parseDraft(readLocal(key));
-    if (!draft || draft.owner !== owner) continue;
-    const ownKey = draftKey(owner, draft.handle);
-    if (key === `${KEY_PREFIX}${draft.handle}`) {
-      // A record already under the account's key is the newer one and is
-      // listed on its own; a record that cannot be moved stays where it is.
-      if (readLocal(ownKey) !== null) removeLocal(key);
-      else if (writeDraft(draft) === null) {
-        removeLocal(key);
-        moveUnkeyedDraftImages(owner, draft.handle);
-        drafts.push(draft);
-      }
-      continue;
-    }
-    if (key === ownKey) drafts.push(draft);
-  }
-  return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return localKeys(draftKey(owner, ""))
+    .flatMap((key) => parseDraft(readLocal(key)) ?? [])
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

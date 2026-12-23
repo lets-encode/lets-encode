@@ -57,7 +57,6 @@ export interface NodeSlot {
   key: StatusKey;
   label: string;
   who: string;
-  running: boolean;
   /** The slot is open and the encoding is in — it can be claimed for review. */
   claimable: boolean;
   /** The slot is open and the viewer may not review it: they encoded the
@@ -605,7 +604,6 @@ function mainStatusKey(d: GraphData, task: string): StatusKey {
 interface SlotState {
   key: StatusKey;
   sub: string;
-  running: boolean;
   user: string;
   ts: string;
   needsAnother?: boolean;
@@ -629,7 +627,6 @@ function slotState(
     return {
       key: "pass",
       sub: `@${handle(logins, user)} · approved`,
-      running: false,
       user,
       ts,
     };
@@ -638,7 +635,6 @@ function slotState(
     return {
       key: "pending",
       sub: "invalid review data",
-      running: false,
       user: "",
       ts: "",
     };
@@ -648,7 +644,6 @@ function slotState(
     return {
       key: "review",
       sub: `@${handle(logins, lock.user_id)} · in review`,
-      running: true,
       user: lock.user_id,
       ts: lock.timestamp,
     };
@@ -669,7 +664,6 @@ function slotState(
       : needsAnother
         ? "open — needs another volunteer"
         : "open — claim to review",
-    running: false,
     user: "",
     ts: "",
     needsAnother,
@@ -704,7 +698,6 @@ export function buildGraph(
           key: s.key,
           label: `${row.subtask_id}·${slot + 1}`,
           who: s.sub,
-          running: s.running,
           // The slot a claim would take, when the viewer may claim one.
           claimable:
             slot === nextUnreservedSlot(d, row) &&

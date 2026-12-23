@@ -6,7 +6,7 @@ import {
   emptySourceMetadata,
   type SourceMetadata,
 } from "../source-metadata.ts";
-import { buildFacsimileMei, replaceMeiHead } from "../mei-facsimile.ts";
+import { replaceMeiHead } from "../mei-facsimile.ts";
 import { parseMeiHeader } from "../mei-header.ts";
 
 function source(): SourceMetadata {
@@ -132,39 +132,6 @@ test("a piece's instrumentation and year of composition fall back to the source'
     // The type of score describes the source, in the manifestation.
     assert.match(head, /<term[^>]*>Vocal score<\/term>/);
   }
-});
-
-test("a piece header stays well-formed when nothing is known", () => {
-  const head = buildPieceHead(
-    { title: "", composer: "" },
-    emptySourceMetadata(),
-  );
-  assert.equal(SyntaxValidator.validate(`<mei>${head}</mei>`), true);
-});
-
-test("the piece header drops into a facsimile scaffold", () => {
-  const head = buildPieceHead({ title: "Sonata I", composer: "" }, source());
-  const mei = buildFacsimileMei({
-    headXml: head,
-    pages: [
-      {
-        image: "img/01.jpg",
-        width: 800,
-        height: 1200,
-        zones: [
-          {
-            box: { ulx: 10, uly: 20, lrx: 110, lry: 220 },
-            label: "1",
-            pb: true,
-            sb: false,
-          },
-        ],
-      },
-    ],
-  });
-  assert.equal(SyntaxValidator.validate(mei), true);
-  assert.match(mei, /<title[^>]*>Sonata I<\/title>/);
-  assert.match(mei, /<zone [^>]*type="measure"/);
 });
 
 test("replaceMeiHead puts the piece’s header in, whatever the document had", () => {

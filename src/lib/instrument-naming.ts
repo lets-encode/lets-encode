@@ -1206,9 +1206,8 @@ export function suggestFirstSystem(
 }
 
 /**
- * For the units nobody named in the systems `fill` admits (it is asked with
- * a system's first unit; by default the systems after the first), the
- * instrument staff each shows from the instruments named so far, system by
+ * For the units nobody named in the systems after the first, the instrument
+ * staff each shows from the instruments named so far, system by
  * system, each read with the system before it. A combination of parts of
  * an instrument is a slot: the staves of a grand-staff instrument that carry
  * it, or one score staff of another instrument, labelled with the
@@ -1227,7 +1226,6 @@ export function suggestFromList(
   pages: NamingPage[],
   named: LayoutInstruments,
   labels: string[][][],
-  fill?: (unit: NamingUnit) => boolean,
 ): { unit: NamingUnit; instrument: string; parts: number[] }[] {
   type Slot = {
     instrument: LayoutInstrument;
@@ -1283,7 +1281,7 @@ export function suggestFromList(
     }
     const fits = (unit: NamingUnit, k: number) =>
       !taken.has(k) && slots[k].size === unit.staves.length;
-    if (fill ? fill(units[0]) : !inSystem(first, units[0])) {
+    if (!inSystem(first, units[0])) {
       // Labels first: the full or the short name, with any part names.
       for (const unit of units) {
         const printed = label(unit);

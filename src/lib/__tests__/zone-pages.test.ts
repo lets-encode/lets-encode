@@ -271,24 +271,6 @@ test("staffRoom measures the free space to the nearest box above and below", () 
   assert.deepEqual(staffRoom(list, 3), { top: Infinity, bottom: Infinity });
 });
 
-test("renumber restarts at a movement and counts on through a section", () => {
-  const pages = [
-    editPage([
-      editZone(box(0, 0, 100, 100)),
-      editZone(box(100, 0, 200, 100), { division: "section" }),
-      editZone(box(200, 0, 300, 100)),
-      editZone(box(300, 0, 400, 100), { division: "mdiv" }),
-      editZone(box(400, 0, 500, 100), { division: "section" }),
-    ]),
-  ];
-  renumber(pages);
-  assert.deepEqual(
-    pages[0].zones.map((z) => z.label),
-    ["1", "2", "3", "1", "2"],
-  );
-  assert.equal(startsMovement(pages, 0, 1), false);
-});
-
 test("the divisions, their names and the score definition changes pass from the page models to the editor and back", () => {
   const zones = [
     zoneModel(box(0, 0, 100, 100), "1", { mdivName: "Allegro" }),

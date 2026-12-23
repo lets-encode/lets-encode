@@ -185,10 +185,6 @@
     font-weight: 700;
     letter-spacing: 0.02em;
   }
-  .bcol.c-blocked {
-    --lane-solid: var(--ink-faint);
-    --lane-bg: var(--bg-inset);
-  }
   .bcol.c-encoding,
   .lanetab.c-encoding {
     --lane-solid: var(--info-solid);

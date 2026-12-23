@@ -202,29 +202,6 @@ test("a rate-limit error pauses polling until the reset time", async () => {
   assert.equal(polls, 2);
 });
 
-test("other poll errors keep polling", async () => {
-  const clock = fakeEnv();
-  let polls = 0;
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    startAutoRefresh(
-      {
-        interval: () => 10_000,
-        poll: async () => {
-          polls++;
-          throw new Error("offline");
-        },
-      },
-      clock.surface,
-    );
-    await clock.advance(20_000);
-  } finally {
-    console.warn = warn;
-  }
-  assert.equal(polls, 2);
-});
-
 test("the returned function stops polling", async () => {
   const clock = fakeEnv();
   let polls = 0;

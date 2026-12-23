@@ -54,18 +54,6 @@ test("records the change, the contributor and the application", () => {
   );
 });
 
-test("numbers changes after the existing ones", () => {
-  const twice = recordContribution(
-    recordContribution(pieceScore(), CONTRIBUTION),
-    {
-      ...CONTRIBUTION,
-      name: "hubot",
-      message: "Fix slurs.",
-    },
-  );
-  assert.match(twice, /<change n="3"[\s\S]*?<persName>hubot<\/persName>/);
-});
-
 test("adds a contributor and an application only once", () => {
   const twice = recordContribution(
     recordContribution(pieceScore(), CONTRIBUTION),

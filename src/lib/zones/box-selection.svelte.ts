@@ -218,10 +218,10 @@ export class BoxSelection {
   }
 
   /** Select the division start before (-1) or after (1) the selected
-      measure, or the page in view; `reveal` scrolls it into view. */
-  stepToDivision(delta: 1 | -1, reveal = true) {
+      measure, or the page in view, and scroll it into view. */
+  stepToDivision(delta: 1 | -1) {
     const to = delta < 0 ? this.prevDivision : this.nextDivision;
-    if (to) this.showMeasure(to, reveal);
+    if (to) this.showMeasure(to);
   }
 
   /** Select a measure; `reveal` scrolls it into view. Keyboard focus on a

@@ -1,7 +1,6 @@
-// Workflow runs: listing and reading runs and their jobs, and dispatching a
-// workflow.
+// Workflow runs: listing and reading runs and their jobs.
 
-import { apiRoot, ghGet, ghSend } from "./request.ts";
+import { apiRoot, ghGet } from "./request.ts";
 
 /** A workflow run, as far as the app follows it. */
 export interface WorkflowRunInfo {
@@ -97,20 +96,4 @@ export async function getWorkflowRunJobs(
       conclusion: s.conclusion ?? null,
     })),
   }));
-}
-
-/** Manually trigger a workflow_dispatch run of `workflow` (a filename) on `ref`. */
-export async function dispatchWorkflow(
-  token: string,
-  owner: string,
-  repo: string,
-  workflow: string,
-  ref: string,
-): Promise<void> {
-  await ghSend(
-    "POST",
-    `/repos/${owner}/${repo}/actions/workflows/${workflow}/dispatches`,
-    token,
-    { ref },
-  );
 }

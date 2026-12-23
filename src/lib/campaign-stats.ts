@@ -7,7 +7,6 @@
 import {
   buildGraph,
   isPreTask,
-  pageOfLocator,
   workStage,
   taskThreshold,
 } from "./campaign-graph.ts";
@@ -68,8 +67,6 @@ export interface CampaignStats {
   /** campaign.title from config.yaml; falls back to the repo name. */
   title: string;
   composer: string;
-  /** Facsimile page count; 0 when unknown. */
-  pages: number;
   done: number;
   total: number;
   /** Tasks claimable right now: encoding_required, unlocked, not blocked. */
@@ -454,12 +451,6 @@ async function buildStats(
     comments,
   });
 
-  // Page count: the highest per-page locator, when the plan has any.
-  const pages = taskDefs.reduce(
-    (max, t) => Math.max(max, pageOfLocator(t.locator) ?? 0),
-    0,
-  );
-
   const passThreshold = passThresholdOf(yaml, state.validationColumns.length);
 
   const composer = configString(yaml, "composer");
@@ -474,7 +465,6 @@ async function buildStats(
     isPrivate: summary.private,
     title: configString(yaml, "title") || summary.name,
     composer,
-    pages,
     done,
     total: tasks.length,
     ready: readyCount({ taskDefs, rows: state.rows, locks }),

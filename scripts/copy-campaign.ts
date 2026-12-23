@@ -1,18 +1,17 @@
 // Copies a campaign into a new campaign repository that differs only in how
-// its facsimile pieces are prepared, so two preparations can be compared on
-// the same pages, pieces and metadata (compare-campaigns.ts reports on both).
+// its pieces are prepared, so two preparations can be compared on the same
+// pages, pieces and metadata.
 //
 // The copy is generated from the source's campaign template and gets, in one
 // commit, the source's files as of its default branch:
 //   config.yaml             new name, title, repo id and instigator;
-//                           `preparation` set on every facsimile piece;
+//                           `preparation` set on every piece;
 //                           `division` from --division, else the source's
 //   caller.yml, page images, uploaded encodings
 //                           as they are
 //   README.md               new title and address
-//   sources/<piece>/        a facsimile piece's score with the source's
-//                           corrected boxes (below); any other piece's score
-//                           as the campaign was created
+//   sources/<piece>/        the piece's score with the source's corrected
+//                           boxes (below)
 //   tracking/               fresh tables with the task plan of the new
 //                           preparation and division
 // The page tasks' work, the recognition record (omr.xml) and the tracking
@@ -201,7 +200,7 @@ function withField(
   return lines.join("\n");
 }
 
-/** config.yaml with `preparation` set on every facsimile piece. */
+/** config.yaml with `preparation` set on every piece. */
 function withPreparation(yaml: string): string {
   return yaml
     .replace(/^ {4}preparation: .*\n/gm, "")
@@ -237,10 +236,6 @@ const surfaces: PieceSurfaces = {};
 const pieces = configPieces(configYaml);
 for (const piece of pieces) {
   const initial = await firstVersion(piece.path);
-  if (piece.kind !== "facsimile") {
-    files.push({ path: piece.path, content: initial });
-    continue;
-  }
   const { headXml, scoreDef } = parseFacsimileMei(initial);
   const main = await read(piece.path);
   if (!main) throw new Error(`${source} has no ${piece.path}.`);
@@ -341,9 +336,7 @@ for (const path of srcPaths) {
 }
 
 const plan = {
-  pieces: pieces.map((piece) =>
-    piece.kind === "facsimile" ? { ...piece, preparation } : piece,
-  ),
+  pieces: pieces.map((piece) => ({ ...piece, preparation })),
   fragmentation: { division },
   validation: {
     required_validations: Number(

@@ -1,7 +1,7 @@
 <!--
   The owner's board header: the campaign's title, its repository link, the
-  Manage and View score buttons, and one line of counts with the board
-  filter; the attention count unfolds the tasks behind it.
+  View score button, and one line of counts with the board filter; the
+  attention count unfolds the tasks behind it.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -14,8 +14,6 @@
     name,
     repoLabel,
     repoUrl,
-    canManage,
-    busy,
     canViewScore,
     scoreHint,
     viewScoreButton = $bindable(),
@@ -23,7 +21,6 @@
     attentionCards,
     showAttention = $bindable(),
     scope = $bindable(),
-    onmanage,
     onviewscore,
     onopen,
   }: {
@@ -32,9 +29,6 @@
     /** owner/repo, the repository link's text. */
     repoLabel: string;
     repoUrl: string;
-    /** The Manage button shows. */
-    canManage: boolean;
-    busy: boolean;
     canViewScore: boolean;
     scoreHint: string;
     viewScoreButton?: HTMLButtonElement;
@@ -42,7 +36,6 @@
     attentionCards: BoardCard[];
     showAttention: boolean;
     scope: BoardScope;
-    onmanage: () => void;
     onviewscore: () => void;
     onopen: (task: string) => void;
   } = $props();
@@ -55,17 +48,6 @@
       >{repoLabel} <Icon name="external" size={12} /></a
     >
     <div class="hero-acts">
-      {#if canManage}
-        <button
-          type="button"
-          class="btn managechip"
-          onclick={() => onmanage()}
-          disabled={busy}
-          aria-label="Manage"
-          title="Owner only: plan editor and expired-claim release"
-          ><Icon name="gear" /><span class="managelabel">Manage</span></button
-        >
-      {/if}
       {#if canViewScore}
         <button
           type="button"
@@ -193,20 +175,6 @@
       text-decoration: underline;
     }
   }
-  .managechip {
-    color: var(--owner);
-    background: var(--owner-bg);
-    border-color: var(--owner-line);
-  }
-  @media (hover: hover) {
-    .managechip:hover:not(:disabled) {
-      color: var(--owner);
-      border-color: var(--owner);
-    }
-  }
-  .managechip {
-    gap: 6px;
-  }
   .hero-stats {
     display: flex;
     gap: 10px;
@@ -294,7 +262,7 @@
     }
   }
   /* A narrow view column (a phone): the title is smaller, the side margins
-     shrink, and Manage is its gear only. */
+     shrink. */
   @container (max-width: 700px) {
     .hero {
       padding: 10px 16px 8px;
@@ -302,14 +270,6 @@
     }
     .hero-line {
       gap: 8px 10px;
-    }
-    .managechip {
-      width: 32px;
-      padding: 0;
-      justify-content: center;
-    }
-    .managelabel {
-      display: none;
     }
     /* The stats reduce to the attention count when there is one and the
        filter, on one plain line without the card. */

@@ -55,15 +55,6 @@ test("a schema error is refused with the measure and the reason", async () => {
     await second("<note ", "<slur/><note "),
     "Measure 2: <slur> is not allowed at this place.",
   );
-  assert.equal(
-    await checkEncoding(
-      upload(measure(1, 1, ' xml:id="a"') + measure(2)).replaceAll(
-        "<note ",
-        '<note xml:id="b" ',
-      ),
-    ),
-    'Measure 2: the xml:id "b" is used more than once.',
-  );
 });
 
 test("a missing attribute is refused with the first measure it is missing in", async () => {

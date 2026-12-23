@@ -9,8 +9,6 @@ import { elementsNamed, startTags, tagAttribute } from "./mei-xml.ts";
 
 /** A surface of the encoding's facsimile that holds measure boxes. */
 export interface EncodingSurface {
-  /** Its place among all surfaces of the encoding, from 0. */
-  index: number;
   /** The address of its image as written; '' for none. */
   target: string;
   /** The size its boxes are measured against; 0 when the encoding gives none. */
@@ -49,7 +47,7 @@ export function encodingSurfaces(mei: string): EncodingSurface[] {
       (tagAttribute(tag, "facs") ?? "").split(/\s+/),
     ),
   );
-  return [...elementsNamed(mei, "surface", true)].flatMap((surface, index) => {
+  return [...elementsNamed(mei, "surface", true)].flatMap((surface) => {
     const space = boxOf(surface.tag);
     const boxes = [...startTags(surface.inner, "zone")].flatMap(({ tag }) => {
       const box = boxOf(tag);
@@ -64,7 +62,6 @@ export function encodingSurfaces(mei: string): EncodingSurface[] {
     const [left, top] = [space?.ulx ?? 0, space?.uly ?? 0];
     return [
       {
-        index,
         target: tagAttribute(graphic, "target") ?? "",
         width: space ? space.lrx - left : numberIn(graphic, "width") || 0,
         height: space ? space.lry - top : numberIn(graphic, "height") || 0,

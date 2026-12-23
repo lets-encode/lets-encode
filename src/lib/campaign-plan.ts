@@ -1,19 +1,15 @@
-// Plan editing: pure decision logic for rewriting task.csv from the app's
-// plan editor. Given the current tables and the proposed plan (the complete
-// new task table, task rows with their subtask rows, in order), decide whether
-// the rewrite is allowed and, if so, produce the matching state rows. Only
-// untouched tasks — unclaimed, never encoded, no validation activity — may be
-// added, removed, reordered or rewired; every started task must be carried
-// over verbatim. No GitHub.
+// Plan changes: pure decision logic for rewriting task.csv. Given the current
+// tables and the proposed plan (the complete new task table, task rows with
+// their subtask rows, in order), decide whether the rewrite is allowed and, if
+// so, produce the matching state rows. Only untouched tasks — unclaimed, never
+// encoded, no validation activity — may be added, removed, reordered or
+// rewired; every started task must be carried over verbatim. No GitHub.
 
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
 import {
-  isDivided,
   isSegmentTask,
-  knownLocator,
   pageOfLocator,
   segmentLocator,
-  segmentOfLocator,
 } from "./campaign-graph.ts";
 import type {
   HistoryRow,
@@ -254,15 +250,6 @@ export function replanPageTasks(
   return result.ok ? { tasks, stateRows: result.stateRows } : null;
 }
 
-/** Setup tasks whose submission is merged onto the campaign's score. */
-const MERGED = new Set([
-  "segmentation",
-  "staff-layout",
-  "staff-naming",
-  "repeats",
-  "scoredef",
-]);
-
 /**
  * The task the score definition of a piece waits for: the staff naming
  * where the piece has one, which gives the score its staves, else the
@@ -272,95 +259,6 @@ const beforeDefinition = (tasks: TaskRow[]): string =>
   ["staff-naming", "segmentation"]
     .map((locator) => tasks.find((r) => r.locator === locator)?.task_id)
     .find(Boolean) ?? "";
-
-/**
- * The first task of an edited plan whose locator would have it replace other
- * tasks' work, or null. Read for every task that is new or whose locator or
- * score file differs from `current`: `unknown_locator` when the locator
- * addresses nothing, a segment the piece has no task of, or the repeats and
- * endings or the score definition of a piece not divided by segment;
- * `duplicate_locator` when another task of the piece has the same one;
- * `overlapping_locator` for a task of the whole file, whose submission
- * replaces the score, beside tasks of pages or segments, and for a page task
- * beside a task of the whole file or of segments.
- */
-export function locatorProblem(
-  current: TaskRow[],
-  plan: TaskRow[],
-): { task: string; reason: string } | null {
-  const tasksOf = (rows: TaskRow[]) => rows.filter((r) => r.subtask_id === "");
-  for (const row of tasksOf(plan)) {
-    const { task_id: task, fragment, locator } = row;
-    const before = findRow(current, task, "");
-    if (before?.locator === locator && before.fragment === fragment) continue;
-    const segment = segmentOfLocator(locator);
-    const pieceHas = (test: (locator: string) => boolean) =>
-      tasksOf(current).some((r) => r.fragment === fragment && test(r.locator));
-    if (
-      !knownLocator(locator) ||
-      (segment !== null && !pieceHas((other) => other === locator)) ||
-      (isSegmentTask(locator) && !pieceHas(isSegmentTask))
-    )
-      return { task, reason: "unknown_locator" };
-    const others = tasksOf(plan)
-      .filter((r) => r.fragment === fragment && r.task_id !== task)
-      .map((r) => r.locator);
-    if (others.includes(locator)) return { task, reason: "duplicate_locator" };
-    if (segment !== null || MERGED.has(locator)) continue;
-    const beside =
-      pageOfLocator(locator) === null
-        ? others
-        : others.filter((other) => pageOfLocator(other) === null);
-    if (
-      isDivided(beside) ||
-      (pageOfLocator(locator) !== null && others.includes(""))
-    )
-      return { task, reason: "overlapping_locator" };
-  }
-  return null;
-}
-
-/**
- * What the tasks of a piece divided by segment wait for, computed from the
- * piece's task rows `piece`: the repeats and endings for the segmentation,
- * the score definition for beforeDefinition, and an encoding for both; null
- * for any other locator and in a piece without a segmentation task. Where the
- * piece has no score definition task, an encoding waits for what that task
- * would wait for.
- */
-function segmentDependencies(locator: string, piece: TaskRow[]): string | null {
-  const idOf = (other: string) =>
-    piece.find((r) => r.locator === other)?.task_id;
-  const segmentation = idOf("segmentation");
-  if (!segmentation) return null;
-  if (locator === "repeats") return segmentation;
-  if (locator === "scoredef") return beforeDefinition(piece);
-  if (segmentOfLocator(locator) === null) return null;
-  return [idOf("repeats"), idOf("scoredef") ?? beforeDefinition(piece)]
-    .filter(Boolean)
-    .join(" ");
-}
-
-/**
- * An edited plan with the dependencies its segment tasks need, as
- * planSegmentTasks gives them, computed from the tasks the plan holds
- * (segmentDependencies). A submission of a setup task is refused once a
- * segment holds notation, so an encoding must not start before them. Tasks
- * for which `started` holds are left as they are.
- */
-export function withSegmentDependencies(
-  plan: TaskRow[],
-  started: (task: string) => boolean,
-): TaskRow[] {
-  return plan.map((row) => {
-    if (row.subtask_id !== "" || started(row.task_id)) return row;
-    const depends_on = segmentDependencies(
-      row.locator,
-      plan.filter((r) => r.subtask_id === "" && r.fragment === row.fragment),
-    );
-    return depends_on === null ? row : { ...row, depends_on };
-  });
-}
 
 /** One larger segment of a piece as planSegmentTasks reads it. */
 export interface PlannedSegment {

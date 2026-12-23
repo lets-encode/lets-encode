@@ -115,7 +115,6 @@ test("buildGraph: slot states — final verdict, active review lock, open", () =
   const slots = nodes.find((n) => n.task === "T0001")!.slots;
   assert.equal(slots[0].key, "pass");
   assert.equal(slots[1].key, "review");
-  assert.ok(slots[1].running);
 });
 
 test("buildGraph assigns concurrent validation locks to separate slots", () => {

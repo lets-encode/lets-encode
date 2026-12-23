@@ -216,13 +216,6 @@ export interface ForgeClient {
       baseTreeSha?: string;
     },
   ): Promise<OpenedChangeRequest>;
-  /** Trigger a CI run (GitHub: workflow_dispatch) of `workflow` on `ref`. */
-  dispatchWorkflow(
-    owner: string,
-    repo: string,
-    workflow: string,
-    ref: string,
-  ): Promise<void>;
   /** A pull/merge request's current state: 'open' or 'closed'. */
   getPullRequestState(
     owner: string,

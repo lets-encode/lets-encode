@@ -64,11 +64,6 @@ export class LayoutSteps {
       : "measures",
   );
   step4 = $derived.by(() => this.steps.length > 0 && this.layoutStep === 4);
-  lastStep = $derived.by<LayoutStep>(() => this.steps.at(-1) ?? 1);
-  // The step after the one in view; null at the last.
-  nextStep = $derived.by<LayoutStep | null>(
-    () => this.steps[this.steps.indexOf(this.layoutStep) + 1] ?? null,
-  );
   // The steps not opened yet; the next of them after the one in view.
   stepsMissing = $derived.by(() =>
     this.steps.filter((n) => !this.stepsSeen.includes(n)),
