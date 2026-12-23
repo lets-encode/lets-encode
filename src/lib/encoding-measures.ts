@@ -352,7 +352,7 @@ function refusing(
 }
 
 const notAt = (beat: number, reason: string): string =>
-  `The measure cannot be divided at beat ${beat}: ${reason}.`;
+  `The measure cannot be split at beat ${beat}: ${reason}.`;
 
 /**
  * The beats the file's measure `id` can be asked to be divided at, each with

@@ -3,7 +3,7 @@
   which measure of the file each of the piece's corrected measures holds.
   The score viewer (ScorePreview) shows the pages beside the merged score,
   so each measure box stands next to the music it received. The alignment is
-  computed (alignEncoding); where it is wrong, the claim holder fixes the
+  computed (alignEncoding); where it is wrong, the claim holder anchors the
   selected measure to another file measure or to none or adds and removes
   file measures; the measures between fixed links are aligned again. The score
   shown is a preview with every staff of the file: the staves are chosen in the
@@ -19,7 +19,11 @@
   import { auth } from "$lib/auth.svelte.ts";
   import { commands, invoke, type CommentAnchorInput } from "$lib/commands.ts";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
-  import { commentAnchor, type CommentRow } from "$lib/campaign-tables.ts";
+  import {
+    commentAnchor,
+    marksComment,
+    type CommentRow,
+  } from "$lib/campaign-tables.ts";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
   import { readSidePanel } from "$lib/side-panels.ts";
@@ -131,26 +135,28 @@
   // The score viewer.
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
   let scoreW = $state(0);
-  // The measures a problem refers to, highlighted in both panes.
-  let anchor = $state<MeasureAnchor | null>(null);
+  // The measures marked in both panes: the layout measures a line of the panel
+  // concerns, or those a comment names.
+  let anchor = $state<MeasureAnchor | number[] | null>(null);
+  const shown = $derived(Array.isArray(anchor) ? anchor : null);
 
-  // Highlight the first run of a problem's measures and turn to it.
-  function showProblem(measures: number[]) {
-    if (!aligned || !measures.length) return;
-    let last = measures[0];
-    while (measures.includes(last + 1)) last++;
-    const label = (i: number) => aligned!.layout[i].label;
-    const page = preview?.pageOfMeasure(label(measures[0]), measures[0]) ?? -1;
-    anchor = {
-      page: page + 1,
-      m1: parseInt(label(measures[0]), 10) || 0,
-      m2: parseInt(label(last), 10) || 0,
-    };
+  // Mark the measures of a line and turn to the first; null takes the mark away.
+  function showMeasures(measures: number[] | null) {
+    anchor = measures;
+    if (!measures) return;
+    preview?.setZones(true);
+    const page = preview?.pageOfMeasure("", measures[0]) ?? -1;
     if (page >= 0) preview?.showPage(page);
   }
 
-  // Highlight a comment's measures and turn to their page.
+  // Mark a comment's measures and turn to their page, or take the mark away.
+  const anchorShown = (c: CommentRow) =>
+    !Array.isArray(anchor) && marksComment(anchor, c);
   function showAnchorFor(c: CommentRow) {
+    if (anchorShown(c)) {
+      anchor = null;
+      return;
+    }
     anchor = commentAnchor(c);
     preview?.setZones(true);
     preview?.showPage(anchor.page - 1);
@@ -257,11 +263,13 @@
           fragment={data.fragment}
           mei={aligned.merged.mei}
           {anchor}
+          anchored={editor.fixedBoxes}
           initialPane={session.canEdit && scoreW - 32 < 560 ? "facs" : "both"}
           onmeasureselect={(label, index) => {
             editor.selectedMeasure = label;
             editor.selectedAt = index;
           }}
+          onunmark={() => (anchor = null)}
         />
       {/if}
       <DraftBubble {session} />
@@ -309,7 +317,7 @@
           class="btn btn-primary btn-pre"
           disabled={boxBlock !== null}
           onclick={useBoxes}
-          title="Back to the score: the file's measures are placed in these boxes"
+          title="Back to the score: the encoding's measures are placed in these boxes"
           >Use these boxes</button
         >
       </WorkspaceFooter>
@@ -333,7 +341,8 @@
           {canEdit}
           {preview}
           oncomment={auth.user ? () => (panelTab = "comments") : undefined}
-          onshowproblem={showProblem}
+          {shown}
+          onshow={showMeasures}
           oncorrectboxes={openBoxes}
         />{/if}
     {/snippet}
@@ -415,6 +424,7 @@
         composerHint={selectedAnchor()
           ? `Comment on measure ${editor.selectedMeasure}…`
           : ""}
+        {anchorShown}
         onanchor={showAnchorFor}
         oncomment={(task, kind, body, parent_id) =>
           session.postComment(

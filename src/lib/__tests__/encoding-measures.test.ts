@@ -188,7 +188,7 @@ test("divideMeasure is refused where something goes across the beat", () => {
     );
   assert.equal(
     at(note("x", 1)),
-    "The measure cannot be divided at beat 3: a note goes across it on staff 2.",
+    "The measure cannot be split at beat 3: a note goes across it on staff 2.",
   );
   assert.match(
     at(
@@ -249,7 +249,7 @@ test("divisionPoints gives the full beats, with a reason where one is not possib
   ]);
   assert.match(
     divisionPoints(mei, "a").at(-1)!.refused!,
-    /^The measure cannot be divided at beat 4: a note goes across it on staff 1/,
+    /^The measure cannot be split at beat 4: a note goes across it on staff 1/,
   );
   assert.match(divisionPoints(mei, "c")[0].refused!, /there is an ossia/);
   assert.deepEqual(points("none"), []);

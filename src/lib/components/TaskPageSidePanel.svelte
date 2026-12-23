@@ -45,6 +45,7 @@
     footer,
     bar,
     open = $bindable(false),
+    anchorShown,
     onanchor,
     oncomment,
     onresolve,
@@ -90,6 +91,8 @@
     bar?: Snippet;
     /** Docked: whether the panel is opened (SidePanel). */
     open?: boolean;
+    /** Whether a comment's measures are marked in the view's viewer. */
+    anchorShown?: (comment: CommentRow) => boolean;
     /** Show a comment's measure range in the view's own viewer; absent hides the action. */
     onanchor?: (comment: CommentRow) => void;
     oncomment: (
@@ -148,6 +151,7 @@
   {bar}
   bind:open
   sheet={!!(tools || selection || footer)}
+  {anchorShown}
   {onanchor}
   oncomment={(kind, body, parent_id) =>
     oncomment(taskId, kind, body, parent_id)}

@@ -1,6 +1,6 @@
 // The problems of an encoding alignment worth a look, each one line.
 
-import { labelRanges } from "../encoding-align.ts";
+import { labelRanges, type MeasureInfo, type Pin } from "../encoding-align.ts";
 import type { AlignedEncoding, MergeResult } from "../encoding-merge.ts";
 
 export interface AlignmentProblem {
@@ -32,9 +32,9 @@ export function alignmentProblems(
   const unplaced: AlignmentProblem[] = free.length
     ? [
         {
-          text: `File ${measuresWord(free).toLowerCase()} ${labelRanges(named, free)}: no place on the pages`,
+          text: `Encoding ${measuresWord(free).toLowerCase()} ${labelRanges(named, free)}: no place on the pages`,
           title:
-            "These measures of the file are not written into the score. The uploaded file stays in the campaign unchanged.",
+            "These measures of the encoding are not written into the score. The uploaded file stays in the campaign unchanged.",
           measures: [],
           unplaced: free,
         },
@@ -45,22 +45,22 @@ export function alignmentProblems(
     out.push({
       text: `${measuresWord(alignment.ambiguous)} ${labelRanges(layout, alignment.ambiguous)}: placement not certain`,
       title:
-        "The pages do not decide which file measures go here, so they have to be checked against the file.",
+        "The pages do not decide which encoding measures go here, so they have to be checked against the encoding.",
       measures: alignment.ambiguous,
     });
   const conflicts = alignment.conflicts.flatMap((c, i) => (c ? [i] : []));
   if (conflicts.length)
     out.push({
-      text: `${measuresWord(conflicts)} ${labelRanges(layout, conflicts)}: ${conflicts.length === 1 ? "differs" : "differ"} from the file`,
+      text: `${measuresWord(conflicts)} ${labelRanges(layout, conflicts)}: ${conflicts.length === 1 ? "differs" : "differ"} from the encoding`,
       title:
-        "The file measure placed here has a break, pickup or other mark the page does not show, or the other way round.",
+        "The encoding measure placed here has a break, pickup or other mark the page does not show, or the other way round.",
       measures: conflicts,
     });
   out.push(...unplaced);
   // Counted over the whole file, without the measures.
   for (const problem of staffProblems(
     aligned.merged,
-    "the first staff from the file",
+    "the first staff from the encoding",
   ))
     out.push({ ...problem, measures: [] });
   for (const p of aligned.problems)
@@ -71,6 +71,50 @@ export function alignmentProblems(
       measures: p.measure === null ? [] : [p.measure],
     });
   return out;
+}
+
+/** Why the layout measure `box` holds no measure of the encoding. */
+const emptyCause = (box: number, pins: Pin[]) =>
+  pins.some((pin) => pin.box === box)
+    ? "anchored"
+    : pins.some((pin) => pin.box > box && pin.slot)
+      ? "held"
+      : "none";
+
+/**
+ * Why the layout measures `boxes` hold no measure of the encoding, `pins`
+ * being the anchored ones, a line per cause; with `ways` also what can be done
+ * about it.
+ */
+export function emptyTexts(
+  boxes: number[],
+  layout: MeasureInfo[],
+  pins: Pin[],
+  ways: boolean,
+): string[] {
+  return (["anchored", "held", "none"] as const).flatMap((cause) => {
+    const own = boxes.filter((box) => emptyCause(box, pins) === cause);
+    if (!own.length) return [];
+    const one = own.length === 1;
+    const [it, its] = one ? ["it", "its box"] : ["them", "their boxes"];
+    const after = pins.filter((pin) => pin.slot && pin.box > own[0]).length;
+    const why = {
+      anchored: `${one ? "it is" : "they are"} anchored without an encoding measure`,
+      held: `the anchored ${after === 1 ? "measure" : "measures"} after ${it} ${after === 1 ? "does" : "do"} not move up`,
+      none: "no encoding measure fits there",
+    }[cause];
+    const other = {
+      anchored: `release ${it}`,
+      held: `release the anchored ${after === 1 ? "measure" : "measures"} after ${it}`,
+      none: `choose an encoding measure for ${it}`,
+    }[cause];
+    return [
+      `${measuresWord(own)} ${labelRanges(layout, own)} ${one ? "is" : "are"} empty because ${why}.` +
+        (ways
+          ? ` Remove ${its} with "Correct boxes" if the page has no measure there, or ${other}.`
+          : ""),
+    ];
+  });
 }
 
 const ORNAMENT: [string, string] = ["ornament", "ornaments"];
@@ -130,7 +174,7 @@ export function staffProblems(
     out.push({
       text: `${movedEvents} ${movedEvents === 1 ? "mark" : "marks"} moved to ${first}`,
       title:
-        "Tempo and rehearsal marks hold for the whole score. Those on staves that are left out now stand on the first staff that comes from the file.",
+        "Tempo and rehearsal marks hold for the whole score. Those on staves that are left out now stand on the first staff that comes from the encoding.",
       measures: changedAt.moved,
     });
   const crossStaff = crossStaffRemoved + neighbourRemoved;
@@ -145,7 +189,7 @@ export function staffProblems(
     out.push({
       text: `${droppedGroups} ${droppedGroups === 1 ? "brace or bracket" : "braces or brackets"} left out`,
       title:
-        "A brace or bracket of the file is kept only where all its staves are used and stand next to each other in the same order.",
+        "A brace or bracket of the encoding is kept only where all its staves are used and stand next to each other in the same order.",
       measures: [],
     });
   return out;

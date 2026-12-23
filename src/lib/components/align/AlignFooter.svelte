@@ -28,7 +28,7 @@
 
 <WorkspaceFooter {status}>
   {#snippet summary()}
-    {aligned.summary.filled} of {aligned.layout.length} measures from the file
+    {aligned.summary.filled} of {aligned.layout.length} measures from the encoding
     {#if aligned.summary.empty}· {aligned.summary.empty} empty{/if}
     {#if aligned.summary.unplaced}· {aligned.summary.unplaced} without a place{/if}
   {/snippet}
@@ -44,7 +44,7 @@
       ? differentReason(aligned.summary)
       : aligned.problems.length
         ? "The merged score names staves or elements it does not contain. Fix the problems listed in the panel first."
-        : "Submit the measures placed from the file for review"}
+        : "Submit the measures placed from the encoding for review"}
   >
     Submit alignment
   </button>

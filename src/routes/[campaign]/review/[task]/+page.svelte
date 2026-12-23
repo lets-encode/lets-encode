@@ -38,6 +38,7 @@
     pieceNamesOf,
     piecePreparationsOf,
     commentAnchor,
+    marksComment,
   } from "$lib/campaign-tables.ts";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import type {
@@ -197,7 +198,12 @@
     selected ? (preview?.pageOfMeasure(selected.label, selected.at) ?? -1) : -1;
   // The measure range a fail comment refers to, highlighted in both panes.
   let anchor = $state<MeasureAnchor | null>(null);
+  const anchorShown = (c: CommentRow) => marksComment(anchor, c);
   function showAnchorFor(c: CommentRow) {
+    if (anchorShown(c)) {
+      anchor = null;
+      return;
+    }
     anchor = commentAnchor(c);
     preview?.setZones(true);
     preview?.showPage(anchor.page - 1);
@@ -490,6 +496,7 @@
             initialPane="both"
             onmeasureselect={(label, at) =>
               (selected = label === null ? null : { label, at })}
+            onunmark={() => (anchor = null)}
           />
         {/if}
       {:else}
@@ -506,7 +513,7 @@
         {preview}
         oncomment={auth.user ? () => (panelTab = "comments") : undefined}
         empty={mode?.kind === "review"
-          ? "Select a measure on the score to comment on it or to anchor a change request."
+          ? "Select a measure on the score to comment on it or to name it in a change request."
           : auth.user
             ? "Select a measure on the score to comment on it."
             : "Select a measure on the score to see it on the page."}
@@ -547,6 +554,7 @@
       footer={reviewSub !== undefined ? reviewFooter : undefined}
       bind:tab={panelTab}
       composerHint={selected ? `Comment on measure ${selected.label}…` : ""}
+      {anchorShown}
       onanchor={showAnchorFor}
       oncomment={postComment}
       onresolve={resolveCommentRow}

@@ -5,8 +5,8 @@
   preview-pane.ts), so it carries from one preview to the next.
 
   The caller passes the score's text and the addresses of its page images,
-  and can pass a measure range to highlight, which marks those measures in
-  both panes, and the measures a task covers, which leaves the others
+  and can pass measures to mark in red, which puts a box on them in
+  both panes, measures to show with a lock, and the measures a task covers, which leaves the others
   veiled; new text for the same score keeps the view where it is.
 -->
 <script lang="ts">
@@ -15,7 +15,7 @@
   import Notice from "$lib/components/Notice.svelte";
   import { tick, untrack } from "svelte";
   import { parseFacsimileMei } from "$lib/mei-facsimile.ts";
-  import { startTags } from "$lib/mei-xml.ts";
+  import { startTags, xmlUnescape } from "$lib/mei-xml.ts";
   import type { MeasureBox } from "$lib/mei-facsimile.ts";
   import { buildSpreads, shownPagesLabel } from "$lib/page-spreads.ts";
   import {
@@ -34,7 +34,10 @@
   } from "$lib/verovio-render.ts";
   import { optimizes } from "$lib/empty-staves.ts";
   import { readPreviewPane, writePreviewPane } from "$lib/preview-pane.ts";
+  import { measuresNamed } from "$lib/measure-marks.ts";
+  import MeasureLocks from "$lib/components/MeasureLocks.svelte";
   import PageNav from "$lib/components/PageNav.svelte";
+  import RenderedPage from "$lib/components/RenderedPage.svelte";
   import ViewerToolbar from "$lib/components/ViewerToolbar.svelte";
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
   import ZoomLevel, { ZOOM_MAX, ZOOM_MIN } from "./ZoomLevel.svelte";
@@ -47,10 +50,12 @@
     loadError = null,
     startPage = 0,
     anchor = null,
+    anchored = [],
     focus = null,
     initialPane = null,
     initialZones = true,
     onmeasureselect,
+    onunmark,
   }: {
     /** The score to show; null while the caller is still reading it. */
     score: UnitScore | null;
@@ -58,8 +63,13 @@
     loadError?: string | null;
     /** The page the preview opens at, 0-based. */
     startPage?: number;
-    /** A measure range to highlight in both panes. */
-    anchor?: MeasureAnchor | null;
+    /**
+     * The measures marked in red in both panes: those a comment names, or
+     * positions among the score's measures (0-based).
+     */
+    anchor?: MeasureAnchor | number[] | null;
+    /** The measures with a lock in both panes, as positions like `anchor`'s. */
+    anchored?: number[];
     /**
      * The xml:ids of the measures a task covers: every other measure is
      * veiled in both panes and cannot be selected. Null veils none.
@@ -75,6 +85,8 @@
      * deselected.
      */
     onmeasureselect?: (label: string | null, index: number | null) => void;
+    /** Takes the mark of `anchor` away: Escape, once no measure is selected. */
+    onunmark?: () => void;
   } = $props();
 
   /** One facsimile page in the preview: image plus its measure zones. */
@@ -101,6 +113,8 @@
     svgs: Record<number, string>;
     /** The xml:ids of the score's measures in document order; '' for none. */
     measureIds?: string[];
+    /** Their labels (@n), as `measureIds`. */
+    measureLabels?: string[];
   } | null>(null);
 
   // Display state: which panes show, the rows of one or two pages and the zoom
@@ -252,7 +266,7 @@
   });
 
   // The selected measure, linking the panes: clicking a zone on the facsimile
-  // or a measure on the rendered encoding highlights it on both. Zone labels
+  // or a measure on the rendered encoding puts a box on it in both. Zone labels
   // and Verovio's data-n both carry the measure's number (@n), so the label is
   // the shared key. Labels restart in each movement; `selectedAt`, the
   // measure's position, tells measures of equal label apart. A facsimile
@@ -299,15 +313,51 @@
     selectMeasure(hit.getAttribute("data-n"), at < 0 ? null : at);
   }
 
-  // Whether a facsimile zone falls in the anchored measure range (zone labels
-  // carry the measure numbers).
-  function zoneFlagged(label: string): boolean {
-    if (!anchor) return false;
-    const a = anchor;
-    return (label.match(/\d+/g) ?? []).some((s) => {
-      const n = Number(s);
-      return n >= a.m1 && n <= a.m2;
-    });
+  // The positions of the measures marked in red.
+  const flagged = $derived.by((): Set<number> => {
+    if (!anchor) return new Set();
+    if (Array.isArray(anchor)) return new Set(anchor);
+    const start = zoneStart[anchor.page - 1];
+    return new Set(
+      measuresNamed(
+        measureOrder.length ? measureOrder : (preview?.measureLabels ?? []),
+        anchor,
+        start === undefined
+          ? null
+          : [start, zoneStart[anchor.page] ?? measureOrder.length],
+      ),
+    );
+  });
+  const flaggedIds = $derived(
+    new Set([...flagged].map((i) => preview?.measureIds?.[i])),
+  );
+  const lockedAt = $derived(new Set(anchored));
+  const lockedIds = $derived(
+    new Set(anchored.map((i) => preview?.measureIds?.[i] ?? "")),
+  );
+  // The lock of zone `zi` on page `p` stands right of the zone's label, whose
+  // letters are 0.6 of its size (.pv-zonelabel) wide.
+  const locksOn = (p: number, { zones, w, h }: PreviewPage) =>
+    zones.flatMap(({ box, label }, zi) =>
+      lockedAt.has(zoneStart[p] + zi)
+        ? [
+            {
+              key: zi,
+              x: ((box.ulx + 12 + label.length * 14.4) / w) * 100,
+              y: ((box.uly + 22) / h) * 100,
+            },
+          ]
+        : [],
+    );
+  // The mark of a measure on a rendered page: Verovio writes each measure's
+  // number as data-n and its xml:id as its id. The selection wins over the red
+  // mark where both are on one measure.
+  function markOf(id: string, label: string): "sel" | "flagged" | null {
+    const selId =
+      selectedAt === null ? "" : (preview?.measureIds?.[selectedAt] ?? "");
+    if (selected !== null && (selId ? id === selId : label === selected))
+      return "sel";
+    return flaggedIds.has(id) ? "flagged" : null;
   }
   const focused = $derived(focus ? new Set(focus) : null);
   // Whether the measure at position `at` can be selected: with measures
@@ -318,43 +368,29 @@
   // the task covers; zones and measures are in the same order.
   const zoneVeiled = (p: number, zi: number): boolean =>
     !!focused && !focused.has(preview?.measureIds?.[zoneStart[p] + zi] ?? "");
-  // Mark the anchored, the selected and the veiled measures on a rendered
-  // encoding page — Verovio writes each measure's number as data-n and its
-  // xml:id as its id.
-  function flagSvg(svg: string): string {
-    const a = anchor;
-    const sel = selected;
-    const selId =
-      selectedAt === null ? "" : (preview?.measureIds?.[selectedAt] ?? "");
+  // Fade the measures outside the task on a rendered encoding page.
+  function veilSvg(svg: string): string {
     const shown = focused;
-    if (!svg || (!a && sel === null && !shown)) return svg;
+    if (!svg || !shown) return svg;
     try {
       const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
       // A failed parse yields a parsererror document, not an exception — the
-      // page then shows unflagged rather than serialised error text.
+      // page then shows unveiled rather than serialised error text.
       if (doc.querySelector("parsererror")) return svg;
-      for (const g of doc.querySelectorAll("g.measure")) {
-        const label = g.getAttribute("data-n") ?? "";
-        const n = Number(label);
-        if (a && Number.isFinite(n) && n >= a.m1 && n <= a.m2)
-          g.classList.add("m-flag");
-        if (sel !== null && (selId ? g.id === selId : label === sel))
-          g.classList.add("m-sel");
-        if (shown && !shown.has(g.id)) g.classList.add("m-veil");
-      }
+      for (const g of doc.querySelectorAll("g.measure"))
+        if (!shown.has(g.id)) g.classList.add("m-veil");
       return new XMLSerializer().serializeToString(doc);
     } catch {
       return svg;
     }
   }
-  // Marked-up pages, derived so the DOMParser round trip re-runs only when the
-  // rendered pages, the anchor or the selection move — not on every overlay
-  // re-render.
-  const flaggedSvgs = $derived.by(() => {
+  // Veiled pages, derived so the DOMParser round trip re-runs only when the
+  // rendered pages or the task's measures change.
+  const veiledSvgs = $derived.by(() => {
     const out: Record<number, string> = {};
     if (!preview) return out;
     for (const [n, svg] of Object.entries(preview.svgs)) {
-      out[Number(n)] = flagSvg(svg);
+      out[Number(n)] = veilSvg(svg);
     }
     return out;
   });
@@ -569,6 +605,7 @@
       }
 
       if (load === loads) {
+        const tags = [...startTags(mei, "measure")].map(({ tag }) => tag);
         preview = {
           key: path,
           loading: false,
@@ -576,8 +613,11 @@
           pageCount,
           encAspect,
           svgs: {},
-          measureIds: [...startTags(mei, "measure")].map(
-            ({ tag }) => /\bxml:id="([^"]*)"/.exec(tag)?.[1] ?? "",
+          measureIds: tags.map(
+            (tag) => /\bxml:id="([^"]*)"/.exec(tag)?.[1] ?? "",
+          ),
+          measureLabels: tags.map((tag) =>
+            xmlUnescape(/\sn="([^"]*)"/.exec(tag)?.[1] ?? ""),
           ),
         };
         if (again) {
@@ -611,12 +651,14 @@
   });
 </script>
 
-<!-- Escape clears a measure selection before the page's own Escape (closing
-     the score view) sees it: the capture phase runs first, and the page skips
-     a handled key. A and D select the measure before and after. -->
+<!-- Escape clears a measure selection, then the red mark, before the page's own
+     Escape (closing the score view) sees it: the capture phase runs first, and
+     the page skips a handled key. A and D select the measure before and
+     after. -->
 <svelte:window
   onkeydowncapture={(e) => {
-    if (e.defaultPrevented || selected === null) return;
+    const marked = onunmark && flagged.size > 0;
+    if (e.defaultPrevented || (selected === null && !marked)) return;
     if (
       (e.target as Element).closest(
         "input, textarea, select, [contenteditable]",
@@ -625,8 +667,10 @@
       return;
     if (e.key === "Escape") {
       e.preventDefault();
-      clearSelection();
+      if (selected !== null) clearSelection();
+      else onunmark?.();
     } else if (
+      selected !== null &&
       (e.key === "a" || e.key === "A" || e.key === "d" || e.key === "D") &&
       !e.ctrlKey &&
       !e.metaKey &&
@@ -786,101 +830,106 @@
                                 detail="The zones are shown without their reference image."
                               />
                             {/if}
-                            <svg
-                              viewBox={`0 0 ${pg.w} ${pg.h}`}
-                              role="img"
-                              aria-label={`Facsimile page ${p + 1}`}
-                            >
-                              {#if pg.url && near}
-                                <image
-                                  href={pg.url}
-                                  width={pg.w}
-                                  height={pg.h}
-                                  onerror={() => (failedFacs[pg.url!] = true)}
-                                />
-                              {:else}
-                                <rect
-                                  width={pg.w}
-                                  height={pg.h}
-                                  fill="#f3f3f0"
-                                />
-                              {/if}
-                              {#if showZones && near}
-                                {#each pg.zones as z, zi (zi)}
-                                  {@const veiled = zoneVeiled(p, zi)}
-                                  {#if veiled}
-                                    <rect
-                                      class="pv-zone veiled"
-                                      class:flagged={anchor &&
-                                        p + 1 === anchor.page &&
-                                        zoneFlagged(z.label)}
-                                      vector-effect="non-scaling-stroke"
-                                      aria-hidden="true"
-                                      x={z.box.ulx}
-                                      y={z.box.uly}
-                                      width={z.box.lrx - z.box.ulx}
-                                      height={z.box.lry - z.box.uly}
-                                    />
-                                  {:else}
-                                    <rect
-                                      class="pv-zone"
-                                      vector-effect="non-scaling-stroke"
-                                      class:flagged={anchor &&
-                                        p + 1 === anchor.page &&
-                                        zoneFlagged(z.label)}
-                                      class:sel={zoneSelected(p, zi, z.label)}
-                                      role="button"
-                                      tabindex={0}
-                                      aria-label={`Measure ${z.label}: highlight in both panes`}
-                                      x={z.box.ulx}
-                                      y={z.box.uly}
-                                      width={z.box.lrx - z.box.ulx}
-                                      height={z.box.lry - z.box.uly}
-                                      onclick={() =>
-                                        selectMeasure(
-                                          z.label,
+                            <div class="pv-facs">
+                              <svg
+                                viewBox={`0 0 ${pg.w} ${pg.h}`}
+                                role="img"
+                                aria-label={`Facsimile page ${p + 1}`}
+                              >
+                                {#if pg.url && near}
+                                  <image
+                                    href={pg.url}
+                                    width={pg.w}
+                                    height={pg.h}
+                                    onerror={() => (failedFacs[pg.url!] = true)}
+                                  />
+                                {:else}
+                                  <rect
+                                    width={pg.w}
+                                    height={pg.h}
+                                    fill="#f3f3f0"
+                                  />
+                                {/if}
+                                {#if showZones && near}
+                                  {#each pg.zones as z, zi (zi)}
+                                    {@const veiled = zoneVeiled(p, zi)}
+                                    {#if veiled}
+                                      <rect
+                                        class="pv-zone veiled"
+                                        class:flagged={flagged.has(
                                           zoneStart[p] + zi,
                                         )}
-                                      onkeydown={(e) => {
-                                        if (
-                                          e.key === "Enter" ||
-                                          e.key === " "
-                                        ) {
-                                          e.preventDefault();
+                                        vector-effect="non-scaling-stroke"
+                                        aria-hidden="true"
+                                        x={z.box.ulx}
+                                        y={z.box.uly}
+                                        width={z.box.lrx - z.box.ulx}
+                                        height={z.box.lry - z.box.uly}
+                                      />
+                                    {:else}
+                                      <rect
+                                        class="pv-zone"
+                                        vector-effect="non-scaling-stroke"
+                                        class:flagged={flagged.has(
+                                          zoneStart[p] + zi,
+                                        )}
+                                        class:sel={zoneSelected(p, zi, z.label)}
+                                        role="button"
+                                        tabindex={0}
+                                        aria-label={`Measure ${z.label}${lockedAt.has(zoneStart[p] + zi) ? ", anchored" : ""}: highlight in both panes`}
+                                        x={z.box.ulx}
+                                        y={z.box.uly}
+                                        width={z.box.lrx - z.box.ulx}
+                                        height={z.box.lry - z.box.uly}
+                                        onclick={() =>
                                           selectMeasure(
                                             z.label,
                                             zoneStart[p] + zi,
-                                          );
-                                        }
-                                      }}
-                                    />
-                                  {/if}
-                                  <text
-                                    class="pv-zonelabel"
-                                    class:flagged={anchor &&
-                                      p + 1 === anchor.page &&
-                                      zoneFlagged(z.label)}
-                                    class:sel={zoneSelected(p, zi, z.label)}
-                                    x={z.box.ulx + 6}
-                                    y={z.box.uly + 30}>{z.label}</text
-                                  >
-                                {/each}
+                                          )}
+                                        onkeydown={(e) => {
+                                          if (
+                                            e.key === "Enter" ||
+                                            e.key === " "
+                                          ) {
+                                            e.preventDefault();
+                                            selectMeasure(
+                                              z.label,
+                                              zoneStart[p] + zi,
+                                            );
+                                          }
+                                        }}
+                                      />
+                                    {/if}
+                                    <text
+                                      class="pv-zonelabel"
+                                      class:flagged={flagged.has(
+                                        zoneStart[p] + zi,
+                                      )}
+                                      class:sel={zoneSelected(p, zi, z.label)}
+                                      x={z.box.ulx + 6}
+                                      y={z.box.uly + 30}>{z.label}</text
+                                    >
+                                  {/each}
+                                {/if}
+                                {#if focused && near}
+                                  {#each pg.zones as z, zi (zi)}
+                                    {#if zoneVeiled(p, zi)}
+                                      <rect
+                                        class="pv-veil"
+                                        vector-effect="non-scaling-stroke"
+                                        x={z.box.ulx}
+                                        y={z.box.uly}
+                                        width={z.box.lrx - z.box.ulx}
+                                        height={z.box.lry - z.box.uly}
+                                      />
+                                    {/if}
+                                  {/each}
+                                {/if}
+                              </svg>
+                              {#if showZones && near}
+                                <MeasureLocks places={locksOn(p, pg)} />
                               {/if}
-                              {#if focused && near}
-                                {#each pg.zones as z, zi (zi)}
-                                  {#if zoneVeiled(p, zi)}
-                                    <rect
-                                      class="pv-veil"
-                                      vector-effect="non-scaling-stroke"
-                                      x={z.box.ulx}
-                                      y={z.box.uly}
-                                      width={z.box.lrx - z.box.ulx}
-                                      height={z.box.lry - z.box.uly}
-                                    />
-                                  {/if}
-                                {/each}
-                              {/if}
-                            </svg>
+                            </div>
                           {/if}
                         </figure>
                       {/each}
@@ -905,20 +954,13 @@
                           >
                             Page {p + 1} · Encoding
                           </figcaption>
-                          <!-- The click lands on whichever rendered measure it
-                               hit; the keyboard path to selection is the
-                               facsimile zones. The box keeps the page's shape
-                               before the page is rendered. -->
-                          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                          <div
-                            class="pv-sheet"
-                            style={`aspect-ratio:1/${preview.encAspect}`}
+                          <RenderedPage
+                            svg={veiledSvgs[p + 1] ?? ""}
+                            aspect={preview.encAspect}
+                            {markOf}
+                            anchored={lockedIds}
                             onclick={encClick}
-                          >
-                            {#if p < preview.pageCount}
-                              {@html flaggedSvgs[p + 1] ?? ""}
-                            {/if}
-                          </div>
+                          />
                         </figure>
                       {/each}
                       {#if sp.lonelySide === "left"}<div
@@ -1107,16 +1149,10 @@
     flex-direction: column;
     gap: 4px;
   }
-  .pv-page > svg {
-    width: 100%;
-    height: auto;
-    display: block;
-    border: 1px solid var(--line-input);
-    background: var(--facsimile-paper);
-    box-shadow: var(--shadow-paper);
+  .pv-facs {
+    position: relative;
   }
-  /* The rendered pages are paper: they stay light in both themes. */
-  .pv-sheet :global(svg) {
+  .pv-facs > svg {
     width: 100%;
     height: auto;
     display: block;
@@ -1171,23 +1207,5 @@
   .pv-zonelabel.sel {
     fill: rgb(var(--paper-select));
     font-weight: 600;
-  }
-  /* The whole page is clickable (clicks resolve to a measure's bounding
-     box), so the cursor says so everywhere on it. */
-  .pv-sheet :global(svg) {
-    cursor: pointer;
-  }
-  .pv-sheet :global(g.measure.m-flag *) {
-    fill: rgb(var(--paper-flag));
-    stroke: rgb(var(--paper-flag));
-  }
-  .pv-sheet :global(g.measure.m-veil) {
-    opacity: 0.38;
-    cursor: default;
-  }
-  /* The selection wins over a fail flag where both mark the same measure. */
-  .pv-sheet :global(g.measure.m-sel *) {
-    fill: rgb(var(--paper-select));
-    stroke: rgb(var(--paper-select));
   }
 </style>

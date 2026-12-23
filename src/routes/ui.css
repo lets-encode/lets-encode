@@ -195,8 +195,10 @@ a.btn[aria-disabled="true"] {
     min-height: 32px;
   }
 }
-/* An icon button whose panel or menu is open, in the stage tint. */
-.btn-icon.on {
+/* A button that is on, in the stage tint: an icon button whose panel or menu is
+   open, Show while what it marks is marked. */
+.btn.on,
+.btn.on:hover:not(:disabled) {
   color: var(--st);
   background: var(--st-tint);
 }

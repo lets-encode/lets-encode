@@ -51,7 +51,7 @@ import {
   type MeasureChoices,
 } from "./measure-edits.ts";
 import { movementNames, numberingText, sharedLabels } from "./labels.ts";
-import { alignmentProblems } from "./problems.ts";
+import { alignmentProblems, emptyTexts } from "./problems.ts";
 
 /** What is aligned: the campaign's score and the uploaded file. */
 export type AlignSource = Pick<EncodingInput, "current" | "upload">;
@@ -199,6 +199,35 @@ export class AlignEditor {
       : (this.aligned?.alignment.matches[this.selectedBox] ?? null),
   );
 
+  // The layout measures the last action at the selected one left empty.
+  #emptied = $state.raw<number[]>([]);
+  /** Carry out `action` at the selected measure and note what it empties. */
+  act = <T>(action: () => T): T => {
+    const before = this.aligned?.alignment.matches ?? [];
+    const result = action();
+    const after = this.aligned?.alignment.matches ?? [];
+    this.#emptied = after.flatMap((s, i) => (!s && before[i] ? [i] : []));
+    return result;
+  };
+  /** Forget what the last action emptied: another measure is selected. */
+  forgetEmptied = () => {
+    this.#emptied = [];
+  };
+  /** Why the selected measure, and those the last action emptied, hold no
+      measure of the encoding. */
+  emptyLines = $derived.by((): string[] => {
+    const { aligned, selectedBox } = this;
+    if (!aligned || selectedBox === null) return [];
+    const { matches } = aligned.alignment;
+    const at = [...new Set([selectedBox, ...this.#emptied])];
+    return emptyTexts(
+      at.filter((box) => !matches[box]),
+      aligned.layout,
+      this.pins,
+      this.#host.canEdit(),
+    );
+  });
+
   // The file measures some layout measure holds, those repeating one included.
   held = $derived.by(() => {
     const held = new Set(
@@ -345,7 +374,7 @@ export class AlignEditor {
         if (refused) break;
         const there = points.find((p) => p.beat === beat);
         if (!there || there.refused)
-          refused = `File measure ${name}, which repeats it, cannot be divided at beat ${beat}.`;
+          refused = `Encoding measure ${name}, which repeats it, cannot be split at beat ${beat}.`;
       }
       return { beat, refused };
     });
@@ -442,8 +471,8 @@ export class AlignEditor {
         edits,
         text:
           edit.kind === "divide"
-            ? `File measure${names.length > 1 ? "s" : ""} ${names.join(" and ")} divided at beat ${edit.beat}`
-            : `File measures ${names.join(" and ")} merged`,
+            ? `Encoding measure${names.length > 1 ? "s" : ""} ${names.join(" and ")} split at beat ${edit.beat}`
+            : `Encoding measures ${names.join(" and ")} merged`,
       };
     });
   };
@@ -458,7 +487,7 @@ export class AlignEditor {
         .map((m) => this.ownLabel(m.id, m.label))
         .join("–");
     };
-    return `File measures ${range(second)} repeat file measures ${range(first)}`;
+    return `Encoding measures ${range(second)} repeat encoding measures ${range(first)}`;
   };
   /** The layout measures that hold a passage's first time. */
   #boxesOf = ({ first }: Passage): number[] => {
@@ -528,13 +557,14 @@ export class AlignEditor {
     if (!aligned || !selectedMatch) return "";
     const { file, repeated } = aligned;
     const start = selectedMatch.measure;
-    if (to < from) return "The last file measure stands before the first.";
+    if (to < from) return "The last encoding measure stands before the first.";
     if (start + to - from >= from)
       return "The passage is longer than the stretch it repeats.";
     const range = (a: number) =>
       file.slice(a, a + to - from + 1).map((m) => m.id);
     for (let k = from; k <= to; k++)
-      if (repeated.has(k)) return "Some of these file measures repeat others.";
+      if (repeated.has(k))
+        return "Some of these encoding measures repeat others.";
     return { first: range(start), second: range(from) };
   };
   /** Assign the passage repeatFrom gives. */
@@ -588,7 +618,7 @@ export class AlignEditor {
         key: JSON.stringify(edits[0]),
         undoName:
           edits[0].kind === "divide"
-            ? "Take back this division"
+            ? "Take back this split"
             : "Take back this merge",
         icon: "undo" as const,
         text,
@@ -605,7 +635,7 @@ export class AlignEditor {
           undoName: "Remove this empty measure",
           icon: "close" as const,
           text: before
-            ? `Empty measure added after file measure ${this.ownLabel(before.id, before.label)}`
+            ? `Empty measure added after encoding measure ${this.ownLabel(before.id, before.label)}`
             : "Empty measure added at the start",
           undo: () => this.editFile(withoutAddedMeasure(this.fileEdits, a.id)),
         };
@@ -617,12 +647,12 @@ export class AlignEditor {
         const ids = new Set(run.map((r) => r.id));
         return {
           key: run[0].id,
-          undoName: "Put back into the file",
+          undoName: "Put back into the encoding",
           icon: "undo" as const,
           text:
             run.length === 1
-              ? `File measure ${a} removed`
-              : `File measures ${a}–${b} removed`,
+              ? `Encoding measure ${a} removed`
+              : `Encoding measures ${a}–${b} removed`,
           undo: () =>
             this.editFile({
               ...this.fileEdits,

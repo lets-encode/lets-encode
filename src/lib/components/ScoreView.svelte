@@ -21,6 +21,7 @@
   import type { CommentAnchorInput, Result } from "$lib/commands.ts";
   import {
     commentAnchor,
+    marksComment,
     pieceLabel,
     clipTitle,
   } from "$lib/campaign-tables.ts";
@@ -145,9 +146,15 @@
 
   const onThisPiece = (c: CommentRow) =>
     c.task_id === "" ? c.fragment === piece.path : cardOnPiece;
+  const anchorShown = (c: CommentRow) =>
+    onThisPiece(c) && marksComment(shownAnchor, c);
   function showAnchor(c: CommentRow) {
     if (!onThisPiece(c)) {
       onopenanchor(c);
+      return;
+    }
+    if (anchorShown(c)) {
+      shownAnchor = null;
       return;
     }
     shownAnchor = commentAnchor(c);
@@ -203,6 +210,7 @@
         {startPage}
         anchor={shownAnchor}
         {onmeasureselect}
+        onunmark={() => (shownAnchor = null)}
       />
     </div>
     <!-- Hidden, the panel stays mounted so a comment draft and the tab are
@@ -229,6 +237,7 @@
         selection={measureSelection}
         bind:tab={panelTab}
         ondeselect={card ? ondeselect : undefined}
+        {anchorShown}
         onanchor={showAnchor}
         oncomment={(kind, body, parent_id) =>
           oncomment(

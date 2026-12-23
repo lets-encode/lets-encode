@@ -24,6 +24,7 @@
     settled = false,
     reply = false,
     inScore = false,
+    anchorShown,
     onanchor,
     onreply,
     onresolve,
@@ -45,6 +46,9 @@
     reply?: boolean;
     /** Anchor links read as in-view highlights instead of score links. */
     inScore?: boolean;
+    /** Whether the measures the comment names are marked in the score: the
+        action then takes the mark away. */
+    anchorShown?: (comment: CommentRow) => boolean;
     /** Show the comment's measure range in the score; absent hides the action. */
     onanchor?: (comment: CommentRow) => void;
     /** Start a reply to this comment; absent hides the Reply action. */
@@ -98,6 +102,10 @@
         ? `page ${comment.page}`
         : "",
   );
+  // On or off only for a comment that marks measures; one on a page turns to it.
+  const marked = $derived(
+    anchorShown && comment.measure_start ? anchorShown(comment) : undefined,
+  );
   const anchorLabel = $derived(
     inScore
       ? comment.measure_start
@@ -128,7 +136,14 @@
   {#if !reply && ((measureLabel && onanchor) || (onreply && auth.user) || (!resolved && canResolve))}
     <div class="cacts">
       {#if measureLabel && onanchor}
-        <button type="button" class="anchor" onclick={() => onanchor(comment)}>
+        <button
+          type="button"
+          class="anchor"
+          class:on={marked}
+          aria-pressed={marked}
+          title={marked ? "Remove the red mark from the score" : undefined}
+          onclick={() => onanchor(comment)}
+        >
           {anchorLabel}
         </button>
       {/if}
@@ -251,6 +266,14 @@
     padding: 0;
     text-align: left;
     font-family: inherit;
+  }
+  /* Its text stays in place under the fill. */
+  .anchor.on {
+    color: var(--st);
+    background: var(--st-tint);
+    border-radius: var(--radius-pill);
+    padding: 0 10px;
+    margin-left: -10px;
   }
   /* The actions sit on the card's paper in the soft fill. */
   .cacts {

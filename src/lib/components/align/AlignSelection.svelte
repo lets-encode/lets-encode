@@ -1,7 +1,7 @@
 <!--
-  The encoding alignment's panel: the selected measure with the file measure it
-  holds, the passages the file writes out again, the fixed measures and the
-  edits of the file's measures, dividing and merging them among these; below
+  The encoding alignment's panel: the selected measure with the encoding measure it
+  holds, the passages the file writes out again, the anchored measures and the
+  edits of the file's measures, splitting and merging them among these; below
   them, the problems worth a look.
 -->
 <script lang="ts">
@@ -18,7 +18,8 @@
     canEdit,
     preview,
     oncomment,
-    onshowproblem,
+    shown,
+    onshow,
     oncorrectboxes,
   }: {
     editor: AlignEditor;
@@ -32,8 +33,10 @@
       | undefined;
     /** Start a comment on the selected measure. */
     oncomment?: () => void;
-    /** Show the layout measures a problem concerns. */
-    onshowproblem: (measures: number[]) => void;
+    /** The layout measures marked by a line's Show; null for none. */
+    shown: number[] | null;
+    /** Mark the layout measures a line concerns; null takes the mark away. */
+    onshow: (measures: number[] | null) => void;
     /** Opens the pages for correcting the measure boxes; absent where the
         boxes cannot be corrected here. */
     oncorrectboxes?: () => void;
@@ -41,6 +44,19 @@
 
   const aligned = $derived(editor.aligned!);
   let askingRelease = $state(false);
+
+  // The mark goes with the line whose Show set it.
+  const isShown = (measures: number[]) => shown?.join() === measures.join();
+  $effect(() => {
+    const lines = [
+      editor.boxList,
+      ...editor.passageList,
+      ...editor.foundPassages,
+      ...editor.problems,
+    ];
+    if (shown && !lines.some((line) => line && isShown(line.measures)))
+      onshow(null);
+  });
 
   // The passage being assigned by hand: its first and last file measure.
   let repeating = $state<{ from: number; to: number } | null>(null);
@@ -54,6 +70,7 @@
   $effect(() => {
     void editor.selectedBox;
     repeating = dividing = mergeRefused = null;
+    editor.forgetEmptied();
   });
   function startDividing() {
     repeating = mergeRefused = null;
@@ -65,7 +82,7 @@
     dividing &&
       (dividing.points.length
         ? dividing.points.find((p) => p.beat === dividing!.beat)!.refused
-        : "The file measure has no beat to divide it at."),
+        : "The encoding measure has no beat to split it at."),
   );
   // It starts with the first file measures without a place after the one held.
   function startRepeating() {
@@ -89,10 +106,17 @@
 
 {#snippet showing(measures: number[])}
   {#if measures.length}
+    {@const on = isShown(measures)}
     <button
       type="button"
       class="btn btn-small"
-      onclick={() => onshowproblem(measures)}>Show</button
+      class:on
+      aria-pressed={on}
+      onclick={() => onshow(on ? null : measures)}
+      title={on
+        ? "Remove the red mark from these measures"
+        : "Mark these measures in red on the page and in the score"}
+      >Show</button
     >
   {/if}
 {/snippet}
@@ -104,19 +128,22 @@
     : -1}
   {preview}
   {oncomment}
-  empty="Select a measure on the score to see which file measure it holds."
+  empty="Select a measure on the score to see which encoding measure it holds."
 >
   {#if editor.selectedBox !== null}
     <p class="selflagtext">
       {!editor.selectedMatch
-        ? "Holds no file measure"
+        ? "Holds no encoding measure"
         : editor.addedIds.has(aligned.file[editor.selectedMatch.measure].id)
           ? "Holds an added empty measure"
-          : `Holds file ${editor.selectedRepeats.length ? "measures" : "measure"} ${[
+          : `Holds encoding ${editor.selectedRepeats.length ? "measures" : "measure"} ${[
               editor.fileLabel(editor.selectedMatch),
               ...editor.selectedRepeats.map(fileName),
-            ].join(" and ")}`}{editor.selectedFixed ? " · fixed" : ""}
+            ].join(" and ")}`}{editor.selectedFixed ? " · anchored" : ""}
     </p>
+    {#each editor.emptyLines as line (line)}
+      <p class="compare" role="status">{line}</p>
+    {/each}
   {/if}
   {#snippet actions()}
     {#if canEdit && editor.selectedBox !== null}
@@ -125,17 +152,19 @@
         value={editor.selectedMatch ? String(editor.selectedMatch.measure) : ""}
         onchange={(e) => {
           const v = e.currentTarget.value;
-          editor.fix(v === "" ? null : { measure: Number(v), part: 0 });
+          editor.act(() =>
+            editor.fix(v === "" ? null : { measure: Number(v), part: 0 }),
+          );
         }}
-        aria-label="File measure for this measure"
-        title="Choose the file measure this measure holds, or none. The measures around it are placed again to fit; fixed ones move only where they would be out of order with it."
+        aria-label="Encoding measure for this measure"
+        title="Choose the encoding measure this measure holds, or none. The measures around it are placed again to fit; anchored ones move only where they would be out of order with it."
       >
-        <option value="">No file measure</option>
+        <option value="">No encoding measure</option>
         {#each aligned.file as m, i (i)}
           <option value={String(i)}
             >{editor.addedIds.has(m.id)
               ? "Added empty measure"
-              : `File measure ${editor.ownLabel(m.id, m.label)}`}{!editor.held.has(
+              : `Encoding measure ${editor.ownLabel(m.id, m.label)}`}{!editor.held.has(
               i,
             )
               ? " (no place)"
@@ -149,7 +178,7 @@
         <button
           type="button"
           class="btn btn-small"
-          onclick={editor.release}
+          onclick={() => editor.act(editor.release)}
           title="Place this measure automatically again; later changes can move it"
           ><Icon name="wand" />Release</button
         >
@@ -159,7 +188,7 @@
           class="btn btn-small"
           onclick={() => editor.fixPlaced()}
           title="Keep this measure as it is: later changes do not move it"
-          ><Icon name="lock" />Fix</button
+          ><Icon name="lock" />Anchor</button
         >
       {/if}
       {#if editor.looseBefore}
@@ -168,7 +197,7 @@
           class="btn btn-small"
           onclick={() => editor.fixPlaced(true)}
           title="Keep this measure and all measures before it as they are: later changes do not move them"
-          ><Icon name="lock" />Fix up to here</button
+          ><Icon name="lock" />Anchor up to here</button
         >
       {/if}
       {#if editor.selectedMatch}
@@ -176,23 +205,23 @@
         <button
           type="button"
           class="btn btn-small"
-          onclick={() => editor.addMeasure("before")}
-          title="Insert an empty measure into the file before the file measure this measure holds, and place it here"
-          ><Icon name="plus" />Add file measure before</button
+          onclick={() => editor.act(() => editor.addMeasure("before"))}
+          title="Insert an empty measure into the encoding before the encoding measure this measure holds, and place it here"
+          ><Icon name="plus" />Add encoding measure before</button
         >
         <button
           type="button"
           class="btn btn-small"
-          onclick={() => editor.addMeasure("after")}
-          title="Insert an empty measure into the file after the file measure this measure holds, and place it in the next measure"
-          ><Icon name="plus" />Add file measure after</button
+          onclick={() => editor.act(() => editor.addMeasure("after"))}
+          title="Insert an empty measure into the encoding after the encoding measure this measure holds, and place it in the next measure"
+          ><Icon name="plus" />Add encoding measure after</button
         >
         <button
           type="button"
           class="btn btn-small btn-danger"
-          onclick={() => editor.leaveOut([m])}
-          title="Take the file measure this measure holds out of the file; the file measures after it move up"
-          ><Icon name="trash" />Remove file measure</button
+          onclick={() => editor.act(() => editor.leaveOut([m]))}
+          title="Take the encoding measure this measure holds out of the encoding. The ones after it move up, but only as far as the next anchored measure: anchored measures stay where they are."
+          ><Icon name="trash" />Remove encoding measure</button
         >
         {#if editor.canDivide}
           <button
@@ -200,8 +229,8 @@
             class="btn btn-small"
             aria-expanded={!!dividing}
             onclick={() => (dividing ? (dividing = null) : startDividing())}
-            title="The pages print the file measure this measure holds as two: divide it at a beat"
-            ><Icon name="side-by-side" />Divide file measure …</button
+            title="The pages print the encoding measure this measure holds as two: split it at a beat"
+            ><Icon name="side-by-side" />Split encoding measure …</button
           >
         {/if}
         {#if editor.canMerge}
@@ -210,10 +239,10 @@
             class="btn btn-small"
             onclick={() => {
               repeating = dividing = null;
-              mergeRefused = editor.merge();
+              mergeRefused = editor.act(editor.merge);
             }}
-            title="The pages print the file measure this measure holds and the next one as a single measure: join them"
-            ><Icon name="square" />Merge with next file measure</button
+            title="The pages print the encoding measure this measure holds and the next one as a single measure: join them"
+            ><Icon name="square" />Merge with next encoding measure</button
           >
         {/if}
         {#if m + 1 < aligned.file.length}
@@ -222,7 +251,7 @@
             class="btn btn-small"
             aria-expanded={!!repeating}
             onclick={() => (repeating ? (repeating = null) : startRepeating())}
-            title="The file writes a passage out again that the pages print once from this measure on: give its measures to these too"
+            title="The encoding writes a passage out again that the pages print once from this measure on: give its measures to these too"
             ><Icon name="repeat-both" />Also holds …</button
           >
         {/if}
@@ -236,7 +265,7 @@
 {#if dividing && editor.selectedMatch}
   <div class="filechanges">
     <p class="selgroup">
-      Divide file measure {fileName(editor.selectedMatch.measure)}
+      Split encoding measure {fileName(editor.selectedMatch.measure)}
     </p>
     {#if dividing.points.length}
       <div class="repeatline">
@@ -276,9 +305,9 @@
         class="btn btn-small btn-pre"
         disabled={!!divideRefused}
         onclick={() => {
-          editor.divide(dividing!.beat);
+          editor.act(() => editor.divide(dividing!.beat));
           dividing = null;
-        }}>Divide</button
+        }}>Split</button
       >
     </div>
   </div>
@@ -288,7 +317,7 @@
   <div class="filechanges">
     <p class="selgroup">From measure {editor.selectedMeasure} on, also</p>
     <div class="repeatline">
-      {#each [{ key: "from", label: "First file measure" }, { key: "to", label: "Last file measure" }] as const as end (end.key)}
+      {#each [{ key: "from", label: "First encoding measure" }, { key: "to", label: "Last encoding measure" }] as const as end (end.key)}
         <label
           >{end.label}
           <select
@@ -327,7 +356,7 @@
         class="btn btn-small btn-pre"
         disabled={typeof repeat === "string"}
         onclick={() => {
-          editor.assignFrom(repeating!.from, repeating!.to);
+          editor.act(() => editor.assignFrom(repeating!.from, repeating!.to));
           repeating = null;
         }}>Assign</button
       >
@@ -415,7 +444,7 @@
 {/if}
 {#if editor.fixedBoxes.length}
   <div class="filechanges">
-    <p class="selgroup">Fixed measures</p>
+    <p class="selgroup">Anchored measures</p>
     <div class="fixedline">
       <span class="ptext">{labelRanges(aligned.layout, editor.fixedBoxes)}</span
       >
@@ -424,7 +453,7 @@
           type="button"
           class="btn btn-small"
           onclick={() => (askingRelease = true)}
-          title="Place all measures automatically again, also those whose file measure was chosen by hand"
+          title="Place all measures automatically again, also those whose encoding measure was chosen by hand"
           ><Icon name="wand" />Release all</button
         >
       {/if}
@@ -445,7 +474,7 @@
 {/if}
 {#if editor.fileChanges.length}
   <div class="filechanges">
-    <p class="selgroup">Changes to the file's measures</p>
+    <p class="selgroup">Changes to the encoding's measures</p>
     <ul class="problems">
       {#each editor.fileChanges as change (change.key)}
         <li>
@@ -485,7 +514,7 @@
             type="button"
             class="btn btn-small"
             onclick={() => editor.leaveOut(problem.unplaced!)}
-            title="Take these measures out of the file. Each can be put back in the list of changes."
+            title="Take these measures out of the encoding. Each can be put back in the list of changes."
             >Leave out</button
           >
         {/if}
@@ -552,7 +581,7 @@
     font-size: 12.5px;
     color: var(--ink-soft);
   }
-  /* The fixed measures and the changes to the file's measures, each under
+  /* The anchored measures and the changes to the encoding's measures, each under
      its group name. */
   .filechanges {
     margin-top: 12px;

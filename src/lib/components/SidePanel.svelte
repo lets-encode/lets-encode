@@ -94,6 +94,7 @@
     sheet = false,
     open = $bindable(false),
     ondeselect,
+    anchorShown,
     onanchor,
     oncomment,
     onresolve,
@@ -163,6 +164,8 @@
     open?: boolean;
     /** Return to the campaign; absent where the view is the task's own. */
     ondeselect?: () => void;
+    /** Whether a comment's measures are marked in the score (CommentCard). */
+    anchorShown?: (comment: CommentRow) => boolean;
     /** Show a comment's measure range; absent where there is no score to show it in. */
     onanchor?: (comment: CommentRow) => void;
     oncomment: (
@@ -542,6 +545,7 @@
           {canPush}
           {runner}
           {inScore}
+          {anchorShown}
           {onanchor}
           {onresolve}
         />
@@ -736,6 +740,7 @@
               {review}
               settled={done}
               {inScore}
+              {anchorShown}
               {onanchor}
               onreply={t.root.kind === "comment" ? startReply : undefined}
               replying={replyTo?.comment_id === t.root.comment_id}

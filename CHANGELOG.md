@@ -7,6 +7,11 @@ parentheses.
 
 - In the segmentation every segment has a colour of its own on the page and in the list.
 - Double and final barlines can be set in the repeats and endings and are proposed from an uploaded encoding.
+- The encoding alignment says why a measure is empty and what can be done about it.
+- The encoding alignment says "encoding measure" in place of "file measure" and "Split" in place of "Divide".
+- The encoding alignment says "Anchor" in place of "Fix", and anchored measures carry a lock on the page and in the score.
+- A box marks the selected measure in the score, blue for the selection and red for Show and comments, and the notes stay black.
+- Show in the encoding alignment and on a comment stays pressed while its measures are marked, and a second click or Escape removes the mark.
 - When a staff of an uploaded encoding is left out, its dynamics and hairpins are left out with it, and a staff taken back returns to its place.
 - A staff moved past a group with the arrow keys or the move buttons no longer joins it.
 - The staff layout names staff boxes that cover only a part of their system, and their music starts at the right measure.

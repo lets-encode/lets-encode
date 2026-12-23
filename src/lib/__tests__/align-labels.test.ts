@@ -35,12 +35,12 @@ test("a movement that counts from 1 again is named with its measures", () => {
   assert.deepEqual(names, ["Menuetto", "Menuetto", "Im Mai", "Im Mai"]);
   assert.equal(
     numberingText(at, names),
-    "Im Mai is numbered from 1 in the file: 3–4",
+    "Im Mai is numbered from 1 in the encoding: 3–4",
   );
   at.layout[1].label = "1a";
   assert.equal(
     numberingText(at, names),
-    "Numbered differently: 1a. Im Mai is numbered from 1 in the file: 3–4",
+    "Numbered differently: 1a. Im Mai is numbered from 1 in the encoding: 3–4",
   );
 });
 

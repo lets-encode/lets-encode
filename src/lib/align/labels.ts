@@ -85,7 +85,7 @@ export function numberingText(
     if (!(by > 0) || own.some((at) => behind(at) !== by)) continue;
     counted.add(name);
     anew.push(
-      `${name} is numbered from ${file[movements!.indexOf(name)].label} in the file: ${labelRanges(
+      `${name} is numbered from ${file[movements!.indexOf(name)].label} in the encoding: ${labelRanges(
         layout,
         own.map(({ i }) => i),
       )}`,

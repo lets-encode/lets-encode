@@ -238,7 +238,7 @@ test("alignmentMessage names the filled and empty measures and the dropped ones"
   );
   assert.equal(
     alignmentMessage("P0002", readMeasures(gap.mei), gap),
-    "Align the uploaded encoding (P0002): measures 1–2, 4 from the file, 3 empty",
+    "Align the uploaded encoding (P0002): measures 1–2, 4 from the encoding, 3 empty",
   );
   const extra = merge(
     skeleton([2]),
@@ -246,7 +246,7 @@ test("alignmentMessage names the filled and empty measures and the dropped ones"
   );
   assert.equal(
     alignmentMessage("P0002", readMeasures(extra.mei), extra),
-    "Align the uploaded encoding (P0002): measures 1–2 from the file, 1 file measure dropped",
+    "Align the uploaded encoding (P0002): measures 1–2 from the encoding, 1 encoding measure dropped",
   );
 });
 

@@ -821,7 +821,9 @@ export function fileEditsOf(record: string | null): FileEdits {
       (Array.isArray(changed) && changed.every(isMeasureEdit))
     )
   )
-    throw new Error("the alignment record's file measure edits cannot be read");
+    throw new Error(
+      "the alignment record's encoding measure edits cannot be read",
+    );
   return {
     removed,
     added: added.map((a) => ({ after: a.after, id: a.id })),
@@ -888,7 +890,7 @@ export function differentReason(summary: AlignmentSummary): string {
   ].filter(Boolean);
   return (
     `The uploaded encoding does not fit this piece's measures: ` +
-    `${reasons.join(" and ")}. Correct the measure boxes, assign passages the encoding writes out again, or leave out file measures the pages do not have.`
+    `${reasons.join(" and ")}. Correct the measure boxes, assign passages the encoding writes out again, or leave out encoding measures the pages do not have.`
   );
 }
 

@@ -8,7 +8,6 @@
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
   import ScorePreview from "$lib/components/ScorePreview.svelte";
-  import type { MeasureAnchor } from "$lib/editor-units.ts";
   import { blankPage, SKELETON, UPLOAD } from "./fixtures.ts";
 
   const editor = new AlignEditor({
@@ -21,19 +20,14 @@
   const aligned = $derived(editor.aligned);
 
   let preview = $state<ReturnType<typeof ScorePreview>>();
-  let anchor = $state<MeasureAnchor | null>(null);
+  let shown = $state<number[] | null>(null);
   let submitted = $state("");
 
-  function showProblem(measures: number[]) {
-    if (!aligned || !measures.length) return;
-    const label = (i: number) => aligned.layout[i].label;
-    const last = measures.findLast((m, i) => m === measures[0] + i)!;
-    const page = preview?.pageOfMeasure(label(measures[0]), measures[0]) ?? -1;
-    anchor = {
-      page: page + 1,
-      m1: parseInt(label(measures[0]), 10) || 0,
-      m2: parseInt(label(last), 10) || 0,
-    };
+  function showMeasures(measures: number[] | null) {
+    shown = measures;
+    const page = measures
+      ? (preview?.pageOfMeasure("", measures[0]) ?? -1)
+      : -1;
     if (page >= 0) preview?.showPage(page);
   }
 </script>
@@ -49,7 +43,9 @@
             document: aligned.merged.mei,
             pages: [image],
           }}
-          {anchor}
+          anchor={shown}
+          anchored={editor.fixedBoxes}
+          onunmark={() => (shown = null)}
           initialPane="both"
           onmeasureselect={(label, index) => {
             editor.selectedMeasure = label;
@@ -59,7 +55,13 @@
       {/await}
     </div>
     <aside class="panel">
-      <AlignSelection {editor} canEdit {preview} onshowproblem={showProblem} />
+      <AlignSelection
+        {editor}
+        canEdit
+        {preview}
+        {shown}
+        onshow={showMeasures}
+      />
       {#snippet status()}{/snippet}
       <AlignFooter
         {aligned}

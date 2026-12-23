@@ -577,6 +577,19 @@ export function commentAnchor(c: CommentRow): MeasureAnchor {
   };
 }
 
+/** Whether `anchor` marks the measures the comment names; false for a comment
+    that names none. */
+export function marksComment(
+  anchor: MeasureAnchor | null,
+  c: CommentRow,
+): boolean {
+  if (!anchor || !c.measure_start) return false;
+  const own = commentAnchor(c);
+  return (
+    own.page === anchor.page && own.m1 === anchor.m1 && own.m2 === anchor.m2
+  );
+}
+
 /** locking.stale_after_minutes when config.yaml does not set it. */
 export const DEFAULT_STALE_MINUTES = 1440;
 

@@ -740,14 +740,14 @@ export function alignmentMessage(
 ): string {
   const parts = [
     result.filled.length
-      ? `measures ${labelRanges(layout, result.filled)} from the file`
-      : "no measures from the file",
+      ? `measures ${labelRanges(layout, result.filled)} from the encoding`
+      : "no measures from the encoding",
     ...(result.empty.length
       ? [`${labelRanges(layout, result.empty)} empty`]
       : []),
     ...(result.droppedMeasures
       ? [
-          `${result.droppedMeasures} file measure${result.droppedMeasures === 1 ? "" : "s"} dropped`,
+          `${result.droppedMeasures} encoding measure${result.droppedMeasures === 1 ? "" : "s"} dropped`,
         ]
       : []),
   ];
