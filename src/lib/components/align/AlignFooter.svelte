@@ -5,7 +5,7 @@
   empty measures Submit asks first.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { differentReason } from "$lib/encoding-align.ts";
   import type { AlignedEncoding } from "$lib/encoding-merge.ts";
   import { submitQuestion } from "$lib/align/problems.ts";
@@ -19,6 +19,8 @@
     reviewed,
     busy,
     unseen = [],
+    failed = false,
+    onshowpage,
     status,
     onsubmit,
   }: {
@@ -30,15 +32,24 @@
     busy: boolean;
     /** The pages with measures that were not shown yet, 0-based. */
     unseen?: number[];
+    /** The score cannot be shown, so no page can be looked at. */
+    failed?: boolean;
+    /** Turns to a page, 0-based. */
+    onshowpage?: (page: number) => void;
     /** The host's status beside Submit. */
     status: Snippet;
     onsubmit: () => void;
   } = $props();
 
-  const todo = $derived(
-    canEdit && unseen.length
+  const look = $derived(
+    canEdit && unseen.length && !failed
       ? `Look at ${pagesWord(unseen)} before submitting.`
       : null,
+  );
+  const todo = $derived(
+    canEdit && failed
+      ? "The score could not be shown. Reload the page to try again, or submit without looking at it."
+      : look,
   );
   // Why the alignment cannot be submitted; null when it can.
   const block = $derived(
@@ -46,11 +57,12 @@
       ? differentReason(aligned.summary)
       : aligned.problems.length
         ? "The score has errors, listed in the panel. Correct them before submitting."
-        : todo,
+        : look,
   );
   const held = $derived(busy || !canEdit || block !== null);
-  const question = $derived(submitQuestion(aligned));
+  const question = $derived(submitQuestion(aligned, failed));
   let asking = $state(false);
+  let submitButton = $state<HTMLButtonElement>();
   $effect(() => {
     if (held || !question) asking = false;
   });
@@ -62,23 +74,31 @@
   {#if aligned.summary.unplaced}· {aligned.summary.unplaced} without a place{/if}
 {/snippet}
 
-<WorkspaceFooter {summary} {todo} status={asking ? undefined : status}>
+<WorkspaceFooter
+  {summary}
+  {todo}
+  onshow={look && onshowpage ? () => onshowpage(unseen[0]) : undefined}
+  status={asking ? undefined : status}
+>
   {#if asking && question}
-    <span class="asking">
-      <ConfirmInline
-        {question}
-        confirm="Submit alignment"
-        soft
-        stacked
-        onconfirm={() => {
-          asking = false;
-          onsubmit();
-        }}
-        oncancel={() => (asking = false)}
-      />
-    </span>
+    <ConfirmInline
+      {question}
+      confirm="Submit alignment"
+      soft
+      stacked
+      onconfirm={() => {
+        asking = false;
+        onsubmit();
+      }}
+      oncancel={async () => {
+        asking = false;
+        await tick();
+        submitButton?.focus();
+      }}
+    />
   {:else}
     <button
+      bind:this={submitButton}
       type="button"
       class="btn btn-primary btn-pre"
       onclick={() => {
@@ -93,9 +113,3 @@
     </button>
   {/if}
 </WorkspaceFooter>
-
-<style>
-  .asking {
-    flex: 1;
-  }
-</style>

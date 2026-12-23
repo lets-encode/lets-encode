@@ -219,6 +219,12 @@ export class CommandRunner {
         : null;
   }
 
+  /** Take away the notice of a command that worked and left nothing to say;
+      an error, or a result still pending or partly done, stays. */
+  clearSuccess(): void {
+    if (this.result?.ok && !this.result.outcome) this.result = null;
+  }
+
   /** Close a finished command's overlay (its Continue button). */
   dismiss(): void {
     this.release?.();

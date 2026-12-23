@@ -62,6 +62,7 @@
   class="presses-docked setupfoot"
   {status}
   problem={canEdit ? activeProblem : null}
+  onshow={problem && !next ? onshow : undefined}
 >
   {#snippet summary()}
     {#if pages}
@@ -79,9 +80,6 @@
       until="page has been shown"
     />
   {:else}
-    {#if problem && onshow}
-      <button type="button" class="btn" onclick={onshow}>Show</button>
-    {/if}
     <button
       type="button"
       class="btn btn-primary btn-pre"
@@ -90,7 +88,13 @@
       title={activeProblem ??
         `Submit the staves, clefs, key signature and time signature${reviewed ? " for review" : ""}`}
     >
-      {checking ? "Checking the score…" : "Submit score definition"}
+      {#if checking}
+        Checking the score…
+      {:else}
+        <span class="wlong">Submit score definition</span><span class="wshort"
+          >Submit</span
+        >
+      {/if}
     </button>
   {/if}
 </WorkspaceFooter>

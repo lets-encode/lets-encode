@@ -999,6 +999,9 @@ select.ctl:disabled {
   position: absolute;
   top: 100%;
   z-index: 5;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
   margin: 8px 0 0;
   padding: 10px 12px;
   display: flex;

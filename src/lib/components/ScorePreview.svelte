@@ -35,7 +35,15 @@
   import { optimizes } from "$lib/empty-staves.ts";
   import { readPreviewPane, writePreviewPane } from "$lib/preview-pane.ts";
   import { measuresNamed } from "$lib/measure-marks.ts";
+  import EditorHelp from "$lib/components/EditorHelp.svelte";
   import MeasureLocks from "$lib/components/MeasureLocks.svelte";
+  import MeasureMarks from "$lib/components/zones/MeasureMarks.svelte";
+  import type { HelpGroup } from "$lib/zones/editor-help.ts";
+  import {
+    labelWidth,
+    zoneLabelFont,
+    zoomDamp,
+  } from "$lib/zones/measure-label.ts";
   import PageNav from "$lib/components/PageNav.svelte";
   import RenderedPage from "$lib/components/RenderedPage.svelte";
   import ViewerToolbar from "$lib/components/ViewerToolbar.svelte";
@@ -58,6 +66,9 @@
     onmeasureselect,
     onunmark,
     onpagesshown,
+    onfailed,
+    history = null,
+    help = null,
   }: {
     /** The score to show; null while the caller is still reading it. */
     score: UnitScore | null;
@@ -91,14 +102,26 @@
     onunmark?: () => void;
     /** Reports the pages in view (0-based) whenever they change. */
     onpagesshown?: (pages: number[]) => void;
+    /** Reports whether the score cannot be shown. */
+    onfailed?: (failed: boolean) => void;
+    /** Undo and redo of what the caller edits, in the toolbar. */
+    history?: {
+      canUndo: boolean;
+      canRedo: boolean;
+      undo: () => void;
+      redo: () => void;
+    } | null;
+    /** The help behind the toolbar's ? button; without it there is none. */
+    help?: HelpGroup[] | null;
   } = $props();
 
+  type PreviewZone = { box: MeasureBox; label: string };
   /** One facsimile page in the preview: image plus its measure zones. */
   type PreviewPage = {
     url: string;
     w: number;
     h: number;
-    zones: { box: MeasureBox; label: string }[];
+    zones: PreviewZone[];
   };
   // Facsimile image addresses that failed to load.
   let failedFacs = $state<Record<string, true>>({});
@@ -155,8 +178,10 @@
   /** Below this preview width the toolbar keeps only the panes and the page
       navigation (the narrow rule in the styles). */
   const PV_NARROW = 560;
-  /** Below this preview width the view options fold into the ⋯ menu. */
-  const PV_FOLD = 740;
+  /** Below this preview width the view options fold into the ⋯ menu; the
+      caller's undo and redo and the help need further room. */
+  const PV_FOLD = 700;
+  const foldW = $derived(PV_FOLD + (history ? 90 : 0) + (help ? 50 : 0));
   // The fit in force, if any: it keeps the zoom at the fit as the pane
   // resizes or the view changes, until the slider is moved.
   let pvFit = $state<"width" | "page" | null>("page");
@@ -168,9 +193,13 @@
   // page-count switch; the chosen view returns when it widens.
   let pvW = $state(0);
   const pvNarrow = $derived(pvW > 0 && pvW < PV_NARROW);
-  const pvFolded = $derived(!pvNarrow && pvW > 0 && pvW < PV_FOLD);
+  const pvFolded = $derived(!pvNarrow && pvW > 0 && pvW < foldW);
+  // On a phone the menu holds the caller's undo, redo and help too.
+  const pvPhoneMenu = $derived(pvNarrow && !!(history || help));
+  const pvMenu = $derived(pvFolded || pvPhoneMenu);
   const uid = $props.id();
   let viewOpen = $state(false);
+  let helpOpen = $state(false);
   const coarse = new MediaQuery("(pointer: coarse)", false);
   const pvShownView = $derived(pvNarrow ? "single" : pvView);
   const pvSpreads = $derived(
@@ -234,6 +263,10 @@
     ),
   );
 
+  $effect(() => {
+    const failed = !!preview?.error;
+    untrack(() => onfailed?.(failed));
+  });
   $effect(() => {
     if (!preview || preview.loading || preview.error) return;
     const pages = pvShownRows.flatMap((r) => pvSpreads[r]?.pages ?? []);
@@ -343,20 +376,29 @@
   const lockedIds = $derived(
     new Set(anchored.map((i) => preview?.measureIds?.[i] ?? "")),
   );
-  // The lock of zone `zi` on page `p` stands right of the zone's label, whose
-  // letters are 0.6 of its size (.pv-zonelabel) wide.
-  const locksOn = (p: number, { zones, w, h }: PreviewPage) =>
-    zones.flatMap(({ box, label }, zi) =>
-      lockedAt.has(zoneStart[p] + zi)
-        ? [
-            {
-              key: zi,
-              x: ((box.ulx + 12 + label.length * 14.4) / w) * 100,
-              y: ((box.uly + 22) / h) * 100,
-            },
-          ]
-        : [],
+  // Each facsimile page's width on the screen, for the size of its labels.
+  let pvPageW = $state<number[]>([]);
+  const fontOn = (p: number, pg: PreviewPage, { box, label }: PreviewZone) =>
+    zoneLabelFont(
+      { shownW: pvPageW[p] ?? 0, pageW: pg.w, damp: zoomDamp(pvZoom) },
+      box,
+      label.length,
     );
+  // The lock of zone `zi` on page `p` stands right of the zone's label
+  // (MeasureMarks).
+  const locksOn = (p: number, pg: PreviewPage) =>
+    pg.zones.flatMap((zone, zi) => {
+      if (!lockedAt.has(zoneStart[p] + zi)) return [];
+      const fs = fontOn(p, pg, zone);
+      const { box, label } = zone;
+      return [
+        {
+          key: zi,
+          x: ((box.ulx + fs * 0.7 + labelWidth(label.length, fs)) / pg.w) * 100,
+          y: ((box.uly + fs * 1.375) / pg.h) * 100,
+        },
+      ];
+    });
   // The mark of a measure on a rendered page: Verovio writes each measure's
   // number as data-n and its xml:id as its id. The selection wins over the red
   // mark where both are on one measure.
@@ -487,6 +529,17 @@
       return first;
     });
   });
+  // Each page is one Tab stop: its selected measure, else its first that can be
+  // selected. A and D step from measure to measure.
+  const tabStops = $derived(
+    (preview?.facs ?? []).map((pg, p) => {
+      const all = pg.zones.map((z, zi) => ({ z, zi }));
+      return (
+        all.find(({ z, zi }) => zoneSelected(p, zi, z.label)) ??
+        all.find(({ zi }) => selectable(zoneStart[p] + zi))
+      )?.zi;
+    }),
+  );
   // Whether the zone at position `zi` of page `p` is the selected measure.
   const zoneSelected = (p: number, zi: number, label: string): boolean =>
     selectedAt !== null ? selectedAt === zoneStart[p] + zi : selected === label;
@@ -506,10 +559,25 @@
   export function canStepMeasure(dir: 1 | -1): boolean {
     return stepTarget(dir) >= 0;
   }
-  /** Select the measure before (-1) or after (1) the selected one. */
+  /** Select the measure before (-1) or after (1) the selected one. Keyboard
+      focus on a measure moves with the selection. */
   export function stepMeasure(dir: 1 | -1) {
     const i = stepTarget(dir);
-    if (i >= 0) selectMeasure(measureOrder[i], i);
+    if (i < 0) return;
+    const focused = !!document.activeElement?.closest(".pv-zone");
+    selectMeasure(measureOrder[i], i);
+    if (focused)
+      void tick().then(() =>
+        pvScroller
+          ?.querySelector<SVGElement>(`[data-measure="${i}"]`)
+          ?.focus({ preventScroll: true }),
+      );
+  }
+  // A and D on a measure with the focus while none is selected: from it on.
+  function stepFrom(target: Element, dir: 1 | -1) {
+    const at = Number(target.getAttribute("data-measure"));
+    selectMeasure(measureOrder[at], at);
+    stepMeasure(dir);
   }
 
   /** Clear the measure selection. */
@@ -669,13 +737,15 @@
       viewOpen = false;
   }}
   onkeydowncapture={(e) => {
-    if (e.key === "Escape" && viewOpen && !e.defaultPrevented) {
+    if (e.key === "Escape" && (viewOpen || helpOpen) && !e.defaultPrevented) {
       e.preventDefault();
-      viewOpen = false;
+      viewOpen = helpOpen = false;
       return;
     }
     const marked = onunmark && flagged.size > 0;
-    if (e.defaultPrevented || (selected === null && !marked)) return;
+    const focused = (e.target as Element).closest(".pv-zone");
+    if (e.defaultPrevented || (selected === null && !marked && !focused))
+      return;
     if (
       (e.target as Element).closest(
         "input, textarea, select, [contenteditable]",
@@ -687,14 +757,16 @@
       if (selected !== null) clearSelection();
       else onunmark?.();
     } else if (
-      selected !== null &&
+      (selected !== null || focused) &&
       (e.key === "a" || e.key === "A" || e.key === "d" || e.key === "D") &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey
     ) {
       e.preventDefault();
-      stepMeasure(e.key === "a" || e.key === "A" ? -1 : 1);
+      const dir = e.key === "a" || e.key === "A" ? -1 : 1;
+      if (selected === null) stepFrom(focused!, dir);
+      else stepMeasure(dir);
     }
   }}
 />
@@ -744,7 +816,7 @@
 {/snippet}
 
 <div class="preview" bind:clientWidth={pvW}>
-  <div class="ptoolbar">
+  <div class="ptoolbar" style={`--desk-h:${pvScrollH}px`}>
     <ViewerToolbar narrow={pvNarrow}>
       <ZoomLevel
         bind:value={() => Math.round(pvZoom * 100), (v) => (pvZoom = v / 100)}
@@ -754,6 +826,25 @@
         onfitpage={pvFitWholePage}
       />
       <span class="vline"></span>
+      {#if history && !pvNarrow}
+        <button
+          type="button"
+          class="tbtn tbtn-icon"
+          onclick={history.undo}
+          disabled={!history.canUndo}
+          aria-label="Undo"
+          title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
+        >
+        <button
+          type="button"
+          class="tbtn tbtn-icon"
+          onclick={history.redo}
+          disabled={!history.canRedo}
+          aria-label="Redo"
+          title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
+        >
+        <span class="vline"></span>
+      {/if}
       {#if preview?.facs?.length}
         <div class="seg paneseg" role="group" aria-label="Panes">
           <button
@@ -785,21 +876,23 @@
           >
         </div>
       {/if}
-      {#if pvNarrow}
+      {#if pvNarrow && !pvPhoneMenu}
         <!-- A phone shows one page per row, and side by side its row has no
              room for the empty staves beside the boxes. -->
         {#if facsVisible}{@render zonesButton(true)}{/if}
         {#if showEnc && !showFacs}{@render stavesButton(true)}{/if}
-      {:else if pvFolded}
+      {:else if pvMenu}
         <button
           type="button"
           class="tbtn tbtn-icon viewbtn"
           class:on={viewOpen}
-          aria-label="View options"
+          aria-label={pvPhoneMenu ? "View options and help" : "View options"}
           aria-expanded={viewOpen}
           aria-controls={`${uid}-view`}
-          onclick={() => (viewOpen = !viewOpen)}
-          ><Icon name="more" size={18} /></button
+          onclick={() => {
+            viewOpen = !viewOpen;
+            helpOpen = false;
+          }}><Icon name="more" size={18} /></button
         >
       {:else}
         {@render viewOptions(true)}
@@ -813,17 +906,68 @@
           atEnd={pvAtEnd}
           ongo={pvGo}
         />
+        {#if help && !pvNarrow}
+          <span class="vline"></span>
+          <button
+            type="button"
+            class="tbtn tbtn-icon"
+            class:on={helpOpen}
+            aria-label="Editor help"
+            aria-expanded={helpOpen}
+            aria-controls={`${uid}-help`}
+            onclick={() => {
+              helpOpen = !helpOpen;
+              viewOpen = false;
+            }}><Icon name="help" size={18} /></button
+          >
+        {/if}
       {/snippet}
     </ViewerToolbar>
-    {#if viewOpen && pvFolded}
+    {#if help && helpOpen}
+      <EditorHelp
+        id={`${uid}-help`}
+        groups={help}
+        onclose={() => (helpOpen = false)}
+      />
+    {/if}
+    {#if viewOpen && pvMenu}
       <div
         id={`${uid}-view`}
         class="popover viewmenu presses-docked"
         {@attach atViewButton}
         role="group"
-        aria-label="View options"
+        aria-label={pvPhoneMenu ? "View options and help" : "View options"}
       >
-        {@render viewOptions(false)}
+        {#if pvPhoneMenu}
+          {#if preview?.facs?.length}{@render zonesButton(false)}{/if}
+          {#if preview?.pageCount}{@render stavesButton(false)}{/if}
+          {#if history}
+            <button
+              type="button"
+              class="btn"
+              onclick={history.undo}
+              disabled={!history.canUndo}><Icon name="undo" />Undo</button
+            >
+            <button
+              type="button"
+              class="btn"
+              onclick={history.redo}
+              disabled={!history.canRedo}><Icon name="redo" />Redo</button
+            >
+          {/if}
+          {#if help}
+            <button
+              type="button"
+              class="btn"
+              onclick={() => {
+                helpOpen = true;
+                viewOpen = false;
+              }}><Icon name="help" size={16} />Help</button
+            >
+          {/if}
+        {:else}
+          {@render viewOptions(false)}
+        {/if}
       </div>
     {/if}
   </div>
@@ -882,7 +1026,7 @@
                                 detail="The zones are shown without their reference image."
                               />
                             {/if}
-                            <div class="pv-facs">
+                            <div class="pv-facs" bind:clientWidth={pvPageW[p]}>
                               <svg
                                 viewBox={`0 0 ${pg.w} ${pg.h}`}
                                 role="img"
@@ -927,7 +1071,8 @@
                                         )}
                                         class:sel={zoneSelected(p, zi, z.label)}
                                         role="button"
-                                        tabindex={0}
+                                        tabindex={tabStops[p] === zi ? 0 : -1}
+                                        data-measure={zoneStart[p] + zi}
                                         aria-label={`Measure ${z.label}${lockedAt.has(zoneStart[p] + zi) ? ", anchored" : ""}: highlight in both panes`}
                                         x={z.box.ulx}
                                         y={z.box.uly}
@@ -952,15 +1097,30 @@
                                         }}
                                       />
                                     {/if}
-                                    <text
-                                      class="pv-zonelabel"
-                                      class:flagged={flagged.has(
-                                        zoneStart[p] + zi,
-                                      )}
-                                      class:sel={zoneSelected(p, zi, z.label)}
-                                      x={z.box.ulx + 6}
-                                      y={z.box.uly + 30}>{z.label}</text
+                                  {/each}
+                                {/if}
+                                <!-- The numbers above all boxes. -->
+                                {#if showZones && near}
+                                  {#each pg.zones as z, zi (zi)}
+                                    {@const sel = zoneSelected(p, zi, z.label)}
+                                    {@const red = flagged.has(
+                                      zoneStart[p] + zi,
+                                    )}
+                                    <g
+                                      style:--label-on={sel
+                                        ? "var(--paper-select)"
+                                        : red
+                                          ? "var(--paper-flag)"
+                                          : undefined}
                                     >
+                                      <MeasureMarks
+                                        zone={z}
+                                        fs={fontOn(p, pg, z)}
+                                        system={false}
+                                        on={sel || red}
+                                        marks={false}
+                                      />
+                                    </g>
                                   {/each}
                                 {/if}
                                 {#if focused && near}
@@ -1072,6 +1232,13 @@
       .ptoolbar {
         order: 2;
         margin: 8px 0 0;
+      }
+      /* What the toolbar opens stands over the pages above it. */
+      .ptoolbar .viewmenu,
+      .ptoolbar :global(.helppanel) {
+        top: auto;
+        bottom: 100%;
+        margin: 0 0 8px;
       }
     }
   }
@@ -1200,20 +1367,5 @@
     stroke-width: 1;
     stroke-dasharray: 4 3;
     pointer-events: none;
-  }
-  .pv-zonelabel {
-    font: 24px var(--mono);
-    fill: rgb(var(--paper-ink));
-    paint-order: stroke;
-    stroke: rgb(var(--paper-label));
-    stroke-width: 4;
-  }
-  .pv-zonelabel.flagged {
-    fill: rgb(var(--paper-flag));
-    font-weight: 600;
-  }
-  .pv-zonelabel.sel {
-    fill: rgb(var(--paper-select));
-    font-weight: 600;
   }
 </style>

@@ -14,11 +14,12 @@
   import { tick, type Snippet } from "svelte";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
-  import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
+  import AbandonButton from "$lib/components/AbandonButton.svelte";
+  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import type { CommentRow } from "$lib/campaign-tables.ts";
   import {
     DOCKED_QUERY,
-    PANEL_MIN_REVIEW,
+    PANEL_MIN_TOOLS,
     readSidePanel,
   } from "$lib/side-panels.ts";
   import { MediaQuery } from "svelte/reactivity";
@@ -353,7 +354,10 @@
          without page images has the preview alone. -->
     <div class="workmain">
       <h1 class="vh">Score definition · {scope}</h1>
-      <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
+      <!-- In the panel's task box; a closed sheet hides that. -->
+      {#if docked}
+        <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
+      {/if}
       {#if inChanges}
         <ChangesDesk
           {changes}
@@ -556,7 +560,10 @@
 
     <!-- The task's action at the panel's bottom. -->
     {#snippet status()}
-      <PreTaskStatus {session} />
+      <AbandonButton
+        disabled={session.busy}
+        onabandon={() => session.abandon("")}
+      />
     {/snippet}
 
     {#snippet footer()}
@@ -582,6 +589,18 @@
           segment={walk.next}
           action="Approve"
           until="page has been shown"
+        />
+      {/if}
+    {/snippet}
+
+    <!-- Before a claim. -->
+    {#snippet claimFooter()}
+      {#if session.card}
+        <ClaimFooter
+          card={session.card}
+          review={session.claimable !== ""}
+          disabled={session.busy}
+          onclaim={session.claimOpen}
         />
       {/if}
     {/snippet}
@@ -624,7 +643,6 @@
       {#if session.card}
         <PreTaskBox
           {session}
-          {campaign}
           card={session.card}
           tools={resultNote}
           {headAction}
@@ -643,9 +661,7 @@
         {viewer}
         {runner}
         bind:panel={sidePanel}
-        minWidth={session.reviewSub !== undefined
-          ? PANEL_MIN_REVIEW
-          : undefined}
+        minWidth={PANEL_MIN_TOOLS}
         {taskBox}
         tools={docked && changes.change ? undefined : tools}
         requestHere={nested ? (r) => segmentFor(r)?.id === openId : undefined}
@@ -664,7 +680,9 @@
           ? footer
           : session.footerMode === "review"
             ? reviewFooter
-            : undefined}
+            : session.footerMode === "claim"
+              ? claimFooter
+              : undefined}
         onanchor={showAnchorFor}
         oncomment={(task, kind, body, parent_id) =>
           session.postComment(

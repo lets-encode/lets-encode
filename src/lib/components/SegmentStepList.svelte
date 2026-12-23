@@ -5,7 +5,10 @@
   sheet it has one row with the open segment and its place, a bar with a part
   per segment and the parts; its name and Segments open the sheet with the
   list of the segments in their place, until one is chosen or the sheet is
-  closed. With one segment only the parts are shown.
+  closed. With one segment only the parts are shown. A step that has parts to
+  show is checked off once all were shown; one that only has to be opened is
+  marked as opened, in a neutral tone. A step with an error (`wrong`) says so at
+  once.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -17,6 +20,7 @@
     extent,
     content,
     noted,
+    wrong = [],
     docked,
     summary,
     onopen,
@@ -30,6 +34,8 @@
     content: (id: string) => string;
     /** The segments with a note of a change request, by their ids. */
     noted: string[];
+    /** The segments with an error that blocks the submission, by their ids. */
+    wrong?: string[];
     /** The side panel is docked as a sheet. */
     docked: boolean;
     /** The sheet is closed. */
@@ -52,17 +58,23 @@
     onlist(true);
   }
   const stateOf = (i: number, id: string) =>
-    noted.includes(id)
-      ? "note"
-      : i !== steps.open && steps.done(i)
-        ? "done"
-        : "";
+    wrong.includes(id)
+      ? "wrong"
+      : noted.includes(id)
+        ? "note"
+        : i === steps.open || !steps.done(i)
+          ? ""
+          : steps.steps[i].parts
+            ? "done"
+            : "opened";
   const textOf = (id: string) =>
-    noted.includes(id)
-      ? "change request"
-      : steps.opened(id)
-        ? content(id)
-        : "not opened";
+    wrong.includes(id)
+      ? "ending to correct"
+      : noted.includes(id)
+        ? "change request"
+        : steps.opened(id)
+          ? content(id)
+          : "not opened";
 </script>
 
 {#snippet disc(i: number, id: string)}
@@ -71,8 +83,14 @@
     class="stepno"
     class:on={i === steps.open}
     class:done={state === "done"}
+    class:opened={state === "opened"}
     class:note={state === "note" && i !== steps.open}
-    >{#if state === "done"}<Icon name="check" />{:else}{i + 1}{/if}</span
+    class:wrong={state === "wrong" && i !== steps.open}
+    >{#if state === "done"}<Icon
+        name="check"
+      />{:else if state === "wrong" && i !== steps.open}<Icon
+        name="warning"
+      />{:else}{i + 1}{/if}</span
   >
 {/snippet}
 
@@ -129,8 +147,10 @@
         <span class="segtext"
           ><b>{s.label}</b><small>{extent(s.id)}</small></span
         >
-        <span class="segcontent" class:note={noted.includes(s.id)}
-          >{textOf(s.id)}</span
+        <span
+          class="segcontent"
+          class:note={noted.includes(s.id)}
+          class:wrong={wrong.includes(s.id)}>{textOf(s.id)}</span
         >
       </button>
     {/each}
@@ -152,8 +172,10 @@
       >
         {@render disc(i, s.id)}
         <span class="steplong">{s.label}</span>
-        <span class="segcontent" class:note={noted.includes(s.id)}
-          >{textOf(s.id)}</span
+        <span
+          class="segcontent"
+          class:note={noted.includes(s.id)}
+          class:wrong={wrong.includes(s.id)}>{textOf(s.id)}</span
         >
       </button>
       {#if i === steps.open}
@@ -183,6 +205,18 @@
   .segcontent.note {
     font-weight: 600;
     color: var(--warn);
+  }
+  .segcontent.wrong {
+    font-weight: 600;
+    color: var(--danger);
+  }
+  .stepno.opened {
+    background: var(--bg-tint);
+  }
+  .stepno.wrong {
+    color: var(--danger);
+    background: var(--danger-wash);
+    border-color: var(--danger);
   }
   .stepno.note {
     color: var(--warn);
@@ -267,6 +301,12 @@
     height: 4px;
     border-radius: 2px;
     background: var(--line);
+  }
+  .segbar .opened {
+    background: var(--line-strong);
+  }
+  .segbar .wrong {
+    background: var(--danger);
   }
   .segbar .done {
     background: var(--ok-solid);

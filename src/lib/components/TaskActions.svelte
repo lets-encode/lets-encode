@@ -2,8 +2,7 @@
   What the viewer can do next with a task (cardAction): claim it, continue the
   claim they hold or give it back, claim or continue a review, or view a
   finished setup task. The campaign page puts it into the side panel's
-  footer, the task's own view into its task box for a review to claim. The
-  host leaves it out for a task the viewer cannot act on.
+  footer and leaves it out for a task the viewer cannot act on.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -39,11 +38,10 @@
     viewer: string;
     runner: CommandRunner;
     onclaim: (task_id: string, subtask_id: string) => Promise<unknown>;
-    /** Claim or open the task in mei-friend; without it the task's own view
-        shows the actions, which need no link to that view. */
-    oneditor?: (task_id: string) => Promise<void>;
+    /** Claim or open the task in mei-friend. */
+    oneditor: (task_id: string) => Promise<void>;
     /** Give back the viewer's claim: the task's ('' subtask) or a review. */
-    onabandon?: (task_id: string, subtask_id: string) => Promise<unknown>;
+    onabandon: (task_id: string, subtask_id: string) => Promise<unknown>;
   } = $props();
 
   const mode = $derived(cardAction(card, viewer));
@@ -73,7 +71,7 @@
       onclick={() =>
         mode === "claim-review"
           ? onclaim(card.task, claimableSub)
-          : oneditor?.(card.task)}
+          : oneditor(card.task)}
       disabled={held || !auth.user}
       title={auth.user ? a.title : "Log in with GitHub to claim a task."}
       >{@render label(a)}{#if a.target === "mei-friend"}<Icon
@@ -101,13 +99,10 @@
           review={mode === "continue-review"}
           disabled={held}
           onabandon={() =>
-            onabandon?.(
-              card.task,
-              mode === "continue-review" ? myReviewSub : "",
-            )}
+            onabandon(card.task, mode === "continue-review" ? myReviewSub : "")}
         />
       {/key}
-    {:else if mode === "claim-review" && oneditor && !card.pre}
+    {:else if mode === "claim-review" && !card.pre}
       <a
         class="btn btn-small press-touch"
         href={reviewViewHref(campaign, card.task)}

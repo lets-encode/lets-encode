@@ -182,7 +182,9 @@ export const markNames = (zone: EditZone) => {
 /** The barlines a measure's end can carry, one at a time. */
 export type EndBarline = "rptend" | "rptboth" | "dbl" | "end";
 /** The barline at the measure's end; null for a plain one. */
-export const endBarlineOf = (zone: EditZone): EndBarline | null =>
+export const endBarlineOf = (
+  zone: Pick<EditZone, "rptBoth" | "rptEnd" | "barline">,
+): EndBarline | null =>
   zone.rptBoth
     ? "rptboth"
     : zone.rptEnd

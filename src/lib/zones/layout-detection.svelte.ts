@@ -19,6 +19,8 @@ import type { CorrectorInput, CorrectorServices } from "./host.ts";
 import { resort } from "./measures.ts";
 import type { ZonePages } from "./zone-pages.svelte.ts";
 
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 export interface LayoutDetectionHost {
   model: ZonePages;
   runner: UnitWork;
@@ -141,7 +143,7 @@ export class LayoutDetection {
       this.#host.detected();
       return {
         ok: true,
-        message: `Layout detected: ${measures} measures on ${this.#pages.length} page(s).`,
+        message: `Layout detected: ${counted(measures, "measure")} on ${counted(this.#pages.length, "page")}.`,
       };
     } catch (e) {
       return {

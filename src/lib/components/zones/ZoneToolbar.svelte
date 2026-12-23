@@ -7,9 +7,10 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import EditorHelp from "$lib/components/EditorHelp.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
-  import { helpLines, overlapTitle } from "$lib/zones/editor-help.ts";
+  import { helpGroups, overlapTitle } from "$lib/zones/editor-help.ts";
   import type { PageView } from "$lib/zones/page-view.svelte.ts";
   import { atViewButton } from "$lib/view-menu.ts";
 
@@ -50,8 +51,8 @@
   } = $props();
 
   // The editing hints and outline legend, shown by the toolbar's help icon.
-  const lines = $derived(
-    helpLines({
+  const groups = $derived(
+    helpGroups({
       step4,
       canEdit,
       coarse,
@@ -74,28 +75,7 @@
     {@render bar(view.narrow)}
   {/if}
   {#if helpOpen}
-    <div
-      id="zone-help"
-      class="popover helppanel"
-      role="region"
-      aria-label="Editor help"
-    >
-      <ul>
-        {#each lines as line, i (i)}
-          <li>
-            {#each line as part, j (j)}{#if typeof part === "string"}{part}{:else}<b
-                  class="tone-{part.tone}">{part.text}</b
-                >{/if}{/each}
-          </li>
-        {/each}
-      </ul>
-      <button
-        type="button"
-        class="btn btn-icon"
-        aria-label="Close the editor help"
-        onclick={() => (helpOpen = false)}><Icon name="close" /></button
-      >
-    </div>
+    <EditorHelp id="zone-help" {groups} onclose={() => (helpOpen = false)} />
   {/if}
   {#if viewOpen && view.viewMenu}
     <div
@@ -168,53 +148,6 @@
     flex: none;
     position: relative;
   }
-  /* The editor help, opened from the toolbar, over the top of the pages, so
-     the desk keeps its size and its fit. */
-  .helppanel {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 5;
-    max-height: calc(var(--desk-h) - 16px);
-    box-sizing: border-box;
-    overflow: auto;
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    margin-top: 8px;
-    padding: 10px 14px;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--ink-soft);
-  }
-  .helppanel ul {
-    flex: 1;
-    margin: 0;
-    padding-left: 18px;
-  }
-  /* Colour words in the help, in the colours they name. */
-  .helppanel b {
-    font-weight: 600;
-  }
-  .tone-staff {
-    color: var(--ink-staff);
-  }
-  .tone-grand {
-    color: var(--ink-grand);
-  }
-  .tone-measure {
-    color: var(--ink-measure);
-  }
-  .tone-movement {
-    color: var(--ink-movement);
-  }
-  .tone-system {
-    color: var(--ink-system);
-  }
-  .tone-overlap {
-    color: var(--danger);
-  }
   /* On a narrow touch screen the toolbar moves below the pages, within
      thumb reach; the help and the ⋯ menu open above it, over the pages, so
      the desk keeps its height. A pinch zooms: no zoom buttons or readout. */
@@ -224,7 +157,7 @@
         order: 2;
         padding: 6px 0 max(6px, env(safe-area-inset-bottom));
       }
-      .tbar .helppanel,
+      .tbar :global(.helppanel),
       .tbar .viewmenu {
         top: auto;
         bottom: 100%;

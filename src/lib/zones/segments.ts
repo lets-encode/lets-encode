@@ -328,17 +328,20 @@ export function segmentAt(
 
 /**
  * Why the endings of a segment's measures, in order, cannot be submitted:
- * an ending 2 or 3 without the ending before it earlier in the segment.
- * Null when there is none.
+ * an ending 2 or 3 without the ending before it earlier in the segment, with
+ * the index of its measure. Null when there is none.
  */
 export function endingProblem(
   measures: { label: string; ending?: string }[],
-): string | null {
+): { index: number; text: string } | null {
   const seen = new Set<string>();
-  for (const m of measures) {
+  for (const [index, m] of measures.entries()) {
     const n = Number(m.ending);
     if ((n === 2 || n === 3) && !seen.has(String(n - 1)))
-      return `Ending ${n} at measure ${m.label} has no ending ${n - 1} before it.`;
+      return {
+        index,
+        text: `Ending ${n} at measure ${m.label} has no ending ${n - 1} before it.`,
+      };
     if (m.ending) seen.add(m.ending);
   }
   return null;

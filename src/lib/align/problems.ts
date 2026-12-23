@@ -86,11 +86,15 @@ export function alignmentProblems(
 }
 
 /** What to confirm before an alignment is submitted: how many placements are
-    not certain and how many measures are empty; null with neither. */
-export function submitQuestion({
-  alignment,
-  summary: { empty },
-}: Pick<AlignedEncoding, "alignment" | "summary">): string | null {
+    not certain, how many measures are empty and, with `unseen`, that the score
+    could not be shown; null for nothing. */
+export function submitQuestion(
+  {
+    alignment,
+    summary: { empty },
+  }: Pick<AlignedEncoding, "alignment" | "summary">,
+  unseen = false,
+): string | null {
   const uncertain = alignment.ambiguous.length;
   const parts = [
     ...(uncertain
@@ -102,7 +106,9 @@ export function submitQuestion({
       ? [`${empty} ${empty === 1 ? "measure is" : "measures are"} empty`]
       : []),
   ];
-  return parts.length ? `${parts.join(", ")}. Submit?` : null;
+  if (unseen) parts.push("the score could not be shown");
+  const text = parts.join(", ");
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}. Submit?` : null;
 }
 
 /** Why the layout measure `box` holds no measure of the encoding. */

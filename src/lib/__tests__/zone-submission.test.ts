@@ -5,6 +5,7 @@ import type { OmrPipeline } from "../omr-client.ts";
 import type { EditPage, Layer } from "../zones/edit-pages.ts";
 import {
   draftInput,
+  firstUnseen,
   layoutSubmission,
   pagesWord,
   rawLayoutRecord,
@@ -85,6 +86,25 @@ test("a measure correction waits for every page with measures to be shown", () =
   );
   assert.equal(
     submitBlock(state({ pages, seen: seen({ measures: [0, 2] }) })),
+    null,
+  );
+});
+
+test("firstUnseen leads to the first page not shown, step by step", () => {
+  const pages = [
+    page("a", { zones: 1, staves: 1 }),
+    page("b", { zones: 1, staves: 1 }),
+  ];
+  assert.deepEqual(
+    firstUnseen(state({ pages, seen: seen({ measures: [0] }) })),
+    { page: 1, step: null },
+  );
+  assert.deepEqual(
+    firstUnseen(state({ omr: true, pages, seen: seen({ staves: [1] }) })),
+    { page: 0, step: 1 },
+  );
+  assert.equal(
+    firstUnseen(state({ omr: true, pages, seen: seen({ staves: [0, 1] }) })),
     null,
   );
 });

@@ -4,8 +4,8 @@
   claim or the draft state and give back, then the next step, the other
   systems after the first system's instruments, or the submission; in the
   segmentation the submission of the division; in the repeats and endings the
-  next segment not opened yet, then the submission, below the error that
-  blocks it.
+  next segment not opened yet, then the submission, below the error of the
+  endings, which is shown at once.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -24,6 +24,7 @@
     reviewed,
     busy,
     submitBlock,
+    stepBlock = null,
     onstep,
     onsubmit,
     systems = null,
@@ -46,6 +47,8 @@
     busy: boolean;
     /** Why the task cannot be submitted yet; null when it can. */
     submitBlock: string | null;
+    /** Why the next step cannot be opened yet; null when it can. */
+    stepBlock?: string | null;
     onstep: (step: LayoutStep) => void;
     onsubmit: () => void;
     /** The instruments step's parts, for an editor: whether the other systems are open, why they cannot be opened yet (null when they can), and the switch between them. */
@@ -61,7 +64,8 @@
     /** In the repeats and endings, the next segment not opened yet; null
         after the last. */
     nextSegment?: { label: string; go: () => void } | null;
-    /** Goes to the segment `submitBlock` is about; absent when it is open. */
+    /** Leads to what `submitBlock` or `stepBlock` is about; absent where it is
+        shown. */
     onshow?: () => void;
   } = $props();
 
@@ -82,51 +86,34 @@
   const toOthers = $derived(
     step4 && systems && !systems.fixed ? systems : null,
   );
+  // Why the row's button is not available yet.
+  const block = $derived(
+    toOthers
+      ? toOthers.block
+      : !canEdit
+        ? null
+        : next
+          ? stepBlock
+          : submitBlock,
+  );
 </script>
 
-<WorkspaceFooter class="presses-docked">
-  <!-- Why Submit is not available yet, while it is the step's button. -->
-  {#if toOthers}
-    {#if toOthers.block}
-      <p class="blockline">{toOthers.block}</p>
-    {/if}
-  {:else if submitBlock && canEdit && !next && !nextSegment}
-    <p class="blockline showline" class:err={repeats}>
-      <span>{submitBlock}</span>
-      {#if onshow}
-        <button type="button" class="btn btn-small" onclick={onshow}
-          >Show</button
-        >
-      {/if}
-    </p>
-  {/if}
-  {#if step4 && canEdit && transcription}
-    <p
-      class="blockline retryline"
-      class:err={transcription.error}
-      role="status"
-      title="The staves are transcribed while the instruments are named. The transcription is submitted with the corrections."
-    >
-      <span>{transcription.text}</span>
-      {#if transcription.error && transcriber.runningKey === null}
-        <button
-          type="button"
-          class="btn"
-          onclick={() => transcriber.transcribe()}
-          >{transcriber.recognisedKey === transcriber.staffKey
-            ? "Transcribe the failed staves again"
-            : "Try again"}</button
-        >
-      {/if}
-    </p>
-  {/if}
-  {@render status()}
+<WorkspaceFooter
+  class="presses-docked"
+  {status}
+  todo={repeats ? null : block}
+  problem={repeats ? block : null}
+  onshow={toOthers || !block ? undefined : onshow}
+  {lines}
+>
   {#if next}
     <button
       type="button"
       class="btn"
       onclick={() => onstep(2)}
-      title={`Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? " Submission is in step 2." : ""}`}
+      disabled={canEdit && stepBlock !== null}
+      title={(canEdit && stepBlock) ||
+        `Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? " Submission is in step 2." : ""}`}
     >
       Next: grand staves
     </button>
@@ -156,26 +143,47 @@
             ? `Submit the barlines, repeats, endings and signs${forReview}`
             : `Submit the corrected ${corrected}${forReview}`)}
     >
-      {segmentation
-        ? "Submit segmentation"
-        : repeats
-          ? "Submit repeats and endings"
+      {#if repeats}
+        <span class="wlong">Submit repeats and endings</span><span
+          class="wshort">Submit</span
+        >
+      {:else}
+        {segmentation
+          ? "Submit segmentation"
           : step4
             ? "Submit staff names"
             : "Submit corrections"}
+      {/if}
     </button>
   {/if}
 </WorkspaceFooter>
 
+{#snippet lines()}
+  {#if step4 && canEdit && transcription}
+    <p
+      class="blockline retryline"
+      class:err={transcription.error}
+      role="status"
+      title="The staves are transcribed while the instruments are named. The transcription is submitted with the corrections."
+    >
+      <span>{transcription.text}</span>
+      {#if transcription.error && transcriber.runningKey === null}
+        <button
+          type="button"
+          class="btn"
+          onclick={() => transcriber.transcribe()}
+          >{transcriber.recognisedKey === transcriber.staffKey
+            ? "Transcribe the failed staves again"
+            : "Try again"}</button
+        >
+      {/if}
+    </p>
+  {/if}
+{/snippet}
+
 <style>
-  /* Give back task and the step's button at the two ends of the footer's row
-     (WorkspaceFooter); the draft state shows over the pages (DraftBubble). */
-  :global(.wfoot) > .btn {
-    margin-left: auto;
-  }
   /* A failed transcription's line, with its retry at the right end. */
-  .retryline,
-  .showline {
+  .retryline {
     display: flex;
     align-items: center;
     justify-content: space-between;

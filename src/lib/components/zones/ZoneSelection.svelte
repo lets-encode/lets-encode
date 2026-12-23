@@ -2,8 +2,9 @@
   The measure correction's Selection tab: the boxes selected together with
   their actions; or the selected box as the heading (for a measure with its
   number field), where it is and previous and next, its actions and, for a
-  measure, its breaks, repeats and signs; in the instruments step why and
-  how the staves are named; else how to select a box. In the segmentation
+  measure, its breaks, repeats and signs; in the instruments step what to do in
+  one sentence and the button that takes the warnings of all names away; else
+  how to select a box. In the segmentation
   the selected measure with what it starts and its segment's names,
   stepping from division to division, without actions on the box; in a
   segment's repeats and endings its repeats, ending and signs, stepping
@@ -18,7 +19,7 @@
     itemName,
     type Layer,
   } from "$lib/zones/edit-pages.ts";
-  import { MOD, NAMING_WHY, namingSteps } from "$lib/zones/editor-help.ts";
+  import { MOD } from "$lib/zones/editor-help.ts";
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
   import MeasureDetails from "./MeasureDetails.svelte";
@@ -30,8 +31,8 @@
     sel,
     tool,
     step4,
+    naming = null,
     canEdit,
-    reviewing = false,
     coarse,
     docked,
     labelMax,
@@ -47,9 +48,10 @@
     tool: Layer;
     /** The instruments step is in view. */
     step4: boolean;
+    /** In the instruments step: whether the other systems are open, how many
+        names carry a warning, and saying that all of them are right. */
+    naming?: { fixed: boolean; marked: number; confirmAll: () => void } | null;
     canEdit: boolean;
-    /** The viewer reviews the task: what to check is said. */
-    reviewing?: boolean;
     /** A touch screen. */
     coarse: boolean;
     /** The side panel is docked as a sheet below the pages. */
@@ -205,16 +207,34 @@
     {/snippet}
   </SelectionPanel>
 {:else if step4}
-  <!-- The instruments step selects no boxes: why and how in short;
-       the help (?) has the full text. -->
+  <!-- The instruments step selects no boxes: what to do in one sentence; the
+       help (?) has the rules. -->
   <div class="namehelp">
-    <p class="namewhy">{NAMING_WHY}</p>
-    {#if canEdit || reviewing}
-      <ol>
-        {#each namingSteps(canEdit) as line, i (i)}
-          <li>{line}</li>
-        {/each}
-      </ol>
+    <p>
+      {#if canEdit && naming && !naming.fixed}
+        Enter the instrument of each staff of the first system as it is printed.
+      {:else if canEdit}
+        Check the instrument and the parts of each staff in the other systems.
+      {:else}
+        The help (?) explains the warnings and the rules for names.
+      {/if}
+    </p>
+    {#if canEdit && naming?.fixed && naming.marked}
+      <div class="marked">
+        <span
+          >{naming.marked}
+          {naming.marked === 1
+            ? "name with a warning was"
+            : "names with a warning were"} not read from the page</span
+        >
+        <button
+          type="button"
+          class="btn btn-small"
+          onclick={naming.confirmAll}
+          title="Take the warnings away once every name marked with one was checked. Undo brings them back."
+          >All names are right</button
+        >
+      </div>
     {/if}
   </div>
 {:else}
@@ -253,20 +273,21 @@
     gap: 8px;
   }
   .namehelp {
-    padding: 12px 16px;
     font-size: 12.5px;
     line-height: 1.45;
     color: var(--ink-soft);
   }
-  .namewhy {
-    margin: 0 0 8px;
-    color: var(--ink);
-  }
-  .namehelp ol {
+  .namehelp p {
     margin: 0;
-    padding-left: 18px;
+  }
+  .marked {
     display: flex;
-    flex-direction: column;
-    gap: 5px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .marked .btn {
+    flex: none;
   }
 </style>

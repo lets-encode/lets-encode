@@ -84,9 +84,8 @@
     fitPage?: number;
     /** The fit in force, if any. */
     fit?: "width" | "page" | null;
-    /** How much of the control a narrower toolbar keeps: the slider (zoom
-        out and in on a touch screen), zoom out and in either side of the
-        readout, or only the fits where a pinch zooms. */
+    /** The slider with its readout (zoom out and in on a touch screen), zoom
+        out and in alone, or only the fits where a pinch zooms. */
     layout?: "slider" | "steps" | "pinch";
     /** Called for the page fit in place of setting `fit`, for a viewer that
         also keeps its current page in view. */
@@ -189,6 +188,7 @@
     }
   }
   .zoomctl.zsteps .zoomslider,
+  .zoomctl.zsteps .zval,
   .zoomctl.zpinch .zoomslider,
   .zoomctl.zpinch .zval,
   .zoomctl.zpinch .zstep {

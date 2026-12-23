@@ -1,7 +1,8 @@
 <!--
   The button to the next segment not opened yet, or to the next part or page of
   the open one, in the place of the submission or the approval, which wait until
-  all were shown.
+  all were shown. In Approve's place, whose width is fixed (ReviewActions), it
+  reads "Next".
 -->
 <script lang="ts">
   let {
@@ -20,9 +21,11 @@
 <button
   type="button"
   class="btn segnext"
+  aria-label={`Next: ${segment.label}`}
   onclick={segment.go}
   title={`Go on to ${segment.label}. ${action} is available once every ${until}.`}
-  ><span>Next: {segment.label}</span></button
+  ><span>{action === "Approve" ? "Next" : `Next: ${segment.label}`}</span
+  ></button
 >
 
 <style>
@@ -30,7 +33,6 @@
   .segnext {
     min-width: 0;
     max-width: 210px;
-    margin-left: auto;
   }
   .segnext span {
     overflow: hidden;

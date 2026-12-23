@@ -402,70 +402,85 @@
     disabled={runner.busy || processing}
     onabandon={() => onabandon(sub)}
   />
-  <span class="rverdict">
+  <button
+    type="button"
+    class="btn btn-danger"
+    bind:this={failButton}
+    onclick={openForm}
+    disabled={runner.busy || processing || !!notes}
+    title={notes
+      ? "Send or cancel the change request first."
+      : "Ask for changes — a request carries a note saying what needs to change."}
+    >Request changes</button
+  >
+  <!-- Of one width, whatever stands in it, so Request changes keeps its
+         place. -->
+  {#if approveBlock !== null && instead}
+    <span class="slot">{@render instead()}</span>
+  {:else}
     <button
       type="button"
-      class="btn btn-danger"
-      bind:this={failButton}
-      onclick={openForm}
-      disabled={runner.busy || processing || !!notes}
-      title={notes
-        ? "Send or cancel the change request first."
-        : "Ask for changes — a request carries a note saying what needs to change."}
-      >Request changes</button
+      class="btn btn-primary btn-finish slot"
+      onclick={() => onvalidate(sub, "pass")}
+      disabled={runner.busy || processing || approveHeld !== null}
+      title={approveHeld ?? "Approve the submitted work."}>Approve</button
     >
-    {#if approveBlock !== null && instead}
-      <span class="instead">{@render instead()}</span>
-    {:else}
-      <button
-        type="button"
-        class="btn btn-primary btn-finish"
-        onclick={() => onvalidate(sub, "pass")}
-        disabled={runner.busy || processing || approveHeld !== null}
-        title={approveHeld ?? "Approve the submitted work."}>Approve</button
-      >
-    {/if}
-  </span>
+  {/if}
 </div>
 
 <style>
-  /* Give back task at the start, Request changes and then Approve at the
-     end, as the editor's footer ends with its step's button. A footer
-     narrower than the three at full size (PANEL_MIN_REVIEW), as on a phone,
-     keeps them on one line with less padding, then smaller text. */
+  /* A grid that does not wrap: Give back task at the start, Request changes and
+     then Approve, or the host's button in its place, at the end. A footer
+     narrower than the three at full size, as in the narrowest panel, keeps them
+     on one line with less padding, then smaller text. */
   .ractions {
-    flex-basis: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
     container: ractions / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px 6px;
+    white-space: nowrap;
   }
-  .rverdict {
-    display: flex;
-    gap: 6px;
-    margin-left: auto;
+  .ractions > :global(.btn) {
+    justify-self: start;
   }
-  /* The host's button in Approve's place. */
-  .instead {
-    display: inline-flex;
+  .failform,
+  .ractions > :global(.ask) {
+    grid-column: 1 / -1;
+    white-space: normal;
   }
-  @container ractions (max-width: 351px) {
-    .rverdict {
-      gap: 6px;
-    }
+  .ractions > :global(.ask + .btn) {
+    grid-column: 2;
+  }
+  .slot {
+    width: 92px;
+  }
+  .slot > :global(.btn) {
+    width: 100%;
+  }
+  @container ractions (max-width: 372px) {
     .ractions :global(.btn) {
       padding-inline: 10px;
     }
+    .slot {
+      width: 80px;
+    }
   }
-  @container ractions (max-width: 322px) {
+  @container ractions (max-width: 344px) {
     .ractions :global(.btn) {
       padding-inline: 6px;
       font-size: 11.5px;
     }
+    .slot {
+      width: 64px;
+    }
+  }
+  @container ractions (max-width: 298px) {
+    .ractions :global(.giveback-what) {
+      display: none;
+    }
   }
   .failform {
-    flex-basis: 100%;
     border: 1px solid var(--danger-line);
     border-radius: 10px;
     padding: 10px 12px;

@@ -26,8 +26,11 @@ import { endingProblem, type SegmentScope } from "./segments.ts";
 import { StaffTranscription } from "./staff-transcription.svelte.ts";
 import {
   draftInput,
+  firstUnseen,
   layoutSubmission,
+  pagesWord,
   submitBlock as submitBlockOf,
+  unseenPages,
   type SubmitState,
   type ZoneWork,
 } from "./submission.ts";
@@ -265,21 +268,33 @@ export class Corrector {
   items = (p: number, layer: Layer = this.steps.tool) =>
     this.model.items(p, layer);
 
-  // The first segment of the repeats and endings, by its index, with an
-  // ending without the one before it, and the message; null for none.
-  segmentProblem = $derived.by(() => {
-    const zones = this.model.pages.flatMap((pg) => pg.zones);
-    for (const [i, s] of (this.#host.segments?.() ?? []).entries()) {
-      const text = endingProblem(
-        zones.slice(s.from, s.to).map((zone) => ({
-          label: zone.override ?? zone.label,
-          ending: zone.ending,
-        })),
-      );
-      if (text) return { at: i, text };
-    }
-    return null;
+  // The segments of the repeats and endings, by their index, with an ending
+  // without the one before it, each with the measure and the message.
+  segmentProblems = $derived.by(() => {
+    const measures = this.model.pages.flatMap((pg, p) =>
+      pg.zones.map((zone, z) => ({
+        at: { p, z },
+        label: zone.override ?? zone.label,
+        ending: zone.ending,
+      })),
+    );
+    return (this.#host.segments?.() ?? []).flatMap((s, segment) => {
+      const own = measures.slice(s.from, s.to);
+      const problem = endingProblem(own);
+      return problem
+        ? [{ segment, text: problem.text, measure: own[problem.index].at }]
+        : [];
+    });
   });
+  // The one the footer names: the open segment's, else the first.
+  segmentProblem = $derived.by(
+    () =>
+      this.segmentProblems.find(
+        ({ segment }) => this.#host.segments?.()?.[segment] === this.segment,
+      ) ??
+      this.segmentProblems[0] ??
+      null,
+  );
 
   // Why the task cannot be submitted yet, or null when it can. No state
   // blocks a segmentation; repeats and endings are blocked by a segment's
@@ -289,6 +304,28 @@ export class Corrector {
     return this.segment
       ? (this.segmentProblem?.text ?? null)
       : submitBlockOf(this.work);
+  });
+
+  // The first page still to be looked at; null when none blocks the
+  // submission.
+  #pending = $derived.by(() =>
+    this.segment || this.#segmentation() ? null : firstUnseen(this.work),
+  );
+  /** Why the step in view cannot be left yet: its pages were not all shown. */
+  stepBlock = $derived.by(() => {
+    const pages = unseenPages(this.work, this.steps.tool);
+    return pages.length ? `Look at ${pagesWord(pages)} before going on.` : null;
+  });
+  /** Goes to the page the submission or the next step waits for; undefined
+      when it waits for something else. */
+  showPending = $derived.by((): (() => void) | undefined => {
+    const at = this.#pending;
+    if (!at) return undefined;
+    return () => {
+      if (at.step !== null && at.step !== this.steps.layoutStep)
+        this.setLayoutStep(at.step as LayoutStep, at.page);
+      else this.view.showPage(at.page);
+    };
   });
 
   // What one box of the active layer is called.
@@ -329,13 +366,13 @@ export class Corrector {
   /** The pages as a measure correction submits them. */
   pageModels = () => toPageModels(this.model.pages, this.#host.omr());
 
-  // Each step starts at the top of the first page.
-  setLayoutStep = (step: LayoutStep) => {
+  // Each step starts at the top of the first page, or of `page` (0-based).
+  setLayoutStep = (step: LayoutStep, page = 0) => {
     this.steps.layoutStep = step;
     this.view.step4Pages = false;
     this.view.step4Top.names = this.view.step4Top.pages = 0;
     this.ed.setDrawMode(false);
-    void this.view.showTop();
+    void this.view.showTop(page);
   };
 
   // Page p's boxes changed: re-sort the active layer and record the step.

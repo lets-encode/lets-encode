@@ -3,7 +3,8 @@
   action has stopped, the total underneath. The open step counts up while it
   runs; finished steps keep the time they took, and the step an action stopped
   in is marked. A step the log marks as untimed shows no seconds, but still
-  counts towards the total.
+  counts towards the total. The seconds are left out of what a screen reader
+  reads, which would else repeat with every tick; the total is read.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -54,7 +55,9 @@
                 >{step.detail}</span
               >{/if}
           </span>
-          <span class="time">{step.timed ? took(step) : ""}</span>
+          <span class="time" aria-hidden="true"
+            >{step.timed ? took(step) : ""}</span
+          >
         </li>
       {/each}
     </ol>

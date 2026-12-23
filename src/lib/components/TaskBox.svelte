@@ -4,7 +4,7 @@
   header with the task's name over its piece, status pill, submission and the
   viewer's own review slot (docked, DOCKED_QUERY, the submission and others'
   reviews fold behind a disclosure). The task's actions are in the panel's
-  footer (TaskActions, ReviewActions).
+  footer (TaskActions, ReviewActions, ClaimFooter).
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -30,7 +30,6 @@
   } from "$lib/campaign-board.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
   import type { WorkMode } from "$lib/work-mode.ts";
-  import TaskActions from "./TaskActions.svelte";
   import TaskHeading from "./TaskHeading.svelte";
   import TaskRunState from "./TaskRunState.svelte";
   import ValidationRecord from "./ValidationRecord.svelte";
@@ -40,7 +39,6 @@
     card,
     pieceName,
     zone = 0,
-    campaign,
     locks,
     rows,
     logins,
@@ -52,7 +50,7 @@
     mode,
     tools,
     headAction,
-    onclaim,
+    instruction = null,
   }: {
     /** The campaign's repository id; task ids repeat across campaigns. */
     repoId: number;
@@ -62,7 +60,6 @@
     /** The piece's colour slot, 1-based (--zone-N); 0 takes --zone from the
         surrounding side panel. */
     zone?: number;
-    campaign: string;
     locks: LockRow[];
     rows: StateRow[];
     logins: Record<string, string>;
@@ -88,7 +85,9 @@
     /** A control at the heading's right end (the side panel's comments
         button). */
     headAction?: Snippet;
-    onclaim: (task_id: string, subtask_id: string) => Promise<unknown>;
+    /** What the view asks of the volunteer now, in place of the task's own
+        text. */
+    instruction?: string | null;
   } = $props();
 
   const inView = $derived(mode !== undefined);
@@ -133,6 +132,7 @@
   // view a viewer who only reads it has nothing to do; the mode says why.
   const help = $derived.by(() => {
     if (card.column === "done" || mode?.kind === "read") return "";
+    if (instruction) return instruction;
     if (card.column === "validation")
       return taskState?.encoder === viewer && !claimableReview && !myReview
         ? "Another volunteer reviews your submission."
@@ -174,7 +174,10 @@
               ? `${card.keptFrom}'s claim ran out with unsubmitted changes. The next claim continues from them.`
               : myEncodingLock && card.column === "encoding"
                 ? `Your claim ends ${new Date(myEncodingLock.expires).toLocaleString()}. Submit before then; afterwards the task is open to others.`
-                : undefined}>{cardPill(card, viewer)}</span
+                : undefined}
+        >{inView && card.worker?.mine
+          ? card.worker.expires
+          : cardPill(card, viewer)}</span
       >
     {/if}
     {#if help}
@@ -247,14 +250,6 @@
   {:else}
     {#if encoderLogin}{@render submission()}{/if}
     {#if hasRecord}{@render reviewRecord()}{/if}
-  {/if}
-  <!-- The task's own view keeps its actions in its panel's footer
-       (ReviewActions), but for a review still to claim; the campaign page has
-       all of them there (TaskActions). -->
-  {#if inView && claimableReview}
-    <div class="actions">
-      <TaskActions {repoId} {card} {campaign} {viewer} {runner} {onclaim} />
-    </div>
   {/if}
 </div>
 
@@ -358,10 +353,5 @@
   }
   .subtext b {
     color: var(--ink);
-  }
-  .actions {
-    padding: 12px 16px;
-    background: var(--band);
-    border-top: 1px solid var(--line);
   }
 </style>

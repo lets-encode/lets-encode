@@ -37,6 +37,7 @@
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { PageView } from "$lib/zones/page-view.svelte.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import { labelFont, zoneLabelFont } from "$lib/zones/measure-label.ts";
   import { divisionLabel } from "$lib/zones/segments.ts";
   import MeasureMarks from "./MeasureMarks.svelte";
 
@@ -119,33 +120,11 @@
   const v = $derived(view.shownArea(pg));
   const vw = $derived(v.lrx - v.ulx);
 
-  // On-screen height (px) for the number label at 100%.
-  const LABEL_PX = 11;
-  const labelFont = (p: number, pageW: number) => {
-    const target = LABEL_PX * view.damp;
-    return view.canvasW[p] ? (target * pageW) / view.canvasW[p] : target;
-  };
-  // A measure's label is smaller in a narrow or low box: with its inset it
-  // takes at most LABEL_FIT_W of the box's width and LABEL_FIT_H of its
-  // height, and no less than LABEL_MIN_PX on screen, or the full size where
-  // that is smaller. The factors are the label's inset and background
-  // proportions in the markup.
-  const LABEL_FIT_W = 0.75;
-  const LABEL_FIT_H = 0.35;
-  const LABEL_MIN_PX = 10;
-  const zoneLabelFont = (
-    p: number,
-    pageW: number,
-    box: MeasureBox,
-    chars: number,
-  ) => {
-    const full = labelFont(p, pageW);
-    const byW =
-      ((box.lrx - box.ulx) * LABEL_FIT_W) / (0.6 + chars * 0.62 + 0.9);
-    const byH = ((box.lry - box.uly) * LABEL_FIT_H) / (0.6 + 1.55);
-    const least = full * Math.min(1, LABEL_MIN_PX / (LABEL_PX * view.damp));
-    return Math.max(least, Math.min(full, byW, byH));
-  };
+  const drawn = $derived({
+    shownW: view.canvasW[p] ?? 0,
+    pageW: pg.width,
+    damp: view.damp,
+  });
 
   // Paint order for a page's zones: the selected zone is moved to the end so it
   // renders on top. SVG has no z-index, so an earlier zone would otherwise sit
@@ -261,12 +240,7 @@
         {/each}
         {#each view.showBoxes && tool === "measures" ? paintOrder(pg, p) : [] as { zone, z } (z)}
           {#if !sel.inScope(p, z)}
-            {@const fs = zoneLabelFont(
-              p,
-              pg.width,
-              zone.box,
-              zone.label.length,
-            )}
+            {@const fs = zoneLabelFont(drawn, zone.box, zone.label.length)}
             <rect
               class="veil"
               vector-effect="non-scaling-stroke"
@@ -326,9 +300,15 @@
                 <title>{title}</title>
               {/if}
             </rect>
+          {/if}
+        {/each}
+        <!-- The numbers and signs above all boxes, so that a neighbouring box
+             that overlaps covers none. -->
+        {#each view.showBoxes && tool === "measures" ? paintOrder(pg, p) : [] as { zone, z } (z)}
+          {#if sel.inScope(p, z)}
             <MeasureMarks
               {zone}
-              fs={zoneLabelFont(p, pg.width, zone.box, zone.label.length)}
+              fs={zoneLabelFont(drawn, zone.box, zone.label.length)}
               system={sbActive(pages, p, z)}
               {marks}
               on={sel.inSelection(p, z)}
@@ -349,7 +329,7 @@
              at the end unless it is the run's last ending. -->
         {#if view.showBoxes && tool === "measures" && marks}
           {#each endingRuns(pages, p) as run, i (i)}
-            {@const fs = labelFont(p, pg.width)}
+            {@const fs = labelFont(drawn)}
             {@const y = run.uly - fs * 0.6}
             <g aria-hidden="true" class="volta">
               <path
@@ -374,7 +354,7 @@
         {#each view.showBoxes && changeText ? pg.zones : [] as { box }, z (z)}
           {@const text = sel.inScope(p, z) ? changeText!(p, z) : null}
           {#if text !== null}
-            {@const fs = labelFont(p, pg.width)}
+            {@const fs = labelFont(drawn)}
             {@const h = fs * 1.55}
             {@const w = text.length * fs * 0.56 + fs * 0.9}
             {@const x = Math.max(0, Math.min(box.ulx, pg.width - w))}
@@ -431,7 +411,7 @@
         {/each}
         {#if ed.corner?.p === p && ed.corner.scope === tool}
           {@const corner = ed.corner}
-          {@const r = labelFont(p, pg.width) * 0.9}
+          {@const r = labelFont(drawn) * 0.9}
           <path
             class="corner"
             vector-effect="non-scaling-stroke"

@@ -5,6 +5,9 @@ parentheses.
 
 ## 2026-12-23
 
+- The encoding alignment has undo, redo and a help, and the score viewer shows measure numbers of a readable size.
+- In the staff naming one button says that all names marked with a warning are right.
+- The segment list marks a refused ending at once and no longer checks off a segment that was only opened.
 - The button of a selected task stands at the bottom of the campaign page's side panel, and the board keeps its form while the panel is resized.
 - Volunteers see a campaign's description, licence and number of reviews, and a campaign of one piece has one list of tasks.
 - A sent comment shows at once, and pressed toggles, counts and resolved comments are easier to read.

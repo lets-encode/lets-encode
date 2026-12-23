@@ -51,11 +51,11 @@
   } from "$lib/campaign-tables.ts";
   import { preTaskHref, segmentOfLocator } from "$lib/campaign-graph.ts";
   import { segmentPlace } from "$lib/segment-places.ts";
-  import { buildBoard, buildRecord } from "$lib/campaign-board.ts";
+  import { buildBoard, buildRecord, cardAction } from "$lib/campaign-board.ts";
   import { workMode } from "$lib/work-mode.ts";
   import { liveLocks } from "$lib/campaign-reaper.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
-  import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
+  import { PANEL_MIN_TOOLS, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import PageState from "$lib/components/PageState.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
@@ -63,6 +63,7 @@
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
   import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
   import TaskBox from "$lib/components/TaskBox.svelte";
+  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import MeasureSelection from "$lib/components/MeasureSelection.svelte";
@@ -208,8 +209,10 @@
     preview?.setZones(true);
     preview?.showPage(anchor.page - 1);
   }
-  // The side panel's tab: the comments, until a measure is selected.
-  let panelTab = $state<"selection" | "comments">("comments");
+  // The side panel's tab.
+  let panelTab = $state<"selection" | "comments">("selection");
+  // A comment button counts up to open the panel's comment field.
+  let compose = $state(0);
   // A new comment carries the selected measure as its anchor.
   const selectedAnchor = (): CommentAnchorInput | undefined =>
     selected
@@ -339,8 +342,19 @@
     );
   }
 
-  const claim = (task_id: string, subtask_id: string) =>
-    run((c) => invoke(commands.claimValidation, { task_id, subtask_id }, c));
+  // The panel's first line says that the review is held: no notice besides.
+  const claim = async (task_id: string, subtask_id: string) => {
+    await run((c) =>
+      invoke(commands.claimValidation, { task_id, subtask_id }, c),
+    );
+    runner.clearSuccess();
+  };
+  /** The review slot the viewer can claim, if any. */
+  const claimableSub = $derived(
+    auth.user && card && cardAction(card, viewer) === "claim-review"
+      ? card.slots.find((s) => s.claimable)?.sub
+      : undefined,
+  );
 
   const validate = (
     task_id: string,
@@ -453,7 +467,6 @@
         {repoId}
         {card}
         pieceName={card.piece}
-        {campaign}
         {locks}
         {rows}
         {logins}
@@ -465,7 +478,6 @@
         changeRequestUrl={(n) =>
           readForge().changeRequestWebUrl(owner, repo, n)}
         {headAction}
-        onclaim={claim}
       />
     {/snippet}
     <div class="scorecol">
@@ -513,13 +525,25 @@
         label={selected?.label ?? null}
         page={selectedPage()}
         {preview}
-        oncomment={auth.user ? () => (panelTab = "comments") : undefined}
+        oncomment={auth.user ? () => compose++ : undefined}
         empty={mode?.kind === "review"
           ? "Select a measure on the score to comment on it or to name it in a change request."
           : auth.user
             ? "Select a measure on the score to comment on it."
             : "Select a measure on the score to see it on the page."}
       />
+    {/snippet}
+    <!-- Before a claim. -->
+    {#snippet claimFooter()}
+      {#if claimableSub !== undefined}
+        <ClaimFooter
+          {card}
+          review
+          disabled={runner.busy ||
+            pendingVerdicts.taskProcessing(card.task, repoId)}
+          onclaim={() => claim(card.task, claimableSub)}
+        />
+      {/if}
     {/snippet}
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
     {#snippet reviewFooter()}
@@ -545,7 +569,7 @@
       {viewer}
       {runner}
       bind:panel={sidePanel}
-      minWidth={reviewSub !== undefined ? PANEL_MIN_REVIEW : undefined}
+      minWidth={PANEL_MIN_TOOLS}
       {mode}
       review={card.column === "validation"}
       done={card.column === "done"}
@@ -554,8 +578,13 @@
       selectionLabel="Selection"
       selectionActive={!!selected}
       {selected}
-      footer={reviewSub !== undefined ? reviewFooter : undefined}
+      footer={reviewSub !== undefined
+        ? reviewFooter
+        : claimableSub !== undefined
+          ? claimFooter
+          : undefined}
       bind:tab={panelTab}
+      {compose}
       composerHint={selected ? `Comment on measure ${selected.label}…` : ""}
       {anchorShown}
       onanchor={showAnchorFor}

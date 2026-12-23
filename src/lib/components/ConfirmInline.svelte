@@ -2,7 +2,8 @@
   A confirmation in place of the control that asked for it: the question,
   Cancel and the confirming button (danger, or soft where nothing is lost).
   `stacked` puts the question on its own line above the buttons, for a
-  question longer than a few words. Rich text goes in `children`.
+  question longer than a few words. Rich text goes in `children`. Cancel takes the
+  keyboard focus, which the control that asked had; the host gives it back.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -38,8 +39,12 @@
     >{#if children}{@render children()}{:else}{question}{/if}</span
   >
   <span class="btns">
-    <button type="button" class="btn" class:btn-small={small} onclick={oncancel}
-      >Cancel</button
+    <button
+      type="button"
+      class="btn"
+      class:btn-small={small}
+      onclick={oncancel}
+      {@attach (el) => el.focus({ preventScroll: true })}>Cancel</button
     >
     <button
       type="button"

@@ -23,6 +23,7 @@ import {
   ZOOM_MIN as ZOOM_MIN_PERCENT,
 } from "../components/ZoomLevel.svelte";
 import type { EditPage } from "./edit-pages.ts";
+import { zoomDamp } from "./measure-label.ts";
 
 // Page zoom: the fraction of the canvas width one page occupies. 1 = fit the
 // canvas; above 1 the pages overflow and the desk scrolls horizontally.
@@ -228,9 +229,7 @@ export class PageView {
     this.#shown.some((pg) => !this.isWhole(this.partOf(pg), pg)),
   );
   showBoxes = $derived.by(() => this.boxesOn && !this.#host.step4());
-  // Labels and box borders grow a little with zoom (damped) so they do not
-  // feel oversized zoomed out or small zoomed in.
-  damp = $derived(Math.min(1.7, Math.max(0.8, 0.7 + 0.3 * this.zoom)));
+  damp = $derived(zoomDamp(this.zoom));
 
   partOf = (pg: EditPage): MeasureBox =>
     regionsView(pg.regions, pg, REGION_MARGIN);

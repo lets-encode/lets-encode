@@ -24,10 +24,10 @@ const WIDTH_KEY: Record<PanelPlace, string> = {
 };
 
 export const PANEL_MIN = 280;
-/** The narrowest panel whose review footer keeps Give back review, Request
-    changes and Approve on one line: 363px of buttons plus 54px of the
-    panel's margin, border and footer padding. */
-export const PANEL_MIN_REVIEW = 420;
+/** The narrowest panel of a view with tools for a selected measure (the task
+    pages and the score view): its controls and the footer keep to their
+    rows. */
+export const PANEL_MIN_TOOLS = 340;
 /** The width beside the panel kept for the content: the campaign board's
     narrowest stacked-lanes width (420px; narrower, it shows one lane at a
     time with lane tabs) plus its row's 40px padding and 14px gap. */

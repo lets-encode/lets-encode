@@ -174,13 +174,19 @@ export class InstrumentStep {
     return suggestions.length;
   }
 
-  // The units named by their place only.
-  #byPlace = $derived.by(
-    () =>
-      namingUnits(this.namingModels).filter(
-        (u) => this.namingModels[u.page].staves?.[u.staves[0]]?.byPlace,
-      ).length,
+  // The units named by their place only, which carry a warning.
+  #byPlace = $derived.by(() =>
+    namingUnits(this.namingModels).filter(
+      (u) => this.namingModels[u.page].staves?.[u.staves[0]]?.byPlace,
+    ),
   );
+  /** How many names carry a warning. */
+  marked = $derived(this.#byPlace.length);
+
+  #confirm(unit: NamingUnit) {
+    for (const k of unit.staves)
+      delete this.#host.model.pages[unit.page].staves[k].byPlace;
+  }
 
   // The instruments step's edits, each recorded as one step with the staves
   // it lets the systems below follow.
@@ -197,8 +203,15 @@ export class InstrumentStep {
     },
     // The name a unit has by its place is right.
     confirm: (unit: NamingUnit) => {
-      for (const k of unit.staves)
-        delete this.#host.model.pages[unit.page].staves[k].byPlace;
+      this.#confirm(unit);
+      this.#host.commit();
+    },
+    // All of them are; a unit without a name stays as it is.
+    confirmAll: () => {
+      const { named } = this.#host.model;
+      for (const unit of this.#byPlace)
+        if (unitName(named, this.namingModels[unit.page], unit))
+          this.#confirm(unit);
       this.#host.commit();
     },
     abbr: (id: string, abbr: string) => {
@@ -298,7 +311,7 @@ export class InstrumentStep {
         }
         count += this.#followSystems();
         if (count) this.#host.commit();
-        const byPlace = this.#byPlace;
+        const byPlace = this.marked;
         const summary = `${count} ${count === 1 ? "staff was" : "staves were"} named automatically. Check every name${byPlace ? `, first the ${byPlace} with a warning: ${byPlace === 1 ? "its" : "their"} printed name was not read` : ""}.`;
         return unread.length
           ? {

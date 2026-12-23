@@ -6,6 +6,7 @@
   changes to the file's measures.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import type { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import { differentReason, labelRanges } from "$lib/encoding-align.ts";
   import ConfirmInline from "$lib/components/ConfirmInline.svelte";
@@ -45,6 +46,20 @@
 
   const aligned = $derived(editor.aligned!);
   const uid = $props.id();
+  // Controls that take the keyboard focus from one that goes away.
+  let changeButton = $state<HTMLButtonElement>();
+  let boxesButton = $state<HTMLButtonElement>();
+  let releaseButton = $state<HTMLButtonElement>();
+  /** Focus "Correct boxes": the correction it opened was left. */
+  export function focusBoxes() {
+    boxesButton?.focus();
+  }
+  // Without a measure left to remove the button is off.
+  async function removeHeld() {
+    editor.act(() => editor.leaveOut([editor.selectedMatch!.measure]));
+    await tick();
+    if (!editor.selectedMatch) changeButton?.focus();
+  }
   let askingRelease = $state(false);
   // The edits of the file's measures are shown, for every measure selected.
   let changing = $state(false);
@@ -186,23 +201,21 @@
     {#if canEdit && editor.selectedBox !== null}
       {@const match = editor.selectedMatch}
       <div class="selactions">
-        {#if editor.selectedFixed}
-          <button
-            type="button"
-            class="btn btn-small anchor"
-            onclick={() => editor.act(editor.release)}
-            title="Place this measure automatically again; later changes can move it"
-            ><Icon name="wand" />Release</button
-          >
-        {:else}
-          <button
-            type="button"
-            class="btn btn-small anchor"
-            onclick={() => editor.fixPlaced()}
-            title="Keep this measure as it is: later changes do not move it"
-            ><Icon name="lock" />Anchor</button
-          >
-        {/if}
+        <!-- One button, so it keeps the keyboard focus. -->
+        <button
+          type="button"
+          class="btn btn-small anchor"
+          onclick={() =>
+            editor.selectedFixed
+              ? editor.act(editor.release)
+              : editor.fixPlaced()}
+          title={editor.selectedFixed
+            ? "Place this measure automatically again; later changes can move it"
+            : "Keep this measure as it is: later changes do not move it"}
+          ><Icon
+            name={editor.selectedFixed ? "wand" : "lock"}
+          />{editor.selectedFixed ? "Release" : "Anchor"}</button
+        >
         {#if editor.looseBefore}
           <button
             type="button"
@@ -215,6 +228,7 @@
       </div>
       <div class="selactions">
         <button
+          bind:this={changeButton}
           type="button"
           class="btn btn-small"
           aria-expanded={changing}
@@ -296,7 +310,7 @@
             type="button"
             class="btn btn-small btn-danger"
             disabled={!match}
-            onclick={() => editor.act(() => editor.leaveOut([match!.measure]))}
+            onclick={removeHeld}
             title="Take the encoding measure this measure holds out of the encoding. The ones after it move up, but only as far as the next anchored measure: anchored measures stay where they are."
             ><Icon name="trash" />Remove</button
           >
@@ -432,6 +446,7 @@
       {/if}
       {#if canEdit && oncorrectboxes}
         <button
+          bind:this={boxesButton}
           type="button"
           class="btn btn-small"
           onclick={oncorrectboxes}
@@ -531,6 +546,7 @@
       >
       {#if canEdit && !askingRelease}
         <button
+          bind:this={releaseButton}
           type="button"
           class="btn btn-small"
           onclick={() => (askingRelease = true)}
@@ -547,7 +563,11 @@
           askingRelease = false;
           editor.releaseAll();
         }}
-        oncancel={() => (askingRelease = false)}
+        oncancel={async () => {
+          askingRelease = false;
+          await tick();
+          releaseButton?.focus();
+        }}
         small
       />
     {/if}

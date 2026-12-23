@@ -26,6 +26,7 @@ import type {
 import {
   buildBoard,
   buildRecord,
+  cardAction,
   fragmentPieceName,
 } from "./campaign-board.ts";
 import {
@@ -176,14 +177,32 @@ export class PreTaskSession {
         })
       : null,
   );
-  /** What the side panel's footer holds: the editor's actions while the
-      task is encoded, the viewer's verdict while they hold its review. */
-  footerMode = $derived<"edit" | "review" | null>(
-    this.data?.status === "encoding_required"
+  /** The review slot the viewer can claim, '' for the task itself; null for
+      neither. */
+  claimable = $derived.by((): string | null => {
+    const { data: d, card } = this;
+    if (!d || !card) return null;
+    if (d.status === "encoding_required")
+      return !this.holds &&
+        (this.claimRanOut || (!d.blockedBy && !d.encodingLockUser))
+        ? ""
+        : null;
+    return cardAction(card, this.viewer) === "claim-review"
+      ? (card.slots.find((s) => s.claimable)?.sub ?? null)
+      : null;
+  });
+  /** What the side panel's footer holds: the editor's actions while the viewer
+      holds the task, their verdict while they hold its review, else the
+      button that claims either. */
+  footerMode = $derived<"edit" | "review" | "claim" | null>(
+    this.holds
       ? "edit"
-      : this.reviewSub !== undefined
+      : this.data?.status !== "encoding_required" &&
+          this.reviewSub !== undefined
         ? "review"
-        : null,
+        : this.claimable !== null
+          ? "claim"
+          : null,
   );
 
   /** The notes of the change request the task was sent back with; empty
@@ -490,11 +509,12 @@ export class PreTaskSession {
 
   /**
    * Run a command behind the overlay, then reload. `overviewOnSuccess`
-   * returns to the campaign once the command is through instead.
+   * returns to the campaign once the command is through instead. `quiet`
+   * leaves no notice when it worked: the panel's first line says so.
    */
   async run(
     command: (c: CommandContext) => Promise<Result>,
-    opts: { overviewOnSuccess?: boolean } = {},
+    opts: { overviewOnSuccess?: boolean; quiet?: boolean } = {},
   ) {
     const f = forge();
     if (!f) return null;
@@ -519,9 +539,17 @@ export class PreTaskSession {
         this.runner.log.step("Reloading…");
         this.data = null;
         await this.load();
+        if (opts.quiet) this.runner.clearSuccess();
       },
     );
   }
+
+  /** Claim what can be claimed: the task, or a review of it. */
+  claimOpen = () => {
+    const sub = this.claimable;
+    if (sub === "") void this.claim();
+    else if (sub !== null) void this.claimValidation(sub);
+  };
 
   async claim() {
     const f = forge();
@@ -540,6 +568,7 @@ export class PreTaskSession {
       if (!this.data) return result;
       return this.#hooks.afterClaim?.(f, this.data) ?? result;
     });
+    this.runner.clearSuccess();
   }
 
   /**
@@ -555,12 +584,14 @@ export class PreTaskSession {
   }
 
   claimValidation(subtask_id: string) {
-    return this.run((c) =>
-      invoke(
-        commands.claimValidation,
-        { task_id: this.#taskId(), subtask_id },
-        c,
-      ),
+    return this.run(
+      (c) =>
+        invoke(
+          commands.claimValidation,
+          { task_id: this.#taskId(), subtask_id },
+          c,
+        ),
+      { quiet: true },
     );
   }
 
@@ -587,12 +618,14 @@ export class PreTaskSession {
    * reload makes the editor editable.
    */
   reviewEdit(subtask_id: string, comment: FailComment) {
-    return this.run((c) =>
-      invoke(
-        commands.reviewEdit,
-        { task_id: this.#taskId(), subtask_id, comment },
-        c,
-      ),
+    return this.run(
+      (c) =>
+        invoke(
+          commands.reviewEdit,
+          { task_id: this.#taskId(), subtask_id, comment },
+          c,
+        ),
+      { quiet: true },
     );
   }
 

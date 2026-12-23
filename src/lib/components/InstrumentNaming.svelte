@@ -463,24 +463,6 @@
 </datalist>
 
 <div class="naming">
-  <p
-    class="phase"
-    title="The automatic recognition reads each staff on its own and cannot tell which instrument the staff belongs to. These names put every recognised staff on the right staff of the score and make its list of instruments."
-  >
-    {#if named.fixed}
-      {#if canEdit}
-        Choose, for every staff of the other systems, the instrument and the
-        parts it carries.
-      {:else}
-        The instrument of every staff, system by system.
-      {/if}
-    {:else}
-      Name the instruments of the first system, on page {(first?.page ?? 0) +
-        1}: for every staff its full and short name and the parts it carries,
-      for every grand staff its names.
-    {/if}
-  </p>
-
   {#if firstCount > 0 && named.instruments.length > firstCount}
     <p
       class="doubles"
@@ -1005,10 +987,6 @@
     flex-direction: column;
     gap: 28px;
     min-width: 0;
-  }
-  .phase {
-    margin: 0;
-    font-size: 14px;
   }
   .npage {
     display: flex;

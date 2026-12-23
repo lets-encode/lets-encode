@@ -2,6 +2,7 @@
 // edits, the alignment computed from them, the measure selected on the score,
 // and the changes to the file's measures.
 
+import { untrack } from "svelte";
 import {
   addFileMeasure,
   boxChangesOf,
@@ -35,6 +36,7 @@ import {
   type Difference,
   type Passage,
 } from "../encoding-passages.ts";
+import { recorded } from "../box-editor-rules.ts";
 import { addXmlIds } from "../mei-ids.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
@@ -85,9 +87,48 @@ export class AlignEditor {
   selectedAt = $state<number | null>(null);
   #host: AlignEditorHost;
 
+  // Undo: the choices after each change, up to the one shown (#at).
+  #history = $state.raw<AlignEdits[]>([]);
+  #at = $state(0);
+  #current = "";
+
+  /** Constructed during a component's initialisation. */
   constructor(host: AlignEditorHost) {
     this.#host = host;
+    // The choices one action changes are one step.
+    $effect(() => {
+      if (!this.#host.source()) return;
+      const edits = this.edits();
+      untrack(() => this.#record(edits));
+    });
   }
+
+  #record(edits: AlignEdits) {
+    const json = JSON.stringify(edits);
+    if (json === this.#current) return;
+    this.#current = json;
+    const next = recorded(this.#history, this.#at, edits);
+    this.#history = next.history;
+    this.#at = next.index;
+  }
+  #restore(i: number) {
+    const edits = this.#history[i];
+    this.#at = i;
+    this.#current = JSON.stringify(edits);
+    this.pins = edits.pins ?? [];
+    this.fileEdits = edits.fileEdits ?? { removed: [], added: [] };
+    this.passages = edits.passages;
+    this.pages = edits.pages;
+    this.forgetEmptied();
+  }
+  canUndo = $derived(this.#at > 0);
+  canRedo = $derived(this.#at < this.#history.length - 1);
+  undo = () => {
+    if (this.canUndo) this.#restore(this.#at - 1);
+  };
+  redo = () => {
+    if (this.canRedo) this.#restore(this.#at + 1);
+  };
 
   /** Take the choices of an alignment record (`alignment.json`) and the
       pages of the score saved with it. */
@@ -108,6 +149,10 @@ export class AlignEditor {
     this.fileEdits = fileEdits;
     const { passages, chosen } = passagesOf(record);
     this.passages = chosen ? passages : undefined;
+    const edits = this.edits();
+    this.#history = [edits];
+    this.#at = 0;
+    this.#current = JSON.stringify(edits);
   }
 
   /** The choices as plain values. */

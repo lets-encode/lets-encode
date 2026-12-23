@@ -201,7 +201,6 @@
     {card}
     pieceName={model.pieceNameOf(card.task)}
     zone={model.zoneOf(card.task)}
-    {campaign}
     locks={data.locks}
     rows={data.rows}
     logins={data.logins}
@@ -209,7 +208,6 @@
     canPush={data.canPush}
     {runner}
     tools={resultNote}
-    onclaim={actions.claimValidate}
     editorError={editorReturn.editorError?.task === card.task
       ? editorReturn.editorError
       : null}

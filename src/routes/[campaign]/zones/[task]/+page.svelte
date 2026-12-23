@@ -8,7 +8,8 @@
   import { correctorServices } from "$lib/corrector-services.ts";
   import type { ForgeClient } from "$lib/forge/types.ts";
   import type { FacsimileTaskData } from "$lib/commands.ts";
-  import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
+  import AbandonButton from "$lib/components/AbandonButton.svelte";
+  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import type { CommandContext, Result } from "$lib/commands.ts";
   import {
@@ -17,7 +18,7 @@
     taskDescription,
   } from "$lib/campaign-graph.ts";
   import { planSegmentTasks } from "$lib/campaign-plan.ts";
-  import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
+  import { PANEL_MIN_TOOLS, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
@@ -213,6 +214,28 @@
       ? null
       : { label: segSteps.steps[i].label, go: () => openSegment(i) };
   });
+  // Goes to the measure whose ending is refused; undefined while it is
+  // selected.
+  const showProblem = $derived.by(() => {
+    const problem = c.segmentProblem;
+    if (!problem) return undefined;
+    const { p, z } = problem.measure;
+    const { selected } = sel;
+    if (
+      problem.segment === segSteps.open &&
+      selected?.p === p &&
+      selected.z === z
+    )
+      return undefined;
+    return async () => {
+      openSegment(problem.segment);
+      await tick();
+      sel.showMeasure({ p, z });
+    };
+  });
+  const wrong = $derived(
+    c.segmentProblems.map(({ segment }) => segSteps.steps[segment]?.id),
+  );
   // What a segment holds, for the step list.
   const marksIn = (id: string) => {
     const s = segments?.find((s) => s.id === id);
@@ -288,14 +311,11 @@
   // ------------------------------------------------------------- comments
   // The side panel beside the tool. Posting and resolving refresh the tables
   // only: a full reload would discard unsubmitted zone edits.
-  // Beside the pages it is at least PANEL_MIN_TOOLS wide, so the steps,
-  // the selected box's controls and the footer each keep to their rows.
   // It opens no wider than leaves the tool column
   // NARROW_TOOL wide (plus .main's 32px side padding and the panel's 16px
   // outer margin), so a width kept from a wider window does not give a
   // tablet the phone toolbar; a window too narrow for both gets the panel
   // at PANEL_MIN_TOOLS. The kept width itself is unchanged.
-  const PANEL_MIN_TOOLS = 340;
   const keptPanel = readSidePanel();
   const besideMax = window.innerWidth - NARROW_TOOL - 48;
   let sidePanel = $state({
@@ -370,7 +390,10 @@
         bind:helpOpen={c.helpOpen}
         bind:viewOpen={c.viewOpen}
       />
-      <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
+      <!-- In the panel's task box; a closed sheet hides that. -->
+      {#if view.docked}
+        <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
+      {/if}
 
       <ZoneDesk
         editor={ed}
@@ -442,6 +465,7 @@
           extent={extentOf}
           content={marksIn}
           {noted}
+          {wrong}
           docked={view.docked}
           summary={!sheetOpen}
           onopen={openSegment}
@@ -478,7 +502,11 @@
         tool={steps.tool}
         step4={steps.step4}
         {canEdit}
-        reviewing={session.mode?.kind === "review"}
+        naming={{
+          fixed: instruments.shownNamed.fixed,
+          marked: instruments.marked,
+          confirmAll: instruments.naming4.confirmAll,
+        }}
         {coarse}
         docked={view.docked}
         labelMax={MAX_ANCHOR_LENGTH}
@@ -493,7 +521,10 @@
     {/snippet}
 
     {#snippet status()}
-      <PreTaskStatus {session} />
+      <AbandonButton
+        disabled={session.busy}
+        onabandon={() => session.abandon("")}
+      />
     {/snippet}
 
     <!-- The task's action at the panel's bottom: the claim or the draft
@@ -509,17 +540,14 @@
         reviewed={!session.card || isReviewed(session.card)}
         {busy}
         {submitBlock}
+        stepBlock={c.stepBlock}
         onstep={setLayoutStep}
         onsubmit={submit}
         {systems}
         {segmentation}
         {repeats}
         nextSegment={canEdit ? nextSegment : null}
-        onshow={repeats &&
-        c.segmentProblem &&
-        c.segmentProblem.at !== segSteps.open
-          ? () => openSegment(c.segmentProblem!.at)
-          : undefined}
+        onshow={repeats ? showProblem : c.showPending}
       />
     {/snippet}
 
@@ -528,14 +556,26 @@
     {#snippet reviewNext()}
       {#if nextSegment}
         <SegmentNext segment={nextSegment} action="Approve" />
-      {:else}<button
-          type="button"
-          class="btn"
-          onclick={() => setLayoutStep(steps.nextMissing as LayoutStep)}
-          title={`Go on to step ${steps.numberOf(steps.nextMissing)}. Approve is available once every step has been opened.`}
-        >
-          Next: {STEP_NAMES[steps.nextMissing - 1]}
-        </button>{/if}
+      {:else}<SegmentNext
+          segment={{
+            label: STEP_NAMES[steps.nextMissing - 1],
+            go: () => setLayoutStep(steps.nextMissing as LayoutStep),
+          }}
+          action="Approve"
+          until="step has been opened"
+        />{/if}
+    {/snippet}
+
+    <!-- Before a claim. -->
+    {#snippet claimFooter()}
+      {#if session.card}
+        <ClaimFooter
+          card={session.card}
+          review={session.claimable !== ""}
+          disabled={session.busy}
+          onclaim={session.claimOpen}
+        />
+      {/if}
     {/snippet}
 
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
@@ -583,7 +623,6 @@
       {#if session.card}
         <PreTaskBox
           {session}
-          {campaign}
           card={session.card}
           tools={resultNote}
           {headAction}
@@ -602,9 +641,7 @@
         {viewer}
         {runner}
         bind:panel={sidePanel}
-        minWidth={session.reviewSub !== undefined
-          ? PANEL_MIN_REVIEW
-          : PANEL_MIN_TOOLS}
+        minWidth={PANEL_MIN_TOOLS}
         {taskBox}
         {tools}
         {selection}
@@ -620,7 +657,9 @@
           ? footer
           : session.footerMode === "review"
             ? reviewFooter
-            : undefined}
+            : session.footerMode === "claim"
+              ? claimFooter
+              : undefined}
         bar={view.inSheet ? sheetBar : undefined}
         bind:open={sheetOpen}
         composerHint={sel.selectedLabel

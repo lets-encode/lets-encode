@@ -8,7 +8,8 @@
   not drawn. In the segmentation a movement start has a double bar at the box's
   left edge and a filled label above the box, a section start a single bar and a
   label on paper (a movement start also its first section's name, when it has
-  one).
+  one). The score viewer draws the label alone, on `--label-on` where the measure
+  is marked.
 -->
 <svelte:options namespace="svg" />
 
@@ -16,6 +17,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { SIGN_TEXT } from "$lib/mei-facsimile.ts";
   import type { EditZone } from "$lib/zones/edit-pages.ts";
+  import { labelWidth } from "$lib/zones/measure-label.ts";
   import { endBarlineOf } from "$lib/zones/measures.ts";
 
   let {
@@ -26,7 +28,7 @@
     marks = true,
     seg = null,
   }: {
-    zone: EditZone;
+    zone: Pick<EditZone, "box" | "label"> & Partial<EditZone>;
     /** The label's font size in page pixels. */
     fs: number;
     /** The measure starts a system. */
@@ -56,7 +58,7 @@
     end: "barline-final",
   } as const;
   const end = $derived(showMarks ? endBarlineOf(zone) : null);
-  const lblW = $derived(lbl.length * fs * 0.62 + fs * 0.9 + pre);
+  const lblW = $derived(labelWidth(lbl.length, fs) + pre);
   const b = $derived(zone.box);
 </script>
 
@@ -302,7 +304,7 @@
   /* The selected measure's number label in the measure colour; in the
      segmentation in the movement ink. */
   .labelbg.on {
-    fill: rgb(var(--layer-measure));
+    fill: rgb(var(--label-on, var(--layer-measure)));
   }
   .labelbg.segon {
     fill: rgb(var(--layer-movement));

@@ -5,6 +5,7 @@
   confirming button is the danger outline; a review claim (`review`) has none.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import ConfirmInline from "./ConfirmInline.svelte";
 
   let {
@@ -22,6 +23,12 @@
 
   let asking = $state(false);
   const label = $derived(review ? "Give back review" : "Give back task");
+  let button = $state<HTMLButtonElement>();
+  async function cancel() {
+    asking = false;
+    await tick();
+    button?.focus();
+  }
 </script>
 
 {#if asking}
@@ -37,10 +44,11 @@
       asking = false;
       onabandon();
     }}
-    oncancel={() => (asking = false)}
+    oncancel={cancel}
   />
 {:else}
   <button
+    bind:this={button}
     type="button"
     class="btn"
     class:btn-small={small}
@@ -49,6 +57,11 @@
     title={review
       ? "Releases your review claim so someone else can review the task."
       : "Releases your claim and deletes your unsubmitted changes. The task is open to others again."}
-    >{label}</button
+    aria-label={label}
+    ><!-- A review's row leaves the second word out where it is too narrow for
+         it (ReviewActions). --><span
+      >Give back<span class="giveback-what">{review ? " review" : " task"}</span
+      ></span
+    ></button
   >
 {/if}

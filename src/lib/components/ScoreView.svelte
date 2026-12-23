@@ -30,7 +30,7 @@
   import type { CommentRow, PieceRef } from "$lib/campaign-tables.ts";
   import { anchorCell } from "$lib/campaign-submit.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
-  import type { SidePanelState } from "$lib/side-panels.ts";
+  import { PANEL_MIN_TOOLS, type SidePanelState } from "$lib/side-panels.ts";
   import RepoScorePreview from "./RepoScorePreview.svelte";
   import SidePanel from "./SidePanel.svelte";
 
@@ -114,6 +114,8 @@
   }
   // The side panel's tab: the selected measure, else the comments.
   let panelTab = $state<"selection" | "comments">("comments");
+  // A comment button counts up to open the panel's comment field.
+  let compose = $state(0);
   $effect(() => {
     const tab = selected ? "selection" : "comments";
     untrack(() => (panelTab = tab));
@@ -173,9 +175,7 @@
     label={selected?.label ?? null}
     page={selected?.page ?? -1}
     {preview}
-    oncomment={auth.user && selectionAnchor()
-      ? () => (panelTab = "comments")
-      : undefined}
+    oncomment={auth.user && selectionAnchor() ? () => compose++ : undefined}
     empty="Select a measure on the score to comment on it."
   />
 {/snippet}
@@ -231,6 +231,7 @@
         {canPush}
         {runner}
         bind:panel
+        minWidth={PANEL_MIN_TOOLS}
         inScore
         composerHint={selectionAnchor() && selected
           ? `Comment on measure ${selected.label}…`
@@ -240,6 +241,7 @@
         {footer}
         selection={measureSelection}
         bind:tab={panelTab}
+        {compose}
         ondeselect={card ? ondeselect : undefined}
         {anchorShown}
         onanchor={showAnchor}

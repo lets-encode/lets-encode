@@ -119,18 +119,18 @@ test("endingProblem refuses an ending 2 or 3 without the ending before it", () =
     endingProblem([m("110", "1"), m("111", "2"), m("112", "3")]),
     null,
   );
-  assert.equal(
-    endingProblem([m("110"), m("111", "2")]),
-    "Ending 2 at measure 111 has no ending 1 before it.",
-  );
-  assert.equal(
-    endingProblem([m("110", "1"), m("111", "3")]),
-    "Ending 3 at measure 111 has no ending 2 before it.",
-  );
-  assert.equal(
-    endingProblem([m("111", "2"), m("112", "1")]),
-    "Ending 2 at measure 111 has no ending 1 before it.",
-  );
+  assert.deepEqual(endingProblem([m("110"), m("111", "2")]), {
+    index: 1,
+    text: "Ending 2 at measure 111 has no ending 1 before it.",
+  });
+  assert.deepEqual(endingProblem([m("110", "1"), m("111", "3")]), {
+    index: 1,
+    text: "Ending 3 at measure 111 has no ending 2 before it.",
+  });
+  assert.deepEqual(endingProblem([m("111", "2"), m("112", "1")]), {
+    index: 0,
+    text: "Ending 2 at measure 111 has no ending 1 before it.",
+  });
 });
 
 test("rebuildModel carries the movements' score definitions and the changes' values", () => {

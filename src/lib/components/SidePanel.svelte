@@ -922,7 +922,10 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* What scrolls or is focused into view stays clear of the sticky mode line
+       and footer. */
     scroll-padding-top: var(--spmode-h, 0px);
+    scroll-padding-bottom: calc(var(--spfoot-h, 0px) + 12px);
   }
   .docked .sp {
     border: 0;

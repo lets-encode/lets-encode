@@ -116,6 +116,13 @@ test("submitQuestion names the uncertain placements and the empty measures", () 
   );
   assert.equal(ask([0], 0), "1 placement is not certain. Submit?");
   assert.equal(ask([], 2), "2 measures are empty. Submit?");
+  assert.equal(
+    submitQuestion(
+      aligned({ alignment: { ambiguous: [] }, summary: { empty: 0 } }),
+      true,
+    ),
+    "The score could not be shown. Submit?",
+  );
 });
 
 test("leftOutText names what is left out", () => {

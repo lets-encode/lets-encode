@@ -26,13 +26,14 @@
   } from "$lib/campaign-tables.ts";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
-  import { readSidePanel } from "$lib/side-panels.ts";
+  import { PANEL_MIN_TOOLS, readSidePanel } from "$lib/side-panels.ts";
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { omr as omrModels } from "$lib/forge/config.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { outsideRegions } from "$lib/zones/edit-pages.ts";
   import type { CorrectorInput } from "$lib/zones/host.ts";
+  import { alignHelp } from "$lib/zones/editor-help.ts";
   import { pagesWord } from "$lib/zones/submission.ts";
   import AlignBoxes from "$lib/components/align/AlignBoxes.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
@@ -45,7 +46,8 @@
   import PageState from "$lib/components/PageState.svelte";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
   import PreTaskBox from "$lib/components/PreTaskBox.svelte";
-  import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
+  import AbandonButton from "$lib/components/AbandonButton.svelte";
+  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
   import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
@@ -115,16 +117,27 @@
       instruments: null,
     };
     c.load(boxInput, false);
-    if (z === null) return;
     let p = 0;
-    while (p < pages.length && z >= pages[p].zones.length)
+    while (z !== null && p < pages.length && z >= pages[p].zones.length)
       z -= pages[p++].zones.length;
     await tick();
-    if (p < pages.length) c.sel.showMeasure({ p, z });
+    if (z !== null && p < pages.length) {
+      c.sel.showMeasure({ p, z });
+      await c.sel.focusBox(p, z);
+    } else cancelBoxes?.focus();
+  }
+  // The keyboard focus goes along: from Correct boxes to the measure, or to
+  // Cancel without one, and back.
+  let cancelBoxes = $state<HTMLButtonElement>();
+  let alignSelection = $state<ReturnType<typeof AlignSelection>>();
+  async function closeBoxes() {
+    boxInput = null;
+    await tick();
+    alignSelection?.focusBoxes();
   }
   function useBoxes() {
     editor.useBoxes(c.pageModels());
-    boxInput = null;
+    void closeBoxes();
   }
   const boxBlock = $derived.by(() => {
     if (!boxing) return null;
@@ -138,6 +151,7 @@
   // waits until every page with measures has been on screen.
   let inView = $state.raw<number[]>([]);
   let seen = $state.raw<number[]>([]);
+  let previewFailed = $state(false);
   $effect(() => {
     void data;
     const shown = inView;
@@ -201,6 +215,28 @@
       { overviewOnSuccess: true },
     );
 
+  // Other boxes have other places in the score.
+  $effect(() => {
+    void editor.pages;
+    untrack(() => preview?.clearSelection());
+  });
+  // Undo and redo from the keyboard; the box editor has its own.
+  function undoKeys(e: KeyboardEvent) {
+    if (
+      boxing ||
+      !canEdit ||
+      e.defaultPrevented ||
+      !(e.metaKey || e.ctrlKey) ||
+      e.altKey ||
+      e.key.toLowerCase() !== "z" ||
+      (e.target as Element).closest("input, textarea, [contenteditable]")
+    )
+      return;
+    e.preventDefault();
+    if (e.shiftKey) editor.redo();
+    else editor.undo();
+  }
+
   // A selection ends with the score view it was made on: a reload and the
   // correction of the boxes take the view away.
   $effect(() => {
@@ -234,8 +270,12 @@
 
   let sidePanel = $state(readSidePanel());
   let panelTab = $state<"selection" | "comments">("selection");
+  // A comment button counts up to open the panel's comment field.
+  let compose = $state(0);
   let sheetOpen = $state(false);
 </script>
+
+<svelte:window onkeydown={undoKeys} />
 
 <svelte:head>
   <title
@@ -273,9 +313,12 @@
   {:else if data && aligned}
     <div class="workmain scorecol" bind:clientWidth={scoreW}>
       <h1 class="vh">Encoding alignment · {session.pieceName || campaign}</h1>
-      <div class="runrow">
-        <TaskRunState task={taskId} repoId={session.campaign.repoId} />
-      </div>
+      <!-- In the panel's task box; a closed sheet hides that. -->
+      {#if c.view.docked}
+        <div class="runrow">
+          <TaskRunState task={taskId} repoId={session.campaign.repoId} />
+        </div>
+      {/if}
       {#if boxing}
         <AlignBoxes corrector={c} {toolbar} />
       {:else if scoreW > 0}
@@ -294,6 +337,9 @@
           }}
           onunmark={() => (anchor = null)}
           onpagesshown={(pages) => (inView = pages)}
+          onfailed={(failed) => (previewFailed = failed)}
+          history={canEdit ? editor : null}
+          help={alignHelp({ canEdit, coarse: c.coarse })}
         />
       {/if}
       <DraftBubble {session} />
@@ -329,13 +375,16 @@
     {/snippet}
 
     {#snippet boxFooter()}
-      <WorkspaceFooter problem={boxBlock} {status}>
+      {#snippet cancel()}
         <button
+          bind:this={cancelBoxes}
           type="button"
           class="btn"
-          onclick={() => (boxInput = null)}
+          onclick={closeBoxes}
           title="Back to the score, with the boxes as they were">Cancel</button
         >
+      {/snippet}
+      <WorkspaceFooter problem={boxBlock} status={cancel}>
         <button
           type="button"
           class="btn btn-primary btn-pre"
@@ -361,10 +410,11 @@
           labelMax={MAX_ANCHOR_LENGTH}
         />
       {:else}<AlignSelection
+          bind:this={alignSelection}
           {editor}
           {canEdit}
           {preview}
-          oncomment={auth.user ? () => (panelTab = "comments") : undefined}
+          oncomment={auth.user ? () => compose++ : undefined}
           {shown}
           onshow={showMeasures}
           oncorrectboxes={openBoxes}
@@ -372,7 +422,10 @@
     {/snippet}
 
     {#snippet status()}
-      <PreTaskStatus {session} />
+      <AbandonButton
+        disabled={session.busy}
+        onabandon={() => session.abandon("")}
+      />
     {/snippet}
 
     {#snippet footer()}
@@ -382,9 +435,23 @@
         reviewed={!session.card || isReviewed(session.card)}
         busy={session.busy}
         {unseen}
+        failed={previewFailed}
+        onshowpage={(p) => preview?.showPage(p)}
         {status}
         onsubmit={submit}
       />
+    {/snippet}
+
+    <!-- Before a claim. -->
+    {#snippet claimFooter()}
+      {#if session.card}
+        <ClaimFooter
+          card={session.card}
+          review={session.claimable !== ""}
+          disabled={session.busy}
+          onclaim={session.claimOpen}
+        />
+      {/if}
     {/snippet}
 
     {#snippet reviewFooter()}
@@ -413,10 +480,12 @@
       {#if session.card}
         <PreTaskBox
           {session}
-          {campaign}
           card={session.card}
           tools={resultNote}
           {headAction}
+          instruction={boxing
+            ? "Give every measure one box; the encoding is then placed in the boxes again."
+            : null}
         />
       {/if}
     {/snippet}
@@ -432,6 +501,7 @@
         viewer={session.viewer}
         {runner}
         bind:panel={sidePanel}
+        minWidth={PANEL_MIN_TOOLS}
         {taskBox}
         tools={boxing ? tools : undefined}
         {selection}
@@ -440,6 +510,7 @@
         selected={boxing ? c.sel.selected : undefined}
         bar={boxing && c.view.inSheet ? sheetBar : undefined}
         bind:tab={panelTab}
+        {compose}
         bind:open={sheetOpen}
         footer={session.footerMode === "edit"
           ? boxing
@@ -447,7 +518,9 @@
             : footer
           : session.footerMode === "review"
             ? reviewFooter
-            : undefined}
+            : session.footerMode === "claim"
+              ? claimFooter
+              : undefined}
         composerHint={selectedAnchor()
           ? `Comment on measure ${editor.selectedMeasure}…`
           : ""}

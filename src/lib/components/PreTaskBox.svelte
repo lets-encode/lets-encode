@@ -1,7 +1,6 @@
 <!--
   A pre-task editor's task box: TaskBox on the editor's session, with the
-  editor's own controls below the status row and the claim commands run
-  through the session.
+  editor's own controls below the status row.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -11,18 +10,19 @@
 
   let {
     session,
-    campaign,
     card,
     tools,
     headAction,
+    instruction = null,
   }: {
     session: PreTaskSession;
-    campaign: string;
     card: BoardCard;
     /** The editor's own controls, below the status row. */
     tools?: Snippet;
     /** A control at the heading's right end (TaskBox). */
     headAction?: Snippet;
+    /** What the editor asks for now, in place of the task's text. */
+    instruction?: string | null;
   } = $props();
   const tables = $derived(session.tables!);
 </script>
@@ -31,7 +31,6 @@
   repoId={session.campaign.repoId}
   {card}
   pieceName={card.piece}
-  {campaign}
   locks={session.locks}
   rows={tables.rows}
   logins={tables.logins}
@@ -41,5 +40,5 @@
   mode={session.mode ?? undefined}
   {tools}
   {headAction}
-  onclaim={(_, sub) => session.claimValidation(sub)}
+  {instruction}
 />

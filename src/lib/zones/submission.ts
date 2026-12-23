@@ -61,15 +61,36 @@ export const pageList = (ps: number[]) => ps.map((p) => p + 1).join(", ");
 export const pagesWord = (ps: number[]) =>
   `${ps.length === 1 ? "page" : "pages"} ${pageList(ps)}`;
 
+/** The pages with boxes in a layer that were not on screen in its step. */
+export const unseenPages = (
+  { pages, seen }: Pick<SubmitState, "pages" | "seen">,
+  layer: Layer,
+): number[] =>
+  pages.flatMap((pg, p) =>
+    seen[layer].includes(p) || !layerItems(pg, layer).length ? [] : [p],
+  );
+
+/** The first page still to be looked at, with the layout step it belongs to
+    (null for a task without steps); null when all were shown. */
+export function firstUnseen(
+  s: Pick<SubmitState, "omr" | "steps" | "pages" | "seen">,
+): { page: number; step: number | null } | null {
+  for (const step of s.omr ? s.steps : [null]) {
+    const layer = step === null ? "measures" : STEP_LAYERS[step - 1];
+    const page = layer && unseenPages(s, layer)[0];
+    if (typeof page === "number") return { page, step };
+    // Boxes outside the piece block the submission before a later step does.
+    if (layer && outsideRegions(s.pages, layer).length) return null;
+  }
+  return null;
+}
+
 // Why the task cannot be submitted yet, or null when it can. Submission
 // waits until every page with boxes in a step has been on screen in that
 // step: a page without any (no music, no braces) is a valid result that
 // needs no look.
 export function submitBlock(s: SubmitState): string | null {
-  const unseen = (layer: Layer) =>
-    s.pages.flatMap((pg, p) =>
-      s.seen[layer].includes(p) || !layerItems(pg, layer).length ? [] : [p],
-    );
+  const unseen = (layer: Layer) => unseenPages(s, layer);
   // The score holds the piece's own boxes only.
   const outside = (layer: Layer, where = "") => {
     const pages = outsideRegions(s.pages, layer);
