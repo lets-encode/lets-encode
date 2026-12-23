@@ -161,6 +161,8 @@ export class TableSync {
         data.load();
     });
 
+    $effect(() => runner.settle(data.history));
+
     // The push permission belongs to the viewer the tables were read as. When
     // the viewer changes (a logout or an expired session), it is dropped at
     // once and the tables are read again as the new viewer.

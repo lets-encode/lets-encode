@@ -246,13 +246,14 @@ export interface StavesPart {
   staves: PageStaves;
   /** Per system of `staves`: its index on the page, the ordinal of its first
       measure in the run, whether that measure starts the system, and how
-      many measures the whole system has as boxes and as transcribed. */
+      many measures the whole system has as boxes, and per staff box as
+      transcribed (0 for a staff without a transcription). */
   systems: {
     system: number;
     from: number;
     opens: boolean;
     boxes: number;
-    transcribed: number;
+    transcribed: number[];
   }[];
   /** Per system of `staves`, the key and meter the score sets at each measure. */
   given: PageSignatures[][];
@@ -309,10 +310,7 @@ export function stavesBetween(
           from: k.first,
           opens: k.first === k.start,
           boxes: k.count,
-          transcribed: Math.max(
-            0,
-            ...staves.transcriptions[k.system].map(measureCount),
-          ),
+          transcribed: staves.transcriptions[k.system].map(measureCount),
         })),
         given: kept.map((k) =>
           measures.slice(k.first, k.last).map((m) => m.signatures),

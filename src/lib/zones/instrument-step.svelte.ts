@@ -100,12 +100,19 @@ export class InstrumentStep {
       : null,
   );
 
-  // Give a unit's boxes the score staves a naming returned.
-  #setStaves(unit: NamingUnit, staves: (string | undefined)[]) {
+  // Give a unit's boxes the score staves a naming returned; `byPlace` when
+  // the name follows from the unit's place only (StaffBox).
+  #setStaves(
+    unit: NamingUnit,
+    staves: (string | undefined)[],
+    byPlace = false,
+  ) {
     unit.staves.forEach((k, j) => {
       const staff = this.#host.model.pages[unit.page].staves[k];
       if (staves[j]) staff.staff = staves[j];
       else delete staff.staff;
+      if (byPlace) staff.byPlace = true;
+      else delete staff.byPlace;
     });
   }
 
@@ -134,10 +141,15 @@ export class InstrumentStep {
   }
 
   // Show an instrument of the list on a unit.
-  #applyAssign(unit: NamingUnit, instrument: string, parts: number[]) {
+  #applyAssign(
+    unit: NamingUnit,
+    instrument: string,
+    parts: number[],
+    byPlace = false,
+  ) {
     const m = this.#host.model;
     const r = assignUnit(m.named, unit.staves.length, instrument, parts);
-    this.#setStaves(unit, r.staves);
+    this.#setStaves(unit, r.staves, byPlace);
     m.named = r.named;
   }
 
@@ -158,9 +170,17 @@ export class InstrumentStep {
       this.printedLabels,
     ).filter((s) => after(s.unit));
     for (const s of suggestions)
-      this.#applyAssign(s.unit, s.instrument, s.parts);
+      this.#applyAssign(s.unit, s.instrument, s.parts, s.byPlace);
     return suggestions.length;
   }
+
+  // The units named by their place only.
+  #byPlace = $derived.by(
+    () =>
+      namingUnits(this.namingModels).filter(
+        (u) => this.namingModels[u.page].staves?.[u.staves[0]]?.byPlace,
+      ).length,
+  );
 
   // The instruments step's edits, each recorded as one step with the staves
   // it lets the systems below follow.
@@ -173,6 +193,12 @@ export class InstrumentStep {
     assign: (unit: NamingUnit, instrument: string, parts: number[]) => {
       this.#applyAssign(unit, instrument, parts);
       this.#followSystems(unit);
+      this.#host.commit();
+    },
+    // The name a unit has by its place is right.
+    confirm: (unit: NamingUnit) => {
+      for (const k of unit.staves)
+        delete this.#host.model.pages[unit.page].staves[k].byPlace;
       this.#host.commit();
     },
     abbr: (id: string, abbr: string) => {
@@ -243,7 +269,13 @@ export class InstrumentStep {
             unread.push(p + 1);
             continue;
           }
-          labels[p] = await readStaffLabels(image, unitBoxes(models)[p]);
+          // Once the instruments are fixed, a label is only compared with
+          // their names.
+          labels[p] = await readStaffLabels(
+            image,
+            unitBoxes(models)[p],
+            m.named.fixed,
+          );
         }
         this.printedLabels = models.map((_, p) =>
           labels[p].length ? labels[p] : (this.printedLabels[p] ?? []),
@@ -266,7 +298,8 @@ export class InstrumentStep {
         }
         count += this.#followSystems();
         if (count) this.#host.commit();
-        const summary = `${count} of the unnamed staves and grand staves were named from the printed names and the systems before them. Check every name.`;
+        const byPlace = this.#byPlace;
+        const summary = `${count} of the unnamed staves and grand staves were named from the printed names and the systems before them. Check every name${byPlace ? `, first the ${byPlace} marked with a warning: no printed name was read for them, so they are named by their place in the system` : ""}.`;
         return unread.length
           ? {
               ok: true,
@@ -276,7 +309,11 @@ export class InstrumentStep {
                   ? `${summary} The image of page ${unread[0]} could not be read.`
                   : `${summary} The images of pages ${unread.join(", ")} could not be read.`,
             }
-          : { ok: true, message: summary };
+          : {
+              ok: true,
+              ...(byPlace ? { outcome: "partial" as const } : {}),
+              message: summary,
+            };
       } catch (e) {
         return {
           error: `Reading the instrument names failed: ${(e as Error).message}`,

@@ -15,6 +15,7 @@
 
 import {
   buildFacsimileMei,
+  sameScoreDef,
   withoutIds,
   withStaffKeys,
   type DefChangeModel,
@@ -45,7 +46,6 @@ import {
   appliedChange,
   changeValues,
   definitionStarts,
-  readOver,
   emptyChangeProblem,
   followedStaffKey,
   keyMeterOf,
@@ -190,9 +190,9 @@ export class DefinitionStarts {
   // Per start, a movement's definition as it was when the form left it; null
   // for a change and for a movement that follows the one before it.
   #kept = $state.raw<(ScoreDefModel | null)[]>([]);
-  // Per start, what the transcription reads for a movement that follows the
-  // one before it otherwise (readOver); null for none.
-  #read = $state.raw<(ScoreDefModel | null)[]>([]);
+  // Per start, what puts the transcription's reading of a movement over the
+  // definition it follows otherwise (ProposedMeasure.readOver); null for none.
+  #read = $state.raw<(((def: ScoreDefModel) => ScoreDefModel) | null)[]>([]);
   // The piece's uploaded encoding with what it proposes per measure, and per
   // start of a movement what it has there; null for any other piece.
   #encoding = $state.raw<{
@@ -230,7 +230,21 @@ export class DefinitionStarts {
         def: before,
       });
     const read = this.#read[i];
-    return read ? readOver(read, before) : before;
+    return read ? read({ ...before, ...this.#inForceBefore(i) }) : before;
+  }
+
+  /** The key and meter in force before the movement that starts at `i`: those
+      of the movement before it after its changes. */
+  #inForceBefore(i: number): KeyMeter {
+    const movement = this.#movementOf(i - 1);
+    const def = this.#definitionOf(movement);
+    let inForce = keyMeterOf(def);
+    for (let k = movement + 1; k < i; k++)
+      inForce = appliedChange(
+        inForce,
+        settledChange(inForce, this.own[k] ?? {}, def.staves),
+      );
+    return keyMeterOf(inForce);
   }
 
   /** The definition of the movement that starts at `i`: its own, else the one
@@ -459,12 +473,14 @@ export class DefinitionStarts {
    * into the form; false in any other task. With `proposal`, what the piece's
    * transcription holds per measure, a definition the score has no values for
    * starts from it (withProposedValues); `transcribed` tells that a movement
-   * follows it (readOver). With `encoding`, the piece's
+   * follows it with the definition before it. With `encoding`, the piece's
    * uploaded encoding, each movement whose staves were not chosen yet opens
    * with those of the encoding, and with `fresh` each change without values
-   * with the encoding's (withEncodingValues). Throws when the score has no
-   * segments or no definition, and when the encoding cannot be read as the
-   * alignment recorded it.
+   * with the encoding's (withEncodingValues). `fresh` tells that nothing was
+   * entered yet: else no value is proposed, and a movement follows the
+   * transcription where its definition is still the one read there. Throws when
+   * the score has no segments or no definition, and when the encoding cannot be
+   * read as the alignment recorded it.
    */
   load(
     d: SetupInput,
@@ -479,9 +495,10 @@ export class DefinitionStarts {
     const mei = buildFacsimileMei(d.model, { withBreaks: true });
     const found = definitionStarts(mei, d.model.pages);
     if ("error" in found) throw new Error(found.error);
-    let starts = proposal
-      ? withProposedValues(found.starts, d.model, proposal)
-      : found.starts;
+    let starts =
+      proposal && fresh
+        ? withProposedValues(found.starts, d.model, proposal)
+        : found.starts;
     this.#encoding = null;
     if (encoding) {
       const placed = placedEncoding(encoding.upload, encoding.record);
@@ -512,11 +529,9 @@ export class DefinitionStarts {
           }))
         : null,
     );
-    const proposed = (s: DefinitionStart, i: number) =>
-      s.measure > 0 && s !== found.starts[i];
-    this.#read = starts.map((s, i) =>
-      s.kind === "movement" && transcribed && proposed(s, i)
-        ? s.scoreDef
+    this.#read = starts.map((s) =>
+      s.kind === "movement" && transcribed && s.measure > 0
+        ? (proposal?.[s.measure]?.readOver ?? null)
         : null,
     );
     // A definition of its own: the first, and one the score holds; from an
@@ -529,10 +544,16 @@ export class DefinitionStarts {
         (movements && encoding
           ? encoding.staves[movementIdOf(s, d.model)] ||
             !sameStaves(movements[i]!, movements[this.#movementOf(i - 1)]!)
-          : d.model.movementDefs?.[s.measure]))
+          : d.model.movementDefs?.[s.measure] || (!fresh && this.#read[i])))
         ? s.scoreDef
         : null,
     );
+    // One the score holds as the transcription reads it follows.
+    this.#inForm = -1;
+    this.#kept.forEach((def, i) => {
+      if (def && this.#read[i] && sameScoreDef(def, this.#followedAt(i)))
+        this.#kept = this.#kept.with(i, null);
+    });
     this.selected = 0;
     this.#fill(0, this.#kept[0]!);
     return true;

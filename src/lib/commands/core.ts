@@ -46,6 +46,8 @@ export type Result = {
   error?: string;
   message?: string;
   prUrl?: string;
+  /** The number of the pull request a pending result waits for. */
+  pr?: number;
   meiFriendUrl?: string;
   /** The mei-friend hand-off waits until the overlay's Continue, so the
    * steps it shows (a draft's warnings) are read before the page is left. */

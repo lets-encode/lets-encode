@@ -36,8 +36,8 @@ test("editsOutside names the measures changed outside the task's segment or page
   const outside = (mei: string, locator = "segment-section-1-1") =>
     editsOutside(mei, patchOf(mei), locator);
   assert.equal(outside(inside), "");
-  assert.equal(outside(fork), "4, 6");
-  assert.equal(outside(fork, "segment-section-1-2"), "2");
+  assert.equal(outside(fork), "measures 4, 6");
+  assert.equal(outside(fork, "segment-section-1-2"), "measure 2");
   assert.equal(outside(fork, "surface-1"), "");
   assert.equal(outside(fork, "repeats"), "");
   assert.equal(editsOutside(fork, undefined, "segment-section-1-1"), "");
@@ -45,5 +45,31 @@ test("editsOutside names the measures changed outside the task's segment or page
     /<measure xml:id="measure-5"[\s\S]*?<\/measure>\s*/,
     "",
   );
-  assert.equal(outside(removed), "4–6, 5");
+  assert.equal(outside(removed), "measures 4–6, 5");
+});
+
+test("editsOutside names the movement where a score has several", () => {
+  // Three movements of two measures; the numbers restart in each.
+  const start = skeleton([6], 1, {
+    2: { division: "mdiv", mdivName: "Menuett", label: "1" },
+    3: { label: "2" },
+    4: { division: "mdiv", label: "1" },
+    5: { label: "2" },
+  });
+  const noted = (mei: string, measure: number) => {
+    const at = mei.indexOf("<layer", mei.indexOf(`"measure-${measure}"`));
+    const end = mei.indexOf("/>", at);
+    return `${mei.slice(0, end)}><note pname="c" oct="4" dur="4"/></layer>${mei.slice(end + 2)}`;
+  };
+  const fork = [2, 3, 4, 6].reduce(noted, start);
+  const [was, is] = [start.split("\n"), fork.split("\n")];
+  const patch = [
+    `@@ -1,${was.length} +1,${is.length} @@`,
+    ...was.map((line) => `-${line}`),
+    ...is.map((line) => `+${line}`),
+  ].join("\n");
+  assert.equal(
+    editsOutside(fork, patch, "segment-mdiv-3"),
+    "measure 2 of Movement 1 and measures 1–2 of Menuett",
+  );
 });

@@ -411,7 +411,14 @@ async function draftPages(
         ...(part ? [] : draft.warnings),
       ].map((w) => of(page, w)),
       ...(part
-        ? partWarnings(part, stitched.changes, (i) => labels[i] ?? "")
+        ? partWarnings(
+            part,
+            stitched.changes,
+            (i) => labels[i] ?? "",
+            (n) =>
+              measures[part.systems[0].from].scoreDef.staves[n - 1]?.label ??
+              "",
+          )
         : []),
     );
     checks.push(...(allChecks[page - 1] ?? []).map((c) => of(page, c)));
@@ -500,8 +507,10 @@ export function partScoreDef(
 }
 
 /**
- * What does not line up in a segment's part of a page: a system with more
- * measure boxes than transcribed measures or the reverse, and the measures
+ * What does not line up in a segment's part of a page: the staves of a system
+ * transcribed with another number of measures than it has measure boxes, by
+ * their names (`staffName`, of the staff `n` of the score) where not all of
+ * them are, and the measures
  * where the transcription reads another key or meter than the score's
  * (`changes`, from stitching with the score's given), by their numbers.
  */
@@ -509,8 +518,31 @@ export function partWarnings(
   part: StavesPart,
   changes: StitchChange[],
   label: (ordinal: number) => string,
+  staffName: (n: number) => string,
 ): string[] {
   const { page } = part.staves;
+  // A staff without a transcription is reported on its own.
+  const uneven = part.systems.flatMap((s, i) => {
+    const read = s.transcribed.flatMap((count, box) =>
+      count ? [{ count, n: part.staves.assigned[i][box] }] : [],
+    );
+    const other = read.filter(({ count }) => count !== s.boxes);
+    if (!other.length) return [];
+    const [first] = other;
+    const which =
+      other.length === read.length &&
+      other.every(({ count }) => count === first.count)
+        ? `${first.count} measure(s) transcribed`
+        : `another number of measures transcribed on ${other
+            .map(
+              ({ n, count }) =>
+                `staff ${n}${staffName(n) && ` (${staffName(n)})`}: ${count}`,
+            )
+            .join(", ")}`;
+    return [
+      `Page ${page}, system ${s.system + 1}: ${s.boxes} measure box(es), ${which}.`,
+    ];
+  });
   const read = (kind: StitchChange["kind"]) =>
     changes
       .filter((c) => c.kind === kind)
@@ -518,12 +550,7 @@ export function partWarnings(
       .join(", ");
   const [keys, meters] = [read("key"), read("meter")];
   return [
-    ...part.systems
-      .filter((s) => s.boxes !== s.transcribed)
-      .map(
-        (s) =>
-          `Page ${page}, system ${s.system + 1}: ${s.boxes} measure box(es), ${s.transcribed} measure(s) transcribed.`,
-      ),
+    ...uneven,
     ...(keys
       ? [
           `Page ${page}: the transcription reads another key signature than the score at measure(s) ${keys}.`,

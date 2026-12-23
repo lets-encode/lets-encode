@@ -186,10 +186,11 @@ export function labelScore(
  * The vertical gaps between neighbouring boxes, in multiples of their lower
  * median: staff spacing differs between pages, and of an even count the
  * lower middle gap is the ordinary one when a system has a single wide gap.
+ * Boxes that overlap have no gap, and do not count in the median.
  */
 function relativeGaps(boxes: MeasureBox[]): number[] {
   const gaps = boxes.slice(1).map((box, i) => box.uly - boxes[i].lry);
-  const sorted = [...gaps].sort((a, b) => a - b);
+  const sorted = gaps.filter((g) => g > 0).sort((a, b) => a - b);
   const median = Math.max(1, sorted[Math.floor((sorted.length - 1) / 2)] ?? 1);
   return gaps.map((g) => Math.max(MIN_GAP, g / median));
 }

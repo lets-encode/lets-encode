@@ -65,12 +65,21 @@
     () => taskId,
     {
       loaded(d) {
-        // An unsaved task starts from the uploaded encoding's values.
-        const starting =
-          d.holdsLock && d.status === "encoding_required" && !d.workSource;
-        const proposal = starting ? d.proposal : null;
+        // An unsaved task starts from the values of the uploaded encoding or
+        // the transcription; saved work, and submitted work a change request
+        // is open for, holds the values entered.
+        const editing = d.holdsLock && d.status === "encoding_required";
+        const fresh =
+          editing && !d.workSource && session.openRequests.length === 0;
+        const transcribed = usesOmr(d.preparation);
         if (
-          !defs.load(d, proposal, usesOmr(d.preparation), d.encoding, starting)
+          !defs.load(
+            d,
+            editing ? d.proposal : null,
+            transcribed,
+            d.encoding,
+            fresh,
+          )
         ) {
           editor.model.load(d);
           return;

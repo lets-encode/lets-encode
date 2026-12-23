@@ -712,7 +712,7 @@ export function submitCommit({
 
 /** What the acceptance says of changes outside the task's part (editsOutside). */
 export const outsideNote = (measures: string, locator: string): string =>
-  `Not taken over: your changes in ${/[–,]/.test(measures) ? "measures" : "measure"} ${measures}, outside this task's ${pageOfLocator(locator) === null ? "segment" : "page"}.`;
+  `Not taken over: your changes in ${measures}, outside this task's ${pageOfLocator(locator) === null ? "segment" : "page"}.`;
 
 /**
  * The comment that closes a submission's pull request. The app shows what

@@ -6,6 +6,7 @@
 import type { ProposedMeasure } from "./encoding-proposal.ts";
 import {
   definitionWithRead,
+  instrumentsOf,
   staffPlan,
   type StaffPlan,
 } from "./instrument-naming.ts";
@@ -27,7 +28,8 @@ import {
  * What the transcription `record` proposes at the measures of `parsed` where a
  * score definition starts (withProposedValues); no entry for any other
  * measure. A movement keeps the staves in force before it, with the clefs,
- * key and meter read at its first measure; a staff its first system does not
+ * key and meter read at its first measure, which `readOver` puts over any
+ * other definition; a staff its first system does not
  * print keeps its clef. A change holds the key and meter that differ from
  * those in force. Definitions the score holds already are taken as they are.
  */
@@ -60,11 +62,11 @@ export function transcribedDefinitions(
       if (i > 0 && zone.division === "mdiv") {
         const own = parsed.movementDefs?.[i];
         const xmls = readAt(i, scoreDef.staves.length);
-        scoreDef =
-          own ??
-          definitionWithRead({ ...scoreDef, ...keyMeterOf(inForce) }, xmls, []);
+        const readOver = (def: ScoreDefModel) =>
+          definitionWithRead(def, xmls, [], instrumentsOf(plan));
+        scoreDef = own ?? readOver({ ...scoreDef, ...keyMeterOf(inForce) });
         inForce = keyMeterOf(scoreDef);
-        out[i] = { change: {}, scoreDef };
+        out[i] = { change: {}, scoreDef, readOver };
       } else if (i > 0 && zone.defChange) {
         const own = parsed.defChanges?.[i];
         let change = own ?? {};

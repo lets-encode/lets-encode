@@ -11,6 +11,7 @@ import type { ForgeClient } from "./forge/index.ts";
 import { ProgressLog } from "./progress-log.svelte.ts";
 import type { ProgressStep } from "./progress-log.svelte.ts";
 import type { CommandContext, Result } from "./commands.ts";
+import type { HistoryRow } from "./campaign-tables.ts";
 
 /** The viewer's stable numeric account id, as the tables store it; '' when anonymous. */
 export const viewerId = (): string =>
@@ -197,6 +198,25 @@ export class CommandRunner {
       this.held = false;
       this.busy = false;
     }
+  }
+
+  /**
+   * End a pending result once the tables' `history` records the decision on
+   * its pull request: an accepted one leaves no banner, since the tables show
+   * it, a rejected one an error.
+   */
+  settle(history: HistoryRow[]): void {
+    const { result } = this;
+    if (result?.outcome !== "pending" || !result.pr) return;
+    const row = history.find((h) => Number(h.pr) === result.pr);
+    if (!row) return;
+    this.result =
+      row.outcome === "rejected"
+        ? {
+            error: `Submission #${result.pr} was rejected. The submission gives the reason.`,
+            prUrl: result.prUrl,
+          }
+        : null;
   }
 
   /** Close a finished command's overlay (its Continue button). */

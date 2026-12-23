@@ -61,10 +61,16 @@ async function createWorker() {
  * A word outside every system's height, such as a page foot, right of its
  * system's margin, or without a letter is given to none. '' for a box with
  * no label.
+ *
+ * With `again`, the boxes left without a label in a system that has one are
+ * read a second time, each strip of margin beside them as a line of its own.
+ * That finds short labels the first reading passes over, and at times makes
+ * a brace a word, so it is for labels compared with known names.
  */
 export async function readStaffLabels(
   image: Blob,
   systems: MeasureBox[][],
+  again = false,
 ): Promise<string[][]> {
   const margins = systems.map((system) =>
     system.length ? Math.min(...system.map((box) => box.ulx)) - 2 : 0,
@@ -94,28 +100,31 @@ export async function readStaffLabels(
       canvas.height,
     );
     await worker.setParameters({ tessedit_pageseg_mode: "11" as never });
-    const { data } = await worker.recognize(
-      canvas,
-      {},
-      { blocks: true, text: false },
-    );
-    const read: OcrWord[] = (data.blocks ?? []).flatMap((block) =>
-      block.paragraphs.flatMap((paragraph) =>
-        paragraph.lines.flatMap((line) =>
-          line.words
-            .filter((w) => w.confidence >= MIN_WORD_CONF && w.text.trim())
-            .map((w) => ({
-              text: w.text.trim(),
-              box: [
-                Math.round(w.bbox.x0 / scale),
-                Math.round(w.bbox.y0 / scale),
-                Math.round(w.bbox.x1 / scale),
-                Math.round(w.bbox.y1 / scale),
-              ] as OcrWord["box"],
-            })),
+    const wordsOn = async (sheet: HTMLCanvasElement): Promise<OcrWord[]> => {
+      const { data } = await worker.recognize(
+        sheet,
+        {},
+        { blocks: true, text: false },
+      );
+      return (data.blocks ?? []).flatMap((block) =>
+        block.paragraphs.flatMap((paragraph) =>
+          paragraph.lines.flatMap((line) =>
+            line.words
+              .filter((w) => w.confidence >= MIN_WORD_CONF && w.text.trim())
+              .map((w) => ({
+                text: w.text.trim(),
+                box: [
+                  Math.round(w.bbox.x0 / scale),
+                  Math.round(w.bbox.y0 / scale),
+                  Math.round(w.bbox.x1 / scale),
+                  Math.round(w.bbox.y1 / scale),
+                ] as OcrWord["box"],
+              })),
+          ),
         ),
-      ),
-    );
+      );
+    };
+    const read = await wordsOn(canvas);
     const words = systems.map((system) => system.map(() => [] as OcrWord[]));
     for (const word of read) {
       const middle = (word.box[1] + word.box[3]) / 2;
@@ -138,6 +147,62 @@ export async function readStaffLabels(
         }
       });
       if (best >= 0) words[s][best].push(word);
+    }
+    // The second reading: the strips beside the boxes without a label, a
+    // little higher than the staff, one below the other.
+    const strips = again
+      ? systems.flatMap((system, s) =>
+          words[s].some((w) => w.length)
+            ? system.flatMap((box, i) => {
+                const pad = (box.lry - box.uly) * 0.3;
+                return words[s][i].length
+                  ? []
+                  : [
+                      {
+                        s,
+                        i,
+                        from: box.uly - pad,
+                        height: box.lry - box.uly + 2 * pad,
+                      },
+                    ];
+              })
+            : [],
+        )
+      : [];
+    if (strips.length) {
+      const gap = 20;
+      let y = gap;
+      const at = strips.map((strip) => {
+        const top = y;
+        y += strip.height + gap;
+        return { ...strip, top };
+      });
+      canvas.width = Math.round((right + gap) * scale);
+      canvas.height = Math.round(y * scale);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const { s, from, height, top } of at)
+        ctx.drawImage(
+          bitmap,
+          0,
+          from,
+          margins[s],
+          height,
+          (gap / 2) * scale,
+          top * scale,
+          margins[s] * scale,
+          height * scale,
+        );
+      // Page segmentation 6: one block of text lines.
+      await worker.setParameters({ tessedit_pageseg_mode: "6" as never });
+      for (const word of await wordsOn(canvas)) {
+        const middle = (word.box[1] + word.box[3]) / 2;
+        const strip = at.find(
+          ({ top, height }) => middle >= top && middle <= top + height,
+        );
+        if (strip && /\p{L}/u.test(word.text))
+          words[strip.s][strip.i].push(word);
+      }
     }
     // A label may take two printed lines: its words in line order, left to
     // right within a line (a word starting below the middle of another is

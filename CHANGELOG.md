@@ -12,6 +12,10 @@ parentheses.
 - A comment on a selected measure names the right page in later movements and is linked to its measure in the encoding alignment.
 - A large score is downloaded again only when it has changed.
 - The Upload step reports what an organiser should know about an accepted encoding.
+- The staff naming reads more printed names and marks the staves it named by their place only.
+- The staff layout starts with one box per staff and is not submitted with two on one staff.
+- In pieces prepared by OMR a corrected staff name reaches later movements also after a reload.
+- An accepted submission names the movement of the measures that were not taken over.
 
 ## 2026-12-22
 

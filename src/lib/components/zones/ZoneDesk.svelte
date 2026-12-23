@@ -86,6 +86,7 @@
       {canEdit}
       ondefine={instruments.naming4.define}
       onassign={instruments.naming4.assign}
+      onconfirm={instruments.naming4.confirm}
       onabbr={instruments.naming4.abbr}
       ongroups={instruments.naming4.groups}
       onmerge={instruments.naming4.merge}

@@ -4,6 +4,7 @@
 import type { PageModel } from "../mei-facsimile.ts";
 import {
   layoutRecord,
+  sameStaff,
   type CocoLayout,
   type LayoutInstruments,
   type LayoutRecord,
@@ -95,6 +96,15 @@ export function submitBlock(s: SubmitState): string | null {
   }
   // Staves and measures belong together on every page with either.
   if (s.steps.includes(1)) {
+    // The naming asks for an instrument for every box.
+    for (const [p, { staves }] of s.pages.entries())
+      for (const [i, { box }] of staves.entries()) {
+        const other = staves.findIndex(
+          (staff, k) => k > i && sameStaff(box, staff.box),
+        );
+        if (other > 0)
+          return `Page ${p + 1} has two boxes on one staff (staves ${i + 1} and ${other + 1}). Delete one of them before submitting.`;
+      }
     const noMeasures = s.pages.flatMap((pg, p) =>
       pg.staves.length && !pg.zones.length ? [p] : [],
     );

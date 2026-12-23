@@ -147,6 +147,22 @@ test("a layout task waits for each step's pages, then for measures on every page
   );
 });
 
+test("a layout task is not submitted with two boxes on one staff", () => {
+  const twice = page("a", { staves: 2, zones: 1 });
+  const all = seen({ staves: [0], measures: [0] });
+  const block = () =>
+    submitBlock(state({ omr: true, pages: [twice], seen: all }));
+  const [first, second] = twice.staves;
+  first.box = { ulx: 100, uly: 100, lrx: 900, lry: 160 };
+  second.box = { ulx: 500, uly: 105, lrx: 800, lry: 150 };
+  assert.equal(
+    block(),
+    "Page 1 has two boxes on one staff (staves 1 and 2). Delete one of them before submitting.",
+  );
+  second.box = { ulx: 100, uly: 150, lrx: 900, lry: 210 };
+  assert.equal(block(), null);
+});
+
 test("a naming layout task waits for the other systems and the transcription", () => {
   const pages = [page("a", { staves: 1, zones: 1 })];
   const all = seen({ staves: [0], measures: [0] });

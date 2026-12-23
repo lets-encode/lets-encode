@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { scoreSegments } from "../mei-segments.ts";
+import { scoreSegments, segmentTitle } from "../mei-segments.ts";
 import {
   BaseScoreError,
   segmentSpan,
@@ -69,6 +69,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       kind: "mdiv",
       mdiv: "mv1",
       label: "Allegro",
+      movement: "",
       n: "1",
       measures: 4,
       surfaces: ["surface-1", "surface-2"],
@@ -80,6 +81,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       kind: "section",
       mdiv: "mv2",
       label: "Menuetto",
+      movement: "",
       n: "1",
       measures: 1,
       surfaces: ["surface-2"],
@@ -91,6 +93,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       kind: "section",
       mdiv: "mv2",
       label: "Trio",
+      movement: "",
       n: "2",
       measures: 4,
       surfaces: ["surface-2", "surface-3"],
@@ -102,6 +105,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       kind: "section",
       mdiv: "mv2",
       label: "",
+      movement: "",
       n: "3",
       measures: 2,
       surfaces: ["surface-3"],
@@ -535,4 +539,22 @@ test("spliceSegment rejects a fork whose element is of another kind or stands tw
     () => spliceSegment(base, inside, "B"),
     isForkFault(/^The submission holds Trio more than once \(B\)\.$/),
   );
+});
+
+test("segmentTitle: a section without a name is named with its movement's name", () => {
+  const title = (id: string, label: string, movement: string) =>
+    segmentTitle({ id, label, movement });
+  assert.equal(title("section-2-1", "", ""), "Movement 2 · Section 1");
+  assert.equal(title("section-2-1", "", "Menuett"), "Menuett · Section 1");
+  assert.equal(title("section-2-1", "Trio", "Menuett"), "Trio");
+  assert.equal(title("mdiv-2", "", ""), "Movement 2");
+  const read = scoreSegments(
+    base.replace('id="mv2" n="2"', 'id="mv2" n="2" label="Suite"'),
+  );
+  assert.deepEqual(read.ok && read.segments.map((s) => s.movement), [
+    "",
+    "Suite",
+    "Suite",
+    "Suite",
+  ]);
 });

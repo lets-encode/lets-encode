@@ -177,3 +177,46 @@ test("a change nothing is read for stays empty, and one the score holds is kept"
   assert.deepEqual(out[1].change, {});
   assert.deepEqual(out[2].change, { meterCount: "6", meterUnit: "8" });
 });
+
+test("a movement read from the transcription keeps the names, transpositions and groups of the definition it is put over", () => {
+  const { parsed, record, named } = piece([
+    { violin: clef("G", 2) + key(0), cello: clef("F", 4) + key(0) },
+    {
+      zone: { division: "mdiv" },
+      violin: clef("C", 3) + key(2) + time(3, 4),
+      cello: clef("F", 4) + key(1),
+    },
+  ]);
+  const { readOver } = transcribedDefinitions(parsed, record, named)[1];
+  const groups = [
+    {
+      start: 1,
+      end: 2,
+      symbol: "bracket",
+      label: "",
+      barThru: true,
+      oneInstrument: false,
+    },
+  ];
+  const [violin, cello] = parsed.scoreDef.staves;
+  const def = readOver!({
+    ...parsed.scoreDef,
+    staves: [
+      { ...violin, label: "Clarinet", transDiat: -1, transSemi: -2 },
+      { ...cello, label: "Bass", keysig: "2f" },
+    ],
+    groups,
+  });
+  assert.deepEqual(
+    def.staves.map((s) => [s.label, s.clefShape, s.keysig, s.transSemi]),
+    [
+      ["Clarinet", "C", undefined, -2],
+      ["Bass", "F", "1s", undefined],
+    ],
+  );
+  assert.deepEqual(
+    [def.keysig, def.meterCount, def.meterUnit],
+    ["2s", "3", "4"],
+  );
+  assert.deepEqual(def.groups, groups);
+});

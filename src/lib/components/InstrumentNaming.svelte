@@ -46,6 +46,7 @@
     whole = false,
     ondefine,
     onassign,
+    onconfirm,
     onabbr,
     ongroups,
     onmerge,
@@ -67,6 +68,8 @@
     ) => void;
     /** Show an instrument of the list, with the parts (indices) for a one-staff unit. */
     onassign: (unit: NamingUnit, instrument: string, parts: number[]) => void;
+    /** The name a unit has by its place only (StaffBox.byPlace) is right. */
+    onconfirm: (unit: NamingUnit) => void;
     /** Set an instrument's short name. */
     onabbr: (instrument: string, abbr: string) => void;
     ongroups: (groups: LayoutGroup[]) => void;
@@ -277,6 +280,10 @@
 
   const shownOf = (unit: NamingUnit) =>
     unitName(named, naming[unit.page], unit);
+  const byPlace = (unit: NamingUnit) =>
+    naming[unit.page].staves[unit.staves[0]].byPlace === true;
+  const BY_PLACE =
+    "No printed name was read for this staff. It is named by its place in the system.";
   const centre = (unit: NamingUnit) => {
     const pg = naming[unit.page];
     const top = pg.staves[unit.staves[0]].uly;
@@ -641,9 +648,19 @@
                   <div
                     class="field-row"
                     class:unnamed={!shown}
+                    class:byplace={byPlace(unit)}
                     style:top={`${((centre(unit) - v.uly) / h) * 100}%`}
                   >
                     {#if !canEdit}
+                      {#if byPlace(unit)}
+                        <span
+                          class="placemark"
+                          role="img"
+                          aria-label={BY_PLACE}
+                          title={BY_PLACE}
+                          ><Icon name="warning" size={14} /></span
+                        >
+                      {/if}
                       <span
                         class="named-text"
                         class:missing={!shown}
@@ -851,6 +868,16 @@
                           class="added"
                           title={`Added on page ${shown.instrument.added}, not in the first system.`}
                           >new</span
+                        >
+                      {/if}
+                      {#if byPlace(unit)}
+                        <button
+                          type="button"
+                          class="btn btn-icon btn-small placemark"
+                          aria-label={`${where(unit, strip.units)}: the name is right`}
+                          title={`${BY_PLACE} Click when the name is right, or choose another.`}
+                          onclick={() => onconfirm(unit)}
+                          ><Icon name="warning" size={14} /></button
                         >
                       {/if}
                     {/if}
@@ -1114,6 +1141,17 @@
   }
   .field-row.unnamed .name:not(:disabled) {
     border-color: var(--warn);
+  }
+  .field-row.byplace select.name {
+    border-color: var(--warn-line);
+    background-color: var(--warn-wash);
+  }
+  .placemark {
+    flex: none;
+    color: var(--warn);
+  }
+  span.placemark {
+    display: inline-flex;
   }
   .kind,
   .added {

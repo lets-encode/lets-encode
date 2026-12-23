@@ -205,6 +205,9 @@
     margin-left: auto;
     color: var(--ink-soft);
   }
+  .gsel:disabled > :global(.icon) {
+    color: var(--ink-faint);
+  }
   .gtext {
     min-width: 0;
     overflow: hidden;

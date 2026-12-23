@@ -369,33 +369,6 @@ export function withProposedValues(
   });
 }
 
-/**
- * The definition of a movement as a transcription reads it (`read`), on the
- * staves of the movement before it as they are now (`followed`): the clefs,
- * the keys of single staves, the key and the meter are read, the names,
- * transpositions and groups follow.
- */
-export const readOver = (
-  read: ScoreDefModel,
-  followed: ScoreDefModel,
-): ScoreDefModel => ({
-  ...followed,
-  ...keyMeterOf(read),
-  staves: followed.staves.map((staff, i) => {
-    const own = read.staves[i];
-    if (!own) return staff;
-    const { keysig: _, ...rest } = staff;
-    return {
-      ...rest,
-      clefShape: own.clefShape,
-      clefLine: own.clefLine,
-      clefDis: own.clefDis,
-      clefDisPlace: own.clefDisPlace,
-      ...(own.keysig ? { keysig: own.keysig } : {}),
-    };
-  }),
-});
-
 /** A definition start's name in the step list: "Movement 2 · measure 1",
     "Key / time signature · measure 45". */
 export const startName = (start: DefinitionStart): string =>

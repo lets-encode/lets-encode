@@ -44,8 +44,8 @@ export type EditZone = {
 };
 // A staff or grand-staff box of an OMR-prepared piece. A staff box of an
 // 'omr-instruments' piece carries the score staff (staffDef xml:id) the
-// instruments step named for it.
-export type EditStaff = { box: MeasureBox; staff?: string };
+// instruments step named for it, and whether by its place only (StaffBox).
+export type EditStaff = { box: MeasureBox; staff?: string; byPlace?: boolean };
 export type EditPage = {
   image: string;
   width: number;
@@ -133,9 +133,11 @@ export function editPagesFrom(
         ending: z.ending,
         signs: z.signs ? [...z.signs] : undefined,
       })),
-      staves: (pg.staves ?? []).map(({ staff, ...box }) =>
-        staff ? { box, staff } : { box },
-      ),
+      staves: (pg.staves ?? []).map(({ staff, byPlace, ...box }) => ({
+        box,
+        ...(staff ? { staff } : {}),
+        ...(byPlace ? { byPlace } : {}),
+      })),
       grandstaves: (pg.grandstaves ?? []).map((box) => ({ box: { ...box } })),
       regions: d.regions[i] ?? [],
     };
@@ -205,9 +207,11 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
     })),
     ...(omr
       ? {
-          staves: pg.staves.map((s) =>
-            s.staff ? { ...s.box, staff: s.staff } : { ...s.box },
-          ),
+          staves: pg.staves.map(({ box, staff, byPlace }) => ({
+            ...box,
+            ...(staff ? { staff } : {}),
+            ...(byPlace ? { byPlace } : {}),
+          })),
           grandstaves: pg.grandstaves.map((g) => ({ ...g.box })),
         }
       : {}),

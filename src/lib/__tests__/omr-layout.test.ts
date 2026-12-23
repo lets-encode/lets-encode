@@ -153,6 +153,40 @@ test("measures that come back several times are kept when there are no boxes per
   );
 });
 
+test("of several boxes on one staff the one with the highest confidence is kept", () => {
+  const staff = (bbox: Bbox, score: number) => ({
+    category_id: 0,
+    bbox,
+    score,
+  });
+  const layout = {
+    categories,
+    annotations: [
+      staff([100, 90, 700, 50], 0.38),
+      staff([100, 100, 740, 40], 0.84),
+      // The next staff, and two halves of the one after it.
+      staff([100, 145, 740, 40], 0.37),
+      staff([100, 200, 380, 40], 0.5),
+      staff([470, 200, 370, 40], 0.6),
+      staff([420, 298, 400, 44], 0.28),
+      staff([100, 300, 740, 40], 0.81),
+    ],
+  };
+  assert.deepEqual(
+    layoutBoxes(layout, { width: 1000, height: 1500 }).staves.map((b) => [
+      b.ulx,
+      b.uly,
+    ]),
+    [
+      [100, 100],
+      [100, 145],
+      [100, 200],
+      [470, 200],
+      [100, 300],
+    ],
+  );
+});
+
 test("a layout without annotations or categories is an empty page", () => {
   assert.deepEqual(layoutBoxes({}, { width: 10, height: 10 }), {
     measures: [],

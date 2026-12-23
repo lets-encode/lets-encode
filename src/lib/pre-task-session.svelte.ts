@@ -299,6 +299,8 @@ export class PreTaskSession {
       }
     });
 
+    $effect(() => this.runner.settle(this.tables?.history ?? []));
+
     // A settled background verdict on this campaign changed the tables;
     // reload the read-only view so it shows the recorded state. An edit
     // session only refreshes the tables — a reload would discard the

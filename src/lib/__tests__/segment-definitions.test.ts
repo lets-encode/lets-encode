@@ -16,7 +16,6 @@ import {
   changeValues,
   settledChange,
   definitionStarts,
-  readOver,
   startName,
   withDefinitions,
   type DefinitionStart,
@@ -372,40 +371,4 @@ test("a change's keys of single staves are written into the score and read back"
   assert.match(built, /<staffDef [^>]*n="1" keysig="0"\/>/);
   assert.match(built, /<staffDef [^>]*n="2" keysig="2f"\/>/);
   assert.deepEqual(parseFacsimileMei(built).defChanges, { 7: change });
-});
-
-test("a movement read from the transcription keeps the names and transpositions of the one before it", () => {
-  const named = {
-    ...first,
-    staves: [
-      { ...plainStaff(), label: "Clarinet", transDiat: -1, transSemi: -2 },
-      { ...plainStaff(), label: "Bass", keysig: "2f" },
-    ],
-    groups: [
-      {
-        start: 1,
-        end: 2,
-        symbol: "bracket",
-        label: "",
-        barThru: true,
-        oneInstrument: false,
-      },
-    ],
-  };
-  // Read before the staves were named and with one staff in another key.
-  const read = {
-    ...second,
-    staves: [{ ...second.staves[0], keysig: "1f" }, second.staves[1]],
-  };
-  const def = readOver(read, named);
-  assert.deepEqual(
-    def.staves.map((s) => [s.label, s.clefShape, s.keysig, s.transSemi]),
-    [
-      ["Clarinet", "G", "1f", -2],
-      ["Bass", "F", undefined, undefined],
-    ],
-  );
-  assert.equal(def.keysig, "0");
-  assert.equal(def.meterSym, "common");
-  assert.deepEqual(def.groups, named.groups);
 });

@@ -20,6 +20,8 @@ export interface CocoLayout {
   annotations?: {
     category_id: number;
     bbox: [number, number, number, number];
+    /** The model's confidence, 0 to 1. */
+    score?: number;
   }[];
 }
 
@@ -179,6 +181,7 @@ const roundedBox = (box: MeasureBox): MeasureBox => ({
 const roundedStaff = (box: StaffBox): StaffBox => ({
   ...roundedBox(box),
   ...(box.staff ? { staff: box.staff } : {}),
+  ...(box.byPlace ? { byPlace: true } : {}),
 });
 
 /**
@@ -383,10 +386,30 @@ function measureBoxes(
   });
 }
 
+/** Whether two staff boxes lie on the same staff: they share more than half of the lower one's height and of the narrower one's width. */
+export const sameStaff = (a: MeasureBox, b: MeasureBox): boolean =>
+  compete(a, b) &&
+  Math.min(a.lry, b.lry) - Math.max(a.uly, b.uly) >
+    Math.min(a.lry - a.uly, b.lry - b.uly) / 2;
+
+/** One box per staff: of boxes on the same staff the one with the highest confidence (`scores`, by box). */
+function staffBoxes(
+  boxes: MeasureBox[],
+  scores: Map<MeasureBox, number>,
+): MeasureBox[] {
+  const kept: MeasureBox[] = [];
+  for (const box of [...boxes].sort(
+    (a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0),
+  ))
+    if (!kept.some((other) => sameStaff(other, box))) kept.push(box);
+  return boxes.filter((box) => kept.includes(box));
+}
+
 /**
  * The measure, staff and grand-staff boxes of a layout, scaled to `page`'s pixel size when
  * the document declares another image size, clamped to the page, rounded to
- * whole pixels. Boxes with no area after clamping are dropped.
+ * whole pixels. Boxes with no area after clamping are dropped, and of several
+ * boxes on one staff all but one.
  */
 export function layoutBoxes(
   layout: CocoLayout,
@@ -402,6 +425,7 @@ export function layoutBoxes(
     staff: [],
     grandstaff: [],
   };
+  const scores = new Map<MeasureBox, number>();
   for (const a of layout.annotations ?? []) {
     const target = found[names.get(a.category_id) ?? ""];
     if (!target || !Array.isArray(a.bbox) || a.bbox.length !== 4) continue;
@@ -412,11 +436,13 @@ export function layoutBoxes(
       lrx: Math.min(page.width, Math.round((x + w) * sx)),
       lry: Math.min(page.height, Math.round((y + h) * sy)),
     };
-    if (box.lrx > box.ulx && box.lry > box.uly) target.push(box);
+    if (box.lrx <= box.ulx || box.lry <= box.uly) continue;
+    target.push(box);
+    scores.set(box, a.score ?? 0);
   }
   return {
     measures: measureBoxes(found.systemMeasure, found.staffMeasure),
-    staves: found.staff,
+    staves: staffBoxes(found.staff, scores),
     grandstaves: found.grandstaff,
   };
 }

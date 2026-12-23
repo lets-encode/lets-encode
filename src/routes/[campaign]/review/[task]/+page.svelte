@@ -276,6 +276,7 @@
     }
   }
 
+  $effect(() => runner.settle(history));
   $effect(() => {
     if (auth.status !== "loading" && owner && repo && !loaded) load();
   });

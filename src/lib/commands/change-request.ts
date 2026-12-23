@@ -441,7 +441,8 @@ function verdictResult(
       ok: true,
       outcome: "pending",
       prUrl,
-      message: `${fallback} Submission #${prNumber} is still being processed — refresh the tables in a moment.`,
+      pr: prNumber,
+      message: `${fallback} Submission #${prNumber} is still being processed. This page shows the result once it is there.`,
     };
   }
   if (result.state === "run_failed") {

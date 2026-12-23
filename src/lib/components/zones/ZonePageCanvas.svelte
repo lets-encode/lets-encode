@@ -168,14 +168,18 @@
     return entries;
   }
 
-  // Same for the staff and grand-staff layers: the selected box paints last.
+  // Same for the staff and grand-staff layers: the selected box paints last,
+  // the others with the larger below the smaller, so a click reaches a box
+  // that lies within another.
   function staffPaintOrder(
     pg: EditPage,
     p: number,
   ): { staff: EditStaff; s: number }[] {
-    const entries = (tool === "grandstaves" ? pg.grandstaves : pg.staves).map(
-      (staff, s) => ({ staff, s }),
-    );
+    const area = ({ box }: EditStaff) =>
+      (box.lrx - box.ulx) * (box.lry - box.uly);
+    const entries = (tool === "grandstaves" ? pg.grandstaves : pg.staves)
+      .map((staff, s) => ({ staff, s }))
+      .sort((a, b) => area(b.staff) - area(a.staff));
     if (tool !== "measures" && selected?.p === p) {
       const i = entries.findIndex((e) => e.s === selected!.z);
       if (i >= 0) entries.push(entries.splice(i, 1)[0]);

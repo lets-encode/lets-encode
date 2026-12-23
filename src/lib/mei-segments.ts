@@ -42,9 +42,17 @@ export function segmentName(id: string): string {
   return id;
 }
 
-/** A segment as messages name it: by its label, else by segmentName. */
-export const segmentTitle = (segment: { id: string; label: string }): string =>
-  segment.label || segmentName(segment.id);
+/** A segment as messages name it: by its label, else by segmentName, with the
+    label of its movement in place of the movement's number. */
+export const segmentTitle = (segment: {
+  id: string;
+  label: string;
+  movement: string;
+}): string =>
+  segment.label ||
+  (segment.movement
+    ? segmentName(segment.id).replace(/^Movement \d+/, () => segment.movement)
+    : segmentName(segment.id));
 
 /** One larger segment of a score. */
 export interface ScoreSegment {
@@ -55,6 +63,9 @@ export interface ScoreSegment {
   mdiv: string;
   /** The element's `@label`; "" without one. */
   label: string;
+  /** The `@label` of the `<mdiv>` a section lies in; "" without one, and for
+      an `<mdiv>`. */
+  movement: string;
   /** The element's `@n`; "" without one. */
   n: string;
   /** How many measures the segment holds. */
@@ -247,6 +258,7 @@ export function scoreSegments(mei: string): SegmentsResult {
     kind: division.name,
     mdiv: mdiv.id,
     label: division.label,
+    movement: division === mdiv ? "" : mdiv.label,
     n: division.n,
     measures: division.to - division.from,
     surfaces: [

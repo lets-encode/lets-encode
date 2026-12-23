@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   assignUnit,
   doubleNamings,
+  definitionWithRead,
   dropParts,
   mergeInstrument,
   firstNamingSystem,
@@ -610,6 +611,95 @@ test("suggestFromList: an instrument named later above the first one leaves the 
       [[5], "i2"],
       [[6, 7], "i1"],
     ],
+  );
+});
+
+test("suggestFromList: a staff whose name was not read is placed by the gaps between the staves, and told apart", () => {
+  // Winds, then a wide gap, then strings; the later system leaves out the
+  // drums and the bass.
+  const names = ["Flöte", "Horn", "Pauke", "Violine", "Bratsche", "Bass"];
+  const staves = [110, 210, 310, 510, 610, 710].map((y) => box(y, y + 60));
+  const later = [110, 210, 410, 510].map((y) => box(y, y + 60));
+  const pages: NamingPage[] = [
+    { zones: [zone(100, 800, true, false)], staves },
+    { zones: [zone(100, 600, true, false)], staves: later },
+  ];
+  const named = {
+    ...nameAll(
+      pages,
+      names.map((name, i) => [i, name, ""]),
+    ),
+    fixed: true,
+  };
+  const s = suggestFromList(pages, named, [[], [["Fl.", "", "", "Br."]]]);
+  assert.deepEqual(
+    s.map((x) => [
+      named.instruments.find((i) => i.id === x.instrument)!.name,
+      x.byPlace,
+    ]),
+    [
+      ["Flöte", false],
+      ["Horn", true],
+      ["Violine", true],
+      ["Bratsche", false],
+    ],
+  );
+});
+
+test("suggestFromList: a name printed between two staves of an instrument is read for both", () => {
+  const pages = [pageA()];
+  const named = nameAll(pages, [
+    [0, "Flauto", "I"],
+    [1, "Flauto", "II"],
+    [2, "Klavier", ""],
+  ]);
+  const s = suggestFromList(pages, named, [[[], ["Fl.", "", ""]]]);
+  assert.deepEqual(
+    s.map((x) => [x.instrument, x.parts, x.byPlace]),
+    [
+      ["i1", [0], false],
+      ["i1", [1], false],
+      ["i2", [], true],
+    ],
+  );
+});
+
+test("suggestFromList: a printed part is taken where the first system has both parts on one staff", () => {
+  const pages: NamingPage[] = [
+    { zones: [zone(100, 200, true, false)], staves: [box(110, 170)] },
+    { zones: [zone(100, 200, true, false)], staves: [box(110, 170)] },
+  ];
+  const named = nameAll(pages, [[0, "Oboe", "I.II"]]);
+  const partsFor = (label: string) =>
+    suggestFromList(pages, named, [[], [[label]]])[0].parts;
+  assert.deepEqual(partsFor("Ob.I"), [0]);
+  assert.deepEqual(partsFor("Ob. II"), [1]);
+  assert.deepEqual(partsFor("Ob."), [0, 1]);
+});
+
+test("definitionWithRead: a staff without a key read takes the one its instrument's other staves read", () => {
+  const xml = (fifths: number | null) =>
+    `<score-partwise version="3.1"><part id="P1"><measure><attributes>${fifths === null ? "" : `<key><fifths>${fifths}</fifths></key>`}<clef><sign>G</sign><line>2</line></clef></attributes></measure></part></score-partwise>`;
+  const staff = DEFAULT_SCORE_DEF.staves[0];
+  const def = definitionWithRead(
+    { ...DEFAULT_SCORE_DEF, staves: Array.from({ length: 8 }, () => staff) },
+    [
+      xml(2), // violin
+      xml(0), // horn I
+      xml(null), // horn II
+      xml(0), // trumpet I
+      null, // trumpet II, not printed
+      xml(2), // oboe I
+      xml(null), // oboe II
+      xml(null), // bass
+    ],
+    [],
+    ["v", "h", "h", "t", "t", "o", "o", "b"],
+  );
+  assert.equal(def.keysig, "2s");
+  assert.deepEqual(
+    def.staves.map((s) => s.keysig),
+    [undefined, "0", "0", "0", "0", undefined, undefined, undefined],
   );
 });
 

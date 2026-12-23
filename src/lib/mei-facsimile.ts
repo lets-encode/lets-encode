@@ -62,6 +62,11 @@ export interface StaffBox extends MeasureBox {
    * task named the instruments; absent otherwise.
    */
   staff?: string;
+  /**
+   * `staff` was proposed from the box's place in its system alone: the name
+   * printed in front of it was not read, and nobody confirmed it.
+   */
+  byPlace?: boolean;
 }
 
 /** One measure zone: its box, its measure label (@n), and its break flags. */
@@ -1155,7 +1160,7 @@ export const withoutIds = (def: ScoreDefModel): ScoreDefModel => ({
 });
 
 /** Whether two score definitions are written the same but for their ids. */
-const sameScoreDef = (a: ScoreDefModel, b: ScoreDefModel): boolean =>
+export const sameScoreDef = (a: ScoreDefModel, b: ScoreDefModel): boolean =>
   buildScoreDefXml(a) === buildScoreDefXml(b);
 
 /**

@@ -58,6 +58,9 @@ export type ProposedMeasure = Pick<
   /** The definition in force at the measure, without ids: an uploaded
       encoding's in its own staves, a transcription's in the score's. */
   scoreDef: ScoreDefModel;
+  /** Where a movement starts in a transcription: a definition with what is
+      read there. */
+  readOver?: (def: ScoreDefModel) => ScoreDefModel;
 };
 
 /** The marks `file` (with an xml:id on every element) carries, per measure. */

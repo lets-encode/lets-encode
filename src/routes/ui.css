@@ -842,8 +842,10 @@ select.ctl {
   background-color: var(--bg-tint);
   cursor: not-allowed;
 }
+/* Browsers fade a disabled select on their own, not the other fields. */
 select.ctl:disabled {
   --ctl-arrow: var(--ink-faint);
+  opacity: 1;
 }
 
 /* A search field: a label that holds the search icon and the input. */

@@ -93,21 +93,25 @@ export function firstNamingSystem(pages: NamingPage[]): NamingSystem | null {
 export const inSystem = (system: NamingSystem | null, unit: NamingUnit) =>
   system !== null && unit.page === system.page && unit.system === system.system;
 
+/** The box around a unit's staves. */
+function unitBox(pages: NamingPage[], unit: NamingUnit): MeasureBox {
+  const boxes = unit.staves.map((i) => pages[unit.page].staves![i]);
+  return {
+    ulx: Math.min(...boxes.map((b) => b.ulx)),
+    uly: boxes[0].uly,
+    lrx: Math.max(...boxes.map((b) => b.lrx)),
+    lry: boxes[boxes.length - 1].lry,
+  };
+}
+
 /**
  * Each system's units as one box each, page by page, in unit order: a grand
  * staff's box spans its staves, so a name printed between them reads as its.
  */
 export function unitBoxes(pages: NamingPage[]): MeasureBox[][][] {
   const out: MeasureBox[][][] = pages.map(() => []);
-  for (const unit of namingUnits(pages)) {
-    const boxes = unit.staves.map((i) => pages[unit.page].staves![i]);
-    (out[unit.page][unit.system] ??= []).push({
-      ulx: Math.min(...boxes.map((b) => b.ulx)),
-      uly: boxes[0].uly,
-      lrx: Math.max(...boxes.map((b) => b.lrx)),
-      lry: boxes[boxes.length - 1].lry,
-    });
-  }
+  for (const unit of namingUnits(pages))
+    (out[unit.page][unit.system] ??= []).push(unitBox(pages, unit));
   // A system without staves leaves no hole.
   return out.map((systems) => Array.from(systems, (units) => units ?? []));
 }
@@ -965,6 +969,7 @@ export function instrumentScoreDef(
         def,
         staves.map((staff) => opening.byStaff.get(staff.id!) ?? null),
         opening.firstSystem,
+        instrumentsOf(plan),
       )
     : def;
 }
@@ -973,18 +978,37 @@ export function instrumentScoreDef(
  * `def` with the clefs, the keys of single staves, the key and the meter read
  * from transcriptions: `xmls` one per staff of `def`, null for a staff that
  * keeps its own, and `firstSystem` more staves the key and meter are read
- * from first (proposeScoreDef). What no transcription reads stays.
+ * from first (proposeScoreDef). What no transcription reads stays, but for the
+ * key of a staff whose instrument (`instruments`, one per staff) has other
+ * staves: where all of them read one other key than the score's, it takes that.
  */
 export function definitionWithRead(
   def: ScoreDefModel,
   xmls: (string | null)[],
   firstSystem: (string | null)[],
+  instruments: string[],
 ): ScoreDefModel {
   const proposal = proposeScoreDef(xmls, firstSystem);
+  const readsKey = xmls.map(
+    (xml) => xml !== null && readAttributes(xml).fifths !== null,
+  );
+  // The key the instrument's other staves read, where it is not the score's.
+  const siblingKey = (i: number): string | undefined => {
+    const keys = new Set(
+      proposal.staves.flatMap(({ keysig }, k) =>
+        k !== i && readsKey[k] && instruments[k] === instruments[i]
+          ? [keysig]
+          : [],
+      ),
+    );
+    return keys.size === 1 ? [...keys][0] : undefined;
+  };
   const staves = def.staves.map((staff, i) => {
     const xml = xmls[i];
-    if (!xml) return staff;
+    const sibling = readsKey[i] ? undefined : siblingKey(i);
+    if (!xml) return sibling ? { ...staff, keysig: sibling } : staff;
     const p = proposal.staves[i];
+    const key = p.keysig ?? sibling;
     const { keysig: _, ...rest } = staff;
     return {
       ...rest,
@@ -996,7 +1020,7 @@ export function definitionWithRead(
             clefDisPlace: p.clefDisPlace,
           }
         : {}),
-      ...(p.keysig ? { keysig: p.keysig } : {}),
+      ...(key ? { keysig: key } : {}),
     };
   });
   const read = [...firstSystem, ...xmls].flatMap((xml) =>
@@ -1015,6 +1039,10 @@ export function definitionWithRead(
     staves,
   };
 }
+
+/** The instrument of each score staff of `plan`, by its id. */
+export const instrumentsOf = (plan: StaffPlan): string[] =>
+  plan.staves.map((staff) => staff.instrument.id);
 
 /** The transcriptions a score definition is proposed from (instrumentScoreDef). */
 export interface OpeningTranscriptions {
@@ -1206,6 +1234,21 @@ export function suggestFirstSystem(
 }
 
 /**
+ * A box per slot, the reference for the gaps between the staves of a system
+ * (suggestStaffAssignment): that of the slot in the first system (`shown`), or
+ * of the slot above it where the first system does not show it.
+ */
+function slotBoxes(
+  slots: unknown[],
+  shown: { k: number; box: MeasureBox }[],
+): MeasureBox[] | undefined {
+  if (!shown.length) return undefined;
+  const at = new Map(shown.map(({ k, box }) => [k, box]));
+  let last = shown.reduce((a, b) => (b.k < a.k ? b : a)).box;
+  return slots.map((_, k) => (last = at.get(k) ?? last));
+}
+
+/**
  * For the units nobody named in the systems after the first, the instrument
  * staff each shows from the instruments named so far, system by
  * system, each read with the system before it. A combination of parts of
@@ -1215,18 +1258,26 @@ export function suggestFirstSystem(
  * (pruneInstruments). A unit whose printed label reads as one slot's full or short name
  * takes it (of equal readings the slot carrying more parts); in a system
  * with no more units than the piece has slots the others are placed by
- * suggestStaffAssignment (labels, the slots of the system before, staff
- * spacing), and a unit it gives a slot of another size takes the next free
+ * suggestStaffAssignment (labels, the slots of the system before, the gaps
+ * between the staves against those of the first system), and a unit it gives a slot of another size takes the next free
  * slot of its size in score order. A unit only takes a slot of its size and
  * no slot twice in a system. A unit still without one stays unnamed. A
  * one-staff unit whose printed label gives no part, and the only unit of its
- * instrument in the system, shows all the instrument's parts.
+ * instrument in the system, shows all the instrument's parts; one whose label
+ * names some of its parts shows those. `byPlace` tells that no printed name was
+ * read for the unit, its own or one it shares with a neighbour of its
+ * instrument.
  */
 export function suggestFromList(
   pages: NamingPage[],
   named: LayoutInstruments,
   labels: string[][][],
-): { unit: NamingUnit; instrument: string; parts: number[] }[] {
+): {
+  unit: NamingUnit;
+  instrument: string;
+  parts: number[];
+  byPlace: boolean;
+}[] {
   type Slot = {
     instrument: LayoutInstrument;
     parts: number[];
@@ -1265,7 +1316,17 @@ export function suggestFromList(
         sameParts(s.parts, shown.staff.parts),
     );
   const first = firstNamingSystem(pages);
-  const out: { unit: NamingUnit; instrument: string; parts: number[] }[] = [];
+  const reference = slotBoxes(
+    slots,
+    namingUnits(pages)
+      .filter((unit) => inSystem(first, unit))
+      .flatMap((unit) => {
+        const shown = unitName(named, pages[unit.page], unit);
+        const k = shown ? slotOf(shown) : -1;
+        return k < 0 ? [] : [{ k, box: unitBox(pages, unit) }];
+      }),
+  );
+  const out: ReturnType<typeof suggestFromList> = [];
   let previous: number[] = [];
   for (const { units, label } of systemsOf(pages, labels)) {
     const page = pages[units[0].page];
@@ -1312,20 +1373,14 @@ export function suggestFromList(
       }
       // Then the places, where the system has no more units than slots.
       if (slots.length >= units.length) {
-        const boxes = page.staves ?? [];
         const placed = suggestStaffAssignment(
           units.map((unit) => ({
-            box: {
-              ulx: Math.min(...unit.staves.map((i) => boxes[i].ulx)),
-              uly: boxes[unit.staves[0]].uly,
-              lrx: Math.max(...unit.staves.map((i) => boxes[i].lrx)),
-              lry: boxes[unit.staves[unit.staves.length - 1]].lry,
-            },
+            box: unitBox(pages, unit),
             clef: null,
             label: label(unit),
           })),
           slots.map((s) => ({ clef: "", label: s.full })),
-          undefined,
+          reference,
           { previous: previous.map((k) => k + 1) },
         );
         units.forEach((unit, i) => {
@@ -1354,29 +1409,49 @@ export function suggestFromList(
           floor = next;
         }
       }
+      // The printed name was read for the unit, and is that of its slot.
+      const read = (unit: NamingUnit | undefined) => {
+        const k = unit && chosen.get(unit);
+        if (!unit || k === undefined || !label(unit)) return null;
+        const { full, short, instrument } = slots[k];
+        return labelScore(label(unit), full, fullNames) > 0 ||
+          (short !== "" && labelScore(label(unit), short, shortNames) > 0)
+          ? instrument.id
+          : null;
+      };
       // A staff whose printed name gives no part, and the only staff of its
-      // instrument in the system, carries all the instrument's parts.
+      // instrument in the system, carries all the instrument's parts; one
+      // whose printed name gives some of its parts carries those.
       const partsOf = (unit: NamingUnit, k: number) => {
         const { instrument, parts } = slots[k];
+        const printed = (
+          read(unit) ? labelNumerals(label(unit), fullNames) : []
+        ).map((numeral) =>
+          instrument.parts.findIndex((p) => p.name.toLowerCase() === numeral),
+        );
+        if (!instrument.grand && printed.length && !printed.includes(-1))
+          return printed;
         const shared = units.filter((u) => {
           const j = chosen.get(u);
           return j !== undefined && slots[j].instrument.id === instrument.id;
         });
-        return shared.length === 1 &&
-          !instrument.grand &&
-          !labelNumerals(label(unit), fullNames).length
+        return shared.length === 1 && !instrument.grand && !printed.length
           ? instrument.parts.map((_, i) => i)
           : parts;
       };
-      for (const unit of units) {
+      units.forEach((unit, i) => {
         const k = chosen.get(unit);
-        if (k === undefined || unitName(named, page, unit)) continue;
+        if (k === undefined || unitName(named, page, unit)) return;
+        const instrument = slots[k].instrument.id;
         out.push({
           unit,
-          instrument: slots[k].instrument.id,
+          instrument,
           parts: partsOf(unit, k),
+          byPlace: ![units[i - 1], unit, units[i + 1]].some(
+            (u) => read(u) === instrument,
+          ),
         });
-      }
+      });
     }
     previous = units.flatMap((u) => {
       const k = chosen.get(u);
