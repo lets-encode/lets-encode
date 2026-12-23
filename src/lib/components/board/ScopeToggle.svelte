@@ -4,7 +4,14 @@
 <script lang="ts">
   import type { BoardScope } from "$lib/campaign-page/board-columns.ts";
 
-  let { scope = $bindable() }: { scope: BoardScope } = $props();
+  let {
+    scope = $bindable(),
+    reviewed,
+  }: {
+    scope: BoardScope;
+    /** The campaign's tasks get reviews. */
+    reviewed: boolean;
+  } = $props();
 </script>
 
 <div class="seg" role="group" aria-label="Board filter">
@@ -19,7 +26,8 @@
     class:on={scope === "open"}
     aria-pressed={scope === "open"}
     onclick={() => (scope = "open")}
-    title="Only tasks with something to do right now: open encodings and free review slots."
-    >Claimable</button
+    title={reviewed
+      ? "Only tasks with something to do right now: open encodings and free review slots."
+      : "Only tasks open to claim right now."}>Claimable</button
   >
 </div>

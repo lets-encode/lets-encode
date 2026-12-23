@@ -21,6 +21,7 @@
     openCount,
     selected,
     chips,
+    reviewed,
     onselect,
   }: {
     pieces: PieceRef[];
@@ -38,6 +39,8 @@
     /** A strip of dots above the board; the page decides from the board
         row's width. */
     chips: boolean;
+    /** The campaign's tasks get reviews. */
+    reviewed: boolean;
     onselect: (selected: "all" | string) => void;
   } = $props();
 
@@ -45,13 +48,16 @@
     const p = progress.get(path);
     return !!p && p.total > 0 && p.done === p.total;
   };
-  // The four board categories, in the board's column order.
+  // The board categories, in the board's column order; review only where the
+  // tasks get reviews.
   const cells = (path: string) => {
     const n = counts.get(path);
     return [
       { key: "open", label: "open", n: n?.open ?? 0 },
       { key: "encoding", label: "encoding", n: n?.encoding ?? 0 },
-      { key: "validation", label: "review", n: n?.validation ?? 0 },
+      ...(reviewed
+        ? [{ key: "validation", label: "review", n: n?.validation ?? 0 }]
+        : []),
       { key: "done", label: "done", n: progress.get(path)?.done ?? 0 },
     ];
   };

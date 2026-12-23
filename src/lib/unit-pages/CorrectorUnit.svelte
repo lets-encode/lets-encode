@@ -118,6 +118,7 @@
       />
       {#snippet status()}{/snippet}
       <ZoneFooter
+        reviewed
         {status}
         {transcriber}
         steps={[]}

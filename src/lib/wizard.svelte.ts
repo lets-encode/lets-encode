@@ -103,9 +103,11 @@ export const wizard = $state<{
   description: string;
   /** SPDX id of the licence the encoding is published under. */
   license: string;
-  /** Reviews per task; sets the review columns of the state table. */
+  /** Reviews per task; sets the review columns of the state table. 0, for test
+      campaigns, completes a task with its accepted submission. */
   reviews: number;
-  /** The encoder may review their own work; for test campaigns. */
+  /** The encoder may review their own work; for test campaigns. Without effect
+      at 0 reviews. */
   selfReview: boolean;
   /** Page images, PDFs and encodings picked in the upload step. */
   files: File[];
@@ -456,7 +458,7 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   wizard.description = entries.description;
   wizard.license = entries.license;
   wizard.reviews = Math.min(
-    Math.max(Math.trunc(Number(entries.reviews)) || 1, 1),
+    Math.max(Math.trunc(entries.reviews), 0),
     MAX_REVIEWS,
   );
   wizard.selfReview = entries.selfReview;

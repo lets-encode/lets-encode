@@ -1,6 +1,7 @@
 <!--
   The owner's board lanes: four lanes of task cards (Open, Encoding, Review,
-  Done) in the stage colours; stacked in one column when four do not fit,
+  Done; no Review in a campaign without reviews) in the stage colours;
+  stacked in one column when four do not fit,
   and one lane at a time behind lane tabs on a phone-width column. Under
   the Claimable filter an empty board says why.
 -->
@@ -46,6 +47,8 @@
     onpicklane: (lane: ColumnKey) => void;
     onopen: (task: string) => void;
   } = $props();
+
+  const reviewed = $derived(columns.some((c) => c.key === "validation"));
 </script>
 
 <!-- A toggle group: the pressed lane is the one shown. -->
@@ -64,8 +67,9 @@
 </div>
 {#if boardScope === "open" && columns.every((c) => c.cards.length === 0)}
   <p class="note">
-    No tasks are open right now: every task is claimed, in review, waiting for
-    an earlier task, or done.
+    No tasks are open right now: every task is claimed,{reviewed
+      ? " in review,"
+      : ""} waiting for an earlier task, or done.
   </p>
 {/if}
 <div class="board">
@@ -259,7 +263,8 @@
     .lanetabs {
       flex: none;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
       gap: 6px;
     }
     .board {

@@ -21,6 +21,7 @@
     attentionCards,
     showAttention = $bindable(),
     scope = $bindable(),
+    reviewed,
     onviewscore,
     onopen,
   }: {
@@ -36,6 +37,8 @@
     attentionCards: BoardCard[];
     showAttention: boolean;
     scope: BoardScope;
+    /** The campaign's tasks get reviews. */
+    reviewed: boolean;
     onviewscore: () => void;
     onopen: (task: string) => void;
   } = $props();
@@ -91,7 +94,7 @@
       ><b>{board.contributorsWeek}</b>
       contributor{board.contributorsWeek === 1 ? "" : "s"} this week</span
     >
-    <ScopeToggle bind:scope />
+    <ScopeToggle bind:scope {reviewed} />
   </div>
   {#if showAttention && attentionCards.length > 0}
     <div class="attnbox">

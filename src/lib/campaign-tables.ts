@@ -616,14 +616,17 @@ export function configFlag(yaml: string | null, key: string): boolean {
 /**
  * validation.pass_threshold from config.yaml: how many pass verdicts complete
  * a subtask. Defaults to the full slot count and is capped by it — a threshold
- * above the number of slots could never be met.
+ * above the number of slots could never be met. 0 without slots: the campaign's
+ * tasks get no reviews.
  */
 export function passThresholdOf(
   yaml: string | null,
   validationSlots: number,
 ): number {
-  const slots = Math.max(1, validationSlots);
-  return Math.min(configNumber(yaml, "pass_threshold", slots), slots);
+  return Math.min(
+    configNumber(yaml, "pass_threshold", validationSlots),
+    validationSlots,
+  );
 }
 
 /**

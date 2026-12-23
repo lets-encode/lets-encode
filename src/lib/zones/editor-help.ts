@@ -92,7 +92,7 @@ const namingHelp = (s: HelpState): HelpPart[][] => [
           "Parts, not instruments: Fl. I and Fl. II on two staves are Flöte with the parts I and II, a staff both play is I.II. Named Flöte I and Flöte II they become two instruments in the score.",
         ],
         [
-          "Other systems opens once the first system is named. Each staff gets an instrument of the list and its parts; New instrument… adds one (marked for the reviewer). The first system can still be changed; the other systems keep their choices.",
+          "Other systems opens once the first system is named. Each staff gets an instrument of the list and its parts; New instrument… adds one (marked “new”). The first system can still be changed; the other systems keep their choices.",
         ],
         [
           "“Possibly named twice”: an instrument named like another with more after it (Flöte I beside Flöte), the same, or like a part of another (Kontrabass beside Violoncello und Kontrabass). Also when there are more instruments than staves in the first system. “Make it Flöte, part I” fixes it on every page; undo restores it.",

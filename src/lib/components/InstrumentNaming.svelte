@@ -703,7 +703,7 @@
                         disabled={!canEdit}
                         aria-label={`${where(unit, strip.units)}: instrument`}
                         title={named.fixed
-                          ? "A new instrument, not in the first system. It is marked for the reviewer."
+                          ? "A new instrument, not in the first system. It is marked “new”."
                           : "The instrument of this staff. The same name on several staves is one instrument; give each staff its parts."}
                         onchange={(e) => {
                           const name = (e.target as HTMLInputElement).value;

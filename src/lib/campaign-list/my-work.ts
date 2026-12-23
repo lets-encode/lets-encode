@@ -175,7 +175,19 @@ export function claimMeta(t: MyTask, now: number): string {
 
 /** When the work was submitted and how its reviews stand. */
 export function reviewMeta(t: MyTask, now: number): string {
-  return `${timeAgo(t.submittedAt, now) ? `submitted ${timeAgo(t.submittedAt, now)} · ` : ""}${reviewWaitLabel(t.passes, t.threshold, t.myReviews, t.otherReviews, t.needsAnother)}`;
+  const ago = timeAgo(t.submittedAt, now);
+  return [
+    ago && `submitted ${ago}`,
+    reviewWaitLabel(
+      t.passes,
+      t.threshold,
+      t.myReviews,
+      t.otherReviews,
+      t.needsAnother,
+    ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export type Attention =

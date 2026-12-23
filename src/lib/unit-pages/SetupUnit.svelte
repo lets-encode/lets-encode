@@ -101,6 +101,7 @@
         {status}
         {model}
         canEdit
+        reviewed
         busy={false}
         checking={false}
         step={editor.step}

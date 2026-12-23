@@ -27,7 +27,9 @@ export interface EditorReturnHooks {
   locks: () => LockRow[];
   viewer: () => string;
   repoId: () => number;
-  /** Submit the task's encoding for review. */
+  /** Whether the campaign's tasks get reviews. */
+  reviewed: () => boolean;
+  /** Submit the task's encoding. */
   submit: (task: string) => Promise<Result | null>;
   /** Give back the viewer's claim on the task. */
   abandon: (task: string) => void;
@@ -132,7 +134,7 @@ export class EditorReturn {
               label: "",
               text: "mei-friend reported the task complete, but it was not opened from this browser, so nothing was submitted yet.",
               confirm: {
-                label: "Submit for review",
+                label: this.#h.reviewed() ? "Submit for review" : "Submit",
                 run: () => this.submitCompleted(task),
               },
             }

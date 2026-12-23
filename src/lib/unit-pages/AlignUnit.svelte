@@ -64,6 +64,7 @@
       />
       {#snippet status()}{/snippet}
       <AlignFooter
+        reviewed
         {aligned}
         canEdit
         busy={false}

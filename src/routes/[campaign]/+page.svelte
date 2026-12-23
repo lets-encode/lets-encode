@@ -146,6 +146,7 @@
     locks: () => data.locks,
     viewer: () => viewer,
     repoId: () => repoId,
+    reviewed: () => data.reviewed,
     submit: (task) => actions.submitpr(task),
     abandon: (task) => actions.abandon(task, ""),
   });
@@ -456,6 +457,7 @@
                 attentionCards={model.attentionCards}
                 bind:showAttention={model.showAttention}
                 bind:scope={model.boardScope}
+                reviewed={data.reviewed}
                 onviewscore={nav.viewContextScore}
                 onopen={selection.openTask}
               />
@@ -466,6 +468,7 @@
                     <PieceRail
                       pieces={model.previewPieces}
                       chips={false}
+                      reviewed={data.reviewed}
                       progress={model.pieceProgress}
                       counts={model.railCounts}
                       attention={model.attentionByPiece}
@@ -484,6 +487,7 @@
                         <PieceRail
                           pieces={model.previewPieces}
                           chips
+                          reviewed={data.reviewed}
                           progress={model.pieceProgress}
                           counts={model.railCounts}
                           attention={model.attentionByPiece}
@@ -492,7 +496,10 @@
                           onselect={(sel) => (model.selectedPiece = sel)}
                         />
                       {/if}
-                      <ScopeToggle bind:scope={model.boardScope} />
+                      <ScopeToggle
+                        bind:scope={model.boardScope}
+                        reviewed={data.reviewed}
+                      />
                     </div>
                   {/if}
                   {#if model.railPiece}

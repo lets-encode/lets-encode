@@ -334,9 +334,17 @@ test("canClaim offers only the claims the campaign automation grants", () => {
 });
 
 test("taskAction: one button per task and mode, wherever the task is offered", () => {
-  const encode = { locator: "segment-mdiv-2", pre: false };
-  const pre = { locator: "measure-zones", pre: true };
+  const encode = { locator: "segment-mdiv-2", pre: false, threshold: 1 };
+  const pre = { locator: "measure-zones", pre: true, threshold: 1 };
 
+  assert.match(
+    taskAction(encode, "continue").title,
+    / submits it for review\.$/,
+  );
+  assert.match(
+    taskAction({ ...encode, threshold: 0 }, "continue").title,
+    / submits it\.$/,
+  );
   assert.equal(taskAction(encode, "claim").label, "Claim & open in mei-friend");
   assert.equal(taskAction(encode, "claim").target, "mei-friend");
   assert.equal(taskAction(encode, "continue").label, "Continue in mei-friend");
@@ -456,7 +464,7 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
   assert.equal(claimLabel("repeats"), "Claim & open repeats and endings");
   assert.equal(claimLabel("segmentation"), "Claim & open segmentation");
   assert.equal(claimLabel("segment-mdiv-1"), "Claim & open in mei-friend");
-  const pre = { locator: "scoredef", pre: true };
+  const pre = { locator: "scoredef", pre: true, threshold: 1 };
   assert.equal(
     taskActionHref("c", { task: "P0007", ...pre }, taskAction(pre, "claim")),
     "/c/setup/P0007",

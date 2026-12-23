@@ -10,7 +10,12 @@ import {
   workStage,
   taskThreshold,
 } from "./campaign-graph.ts";
-import type { GraphData, TaskActionMode, WorkStage } from "./campaign-graph.ts";
+import type {
+  GraphData,
+  TaskActionMode,
+  TaskNode,
+  WorkStage,
+} from "./campaign-graph.ts";
 import { cardTitle } from "./campaign-board.ts";
 import {
   configFlag,
@@ -162,6 +167,8 @@ export interface NextTask {
   subtask: string;
   /** The work's stage, for labelling the suggestion. */
   kind: WorkStage | "review";
+  /** How many pass verdicts complete the task; 0 when it gets no reviews. */
+  threshold: number;
 }
 
 /** The button mode (taskAction) of a next task the viewer can act on. */
@@ -193,9 +200,10 @@ export function nextTask(
     allowSelfValidation: stats.allowSelfValidation,
   };
   const nodes = buildGraph(d, viewer);
-  const describe = (
-    task: string,
-  ): Omit<NextTask, "action" | "subtask" | "kind"> => {
+  const describe = ({
+    task,
+    threshold,
+  }: TaskNode): Omit<NextTask, "action" | "subtask" | "kind"> => {
     const def = findRow(stats.taskDefs, task, "");
     const locator = def?.locator ?? "";
     return {
@@ -203,11 +211,12 @@ export function nextTask(
       title: def ? titleOf(stats, def) : task,
       locator,
       pre: isPreTask(locator),
+      threshold,
     };
   };
   const mine = nodes.find((n) => n.nextUp);
   if (mine) {
-    const base = describe(mine.task);
+    const base = describe(mine);
     if (mine.statusKey === "encoding_required")
       return {
         ...base,
@@ -236,7 +245,7 @@ export function nextTask(
         n.slots.some((s) => s.key === "open")),
   );
   if (!open) return null;
-  const base = describe(open.task);
+  const base = describe(open);
   return {
     ...base,
     action: "",

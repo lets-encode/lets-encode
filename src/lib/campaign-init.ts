@@ -12,7 +12,7 @@
 //   - sources/<piece>/score.mei  (one per piece; built by mei-facsimile.ts)
 //   - tracking/task.csv      (buildTaskCsv: the pre-tasks of each piece up to
 //                             its segmentation, each with a validation
-//                             subtask)
+//                             subtask unless tasks get no reviews)
 //   - tracking/state.csv     (buildStateCsv: tasks encoding_required, subtasks pending)
 //   - tracking/lock.csv      (buildLockCsv: header only)
 //   - tracking/history.csv   (buildHistoryCsv: header only)
@@ -118,6 +118,7 @@ export interface CampaignConfig {
   };
   pieces: ConfigPiece[];
   validation: {
+    /** Reviews per task; 0 for none: an accepted submission completes its task. */
     required_validations: number;
     pass_threshold: number;
     /** The encoder may review their own work, and one person every review. */
@@ -415,15 +416,24 @@ export function planTasks(config: PlanConfig): PlannedTask[] {
   return planned;
 }
 
+/** What the tables read of a config: its pieces and the reviews per task. */
+export type TablesConfig = PlanConfig & Pick<CampaignConfig, "validation">;
+
+/** The validation subtask ids of every task: none without reviews, so an
+    accepted submission completes the task (checkEncoding). */
+const subtaskIds = (config: TablesConfig): string[] =>
+  config.validation.required_validations > 0 ? ["S0001"] : [];
+
 /**
  * Build the task table: for every planned task a task row (empty subtask_id)
- * and one validation subtask S0001. Allow/blocklists are open.
+ * and its validation subtask (subtaskIds). Allow/blocklists are open.
  */
-export function buildTaskCsv(config: PlanConfig): string {
+export function buildTaskCsv(config: TablesConfig): string {
   const lines = [csvRow(TASK_COLUMNS)];
   for (const { id, fragment, locator, dependsOn } of planTasks(config)) {
     lines.push(csvRow([id, "", fragment, locator, "", "", dependsOn]));
-    lines.push(csvRow([id, "S0001", fragment, locator, "", "", ""]));
+    for (const sub of subtaskIds(config))
+      lines.push(csvRow([id, sub, fragment, locator, "", "", ""]));
   }
   return `${lines.join("\n")}\n`;
 }
@@ -433,19 +443,17 @@ export function buildTaskCsv(config: PlanConfig): string {
  * validation subtasks at pending, with empty validate_status_1…n cells. Its
  * rows mirror buildTaskCsv one-for-one.
  */
-export function buildStateCsv(
-  config: PlanConfig & Pick<CampaignConfig, "validation">,
-): string {
-  const count = config.validation?.required_validations ?? 0;
+export function buildStateCsv(config: TablesConfig): string {
   const validationCols = Array.from(
-    { length: count },
+    { length: config.validation.required_validations },
     (_, i) => `validate_status_${i + 1}`,
   );
   const empty = validationCols.map(() => "");
   const lines = [csvRow([...STATE_BASE_COLUMNS, ...validationCols])];
   for (const { id } of planTasks(config)) {
     lines.push(csvRow([id, "", "encoding_required", "", "", ...empty]));
-    lines.push(csvRow([id, "S0001", "pending", "", "", ...empty]));
+    for (const sub of subtaskIds(config))
+      lines.push(csvRow([id, sub, "pending", "", "", ...empty]));
   }
   return `${lines.join("\n")}\n`;
 }

@@ -102,7 +102,9 @@
     </div>
     <div
       class="irow"
-      title="Approving reviews each task needs before it counts as done."
+      title={passThreshold > 0
+        ? "Approving reviews each task needs before it counts as done."
+        : "A task is done as soon as its submission is accepted."}
     >
       <span>Reviews required</span>
       <span>{passThreshold}</span>

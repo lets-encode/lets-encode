@@ -406,7 +406,7 @@ export class CampaignFinisher {
             license,
             required_validations: wizard.reviews,
             pass_threshold: wizard.reviews,
-            allow_self_validation: wizard.selfReview,
+            allow_self_validation: wizard.selfReview && wizard.reviews > 0,
             sourceHeader: {
               title: wizard.source.title,
               composer: wizard.source.composer,

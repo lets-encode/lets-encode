@@ -157,7 +157,7 @@ const boardColumns: BoardColumn[] = [
 ];
 
 test("displayColumnsOf renders four lanes, blocked tasks after the open ones", () => {
-  const cols = displayColumnsOf(boardColumns);
+  const cols = displayColumnsOf(boardColumns, true);
   assert.deepEqual(
     cols.map((c) => [c.key, c.label, c.cards.map((k) => k.task)]),
     [
@@ -169,10 +169,17 @@ test("displayColumnsOf renders four lanes, blocked tasks after the open ones", (
   );
 });
 
+test("displayColumnsOf leaves the Review lane out of a campaign without reviews", () => {
+  assert.deepEqual(
+    displayColumnsOf(boardColumns, false).map((c) => c.label),
+    ["Open", "Encoding", "Done"],
+  );
+});
+
 test("scopeColumns filters by piece and by the Claimable filter, keeping every lane", () => {
   const preview = previewPiecesOf(taskDefs, pieces);
   const index = pieceIndexByTaskOf(preview, taskDefs);
-  const cols = displayColumnsOf(boardColumns);
+  const cols = displayColumnsOf(boardColumns, true);
   const byPiece = scopeColumns(cols, "a.mei", "all", preview, index);
   assert.deepEqual(
     byPiece.map((c) => c.cards.map((k) => k.task)),
@@ -189,7 +196,7 @@ test("scopeColumns filters by piece and by the Claimable filter, keeping every l
 });
 
 test("the lane tabs fall back to the first lane with cards: review, encoding, open, done", () => {
-  const cols = displayColumnsOf(boardColumns);
+  const cols = displayColumnsOf(boardColumns, true);
   assert.equal(firstFilledLaneOf(cols), "encoding");
   assert.equal(
     firstFilledLaneOf(cols.map((c) => ({ ...c, cards: [] }))),

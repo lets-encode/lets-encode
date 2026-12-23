@@ -56,6 +56,8 @@ export class CampaignData {
   description = $state("");
   license = $state("");
   passThreshold = $state(1);
+  /** Whether the campaign's tasks get reviews. */
+  reviewed = $derived(this.validationColumns.length > 0);
   allowSelfValidation = $state(false);
 
   // The clock the board's claim expiries count against, a minute at a time.

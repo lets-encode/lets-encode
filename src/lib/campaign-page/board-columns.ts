@@ -125,34 +125,23 @@ export function railCountsOf(
 
 // The board rendered as four columns: queued-but-blocked tasks share the
 // Open column (dimmed, with what they wait for) instead of a fifth column.
-export function displayColumnsOf(columns: BoardColumn[]): BoardColumn[] {
+// Without reviews (`reviewed`) there is no Review column.
+export function displayColumnsOf(
+  columns: BoardColumn[],
+  reviewed: boolean,
+): BoardColumn[] {
   const by = new Map(columns.map((c) => [c.key, c]));
-  const ready = by.get("ready");
-  const blocked = by.get("blocked");
-  const encoding = by.get("encoding");
-  const validation = by.get("validation");
-  const done = by.get("done");
+  const cardsOf = (key: ColumnKey) => by.get(key)?.cards ?? [];
+  const column = (key: ColumnKey, label: string, cards = cardsOf(key)) => ({
+    key,
+    label,
+    cards,
+  });
   return [
-    {
-      key: "ready" as ColumnKey,
-      label: "Open",
-      cards: [...(ready?.cards ?? []), ...(blocked?.cards ?? [])],
-    },
-    {
-      key: "encoding" as ColumnKey,
-      label: "Encoding",
-      cards: encoding?.cards ?? [],
-    },
-    {
-      key: "validation" as ColumnKey,
-      label: "Review",
-      cards: validation?.cards ?? [],
-    },
-    {
-      key: "done" as ColumnKey,
-      label: "Done",
-      cards: done?.cards ?? [],
-    },
+    column("ready", "Open", [...cardsOf("ready"), ...cardsOf("blocked")]),
+    column("encoding", "Encoding"),
+    ...(reviewed ? [column("validation", "Review")] : []),
+    column("done", "Done"),
   ];
 }
 

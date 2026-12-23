@@ -431,7 +431,12 @@ test("passThresholdOf: reads the config value, capped by the slot count", () => 
 test("passThresholdOf: defaults to the slot count when the key is absent", () => {
   assert.equal(passThresholdOf(null, 3), 3);
   assert.equal(passThresholdOf("", 1), 1);
-  assert.equal(passThresholdOf(null, 0), 1);
+  assert.equal(passThresholdOf("validation:\n  pass_threshold: 0\n", 2), 2);
+});
+
+test("passThresholdOf: 0 in a campaign without reviews", () => {
+  assert.equal(passThresholdOf("validation:\n  pass_threshold: 0\n", 0), 0);
+  assert.equal(passThresholdOf(null, 0), 0);
 });
 
 test("clipTitle keeps short titles and cuts long ones at a word", () => {

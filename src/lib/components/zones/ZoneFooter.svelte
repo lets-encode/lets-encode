@@ -21,6 +21,7 @@
     layoutStep,
     step4,
     canEdit,
+    reviewed,
     busy,
     submitBlock,
     onstep,
@@ -40,6 +41,8 @@
     /** The instruments step is in view. */
     step4: boolean;
     canEdit: boolean;
+    /** The submission is reviewed. */
+    reviewed: boolean;
     busy: boolean;
     /** Why the task cannot be submitted yet; null when it can. */
     submitBlock: string | null;
@@ -65,6 +68,7 @@
   const transcription = $derived(transcriber.transcription);
   // The staff boxes are open: the grand staves are the next step.
   const next = $derived(steps.includes(2) && layoutStep === 1);
+  const forReview = $derived(reviewed ? " for review" : "");
   // What a submission holds.
   const corrected = $derived(
     steps.includes(1)
@@ -147,10 +151,10 @@
       disabled={busy || !canEdit || submitBlock !== null}
       title={submitBlock ??
         (segmentation
-          ? "Submit the division for review. When it is approved, each segment gets its tasks."
+          ? `Submit the division${forReview}. When it is ${reviewed ? "approved" : "accepted"}, each segment gets its tasks.`
           : repeats
-            ? "Submit the barlines, repeats, endings and signs for review"
-            : `Submit the corrected ${corrected} for review`)}
+            ? `Submit the barlines, repeats, endings and signs${forReview}`
+            : `Submit the corrected ${corrected}${forReview}`)}
     >
       {segmentation
         ? "Submit segmentation"

@@ -8,7 +8,8 @@
   found in each piece's measure correction task.
 
   A piece that starts from an uploaded encoding is always prepared by measure
-  detection; the choice applies to the other pieces.
+  detection; the choice applies to the other pieces. When every piece does,
+  there is nothing to choose and the step only creates the campaign.
 
   Finishing creates the repository, builds the scores, the configuration and
   the tables and commits them with the pages (campaign-finish.svelte.ts).
@@ -103,10 +104,10 @@
 
 <WizardCard
   step="preparation"
-  heading="Prepare the scores"
+  heading={choosing ? "Prepare the scores" : "Create the campaign"}
   intro={choosing
     ? "Choose how the pages are prepared for encoding: this cannot be changed once the campaign is created."
-    : `The pieces start from your uploaded encodings. Measure boxes are detected on the pages of each piece when you create the campaign and corrected by volunteers, who then align the encoding with them. They mark the movements and sections, and there is one encoding task per segment. Page images are sent to the Edirom measure detector (measure-detector.edirom.de).`}
+    : undefined}
   status={committed
     ? "committed"
     : choosing
@@ -114,7 +115,7 @@
       : "measure detection"}
   {material}
   panes={{
-    form: "Options",
+    form: choosing ? "Options" : "Summary",
     material: "Pages",
     materialCount: wizard.images.length,
   }}
@@ -204,6 +205,12 @@
         detection, and every piece has one encoding task per segment.
       </p>
     {/if}
+  {:else if !committed}
+    <p class="detection">
+      Measure boxes are detected on the pages of each piece when you create the
+      campaign. Page images are sent to the Edirom measure detector
+      (measure-detector.edirom.de).
+    </p>
   {/if}
   {#snippet pinned()}
     {#if finisher.error}
@@ -227,6 +234,14 @@
 </WizardCard>
 
 <style>
+  /* What the campaign's creation does, when there is nothing to choose; set
+     as the intro of the other steps (WizardWorkCard.svelte). */
+  .detection {
+    margin: 8px 0 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
   /* The preparation of each piece, under the choice for all. */
   .bypiece {
     display: flex;

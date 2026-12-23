@@ -274,7 +274,7 @@ export interface TaskAction {
  * on in mei-friend.
  */
 export function taskAction(
-  task: { locator: string; pre: boolean },
+  task: { locator: string; pre: boolean; threshold: number },
   mode: TaskActionMode,
 ): TaskAction {
   const place = workPlace(task.locator);
@@ -322,7 +322,7 @@ export function taskAction(
     short,
     title: claim
       ? "Claims this task for you and opens the score in mei-friend."
-      : "Opens the task you hold in mei-friend. Completing it there submits it for review.",
+      : `Opens the task you hold in mei-friend. Completing it there submits it${isReviewed(task) ? " for review" : ""}.`,
     target: "mei-friend",
     stage: "enc",
   };
@@ -350,6 +350,10 @@ export const taskThreshold = (
   passThreshold: number,
   subtaskCount: number,
 ): number => passThreshold * subtaskCount;
+
+/** Whether a task's submission is reviewed, from its threshold (taskThreshold). */
+export const isReviewed = (task: { threshold: number }): boolean =>
+  task.threshold > 0;
 
 /** The locator of the encoding task of the larger segment with xml:id `id`. */
 export const segmentLocator = (id: string): string => `segment-${id}`;

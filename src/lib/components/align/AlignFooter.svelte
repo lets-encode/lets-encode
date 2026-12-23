@@ -12,12 +12,15 @@
   let {
     aligned,
     canEdit,
+    reviewed,
     busy,
     status,
     onsubmit,
   }: {
     aligned: AlignedEncoding;
     canEdit: boolean;
+    /** The submission is reviewed. */
+    reviewed: boolean;
     /** A submission or another command is running. */
     busy: boolean;
     /** The host's status beside Submit. */
@@ -44,7 +47,7 @@
       ? differentReason(aligned.summary)
       : aligned.problems.length
         ? "The merged score names staves or elements it does not contain. Fix the problems listed in the panel first."
-        : "Submit the measures placed from the encoding for review"}
+        : `Submit the measures placed from the encoding${reviewed ? " for review" : ""}`}
   >
     Submit alignment
   </button>

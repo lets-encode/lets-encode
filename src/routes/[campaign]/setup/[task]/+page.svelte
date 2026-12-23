@@ -8,6 +8,7 @@
 <script lang="ts">
   import { anchorCell } from "$lib/campaign-submit.ts";
   import { usesOmr } from "$lib/campaign-init.ts";
+  import { isReviewed } from "$lib/campaign-graph.ts";
   import { commentAnchor } from "$lib/campaign-tables.ts";
   import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
@@ -493,6 +494,7 @@
         {status}
         {model}
         {canEdit}
+        reviewed={!session.card || isReviewed(session.card)}
         {busy}
         checking={submittingDefs && runner.busy && !runner.overlay}
         step={setupStep}

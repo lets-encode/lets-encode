@@ -17,6 +17,7 @@
     status,
     model,
     canEdit,
+    reviewed,
     busy,
     checking,
     step,
@@ -33,6 +34,8 @@
     status: Snippet;
     model: SetupModel;
     canEdit: boolean;
+    /** The submission is reviewed. */
+    reviewed: boolean;
     /** A submission or another command is running. */
     busy: boolean;
     /** The submitted setup is being checked. */
@@ -123,7 +126,7 @@
       onclick={onsubmit}
       disabled={busy || !canEdit || !!activeProblem}
       title={activeProblem ??
-        "Submit the staves, clefs, key signature and time signature for review"}
+        `Submit the staves, clefs, key signature and time signature${reviewed ? " for review" : ""}`}
     >
       {checking ? "Checking the score…" : "Submit score definition"}
     </button>

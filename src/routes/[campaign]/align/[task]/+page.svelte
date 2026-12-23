@@ -39,6 +39,7 @@
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
   import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
+  import { isReviewed } from "$lib/campaign-graph.ts";
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
   import PageState from "$lib/components/PageState.svelte";
@@ -355,6 +356,7 @@
       <AlignFooter
         {aligned}
         {canEdit}
+        reviewed={!session.card || isReviewed(session.card)}
         busy={session.busy}
         {status}
         onsubmit={submit}

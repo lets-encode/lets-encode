@@ -22,6 +22,7 @@
     stageOf,
   } from "$lib/campaign-board.ts";
   import {
+    isReviewed,
     taskAction,
     segmentOfLocator,
     type TaskAction,
@@ -94,6 +95,9 @@
   );
   /** The card at the top: the task just completed, else the next task. */
   const featured = $derived(completedCard ?? nextCard);
+
+  /** The campaign's tasks get reviews. */
+  const reviewed = $derived(cards.some(isReviewed));
 
   const mine = (c: BoardCard) =>
     viewer !== "" &&
@@ -511,7 +515,7 @@
       <span class="note small none"
         >{waitingCards.length > 0
           ? "No tasks are open for you right now."
-          : "No tasks are open right now: every task is claimed, in review, waiting for an earlier task, or done."}
+          : `No tasks are open right now: every task is claimed,${reviewed ? " in review," : ""} waiting for an earlier task, or done.`}
         <a href="/campaigns">Find open tasks in other campaigns</a></span
       >
     {/if}
@@ -550,7 +554,7 @@
                       total={p?.total ?? 0}
                       {review}
                       label={null}
-                      title={`${p?.done ?? 0} done, ${review} in review, ${(p?.total ?? 0) - (p?.done ?? 0) - review} to do`}
+                      title={`${p?.done ?? 0} done, ${reviewed ? `${review} in review, ` : ""}${(p?.total ?? 0) - (p?.done ?? 0) - review} to do`}
                     />
                   </span>
                   {#if p && p.total > 0 && p.done === p.total}

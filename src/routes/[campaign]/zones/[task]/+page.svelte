@@ -11,7 +11,11 @@
   import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import type { CommandContext, Result } from "$lib/commands.ts";
-  import { isSegmentTask, taskDescription } from "$lib/campaign-graph.ts";
+  import {
+    isReviewed,
+    isSegmentTask,
+    taskDescription,
+  } from "$lib/campaign-graph.ts";
   import { planSegmentTasks } from "$lib/campaign-plan.ts";
   import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
@@ -490,6 +494,7 @@
         layoutStep={steps.layoutStep}
         step4={steps.step4}
         {canEdit}
+        reviewed={!session.card || isReviewed(session.card)}
         {busy}
         {submitBlock}
         onstep={setLayoutStep}

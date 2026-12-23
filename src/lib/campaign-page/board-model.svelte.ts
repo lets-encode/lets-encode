@@ -119,7 +119,9 @@ export class BoardModel {
       this.#data.locks,
     ),
   );
-  displayColumns = $derived(displayColumnsOf(this.board.columns));
+  displayColumns = $derived.by(() =>
+    displayColumnsOf(this.board.columns, this.#data.reviewed),
+  );
   scopedColumns = $derived(
     scopeColumns(
       this.displayColumns,
