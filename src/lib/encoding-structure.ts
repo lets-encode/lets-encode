@@ -12,14 +12,22 @@ import {
 } from "./encoding-align.ts";
 import {
   MEASURE_SIGNS,
+  mostTime,
+  oneTime,
+  openingTimes,
   parseScoreDef,
+  sameTime,
   SIGN_TEXT,
   signOf,
   staffKeysig,
+  timeOf,
+  withStaffTimes,
   type DefChangeModel,
   type MeasureSign,
   type ScoreDefModel,
   type StaffModel,
+  type TimesInForce,
+  type TimeSignature,
 } from "./mei-facsimile.ts";
 import {
   elementsNamed,
@@ -29,7 +37,7 @@ import {
   tagsIn,
   textOf,
 } from "./mei-xml.ts";
-import { changeValues } from "./setup/segment-definitions.ts";
+import { changeValues, keyMeterOf } from "./setup/segment-definitions.ts";
 import { writtenKeysig } from "./transposition.ts";
 
 /**
@@ -62,8 +70,10 @@ export function fileSignOf(element: string): MeasureSign | undefined {
 export interface DefinitionState {
   /** The definition in force, in the file's staves. */
   def: ScoreDefModel;
-  /** The key and meter that change at the measure; empty for none. */
+  /** The score's key and meter that change at the measure; empty for none. */
   change: DefChangeModel;
+  /** The staves, by number, whose meter changes there apart from the score's. */
+  metered: number[];
   /**
    * What the definitions written before the measure say beside the score's
    * key and meter: `<scoreDef>` and `<staffDef>` elements with a change of
@@ -106,10 +116,7 @@ const keyOf = (tag: string, own: string): string | null =>
   tagAttribute(tag, "keysig") ?? tagAttribute(firstTagOf(own, "keySig"), "sig");
 
 /** The meter a definition writes for itself; null for none. */
-export function meterOf(
-  tag: string,
-  own: string,
-): Pick<ScoreDefModel, "meterCount" | "meterUnit" | "meterSym"> | null {
+function meterOf(tag: string, own: string): TimeSignature | null {
   const sig = firstTagOf(own, "meterSig");
   const read = (name: string) =>
     tagAttribute(tag, `meter.${name}`) ?? tagAttribute(sig, name) ?? "";
@@ -178,20 +185,54 @@ function mostOf(values: string[]): string | null {
 }
 
 /**
+ * The meters in force under `before` once definitions state `time` for the
+ * score, null for none, and `staffTimes` for single staves after it. A staff
+ * left out keeps its own unless the score's is stated. The score's is the one
+ * all staves then have, else the one stated for it, else that of most of the
+ * staves given where they are more than half.
+ */
+function timesAfter(
+  before: ScoreDefModel,
+  time: TimeSignature | null,
+  staffTimes: Map<number, TimeSignature>,
+): TimesInForce {
+  const { staves } = before;
+  const given = [...staffTimes].flatMap(([n, t]) => (staves[n - 1] ? [t] : []));
+  if (!time && !given.length) return openingTimes(before);
+  const each = staves.map(
+    ({ meter }, i) => staffTimes.get(i + 1) ?? time ?? meter ?? before,
+  );
+  const score =
+    oneTime(each) ??
+    time ??
+    (given.length * 2 > staves.length ? mostTime(given, before) : null) ??
+    before;
+  return {
+    ...timeOf(score),
+    staffMeters: Object.fromEntries(
+      each.flatMap((t, i) => (sameTime(t, score) ? [] : [[i + 1, timeOf(t)]])),
+    ),
+  };
+}
+
+/**
  * The definition in force after `definitions` (as MeasureInfo.leading gives
  * them) under `before`, the change of the score's key and meter they make,
  * and what else they say. The score's key changes where a `<scoreDef>` has a
- * key or at least half of the staves get one; it is then the key most of
- * them give, read against their transpositions. A key of fewer staves stays
- * with their definitions, and so do the key written with another
- * transposition and one that is not the score's (timpani written without a
- * key signature).
+ * key or more than half of the staves get one; it is then the key most of
+ * them give, read against their transpositions. A `<scoreDef>`'s key is that of
+ * every staff without its own after it; else a staff left out keeps the key it
+ * is written in. A key of fewer staves stays with their definitions, and so do
+ * the key written with another transposition, one that is not the score's
+ * (timpani written without a key signature), and the end of such a key. The
+ * meters are those of timesAfter.
  */
 function applyDefinitions(
   before: ScoreDefModel,
   definitions: string[],
 ): DefinitionState {
-  if (!definitions.length) return { def: before, change: {}, kept: [] };
+  if (!definitions.length)
+    return { def: before, change: {}, metered: [], kept: [] };
   const read = definitions.map((text) => {
     const tag = /^<[^>]*>/.exec(text)![0];
     const isScore = tag.startsWith("<scoreDef");
@@ -205,13 +246,22 @@ function applyDefinitions(
     return { tag, isScore, staffDefs, own };
   });
   let key: string | null = null;
-  let meter: ReturnType<typeof meterOf> = null;
+  let time: TimeSignature | null = null;
+  const staffTimes = new Map<number, TimeSignature>();
   const staffKeys = new Map<number, string>();
   const staffPatches = new Map<number, Partial<StaffModel>>();
   for (const { tag, isScore, staffDefs, own } of read) {
     if (isScore) {
-      key = keyOf(tag, own) ?? key;
-      meter = meterOf(tag, own) ?? meter;
+      const scoreKey = keyOf(tag, own);
+      if (scoreKey !== null) {
+        key = scoreKey;
+        staffKeys.clear();
+      }
+      const meter = meterOf(tag, own);
+      if (meter) {
+        time = meter;
+        staffTimes.clear();
+      }
     }
     for (const el of staffDefs) {
       const n = Number(tagAttribute(el.tag, "n"));
@@ -221,14 +271,36 @@ function applyDefinitions(
         ...staffPatches.get(n),
         ...staffPatch(el.tag, el.inner),
       });
-      if (!isScore || !meterOf(tag, own)) meter ??= meterOf(el.tag, el.inner);
+      const meter = meterOf(el.tag, el.inner);
+      if (meter) staffTimes.set(n, meter);
     }
   }
   const staves = before.staves.map((staff, i) => ({
     ...staff,
     ...staffPatches.get(i + 1),
   }));
-  const ofScore = key !== null || staffKeys.size * 2 >= before.staves.length;
+  // The key each staff is written in from here.
+  const written = staves.map((staff, i) => {
+    const { keysig: _, ...plain } = staff;
+    return (
+      staffKeys.get(i + 1) ??
+      (key === null
+        ? staffKeysig(before.keysig, staff)
+        : staffKeysig(key, plain))
+    );
+  });
+  // Those whose own key the score's ends.
+  const ended =
+    key === null
+      ? []
+      : before.staves.flatMap(({ keysig }, i) =>
+          keysig === undefined ||
+          staffKeys.has(i + 1) ||
+          written[i] === staffKeysig(before.keysig, before.staves[i])
+            ? []
+            : [i + 1],
+        );
+  const ofScore = key !== null || staffKeys.size * 2 > before.staves.length;
   if (ofScore && key === null)
     key = mostOf(
       [...staffKeys].flatMap(([n, written]) => {
@@ -244,17 +316,16 @@ function applyDefinitions(
       }),
     );
   const keysig = key ?? before.keysig;
+  const times = timesAfter(before, time, staffTimes);
   const def: ScoreDefModel = {
     ...before,
-    ...meter,
+    ...timeOf(times),
     keysig,
-    staves: staves.map((staff, i) => {
-      const written = staffKeys.get(i + 1);
-      if (written === undefined) return staff;
+    staves: withStaffTimes(staves, times).map((staff, i) => {
       const { keysig: _, ...plain } = staff;
-      return written === staffKeysig(keysig, plain)
+      return written[i] === staffKeysig(keysig, plain)
         ? plain
-        : { ...plain, keysig: written };
+        : { ...plain, keysig: written[i] };
     }),
   };
   const transposes = (n: number) => {
@@ -272,7 +343,9 @@ function applyDefinitions(
       const written = keyOf(el.tag, el.inner);
       const keptKey =
         written !== null &&
-        (!ofScore || transposes(n) || def.staves[n - 1]?.keysig !== undefined)
+        (!ofScore ||
+          transposes(n) ||
+          [staff, def.staves[n - 1]].some((s) => s?.keysig !== undefined))
           ? written
           : null;
       if (
@@ -300,6 +373,12 @@ function applyDefinitions(
       ];
     });
     if (!isScore) return staffTexts;
+    if (keyOf(tag, own) !== null)
+      staffTexts.push(
+        ...ended
+          .splice(0)
+          .map((n) => `<staffDef n="${n}" keysig="${written[n - 1]}"/>`),
+      );
     const open = withoutAttributes(
       withoutAttributes(tag, METER_ATTRIBUTE),
       KEY_ATTRIBUTE,
@@ -312,7 +391,11 @@ function applyDefinitions(
       ? [`${open}${content}</scoreDef>`]
       : [];
   });
-  return { def, change: changeValues(before, def), kept };
+  const { staffMeters = {}, ...change } = changeValues(
+    keyMeterOf(before),
+    keyMeterOf(def),
+  );
+  return { def, change, metered: Object.keys(staffMeters).map(Number), kept };
 }
 
 /** The measures of `measures` that start an `<mdiv>` of `mei`, with its name. */
@@ -387,15 +470,19 @@ export function definitionStates(
   const movements = movementStarts(file, measures);
   let def = parseScoreDef(file);
   return measures.map((measure, m) => {
-    if (m === 0) return { def, change: {}, kept: [] };
+    if (m === 0) return { def, change: {}, metered: [], kept: [] };
     const state = applyDefinitions(def, measure.leading);
-    // A later movement's opening definition stands on its own.
-    const opening =
-      movements.has(m) &&
-      measure.leading.find(
-        (text) => text.startsWith("<scoreDef") && text.includes("<staffDef"),
-      );
-    if (opening) state.def = parseScoreDef(opening);
+    // A later movement's opening definition stands on its own, with those after it.
+    const opening = movements.has(m)
+      ? measure.leading.findIndex(
+          (text) => text.startsWith("<scoreDef") && text.includes("<staffDef"),
+        )
+      : -1;
+    if (opening >= 0)
+      state.def = applyDefinitions(
+        parseScoreDef(measure.leading[opening]),
+        measure.leading.slice(opening + 1),
+      ).def;
     def = state.def;
     return state;
   });

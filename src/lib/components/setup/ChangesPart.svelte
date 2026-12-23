@@ -1,14 +1,14 @@
 <!--
   The part "Changes" of a segment in the score definition's panel: its changes of
   key and time signature in score order, the selected measure's in place with its
-  key and time signature, the keys of single staves folded to one line, and
+  key and time signature, those of single staves folded to one line, and
   buttons that add and remove a change; below, the changes of the uploaded
   encoding or the transcription that are not used. Read-only the values are text.
   Docked as a sheet it shows the selected measure alone; closed and with nothing
   selected, the changes in one line.
 -->
 <script module lang="ts">
-  // Whether the keys of single staves are unfolded; held across changes.
+  // Whether the keys and time signatures of single staves are unfolded; held across changes.
   let unfolded = $state(false);
 </script>
 
@@ -19,23 +19,35 @@
     keyField,
     meterField,
   } from "$lib/components/KeyTimeFields.svelte";
+  import StaffTimeSelect from "$lib/components/StaffTimeSelect.svelte";
+  import StaffSignatures from "./StaffSignatures.svelte";
   import { focusField, type StaffField } from "$lib/setup/preview-fields.ts";
   import SelectionPanel from "$lib/components/SelectionPanel.svelte";
   import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
-  import { staffKeysig } from "$lib/mei-facsimile.ts";
+  import {
+    sameTime,
+    staffKeysig,
+    timeOf,
+    type TimeSignature,
+  } from "$lib/mei-facsimile.ts";
   import {
     changesNothing,
     edited,
     type ChangeState,
     type DefinitionStarts,
   } from "$lib/setup/definition-starts.svelte.ts";
-  import type { DefinitionPlace } from "$lib/setup/segment-definitions.ts";
+  import type {
+    DefinitionPlace,
+    KeyMeter,
+  } from "$lib/setup/segment-definitions.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import {
     changeText,
     meterText,
     ownKeysText,
+    ownTimesText,
     statedText,
+    timesText,
   } from "$lib/setup/setup-text.ts";
   import { transposes, unpitched } from "$lib/staff-edit.ts";
   import { keysigText } from "$lib/transposition.ts";
@@ -128,21 +140,44 @@
       : "";
   const keyOf = ({ after, staves }: ChangeState, i: number) =>
     after.staffKeys?.[i + 1] ?? staffKeysig(after.keysig, staves[i]);
+  const timeAt = (state: KeyMeter, i: number): TimeSignature =>
+    state.staffMeters?.[i + 1] ?? timeOf(state);
+  /** What the encoding or transcription has for staff `i` where it is not what
+      was entered. */
+  function noteOf(change: ChangeState, i: number): string {
+    const { proposed, after, staves } = change;
+    if (!proposed) return "";
+    const key = proposed.staffKeys?.[i + 1];
+    const time = timeAt(proposed, i);
+    const texts = [
+      key === undefined || unpitched(staves[i]) || key === keyOf(change, i)
+        ? ""
+        : keysigText(key),
+      // The score's own difference is named with the score's fields.
+      sameTime(time, timeAt(after, i)) ||
+      !(proposed.staffMeters?.[i + 1] || after.staffMeters?.[i + 1])
+        ? ""
+        : meterText(time),
+    ].filter(Boolean);
+    return texts.length ? `${Word}: ${texts.join(" · ")}` : "";
+  }
 
   let values = $state<HTMLElement>();
-  let keys = $state<HTMLElement>();
+  let signatures = $state<StaffSignatures>();
   /** Puts the cursor into a field of the selected change: the key of staff `i`,
-      whose list unfolds, or the time signature. The names and clefs are set in
-      the part "Staves". */
+      whose list unfolds, or the time signature, the staff's where it has its
+      own. The names and clefs are set in the part "Staves". */
   export async function edit(i: number, field: StaffField) {
     if (!fields || !current) return;
-    if (field === "meter") focusField(meterField(values));
-    if (field !== "key") return;
-    if (unpitched(current.staves[i])) return focusField(keyField(values));
+    if (field !== "key" && field !== "meter") return;
+    if (field === "meter" && !current.after.staffMeters?.[i + 1])
+      return focusField(meterField(values));
+    if (field === "key" && unpitched(current.staves[i]))
+      return focusField(keyField(values));
     unfolded = true;
     if (docked) onlist(true);
     await tick();
-    focusField(keys?.querySelector(`[data-staff="${i}"] .key`));
+    signatures?.focus(i, field === "key" ? "key" : "time");
   }
 
   function fold() {
@@ -151,60 +186,61 @@
   }
 </script>
 
-{#snippet staffKeys(change: ChangeState)}
-  <ol class="staffkeys" bind:this={keys}>
-    {#each change.staves as staff, i (i)}
-      {@const n = i + 1}
-      {#if !unpitched(staff)}
-        {@const key = keyOf(change, i)}
-        {@const proposed = change.proposed?.staffKeys?.[n]}
-        <li
-          class:pointed={preview.pointedStaff === i}
-          data-staff={i}
-          {...preview.pointAt(i)}
-          {@attach preview.rowOf(i)}
-        >
-          <span class="setup-staffno">{n}</span>
-          <span class="keyname" class:unnamed={!staff.label}
-            >{staff.label ||
-              "No instrument name"}{#if proposed !== undefined && proposed !== key}<small
-                >{Word}: {keysigText(proposed)}</small
-              >{/if}</span
-          >
-          {#if canEdit && fields}
-            <StaffKeySelect
-              value={fields.staffKey(n)}
-              followed={fields.followedKey(n)}
-              transposing={transposes(staff)}
-              name={`Staff ${n}`}
-              onchange={(key) => {
-                fields.setStaffKey(n, key);
-                oncommit();
-              }}
-            />
-          {:else}
-            <span class="keytext">{keysigText(key)}</span>
-          {/if}
-        </li>
-      {/if}
-    {/each}
-  </ol>
-{/snippet}
-
 {#snippet foldLine(change: ChangeState)}
-  <button
-    type="button"
-    class="fold press-docked"
-    aria-expanded={unfolded && !compact}
-    onclick={fold}
-    title="A staff whose key signature is printed differently from the score's has its own here."
-    ><b>Key signature of each staff</b><span
-      >{ownKeysText(change.after, change.staves) || "all as above"}</span
-    ><Icon
-      name={unfolded && !compact ? "chevron-down" : "chevron-right"}
-    /></button
+  {@const { after, staves } = change}
+  <StaffSignatures
+    bind:this={signatures}
+    label={staves.length > 1
+      ? "Key and time of each staff"
+      : "Key signature of each staff"}
+    title="A staff whose key or time signature is printed differently from the score's has its own here."
+    text={[ownKeysText(after, staves), ownTimesText(after)]
+      .filter(Boolean)
+      .join(" · ")}
+    {staves}
+    listed={(i) => staves.length > 1 || !unpitched(staves[i])}
+    open={unfolded && !compact}
+    onfold={fold}
+    {preview}
+    note={(i) => noteOf(change, i)}
   >
-  {#if unfolded && !compact}{@render staffKeys(change)}{/if}
+    {#snippet values(i)}
+      {@const n = i + 1}
+      {@const staff = staves[i]}
+      {#if unpitched(staff)}
+        <span class="key"></span>
+      {:else if canEdit && fields}
+        <StaffKeySelect
+          value={fields.staffKey(n)}
+          followed={fields.followedKey(n)}
+          transposing={transposes(staff)}
+          name={`Staff ${n}`}
+          onchange={(key) => {
+            fields.setStaffKey(n, key);
+            oncommit();
+          }}
+        />
+      {:else}
+        <span class="key">{keysigText(keyOf(change, i))}</span>
+      {/if}
+      {#if staves.length > 1}
+        {#if canEdit && fields}
+          <StaffTimeSelect
+            value={fields.staffTime(n)}
+            followed={fields.followedTime(n)}
+            score={fields.scoreTime}
+            name={`Staff ${n}`}
+            onchange={(time) => {
+              fields.setStaffTime(n, time);
+              oncommit();
+            }}
+          />
+        {:else}
+          <span class="time">{meterText(timeAt(after, i))}</span>
+        {/if}
+      {/if}
+    {/snippet}
+  </StaffSignatures>
 {/snippet}
 
 {#snippet asBefore(value: string, before: string)}
@@ -242,7 +278,7 @@
               >Staves</b
             >.
           {:else}
-            <b>{keysigText(state.keysig)} · {meterText(state)}</b> since measure
+            <b>{keysigText(state.keysig)} · {timesText(state)}</b> since measure
             {state.since.label}
           {/if}
         </p>
@@ -453,8 +489,7 @@
     line-height: 1.35;
     color: var(--ink-soft);
   }
-  .row :global(svg),
-  .fold :global(svg) {
+  .row :global(svg) {
     flex: none;
     color: var(--ink-faint);
   }
@@ -502,79 +537,6 @@
   }
   dd {
     margin: 0;
-  }
-  /* The line of the staves' keys, which opens their list. */
-  .fold {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-    padding: 0;
-    font: 12px var(--font);
-    color: var(--ink);
-    text-align: left;
-    background: none;
-    border: 0;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  .fold b {
-    flex: none;
-    font: 600 12.5px var(--font);
-  }
-  .fold span {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: right;
-    color: var(--ink-soft);
-  }
-  /* The staves, a line each: number, instrument, key. */
-  .staffkeys {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .staffkeys li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 3px 6px;
-    margin-inline: -6px;
-    border-radius: 8px;
-  }
-  .staffkeys li.pointed {
-    background: var(--bg-tint);
-  }
-  .keyname {
-    flex: 1;
-    min-width: 0;
-    font-size: 13px;
-    line-height: 1.3;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .keyname.unnamed {
-    color: var(--ink-faint);
-  }
-  .keyname small {
-    display: block;
-    font-size: 11.5px;
-    color: var(--ink-soft);
-  }
-  .staffkeys :global(.ctl.key),
-  .keytext {
-    flex: 0 0 96px;
-    min-height: 32px;
-  }
-  .keytext {
-    min-height: 0;
-    font-size: 13px;
   }
   /* The closed sheet's line. */
   .line {

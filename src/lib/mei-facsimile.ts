@@ -198,14 +198,23 @@ export function signOf(element: string): MeasureSign | undefined {
 /** Segno and coda stand at the measure's start, the others at its end. */
 const SIGN_AT_START = new Set<MeasureSign>(["segno", "coda"]);
 
-/** The beats of a measure in `scoreDef`'s meter. */
-function meterBeats(
-  scoreDef: Pick<ScoreDefModel, "meterCount" | "meterSym">,
-): number {
-  if (scoreDef.meterSym === "common") return 4;
-  if (scoreDef.meterSym === "cut") return 2;
-  return Math.max(1, Number(scoreDef.meterCount) || 4);
+/** The beats of a measure in `time`; those of a sum ("3+2") added up. */
+function meterBeats(time: TimeSignature): number {
+  if (time.meterSym === "common") return 4;
+  if (time.meterSym === "cut") return 2;
+  const beats = time.meterCount
+    .split("+")
+    .reduce((sum, part) => sum + Number(part), 0);
+  return Math.max(1, beats || 4);
 }
+
+/** The length of a measure in `time`, in whole notes. */
+export const measureLength = (time: TimeSignature): number =>
+  meterBeats(time) / timeUnit(time);
+
+/** The note value of a beat in `time`: 4 for a quarter. */
+export const timeUnit = (time: TimeSignature): number =>
+  time.meterSym ? meterBeats(time) : Number(time.meterUnit) || 4;
 
 /** A measure's xml:id is this prefix and a number. */
 const MEASURE_ID_PREFIX = "measure-";
@@ -297,6 +306,12 @@ export interface PageModel {
   grandstaves?: MeasureBox[];
 }
 
+/** A time signature, with the value conventions of ScoreDefModel. */
+export type TimeSignature = Pick<
+  ScoreDefModel,
+  "meterCount" | "meterUnit" | "meterSym"
+>;
+
 /** One staff of the score definition. */
 export interface StaffModel {
   /**
@@ -348,6 +363,8 @@ export interface StaffModel {
    * one its transposition gives (`staffKeysig`); absent follows it.
    */
   keysig?: string;
+  /** The staff's own time signature; absent, or the score's, follows the score's. */
+  meter?: TimeSignature;
   /**
    * The staff (1-based) of the piece's uploaded encoding the staff's music
    * comes from, null for an empty one. The score does not record it: the
@@ -388,6 +405,95 @@ export const withStaffKeys = (
     const keysig = staffKeys[i + 1];
     return keysig === undefined ? staff : { ...staff, keysig };
   });
+
+/** The time signature of `from` alone. */
+export const timeOf = ({
+  meterCount,
+  meterUnit,
+  meterSym,
+}: TimeSignature): TimeSignature => ({ meterCount, meterUnit, meterSym });
+
+/** Whether two time signatures are printed the same. */
+export const sameTime = (a: TimeSignature, b: TimeSignature): boolean =>
+  a.meterSym === b.meterSym &&
+  (a.meterSym !== "" ||
+    (a.meterCount === b.meterCount && a.meterUnit === b.meterUnit));
+
+/** The time signatures in force: the score's, and those of the staves, by
+    staff number from 1, that have another; absent for none. */
+export type TimesInForce = TimeSignature & Pick<DefChangeModel, "staffMeters">;
+
+/** `score` with those of `staffMeters` that are not the same. */
+function timesInForce(
+  score: TimeSignature,
+  staffMeters: Record<number, TimeSignature>,
+): TimesInForce {
+  const own = Object.entries(staffMeters).filter(
+    ([, time]) => !sameTime(time, score),
+  );
+  return {
+    ...timeOf(score),
+    ...(own.length ? { staffMeters: Object.fromEntries(own) } : {}),
+  };
+}
+
+/** The time signature all of `times` are; null where they differ. */
+export const oneTime = (times: TimeSignature[]): TimeSignature | null =>
+  times.length && times.every((time) => sameTime(time, times[0]))
+    ? timeOf(times[0])
+    : null;
+
+/** The time signatures `def` states: the score's, and those of single staves. */
+export const statedTimes = (def: ScoreDefModel): TimesInForce =>
+  timesInForce(
+    def,
+    Object.fromEntries(
+      def.staves.flatMap(({ meter }, i) => (meter ? [[i + 1, meter]] : [])),
+    ),
+  );
+
+/** The time signatures a movement opens with: those stated, one that all staves
+    have being the score's. */
+export const openingTimes = (def: ScoreDefModel): TimesInForce =>
+  oneTime(def.staves.map(({ meter }) => meter ?? def)) ?? statedTimes(def);
+
+/** Whether `change` states a time signature for the score. */
+export const statesTime = (change: DefChangeModel): boolean =>
+  !!change.meterSym ||
+  change.meterCount !== undefined ||
+  change.meterUnit !== undefined;
+
+/** The time signatures in force after `change`: where it states one for the
+    score, every staff without its own there has it; else each keeps the one it
+    had. */
+export function changedTimes(
+  before: TimesInForce,
+  change: DefChangeModel,
+): TimesInForce {
+  const beats = change.meterSym === "cut" ? "2" : "4";
+  const score = change.meterSym
+    ? { meterCount: beats, meterUnit: beats, meterSym: change.meterSym }
+    : statesTime(change)
+      ? {
+          meterCount: change.meterCount ?? before.meterCount,
+          meterUnit: change.meterUnit ?? before.meterUnit,
+          meterSym: "",
+        }
+      : null;
+  return timesInForce(score ?? before, {
+    ...(score ? {} : before.staffMeters),
+    ...change.staffMeters,
+  });
+}
+
+/** `staves` with the time signatures `times` as their own, and no others. */
+export const withStaffTimes = (
+  staves: StaffModel[],
+  { staffMeters = {} }: TimesInForce,
+): StaffModel[] =>
+  staves.map(({ meter: _, ...staff }, i) =>
+    staffMeters[i + 1] ? { ...staff, meter: staffMeters[i + 1] } : staff,
+  );
 
 /** A run of staves joined by one symbol: a brace (a piano; a pair of horns)
  * or a bracket (a section, like the strings). Staff numbers are 1-based and
@@ -447,6 +553,11 @@ export interface DefChangeModel {
    * it holds until the next change of key.
    */
   staffKeys?: Record<number, string>;
+  /**
+   * The time signature single staves have from here, by staff number from 1,
+   * where it is not the one they have without it (changedTimes).
+   */
+  staffMeters?: Record<number, TimeSignature>;
 }
 
 /** The xml:id prefix of the `<scoreDef>` that marks a change (ZoneModel.defChange). */
@@ -633,10 +744,17 @@ export function initialFacsimileModel(pages: FacsimilePage[]): FacsimileModel {
   };
 }
 
+/** A meter's attributes, each with a space before it. */
+const meterAttributes = (time: TimeSignature): string =>
+  time.meterSym
+    ? ` meter.sym="${xmlEscape(time.meterSym)}"`
+    : ` meter.count="${xmlEscape(time.meterCount)}" meter.unit="${xmlEscape(time.meterUnit)}"`;
+
 // The <scoreDef> block at its fixed indentation inside <score>: the key
 // signature on the scoreDef, one staffDef per staff carrying its clef, its
 // own key signature where it differs from the scoreDef's, its transposition,
-// the meter and an optional <label>. keysig '0' means no accidentals and emits no
+// its meter and an optional <label>. The scoreDef carries the score's meter
+// where a staff has another. keysig '0' means no accidentals and emits no
 // attribute. Grouped staves nest in their own <staffGrp>, an inner group
 // inside the outer one, with bar.thru where the barlines run through and an
 // <instrDef> where a brace's staves are one instrument.
@@ -658,9 +776,7 @@ function buildScoreDefXml(
   };
   const keysig =
     scoreDef.keysig === "0" ? "" : ` keysig="${xmlEscape(scoreDef.keysig)}"`;
-  const meter = scoreDef.meterSym
-    ? `meter.sym="${xmlEscape(scoreDef.meterSym)}"`
-    : `meter.count="${xmlEscape(scoreDef.meterCount)}" meter.unit="${xmlEscape(scoreDef.meterUnit)}"`;
+  const times = openingTimes(scoreDef);
   const staffDefXml = (
     staff: StaffModel,
     n: number,
@@ -686,8 +802,8 @@ function buildScoreDefXml(
       : ` clef.shape="${xmlEscape(staff.clefShape)}" clef.line="${staff.clefLine}"${dis}`;
     const visible = staff.visible === false ? ' visible="false"' : "";
     const open =
-      `${indent}<staffDef${idOf(staff.id)} n="${n}" lines="${staff.lines}"${notation}${clef}${key}${trans}${visible} ` +
-      meter;
+      `${indent}<staffDef${idOf(staff.id)} n="${n}" lines="${staff.lines}"${notation}${clef}${key}${trans}${visible}` +
+      meterAttributes(times.staffMeters?.[n] ?? times);
     const children = [
       ...(staff.label
         ? [`${indent}   <label>${xmlEscape(staff.label)}</label>`]
@@ -750,7 +866,7 @@ function buildScoreDefXml(
   };
   emit(1, count, "                     ");
   return (
-    `               <scoreDef${ownId ? ` xml:id="${xmlEscape(ownId)}"` : ""}${keysig}${optimize ? ' optimize="true"' : ""}>\n` +
+    `               <scoreDef${ownId ? ` xml:id="${xmlEscape(ownId)}"` : ""}${keysig}${times.staffMeters ? meterAttributes(times) : ""}${optimize ? ' optimize="true"' : ""}>\n` +
     `                  <staffGrp>\n` +
     rows.join("\n") +
     `\n                  </staffGrp>\n` +
@@ -868,9 +984,8 @@ export function buildFacsimileMei(
   // System breaks are numbered in document order; a page break's @n records its
   // page number (the surface ordinal), per the MEI guidelines for <pb>.
   let sbNo = 0;
-  // The meter in force at the measure being written.
-  let meter: Pick<ScoreDefModel, "meterCount" | "meterUnit" | "meterSym"> =
-    scoreDef;
+  // The meters in force at the measure being written.
+  let times = openingTimes(scoreDef);
   // The ending the measures being written belong to, and the endings so far.
   let openEnding: string | null = null;
   let endingNo = 0;
@@ -924,7 +1039,7 @@ export function buildFacsimileMei(
           );
         }
         movements[movements.length - 1].name = zone.mdivName ?? "";
-        meter = movements[movements.length - 1].def;
+        times = openingTimes(movements[movements.length - 1].def);
         current().name = zone.sectionName ?? "";
       } else if (division === "section") {
         movements[movements.length - 1].sections.push({
@@ -949,36 +1064,35 @@ export function buildFacsimileMei(
       if (zone.defChange && division !== "mdiv") {
         const change = model.defChanges?.[measureNo - 1] ?? {};
         const open = `               <scoreDef xml:id="${DEF_CHANGE_PREFIX}${++defChangeNo}"${defChangeAttributes(change)}`;
+        const timed = statesTime(change);
+        times = changedTimes(times, change);
         // A staff written in another key than the score's (a transposing
         // instrument, a staff with a key of its own) restates its key at a
         // change of key; a renderer otherwise draws the score's key on it. A
-        // key the change sets for a staff is always written.
-        const keys = movements[movements.length - 1].def.staves.flatMap(
+        // key the change sets for a staff is always written. So is a meter; at
+        // a change of the score's, that of every staff with another.
+        const staffDefs = movements[movements.length - 1].def.staves.flatMap(
           (staff, i) => {
             const own = change.staffKeys?.[i + 1];
             const key =
               own ??
               (change.keysig ? staffKeysig(change.keysig, staff) : undefined);
-            return key === undefined || (!own && key === change.keysig)
-              ? []
-              : [
-                  `                     <staffDef n="${i + 1}" keysig="${xmlEscape(key)}"/>`,
-                ];
+            const time = (timed ? times : change).staffMeters?.[i + 1];
+            const attributes =
+              (key === undefined || (!own && key === change.keysig)
+                ? ""
+                : ` keysig="${xmlEscape(key)}"`) +
+              (time ? meterAttributes(time) : "");
+            return attributes
+              ? [`                     <staffDef n="${i + 1}"${attributes}/>`]
+              : [];
           },
         );
         parts.push(
-          keys.length
-            ? `${open}>\n                  <staffGrp>\n${keys.join("\n")}\n                  </staffGrp>\n               </scoreDef>`
+          staffDefs.length
+            ? `${open}>\n                  <staffGrp>\n${staffDefs.join("\n")}\n                  </staffGrp>\n               </scoreDef>`
             : `${open}/>`,
         );
-        if (change.meterSym)
-          meter = { meterCount: "", meterUnit: "", meterSym: change.meterSym };
-        else if (change.meterCount || change.meterUnit)
-          meter = {
-            meterCount: change.meterCount ?? meter.meterCount,
-            meterUnit: change.meterUnit ?? meter.meterUnit,
-            meterSym: "",
-          };
       }
       if (ending !== null && openEnding === null) {
         parts.push(
@@ -989,7 +1103,12 @@ export function buildFacsimileMei(
       parts.push(
         `               <measure xml:id="${measureId}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}"${!zone.rptBoth && !zone.rptEnd && zone.barline ? ` right="${zone.barline}"` : ""}>\n` +
           movements[movements.length - 1].body +
-          signsXml(zone.signs, measureId, meterBeats(meter)) +
+          signsXml(
+            zone.signs,
+            measureId,
+            // The signs stand on the first staff.
+            meterBeats(times.staffMeters?.[1] ?? times),
+          ) +
           `               </measure>`,
       );
     });
@@ -1158,8 +1277,9 @@ function withoutLayerDefs(inner: string): string {
  * those are absent, from `<clef>`, `<keySig>`, `<meterSig>` and `<grpSym>`
  * children. The key signature is read from the scoreDef, else from a
  * `<keySig>` of the first staffDef without a transposition; the meter (symbol,
- * or count and unit) from the scoreDef where it carries one, else from the
- * first staffDef (where buildScoreDefXml writes it). A document without a
+ * or count and unit) is the one all staves have, else the scoreDef's where it
+ * carries one, else the one most staffDefs carry. A staff with
+ * another meter keeps it as its own (StaffModel.meter). A document without a
  * scoreDef, or one whose scoreDef has no staffDef, yields the default.
  */
 export function parseScoreDef(text: string): ScoreDefModel {
@@ -1302,43 +1422,46 @@ export function parseScoreDef(text: string): ScoreDefModel {
     }
   }
   groups.sort((a, b) => a.start - b.start || b.end - a.end);
-  const firstStaff = staffDefs[0].tag;
-  const meterSig =
-    firstTag(scoreOwn, "meterSig") ||
-    firstTag(withoutLayerDefs(staffDefs[0].inner), "meterSig");
-  // A symbol signature implies its numeric meter — common time is 4/4, cut
-  // time 2/2 — so the model stays complete either way.
-  const meterSym =
-    tagAttribute(open, "meter.sym") ??
-    tagAttribute(firstStaff, "meter.sym") ??
-    tagAttribute(meterSig, "sym") ??
-    "";
-  if (meterSym !== "") {
-    return {
-      staves,
-      groups,
-      keysig: scoreKeysig,
-      meterCount: meterSym === "cut" ? "2" : "4",
-      meterUnit: meterSym === "cut" ? "2" : "4",
-      meterSym,
-    };
-  }
-  return {
-    staves,
-    groups,
-    keysig: scoreKeysig,
-    meterCount:
-      tagAttribute(open, "meter.count") ??
-      tagAttribute(firstStaff, "meter.count") ??
-      tagAttribute(meterSig, "count") ??
-      "4",
-    meterUnit:
-      tagAttribute(open, "meter.unit") ??
-      tagAttribute(firstStaff, "meter.unit") ??
-      tagAttribute(meterSig, "unit") ??
-      "4",
-    meterSym: "",
-  };
+  const read = staffDefs.map((el) =>
+    meterRead(el.tag, withoutLayerDefs(el.inner)),
+  );
+  const stated = meterRead(open, scoreOwn);
+  const given = read.map((own) => own ?? stated).filter((t) => t !== null);
+  const time = oneTime(given) ??
+    stated ??
+    mostTime(given) ?? { meterCount: "4", meterUnit: "4", meterSym: "" };
+  read.forEach((own, i) => {
+    if (own && !sameTime(own, time)) staves[i].meter = own;
+  });
+  return { staves, groups, keysig: scoreKeysig, ...time };
+}
+
+/** The meter a `<scoreDef>` or `<staffDef>` carries: its attributes, else its
+    `<meterSig>` in `own`; null for none. A symbol implies its numeric meter,
+    common time 4/4 and cut time 2/2, so the model stays complete. */
+function meterRead(tag: string, own: string): TimeSignature | null {
+  const sig = firstTag(own, "meterSig");
+  const read = (name: string) =>
+    tagAttribute(tag, `meter.${name}`) ?? tagAttribute(sig, name) ?? "";
+  const [meterSym, count, unit] = [read("sym"), read("count"), read("unit")];
+  if (!meterSym && !count && !unit) return null;
+  const beats = meterSym === "cut" ? "2" : "4";
+  return meterSym
+    ? { meterCount: beats, meterUnit: beats, meterSym }
+    : { meterCount: count || "4", meterUnit: unit || "4", meterSym };
+}
+
+/** The time signature most of `times` are, of several `before` or else the
+    first; null for none. */
+export function mostTime(
+  times: TimeSignature[],
+  before?: TimeSignature,
+): TimeSignature | null {
+  const count = (time: TimeSignature) =>
+    times.filter((t) => sameTime(t, time)).length;
+  let best = before && count(before) ? before : (times[0] ?? null);
+  for (const time of times) if (count(time) > count(best!)) best = time;
+  return best && timeOf(best);
 }
 
 /** What stage the parsed file was at, alongside the model. */
@@ -1616,7 +1739,7 @@ export type ScoreDefinitionStart = {
  * xml:id lacks DEF_CHANGE_PREFIX (kind "movement", read by parseScoreDef),
  * and each `<scoreDef>` whose xml:id has DEF_CHANGE_PREFIX before a measure
  * that starts no movement (kind "change", its key and meter attributes, and
- * the keys of its staves that its key does not give them). A
+ * the keys and meters of its staves that its own do not give them). A
  * definition is listed at the measure after it; one with no measure after
  * it in its `<mdiv>` is not listed, nor is any other `<scoreDef>`. The
  * content of `<parts>` is not read.
@@ -1667,6 +1790,7 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
           if (value !== undefined) values[field] = value;
         }
         const el = elementAt.get(tag.start);
+        const timed = meterRead(el?.tag ?? "", "");
         for (const def of elementsNamed(el?.inner ?? "", "staffDef", true)) {
           const n = Number(tagAttribute(def.tag, "n"));
           const key = tagAttribute(def.tag, "keysig");
@@ -1677,6 +1801,9 @@ export function scoreDefinitions(mei: string): ScoreDefinitionStart[] {
             (!values.keysig || key !== staffKeysig(values.keysig, staff))
           )
             values.staffKeys = { ...values.staffKeys, [n]: key };
+          const time = meterRead(def.tag, def.inner);
+          if (time && staff && !(timed && sameTime(time, timed)))
+            values.staffMeters = { ...values.staffMeters, [n]: time };
         }
         change = { id, change: values };
       } else if (!measured && !opened) {

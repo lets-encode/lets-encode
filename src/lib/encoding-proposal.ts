@@ -62,6 +62,8 @@ export type ProposedMeasure = Pick<
   /** The staves of an uploaded encoding, by number, whose key it writes there
       apart from the score's; absent for none. */
   keyed?: number[];
+  /** Those whose meter it changes there apart from the score's. */
+  metered?: number[];
   /** The definition in force at the measure, without ids: an uploaded
       encoding's in its own staves, a transcription's in the score's. */
   scoreDef: ScoreDefModel;
@@ -201,11 +203,15 @@ export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
         if (mark.sectionName) out[i].sectionName = mark.sectionName;
       }
     }
-    const keyed = repeated.has(m) ? [] : keyedStaves(states[m].kept);
-    if (keyed.length) {
-      const i = nextPlaced(m);
+    const single = repeated.has(m)
+      ? {}
+      : { keyed: keyedStaves(states[m].kept), metered: states[m].metered };
+    for (const field of ["keyed", "metered"] as const) {
+      const i = single[field]?.length ? nextPlaced(m) : null;
       if (i !== null)
-        out[i].keyed = [...new Set([...(out[i].keyed ?? []), ...keyed])];
+        out[i][field] = [
+          ...new Set([...(out[i][field] ?? []), ...single[field]!]),
+        ];
     }
     if (!repeated.has(m) && Object.keys(states[m].change).length) {
       const i = nextPlaced(m);

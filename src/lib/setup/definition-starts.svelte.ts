@@ -16,11 +16,15 @@
 import {
   buildFacsimileMei,
   sameScoreDef,
+  sameTime,
+  staffKeysig,
+  statesTime,
+  timeOf,
   withoutIds,
-  withStaffKeys,
   type DefChangeModel,
   type ScoreDefModel,
   type StaffModel,
+  type TimeSignature,
 } from "../mei-facsimile.ts";
 import {
   placedEncoding,
@@ -47,12 +51,14 @@ import {
   definitionStarts,
   emptyChangeProblem,
   followedStaffKey,
+  followedStaffTime,
   keyMeterOf,
   movementIdOf,
   proposedChange,
   proposedChanges,
   settledChange,
   withEncodingStaves,
+  withKeyMeter,
   withProposedValues,
   type DefinitionPlace,
   type DefinitionValue,
@@ -94,7 +100,7 @@ const meterValid = ({ after }: ChangeState): boolean =>
 export const changesNothing = ({ before, after }: ChangeState): boolean =>
   !Object.keys(changeValues(before, after)).length;
 
-/** Whether two states of key and meter are the same, with the keys of single
+/** Whether two states of key and meter are the same, with those of single
     staves. */
 const sameState = (a: KeyMeter, b: KeyMeter): boolean =>
   !Object.keys(changeValues(a, b)).length &&
@@ -104,8 +110,8 @@ const sameState = (a: KeyMeter, b: KeyMeter): boolean =>
 export const edited = ({ after, proposed }: ChangeState): boolean =>
   !!proposed && !sameState(proposed, after);
 
-/** A change's key and time signature as KeyTimeFields binds them, and the
-    keys of single staves: the values in force after the change; setting one
+/** A change's key and time signature as KeyTimeFields binds them, and those of
+    single staves: the values in force after the change; setting one
     states it. */
 export class ChangeFields {
   #state: () => ChangeState;
@@ -124,8 +130,10 @@ export class ChangeFields {
 
   /** The key staff `n` (from 1) has without one of its own here. */
   followedKey(n: number): string {
-    const { before, after, staves } = this.#state();
-    return followedStaffKey(before, after.keysig, staves[n - 1], n);
+    const { own, before, after, staves } = this.#state();
+    return own.keysig === undefined
+      ? followedStaffKey(before, after.keysig, staves[n - 1], n)
+      : staffKeysig(after.keysig, staves[n - 1]);
   }
   /** The key set for staff `n` here; undefined for none. */
   staffKey(n: number): string | undefined {
@@ -138,11 +146,35 @@ export class ChangeFields {
     });
   }
 
+  /** The score's time signature after the change. */
+  get scoreTime(): TimeSignature {
+    return timeOf(this.#state().after);
+  }
+  /** The time signature staff `n` (from 1) has without one of its own here. */
+  followedTime(n: number): TimeSignature {
+    const { before, own } = this.#state();
+    return followedStaffTime(before, own, n);
+  }
+  /** The time signature set for staff `n` here; undefined for none. */
+  staffTime(n: number): TimeSignature | undefined {
+    return this.#state().own.staffMeters?.[n];
+  }
+  setStaffTime(n: number, time: TimeSignature | undefined) {
+    const { [n]: _, ...others } = this.#state().own.staffMeters ?? {};
+    this.#state_({
+      staffMeters: time === undefined ? others : { ...others, [n]: time },
+    });
+  }
+
   get keysig() {
     return this.#state().after.keysig;
   }
   set keysig(value: string) {
-    this.#state_({ keysig: value });
+    const { keysig: _, ...own } = this.#state().own;
+    // The key before is none stated: single staves keep theirs.
+    this.#set(
+      value === this.#state().before.keysig ? own : { ...own, keysig: value },
+    );
   }
   get meterType(): MeterType {
     return meterTypeOf(this.#state().after.meterSym);
@@ -167,12 +199,30 @@ export class ChangeFields {
   }
 
   #setMeter(type: MeterType, count: string, unit: string) {
-    const { meterSym, meterCount, meterUnit, ...own } = this.#state().own;
-    this.#set(
-      type === "numeric"
-        ? { ...own, meterCount: count, meterUnit: unit }
-        : { ...own, meterSym: type },
+    const { own, before, staves } = this.#state();
+    const { meterSym, meterCount, meterUnit, staffMeters, ...others } = own;
+    const now = this.scoreTime;
+    const time = meterFields(type, count, unit);
+    // A staff set to the score's stays with it.
+    const times = Object.entries(staffMeters ?? {}).map(
+      ([n, own]): [string, TimeSignature] => [
+        n,
+        sameTime(own, now) ? time : own,
+      ],
     );
+    this.#set({
+      ...others,
+      // The one before is none stated: single staves keep theirs.
+      ...(sameTime(time, before)
+        ? {}
+        : type === "numeric"
+          ? { meterCount: time.meterCount, meterUnit: unit }
+          : { meterSym: type }),
+      // The time signature of a single staff is the score's.
+      ...(staffMeters && staves.length > 1
+        ? { staffMeters: Object.fromEntries(times) }
+        : {}),
+    });
   }
 }
 
@@ -286,7 +336,7 @@ export class DefinitionStarts {
           inForce,
           settledChange(inForce, own, before.staves),
         );
-    return read({ ...before, ...keyMeterOf(inForce) });
+    return read(withKeyMeter(before, keyMeterOf(inForce)));
   }
 
   /** The definition of movement `i`: its own, else the one it follows. */
@@ -370,17 +420,16 @@ export class DefinitionStarts {
     const { staves } = this.#definitionOf(this.movementAt(measure));
     return this.#proposal && proposedChange(this.#proposal, measure, staves);
   }
-  /** Set a change at `measure`, with the values in force there and the keys the
-      encoding writes single staves in there, unless they belong to a change of
-      the score's key. */
+  /** Set a change at `measure`, with the values in force there and the keys and
+      time signatures the encoding writes for single staves there, unless they
+      belong to a change of the score's. */
   add(measure: number) {
-    const proposed = this.#proposedAt(measure);
-    this.#write(
-      measure,
-      proposed?.staffKeys && proposed.keysig === undefined
-        ? { staffKeys: proposed.staffKeys }
-        : {},
-    );
+    const { staffKeys, staffMeters, ...score } =
+      this.#proposedAt(measure) ?? {};
+    this.#write(measure, {
+      ...(staffKeys && score.keysig === undefined ? { staffKeys } : {}),
+      ...(staffMeters && !statesTime(score) ? { staffMeters } : {}),
+    });
     this.#host.commit();
   }
   remove(measure: number) {
@@ -433,16 +482,10 @@ export class DefinitionStarts {
     if (!change) return def;
     if (!meterValid(change)) return null;
     const { after } = change;
-    return {
-      ...def,
-      staves: withStaffKeys(def.staves, after.staffKeys),
-      keysig: after.keysig,
-      ...meterFields(
-        meterTypeOf(after.meterSym),
-        after.meterCount,
-        after.meterUnit,
-      ),
-    };
+    return withKeyMeter(def, {
+      ...after,
+      meterCount: after.meterCount.trim(),
+    });
   }
 
   /** The values the task submits: every change's, and the definition of each
@@ -471,11 +514,11 @@ export class DefinitionStarts {
 
   /**
    * The staves of the movement in the form stand in another order: `from`
-   * gives per staff its place before, or null for a new one. The keys of single
-   * staves its changes set go with their staves, and so do those of the later
-   * movements that follow it; a new staff that takes its music from the
-   * encoding has the keys written there, and brings the changes that are its
-   * alone.
+   * gives per staff its place before, or null for a new one. The keys and time
+   * signatures of single staves its changes set go with their staves, and so do
+   * those of the later movements that follow it; a new staff that takes its music
+   * from the encoding has those written there, and brings the changes that are
+   * its alone.
    */
   restaff(from: (number | null)[]) {
     let last = this.#inForm;
@@ -485,35 +528,41 @@ export class DefinitionStarts {
     const first = this.movements[this.#inForm].measure;
     for (let measure = first; measure < end; measure++) {
       const own = this.#zoneAt(measure)?.change;
-      if (
-        starts.includes(measure) ||
-        !(own || this.#proposal?.[measure]?.keyed)
-      )
+      const read = this.#proposal?.[measure];
+      if (starts.includes(measure) || !(own || read?.keyed || read?.metered))
         continue;
-      const proposed = this.#proposedAt(measure);
-      const { staffKeys, ...others } = own ?? {};
+      const { staffKeys, staffMeters, ...others } = own ?? {};
+      const {
+        staffKeys: keysThere,
+        staffMeters: timesThere,
+        ...score
+      } = this.#proposedAt(measure) ?? {};
       // Without a change there, only one of new staves alone is set.
-      const written =
-        own || (proposed && Object.keys(proposed).join() === "staffKeys")
-          ? (proposed?.staffKeys ?? {})
-          : {};
-      const keys = Object.fromEntries(
-        from.flatMap((was, k) => {
-          const key = was === null ? written[k + 1] : staffKeys?.[was + 1];
-          return key === undefined ? [] : [[k + 1, key]];
-        }),
+      const taken = own || !Object.keys(score).length;
+      const moved = <T>(
+        had: Record<number, T> | undefined,
+        there: Record<number, T> | undefined,
+      ): Record<number, T> =>
+        Object.fromEntries(
+          from.flatMap((was, k) => {
+            const value =
+              was === null ? taken && there?.[k + 1] : had?.[was + 1];
+            return value ? [[k + 1, value]] : [];
+          }),
+        );
+      const keys = moved(staffKeys, keysThere);
+      const times = moved(staffMeters, timesThere);
+      const change: DefChangeModel = {
+        ...others,
+        ...(Object.keys(keys).length ? { staffKeys: keys } : {}),
+        ...(Object.keys(times).length ? { staffMeters: times } : {}),
+      };
+      const had = [staffKeys, staffMeters].some(
+        (values) => Object.keys(values ?? {}).length,
       );
-      const keyed = Object.keys(keys).length > 0;
-      if (!staffKeys && !keyed) continue;
+      if (Object.keys(change).length) this.#write(measure, change);
       // A change of removed staves alone goes with them.
-      this.#write(
-        measure,
-        keyed
-          ? { ...others, staffKeys: keys }
-          : Object.keys(others).length || !Object.keys(staffKeys ?? {}).length
-            ? others
-            : undefined,
-      );
+      else if (had) this.#write(measure, undefined);
     }
   }
 

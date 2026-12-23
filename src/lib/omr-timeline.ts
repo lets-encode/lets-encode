@@ -10,11 +10,12 @@
 // the pages before it, so a draft continues where the piece stands. Pure
 // functions, no DOM.
 
-import { staffKeysig, withStaffKeys } from "./mei-facsimile.ts";
+import { staffKeysig } from "./mei-facsimile.ts";
 import type {
   MeasureBox,
   ParsedFacsimile,
   ScoreDefModel,
+  TimeSignature,
 } from "./mei-facsimile.ts";
 import { measuresCovered, pageSystems } from "./omr-layout.ts";
 import {
@@ -25,7 +26,12 @@ import {
 } from "./omr-musicxml.ts";
 import { sameBox } from "./omr-record.ts";
 import type { OmrRecord, OmrStaffEntry } from "./omr-record.ts";
-import { appliedChange, keyMeterOf } from "./setup/segment-definitions.ts";
+import {
+  appliedChange,
+  keyMeterOf,
+  settledChange,
+  withKeyMeter,
+} from "./setup/segment-definitions.ts";
 import {
   measureCount,
   measureSlice,
@@ -135,20 +141,24 @@ export function pieceStaves(
 export const placementsOf = (staves: PageStaves): number[][] =>
   staves.assigned.map((system) => system.map((n) => n - 1));
 
-/** The clef per score staff, the key and the meter a score definition opens with. */
+/** The clef per score staff, the keys and the meters a score definition opens with. */
 function scoreStart(
   scoreDef: ScoreDefModel,
 ): { clefs: string[] } & PageSignatures {
-  const { keysig, meterCount, meterUnit, meterSym } = scoreDef;
+  const { keysig } = scoreDef;
+  const timeOf = ({ meterCount, meterUnit, meterSym }: TimeSignature) => ({
+    beats: meterCount,
+    beatType: meterUnit,
+    symbol: meterSym === "common" || meterSym === "cut" ? meterSym : "",
+  });
   return {
     clefs: scoreDef.staves.map((s) => staffClefToken(s)),
     fifths: fifthsFor(keysig),
     keys: scoreDef.staves.map((staff) => fifthsFor(staffKeysig(keysig, staff))),
-    time: {
-      beats: meterCount,
-      beatType: meterUnit,
-      symbol: meterSym === "common" || meterSym === "cut" ? meterSym : "",
-    },
+    time: timeOf(scoreDef),
+    ...(scoreDef.staves.some(({ meter }) => meter)
+      ? { times: scoreDef.staves.map(({ meter }) => timeOf(meter ?? scoreDef)) }
+      : {}),
   };
 }
 
@@ -181,13 +191,14 @@ export function scoreMeasures(
         scoreDef = parsed.movementDefs?.[i] ?? scoreDef;
         inForce = keyMeterOf(scoreDef);
       } else if (zone.defChange && change)
-        inForce = appliedChange(inForce, change);
-      const { fifths, keys, time } = scoreStart({
-        ...scoreDef,
-        ...inForce,
-        staves: withStaffKeys(scoreDef.staves, inForce.staffKeys),
-      });
-      return { movement, scoreDef, signatures: { fifths, keys, time } };
+        inForce = appliedChange(
+          inForce,
+          settledChange(inForce, change, scoreDef.staves),
+        );
+      const { clefs: _, ...signatures } = scoreStart(
+        withKeyMeter(scoreDef, inForce),
+      );
+      return { movement, scoreDef, signatures };
     });
 }
 

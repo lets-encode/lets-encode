@@ -31,6 +31,7 @@ import {
 import {
   buildBlankScoreMei,
   DEFAULT_SCORE_DEF,
+  sameTime,
   withoutIds,
   type ScoreDefModel,
   type StaffModel,
@@ -192,7 +193,14 @@ export function proposedDefinition(
     : movement.def.staves.map((_, i) => i + 1);
   const file: ScoreDefModel = { ...movement.def, staves: [] };
   for (const { n, staff } of movement.staves) file.staves[n - 1] = staff;
-  const own = follows ? withoutSources(withoutIds(before.def)).staves : [];
+  // An empty staff's own time signature goes with the score's it stood beside.
+  const own = follows
+    ? withoutSources(withoutIds(before.def)).staves.map((staff) =>
+        sameTime(before.def, movement.def)
+          ? staff
+          : { ...staff, meter: undefined },
+      )
+    : [];
   const def = mergedScoreDef(
     { ...DEFAULT_SCORE_DEF, staves: own },
     file,

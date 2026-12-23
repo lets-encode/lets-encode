@@ -61,6 +61,8 @@ export interface PageSignatures {
   /** Per part, the key it is written in (a transposing staff's differs); absent, every part has `fifths`. */
   keys?: number[];
   time: Meter | null;
+  /** Per part, its meter; absent, every part has `time`. */
+  times?: (Meter | null)[];
 }
 
 /**
@@ -272,6 +274,10 @@ function editAttributes(
 const keyOf = (at: PageSignatures, k: number): number =>
   at.keys?.[k] ?? at.fifths;
 
+/** The meter of part `k`. */
+const timeAt = (at: PageSignatures, k: number): Meter | null =>
+  at.times ? at.times[k] : at.time;
+
 /**
  * Part `k`'s measures of a system with the keys and meters they hold replaced
  * by the given ones (`given`, per measure): written at each measure after the
@@ -294,10 +300,11 @@ const withGiven = (
     const [before, now] = [given[m - 1], given[m]];
     if (!before || !now) return bare;
     const key = keyOf(now, k);
+    const time = timeAt(now, k);
     return editAttributes(bare, {
       ...(key !== keyOf(before, k) ? { key: keyXml(key) } : {}),
-      ...(now.time && !sameMeter(now.time, before.time)
-        ? { time: timeXml(now.time) }
+      ...(time && !sameMeter(time, timeAt(before, k))
+        ? { time: timeXml(time) }
         : {}),
     });
   });
@@ -305,7 +312,7 @@ const withGiven = (
 /**
  * Whether more than half of a system's `transcribed` staves read alike another
  * key, or another meter, in the opening attributes of measure `m` than `at`,
- * in force there. Each staff's key is compared with its part's; enharmonic
+ * in force there. Each staff's are compared with its part's; enharmonic
  * spellings, twelve fifths apart, count as the same.
  */
 function readsOther(
@@ -321,10 +328,10 @@ function readsOther(
     const read = a ? fifthsOf(element(a, "key") ?? "") : null;
     return read === null ? [] : [wrapFifths(read - keyOf(at, k))];
   });
-  const times = openings
-    .map((a) => (a ? element(a, "time") : null))
-    .filter((t): t is string => !!t)
-    .map(meterOf);
+  const times = openings.flatMap((a, k) => {
+    const read = a && element(a, "time");
+    return read ? [{ read: meterOf(read), own: timeAt(at, k) }] : [];
+  });
   return {
     key:
       shifts.length * 2 > transcribed &&
@@ -332,8 +339,8 @@ function readsOther(
       shifts.every((by) => by === shifts[0]),
     meter:
       times.length * 2 > transcribed &&
-      times.every((t) => sameMeter(t, times[0])) &&
-      !sameMeter(times[0], at.time),
+      times.every(({ read }) => sameMeter(read, times[0].read)) &&
+      times.some(({ read, own }) => !sameMeter(read, own)),
   };
 }
 
@@ -500,11 +507,6 @@ export function stitchPage(
     staffMeasures = staffMeasures.map((measures, k) =>
       withGiven(measures, ofSystem, k),
     );
-    const time =
-      start.time && (opens || !sameMeter(start.time, before.time))
-        ? timeXml(start.time)
-        : null;
-
     for (let k = 0; k < parts; k++) {
       const { measures } = respelled(
         staffMeasures[k] ?? [],
@@ -541,6 +543,11 @@ export function stitchPage(
       const key =
         opens || keyOf(start, k) !== keyOf(before, k)
           ? keyXml(keyOf(start, k))
+          : null;
+      const own = timeAt(start, k);
+      const time =
+        own && (opens || !sameMeter(own, timeAt(before, k)))
+          ? timeXml(own)
           : null;
       if (measures.length)
         measures[0] = editAttributes(measures[0], { time, key, clef }, opens);

@@ -16,6 +16,10 @@
   import type { StaffListEditor } from "$lib/setup/staff-list.svelte.ts";
   import GroupsStep from "./GroupsStep.svelte";
   import EncodingChanges from "./EncodingChanges.svelte";
+  import StaffSignatures from "./StaffSignatures.svelte";
+  import StaffTimeSelect from "$lib/components/StaffTimeSelect.svelte";
+  import { statedTimes, timeOf } from "$lib/mei-facsimile.ts";
+  import { ownTimesText } from "$lib/setup/setup-text.ts";
   import StaffPick from "./StaffPick.svelte";
   import StaffList from "./StaffList.svelte";
 
@@ -60,12 +64,19 @@
   } = $props();
 
   let meter = $state<HTMLElement>();
+  let staffTimes = $state<StaffSignatures>();
+  // Whether the time signatures of single staves are unfolded.
+  let unfolded = $state(false);
+  const times = $derived(statedTimes(model.scoreDef));
   /** Puts the cursor into a field of staff `i`, in the docked sheet with the
-      list open. A staff without a key of its own leads to the score's; the
-      time signature is the score's. */
+      list open. A staff without a key or time signature of its own leads to the
+      score's. */
   export async function edit(i: number, field: StaffField = "name") {
     if (docked) onlist();
+    const ownTime = field === "meter" && times.staffMeters?.[i + 1];
+    if (ownTime) unfolded = true;
     await tick();
+    if (ownTime) return staffTimes?.focus(i, "time");
     const row = staffList.list?.querySelectorAll<HTMLElement>(".staffrow")[i];
     if (docked) row?.scrollIntoView({ block: "center" });
     focusField(
@@ -97,6 +108,30 @@
         bind:meterUnit={model.meterUnit}
         meterValid={model.meterValid}
       />
+      {#if model.staves.length > 1}
+        <div class="stafftimes">
+          <StaffSignatures
+            bind:this={staffTimes}
+            label="Time signature of each staff"
+            title="A staff whose time signature is printed differently from the score's has its own here."
+            text={ownTimesText(times)}
+            staves={model.staves}
+            open={unfolded}
+            onfold={() => (unfolded = !unfolded)}
+            {preview}
+          >
+            {#snippet values(i)}
+              <StaffTimeSelect
+                value={model.staves[i].meter}
+                followed={timeOf(times)}
+                score={timeOf(times)}
+                name={`Staff ${i + 1}`}
+                onchange={(time) => (model.staves[i].meter = time)}
+              />
+            {/snippet}
+          </StaffSignatures>
+        </div>
+      {/if}
     </fieldset>
 
     <fieldset disabled={!canEdit} class="sec-staves">
@@ -154,6 +189,9 @@
     margin-inline: -16px;
     padding: 14px 16px 0;
     border-top: 1px solid var(--line);
+  }
+  .stafftimes {
+    margin: 6px 0 -8px;
   }
   /* The staff blocks take the section's width up to a narrow margin. */
   .setup fieldset.sec-staves {

@@ -6,9 +6,11 @@ import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { SetupInput } from "./host.ts";
 import {
+  timeOf,
   type ScoreDefModel,
   type StaffGroupModel,
   type StaffModel,
+  type TimeSignature,
 } from "../mei-facsimile.ts";
 import {
   groupsValid as groupsFit,
@@ -34,9 +36,11 @@ export class SetupModel {
   staves = $state<StaffModel[]>([]);
   groups = $state<StaffGroupModel[]>([]);
   keysig = $state("0");
-  meterType = $state<MeterType>("numeric");
-  meterCount = $state("4");
-  meterUnit = $state("4");
+  #time = $state<TimeSignature>({
+    meterCount: "4",
+    meterUnit: "4",
+    meterSym: "",
+  });
   /** Groups whose one-instrument value the volunteer set or the file holds;
       the others follow the guess from the labels and clefs. */
   readonly instrChosen = new SvelteSet<StaffGroupModel>();
@@ -51,6 +55,38 @@ export class SetupModel {
   /** Whether the form was filled from the viewer's saved work. */
   #saved = false;
   #host: SetupModelHost;
+
+  /** The score's time signature; a single staff's own is the score's. */
+  time = $derived.by((): TimeSignature => {
+    const [only, ...more] = this.staves;
+    return timeOf((more.length ? null : only?.meter) ?? this.#time);
+  });
+  #setTime(type: MeterType, count: string, unit: string) {
+    if (this.staves.length === 1) this.staves[0].meter = undefined;
+    this.#time = {
+      meterCount: count,
+      meterUnit: unit,
+      meterSym: type === "numeric" ? "" : type,
+    };
+  }
+  get meterType(): MeterType {
+    return meterTypeOf(this.time.meterSym);
+  }
+  set meterType(type: MeterType) {
+    this.#setTime(type, this.meterCount, this.meterUnit);
+  }
+  get meterCount() {
+    return this.time.meterCount;
+  }
+  set meterCount(count: string) {
+    this.#setTime(this.meterType, count, this.meterUnit);
+  }
+  get meterUnit() {
+    return this.time.meterUnit;
+  }
+  set meterUnit(unit: string) {
+    this.#setTime(this.meterType, this.meterCount, unit);
+  }
 
   // The submission waits for a whole number of beats above zero.
   meterValid = $derived(meterValidOf(this.meterType, this.meterCount));
@@ -98,9 +134,7 @@ export class SetupModel {
     this.instrChosen.clear();
     this.groups.forEach((g) => this.instrChosen.add(g));
     this.keysig = def.keysig;
-    this.meterType = meterTypeOf(def.meterSym);
-    this.meterCount = def.meterCount;
-    this.meterUnit = def.meterUnit;
+    this.#time = timeOf(def);
   }
 
   /** Run inside an `$effect`: a group whose one-instrument value nobody

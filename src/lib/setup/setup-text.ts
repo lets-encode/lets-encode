@@ -7,6 +7,8 @@ import {
   type DefChangeModel,
   type StaffGroupModel,
   type StaffModel,
+  type TimeSignature,
+  type TimesInForce,
 } from "../mei-facsimile.ts";
 import { transOf, transposes, unpitched } from "../staff-edit.ts";
 import { keysigText, soundsText, toCustom } from "../transposition.ts";
@@ -44,14 +46,12 @@ export function transText(staff: StaffModel): string {
 }
 
 /** "3/4", "common time". */
-export const meterText = (
-  m: Pick<KeyMeter, "meterCount" | "meterUnit" | "meterSym">,
-): string =>
+export const meterText = (m: TimeSignature): string =>
   m.meterSym
     ? METER_NAMES[m.meterSym as keyof typeof METER_NAMES].toLowerCase()
     : `${m.meterCount}/${m.meterUnit}`;
 
-/** What a change states: "2♯ · 3/4", "2 staves" where it states only keys of
+/** What a change states: "2♯ · 3/4", "2 staves" where it states only values of
     single staves; '' for nothing. */
 export function statedText(change: DefChangeModel): string {
   const texts = [
@@ -62,7 +62,7 @@ export function statedText(change: DefChangeModel): string {
   ]
     .filter(Boolean)
     .join(" · ");
-  const n = Object.keys(change.staffKeys ?? {}).length;
+  const n = Object.keys({ ...change.staffKeys, ...change.staffMeters }).length;
   return texts || (n ? `${n} ${n === 1 ? "staff" : "staves"}` : "");
 }
 
@@ -82,22 +82,48 @@ function ranges(numbers: number[]): string {
   return runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
 }
 
-/** The staves of `staves` written in a key of their own under `state`, by
-    their numbers: "8–11, 13: None · 14: 2♭"; '' for none. */
-export function ownKeysText(state: KeyMeter, staves: StaffModel[]): string {
-  const byKey = new Map<string, number[]>();
-  staves.forEach((staff, i) => {
-    const { keysig, ...plain } = staff;
-    const own = state.staffKeys?.[i + 1] ?? keysig;
-    if (
-      own === undefined ||
-      unpitched(staff) ||
-      own === staffKeysig(state.keysig, plain)
-    )
-      return;
-    byKey.set(own, [...(byKey.get(own) ?? []), i + 1]);
+/** The staves with a value of their own, by their numbers: "8–11, 13: None ·
+    14: 2♭"; '' for none. `own` gives each staff's, undefined for none. */
+function ownText(own: (string | undefined)[]): string {
+  const staves = new Map<string, number[]>();
+  own.forEach((value, i) => {
+    if (value !== undefined)
+      staves.set(value, [...(staves.get(value) ?? []), i + 1]);
   });
-  return [...byKey]
-    .map(([key, numbers]) => `${ranges(numbers)}: ${keysigText(key)}`)
+  return [...staves]
+    .map(([value, numbers]) => `${ranges(numbers)}: ${value}`)
     .join(" · ");
 }
+
+/** The staves of `staves` written in a key of their own under `state`
+    (ownText). */
+export const ownKeysText = (state: KeyMeter, staves: StaffModel[]): string =>
+  ownText(
+    staves.map((staff, i) => {
+      const { keysig, ...plain } = staff;
+      const own = state.staffKeys?.[i + 1] ?? keysig;
+      return own === undefined ||
+        unpitched(staff) ||
+        own === staffKeysig(state.keysig, plain)
+        ? undefined
+        : keysigText(own);
+    }),
+  );
+
+/** The staves with a time signature of their own under `times` (ownText). */
+export function ownTimesText({ staffMeters = {} }: TimesInForce): string {
+  const own: (string | undefined)[] = [];
+  for (const [n, time] of Object.entries(staffMeters))
+    own[Number(n) - 1] = meterText(time);
+  return ownText(own);
+}
+
+/** The same with their word: "staff 2: 6/8", "staves 1, 3: 6/8". */
+export const singleTimesText = (times: TimesInForce): string => {
+  const n = Object.keys(times.staffMeters ?? {}).length;
+  return n ? `${n > 1 ? "staves" : "staff"} ${ownTimesText(times)}` : "";
+};
+
+/** "3/4", with the staves that have another: "3/4, staff 2: 6/8". */
+export const timesText = (times: TimesInForce): string =>
+  [meterText(times), singleTimesText(times)].filter(Boolean).join(", ");

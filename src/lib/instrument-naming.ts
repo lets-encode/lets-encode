@@ -16,6 +16,7 @@ import type {
   StaffModel,
   ZoneModel,
 } from "./mei-facsimile.ts";
+import { sameTime, timeOf, withStaffTimes } from "./mei-facsimile.ts";
 import {
   grandStaffSpans,
   pageSystems,
@@ -1023,17 +1024,14 @@ export function definitionWithRead(
   const read = [...firstSystem, ...xmls].flatMap((xml) =>
     xml ? [readAttributes(xml)] : [],
   );
+  const time = read.some((a) => a.time) ? timeOf(proposal) : null;
   return {
     ...def,
     ...(read.some((a) => a.fifths !== null) ? { keysig: proposal.keysig } : {}),
-    ...(read.some((a) => a.time)
-      ? {
-          meterCount: proposal.meterCount,
-          meterUnit: proposal.meterUnit,
-          meterSym: proposal.meterSym,
-        }
-      : {}),
-    staves,
+    ...time,
+    // Another meter of the score is that of every staff.
+    staves:
+      time && !sameTime(time, def) ? withStaffTimes(staves, time) : staves,
   };
 }
 

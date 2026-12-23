@@ -9,7 +9,7 @@
   import StepGlyph from "$lib/components/StepGlyph.svelte";
   import EncodingChanges from "./EncodingChanges.svelte";
   import StaffEye from "./StaffEye.svelte";
-  import { staffKeysig } from "$lib/mei-facsimile.ts";
+  import { statedTimes, staffKeysig } from "$lib/mei-facsimile.ts";
   import type { StaffGroupModel } from "$lib/mei-facsimile.ts";
   import type { GroupMarking } from "$lib/setup/group-marking.svelte.ts";
   import { METER_NAMES } from "$lib/setup/score-def.ts";
@@ -18,6 +18,8 @@
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
   import {
     groupText,
+    meterText,
+    singleTimesText,
     symbolGlyph,
     symbolName,
     transText,
@@ -61,6 +63,8 @@
     step?: 1 | 2 | null;
   } = $props();
 
+  const times = $derived(statedTimes(model.scoreDef));
+
   // The summary's columns for the groups beside the staves: one per level
   // of nesting.
   const groupColumns = $derived(
@@ -86,6 +90,9 @@
         {:else}
           <MusicGlyph name={model.meterType} />
           {METER_NAMES[model.meterType]}
+        {/if}
+        {#if times.staffMeters}
+          <br />{singleTimesText(times)}
         {/if}
       </dd>
     </dl>
@@ -142,6 +149,9 @@
                     <span
                       >Key: {keysigText(staffKeysig(model.keysig, staff))}</span
                     >
+                  {/if}
+                  {#if times.staffMeters?.[i + 1]}
+                    <span>Time: {meterText(times.staffMeters[i + 1])}</span>
                   {/if}
                 </span>
                 {#if encoding}

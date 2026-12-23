@@ -26,6 +26,7 @@ import {
   appliedChange,
   changeValues,
   keyMeterOf,
+  withKeyMeter,
   type KeyMeter,
 } from "./setup/segment-definitions.ts";
 import { transOf, transposes, unpitched } from "./staff-edit.ts";
@@ -107,9 +108,11 @@ function changeRead(
   def: ScoreDefModel,
 ): DefChangeModel {
   const key = keyRead(readings, inForce.keysig, def.staves);
+  // Staves with a meter of their own do not count.
+  const timed = readings.filter(({ staff }) => !inForce.staffMeters?.[staff]);
   const time = agreed(
-    readings.flatMap((r) => (r.time ? [r.time] : [])),
-    readings.length,
+    timed.flatMap((r) => (r.time ? [r.time] : [])),
+    timed.length,
     sameMeter,
   );
   const current: Meter = {
@@ -127,6 +130,7 @@ function changeRead(
           meterCount: symbol ? (symbol === "cut" ? "2" : "4") : time.beats,
           meterUnit: symbol ? (symbol === "cut" ? "2" : "4") : time.beatType,
           meterSym: symbol,
+          staffMeters: undefined,
         }
       : {}),
   });
@@ -192,7 +196,7 @@ export function transcribedDefinitions(
         const xmls = readAt(i, scoreDef.staves.length);
         const readOver = (def: ScoreDefModel) =>
           definitionWithRead(def, xmls, [], instrumentsOf(plan));
-        scoreDef = own ?? readOver({ ...scoreDef, ...keyMeterOf(inForce) });
+        scoreDef = own ?? readOver(withKeyMeter(scoreDef, keyMeterOf(inForce)));
         inForce = keyMeterOf(scoreDef);
         out[i] = { change: {}, scoreDef, readOver };
         return;

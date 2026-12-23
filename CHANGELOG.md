@@ -5,6 +5,8 @@ parentheses.
 
 ## 2026-12-23
 
+- In the score definition a staff can have its own time signature, and those of an uploaded encoding are kept.
+- A key written for one of two staves in an uploaded encoding no longer changes the key of the whole score.
 - In the score definition an eye hides a staff in the preview, a click on a staff there marks its row and a double click opens its field.
 - In the score definition the page and the preview are zoomed together and keep one size in every part, and staves are readable on a phone.
 - The encoding alignment has undo, redo and a help, and the score viewer shows measure numbers of a readable size.
@@ -37,7 +39,6 @@ parentheses.
 - The staff naming reads the numbers behind instrument names and marks fewer staves for checking.
 - Every task page states on its first line whether one is editing, reviewing or only reading, in the colour of the stage.
 - Every campaign is divided by segment; the division by page is removed.
-- The Upload step names the staves whose own time signature is not kept.
 - The score view keeps the staves without notes and has a button that hides them.
 - On orchestral pages prepared by OMR, the measure correction starts with one box per measure.
 - The staves of an uploaded encoding are checked with their music in the score definition, per movement.

@@ -14,6 +14,7 @@
 
 import { readMeasures, type MeasureInfo } from "./encoding-align.ts";
 import { definitionStates } from "./encoding-structure.ts";
+import { measureLength, timeUnit } from "./mei-facsimile.ts";
 import {
   children,
   escapeRegex,
@@ -27,7 +28,7 @@ import {
 /**
  * A change to a measure of the uploaded file, by xml:id: `merge` joins the
  * measure `second` to `first` directly before it; `divide` cuts the measure
- * `id` at `beat` (counted from 1 in units of the meter, as @tstamp), the part
+ * `id` at `beat` (counted from 1 in units of the score's meter), the part
  * from there on becoming the measure `newId`.
  */
 export type MeasureEdit =
@@ -261,54 +262,91 @@ function readMeasure(mei: string, info: MeasureInfo, meter: number): Measure {
   };
 }
 
-/** The meter at each measure: its length in whole notes and its unit. */
-function meters(
-  mei: string,
-  measures: MeasureInfo[],
-): { length: number; unit: number }[] {
-  return definitionStates(mei, measures).map(({ def }) => {
-    const count = def.meterCount
-      .split("+")
-      .reduce((sum, n) => sum + Number(n), 0);
-    const unit = Number(def.meterUnit);
-    return { length: count / unit, unit };
-  });
+/** The meter at each measure. */
+const meters = (mei: string, measures: MeasureInfo[]) =>
+  definitionStates(mei, measures).map(({ def }) => ({
+    length: measureLength(def),
+    unit: timeUnit(def),
+    unitOf: (n: number | null) =>
+      timeUnit((n !== null && def.staves[n - 1]?.meter) || def),
+    /** Whether its staves are equally long by their meters. */
+    even: def.staves.every(
+      ({ meter }) =>
+        !meter || Math.abs(measureLength(meter) - measureLength(def)) < SAME,
+    ),
+  }));
+type MeasureMeter = ReturnType<typeof meters>[number];
+
+/** The meter of a measure that is edited, whose beats have to be the same
+    times in every staff. */
+function evenMeter(meter: MeasureMeter): MeasureMeter {
+  if (!meter.even)
+    throw new Refusal("its staves have time signatures of different lengths");
+  return meter;
 }
 
 /** A place in time: the measure's index and the beat in it. */
 type Place = [measure: number, beat: number];
+/** Where a place of a staff whose beat is the note value `unit` goes. */
+type Moved = (place: Place, unit: number) => Place;
 
 const beatText = (beat: number): string => String(Number(beat.toFixed(5)));
 
 /**
  * `text` (measure content that stood in the measure `from` and now stands in
- * `to`) with its @tstamp `by` beats earlier and its @tstamp2, which counts the
- * measures to its end, following the places `moved` gives.
+ * `to`) with its @tstamp earlier by `by` whole notes and its @tstamp2, which
+ * counts the measures to its end, following the places `moved` gives. Both
+ * count beats of the staff they stand in (`within` for the whole text) or,
+ * outside one, the first in @staff (`unitOf`).
  */
-const retimed = (
+function retimed(
   text: string,
   from: number,
   to: number,
   by: number,
-  moved: (place: Place) => Place,
-): string =>
-  text.replace(
-    /(\ststamp(2?)=")(?:(\d+)m\s*\+\s*)?(\d*\.?\d+)(?=")/g,
-    (
-      all,
-      name: string,
-      end: string,
-      bars: string | undefined,
-      beat: string,
-    ) => {
-      if (!end) return by ? name + beatText(Number(beat) - by) : all;
-      const was: Place = [from + Number(bars ?? 0), Number(beat)];
-      const is = moved(was);
-      return is[0] - to === was[0] - from && is[1] === was[1]
-        ? all
-        : `${name}${Math.max(0, is[0] - to)}m+${beatText(is[1])}`;
-    },
-  );
+  moved: Moved,
+  unitOf: MeasureMeter["unitOf"],
+  within: number | null = null,
+): string {
+  if (!/\ststamp2?="/.test(text)) return text;
+  let out = "";
+  let last = 0;
+  let inside = within;
+  for (const { name, kind, start, end, attributes } of tagsIn(text)) {
+    if (name === "staff" && kind !== "empty")
+      inside = kind === "start" ? Number(attributes?.get("n")) : null;
+    if (kind === "end") continue;
+    const unit = unitOf(inside ?? staffOf(attributes));
+    out +=
+      text.slice(last, start) +
+      text
+        .slice(start, end)
+        .replace(
+          /(\ststamp(2?)=")(?:(\d+)m\s*\+\s*)?(\d*\.?\d+)(?=")/g,
+          (
+            all,
+            name: string,
+            end: string,
+            bars: string | undefined,
+            beat: string,
+          ) => {
+            if (!end)
+              return by ? name + beatText(Number(beat) - by * unit) : all;
+            const was: Place = [from + Number(bars ?? 0), Number(beat)];
+            const is = moved(was, unit);
+            return is[0] - to === was[0] - from && is[1] === was[1]
+              ? all
+              : `${name}${Math.max(0, is[0] - to)}m+${beatText(is[1])}`;
+          },
+        );
+    last = end;
+  }
+  return out + text.slice(last);
+}
+
+/** The first staff a control event's @staff names; null for none. */
+const staffOf = (attributes: Map<string, string> | null): number | null =>
+  Number(attributes?.get("staff")?.trim().split(/\s+/)[0]) || null;
 
 /**
  * The file with the measures `from` to `to` replaced by `text`, and the marks of
@@ -320,14 +358,15 @@ function replaced(
   from: number,
   to: number,
   text: string,
-  moved: (place: Place) => Place,
+  moved: Moved,
+  unitOf: MeasureMeter["unitOf"],
 ): string {
   let out = "";
   let last = 0;
   measures.slice(0, from).forEach((m, i) => {
     out +=
       mei.slice(last, m.start) +
-      retimed(mei.slice(m.start, m.end), i, i, 0, moved);
+      retimed(mei.slice(m.start, m.end), i, i, 0, moved, unitOf);
     last = m.end;
   });
   return (
@@ -369,7 +408,7 @@ export function divisionPoints(
   const meter = meters(mei, measures)[index];
   let measure: Measure;
   try {
-    measure = readMeasure(mei, measures[index], meter.length);
+    measure = readMeasure(mei, measures[index], evenMeter(meter).length);
   } catch (e) {
     if (e instanceof Refusal)
       return [{ beat: 2, refused: notAt(2, e.message) }];
@@ -447,33 +486,34 @@ export function divideMeasure(
       const measures = readMeasures(mei);
       const index = measures.findIndex((m) => m.id === id);
       if (index < 0) throw new Refusal("the encoding does not hold it");
-      const meter = meters(mei, measures)[index];
+      const meter = evenMeter(meters(mei, measures)[index]);
       const measure = readMeasure(mei, measures[index], meter.length);
-      const by = beat - 1;
-      const point = by / meter.unit;
+      const { unitOf } = meter;
+      const point = (beat - 1) / meter.unit;
       if (!(point > SAME && point < measure.length - SAME))
         throw new Refusal(
           `it lasts ${beatText(measure.length * meter.unit)} beats`,
         );
       const [first, second] = cutStaves(measure, point);
-      const moved = ([m, b]: Place): Place =>
-        m < index || (m === index && b < beat - SAME)
+      const moved: Moved = ([m, b], unit) =>
+        m < index || (m === index && b - 1 < point * unit - SAME)
           ? [m, b]
           : m === index
-            ? [m + 1, b - by]
+            ? [m + 1, b - point * unit]
             : [m + 1, b];
       const numbers = measure.events.filter((c) => c.name === "mNum");
       let firstEvents = "";
       let secondEvents = "";
       for (const event of measure.events) {
         if (event.name === "mNum") continue;
-        const later = isLater(event.text, second, beat);
+        const later = isLater(event.text, second, point, unitOf);
         const text = retimed(
           event.text,
           index,
           later ? index + 1 : index,
-          later ? by : 0,
+          later ? point : 0,
           moved,
+          unitOf,
         );
         if (later) secondEvents += text;
         else firstEvents += text;
@@ -492,18 +532,25 @@ export function divideMeasure(
             first +
             firstEvents +
             `</measure>${open}` +
-            retimed(second, index, index + 1, by, moved) +
+            retimed(second, index, index + 1, point, moved, unitOf) +
             secondEvents +
             "</measure>",
           moved,
+          unitOf,
         ),
       };
     },
   );
 }
 
-/** Whether a mark belongs to the later part of a measure, whose staves are `later`. */
-function isLater(event: string, later: string, beat: number): boolean {
+/** Whether a mark belongs to the later part of a measure, whose staves are
+    `later` and which starts at `point`, in whole notes. */
+function isLater(
+  event: string,
+  later: string,
+  point: number,
+  unitOf: MeasureMeter["unitOf"],
+): boolean {
   for (const { attributes } of tagsIn(event)) {
     const id = (attributes?.get("startid") ?? attributes?.get("plist"))
       ?.trim()
@@ -511,7 +558,8 @@ function isLater(event: string, later: string, beat: number): boolean {
       .slice(1);
     if (id) return later.includes(`xml:id="${id}"`);
     const tstamp = attributes?.get("tstamp");
-    if (tstamp !== undefined) return Number(tstamp) > beat - SAME;
+    if (tstamp !== undefined)
+      return Number(tstamp) - 1 > point * unitOf(staffOf(attributes)) - SAME;
   }
   return false;
 }
@@ -549,7 +597,7 @@ export function mergeMeasures(
       for (const { name } of tagsIn(between))
         if (!["sb", "pb", "cb"].includes(name))
           throw new Refusal(BETWEEN[name] ?? "something stands between them");
-      const meter = meters(mei, measures)[index];
+      const meter = evenMeter(meters(mei, measures)[index]);
       const a = readMeasure(mei, measures[index], meter.length);
       const b = readMeasure(mei, measures[index + 1], meter.length);
       const barlines = [
@@ -568,14 +616,18 @@ export function mergeMeasures(
         if (x && y) gone.set(x, y);
       };
       becomes(b.element, a.element);
-      const by = a.length * meter.unit;
-      const moved = ([m, at]: Place): Place =>
-        m <= index ? [m, at] : m === index + 1 ? [index, at + by] : [m - 1, at];
+      const { unitOf } = meter;
+      const moved: Moved = ([m, at], unit) =>
+        m <= index
+          ? [m, at]
+          : m === index + 1
+            ? [index, at + a.length * unit]
+            : [m - 1, at];
       /** Elements of the second measure at their time in the merged one. */
-      const later = (text: string) =>
-        retimed(text, index + 1, index, -by, moved);
+      const later = (text: string, staff: number | null = null) =>
+        retimed(text, index + 1, index, -a.length, moved, unitOf, staff);
 
-      const joinLayers = (x?: Child, y?: Child): string => {
+      const joinLayers = (staff: number, x?: Child, y?: Child): string => {
         becomes(y, x);
         const [ours, theirs] = [x, y].map((l) =>
           l ? children(contentOf(l)) : [],
@@ -605,7 +657,7 @@ export function mergeMeasures(
         return withContent(
           (x ?? y)!,
           joined([...start, ...pad]) +
-            later(joined(timed(theirs, j, b.length))),
+            later(joined(timed(theirs, j, b.length)), staff),
         );
       };
       /** The elements of both lists paired by number, the first list's order first. */
@@ -628,7 +680,7 @@ export function mergeMeasures(
           (x ?? y)!,
           onStaff(n, () =>
             pairs(ours, theirs)
-              .map((layers) => joinLayers(layers.x, layers.y))
+              .map((layers) => joinLayers(Number(n), layers.x, layers.y))
               .join(""),
           ),
         );
@@ -643,7 +695,7 @@ export function mergeMeasures(
         staves.join("") +
         a.events
           .filter((c) => !isNumber(c))
-          .map((c) => retimed(c.text, index, index, 0, moved))
+          .map((c) => retimed(c.text, index, index, 0, moved, unitOf))
           .join("") +
         b.events
           .filter((c) => !isNumber(c))
@@ -656,6 +708,7 @@ export function mergeMeasures(
         index + 1,
         withContent({ ...a.element, tag }, merged),
         moved,
+        unitOf,
       );
       for (const [from, to] of gone)
         if (out.includes(`#${from}`))
