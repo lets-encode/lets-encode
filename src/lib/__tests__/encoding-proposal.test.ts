@@ -12,7 +12,7 @@ import { parseFacsimileMei } from "../mei-facsimile.ts";
 import { placedEncoding } from "../encoding-movements.ts";
 import {
   proposedChange,
-  proposedPlaces,
+  proposedChanges,
   withEncodingStaves,
 } from "../setup/segment-definitions.ts";
 import { clonePages, editPagesFrom } from "../zones/edit-pages.ts";
@@ -93,11 +93,14 @@ test("encodingProposal: sections, changes, repeats, endings and signs at their m
       division: "section",
       sectionName: "Trio 2",
       change: { keysig: "2s" },
+      // The timpani, without a key signature.
+      keyed: [3],
     },
     {},
     {
       rptStart: true,
       change: { meterCount: "3", meterUnit: "4" },
+      keyed: [2],
     },
     { signs: ["daCapo"] },
   ]);
@@ -280,12 +283,20 @@ test("withProposal: the encoding's marks replace the task's own, and nothing els
   assert.equal(withProposal(pages, proposal.slice(1), null), null);
 });
 
+/** The measures with a change within movements that start at `starts`. */
+const placesIn = (proposal: ProposedMeasure[], starts: number[]) => [
+  ...proposedChanges(
+    proposal,
+    starts.map((measure) => ({ measure, staves: [] })),
+  ).keys(),
+];
+
 test("the changes of an encoding with their places and values, in the staves chosen for a movement", () => {
   const { aligned, proposal } = align(FILE, 8);
   // The section starts at 4 with a new key; the first measure and movement
   // starts of the score's own have a definition instead.
-  assert.deepEqual(proposedPlaces(proposal, [0]), [4, 6]);
-  assert.deepEqual(proposedPlaces(proposal, [0, 4]), [6]);
+  assert.deepEqual(placesIn(proposal, [0]), [4, 6]);
+  assert.deepEqual(placesIn(proposal, [0, 4]), [6]);
   const movement = (measure: number) => ({
     measure,
     label: String(measure + 1),
@@ -346,8 +357,8 @@ test("a movement of the encoding the score does not start is proposed as a chang
   assert.notEqual(file, FILE);
   const { proposal } = align(file, 8);
   assert.equal(proposal[4].division, "mdiv");
-  assert.deepEqual(proposedPlaces(proposal, [0]), [4, 6]);
-  assert.deepEqual(proposedPlaces(proposal, [0, 4]), [6]);
+  assert.deepEqual(placesIn(proposal, [0]), [4, 6]);
+  assert.deepEqual(placesIn(proposal, [0, 4]), [6]);
 });
 
 test("encodingProposal leaves out a repeat start whose measure has no place", () => {
@@ -365,4 +376,34 @@ test("encodingProposal leaves out a repeat start whose measure has no place", ()
     false,
   );
   assert.equal(align(file, 5).proposal[2].rptStart, true);
+});
+
+test("a key the encoding writes for a single staff is a change of its own, for the staves chosen", () => {
+  const key = (n: number, sig: string) =>
+    `<staffDef n="${n}" keysig="${sig}"/>`;
+  // Staff 2 changes at 2, staff 1 restates its key at 4, a clef alone at 5.
+  const file = upload(
+    `${m(1)}${key(2, "2f")}${m(2)}${m(3)}${key(1, "1s")}${m(4)}` +
+      `<staffDef n="1" clef.shape="F" clef.line="4"/>${m(5)}`,
+    DEF,
+  );
+  const { proposal } = align(file, 5);
+  assert.deepEqual(
+    proposal.map(({ keyed }) => keyed),
+    [undefined, [2], undefined, [1], undefined],
+  );
+  const changes = (sources: (number | null)[]) => [
+    ...proposedChanges(proposal, [
+      {
+        measure: 0,
+        staves: sources.map((source) => ({
+          ...proposal[0].scoreDef.staves[0],
+          source,
+        })),
+      },
+    ]),
+  ];
+  assert.deepEqual(changes([1, 2, 3]), [[1, { staffKeys: { 2: "2f" } }]]);
+  assert.deepEqual(changes([2, null]), [[1, { staffKeys: { 1: "2f" } }]]);
+  assert.deepEqual(changes([1, 3]), []);
 });

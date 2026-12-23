@@ -142,10 +142,27 @@
       if (pick && failForm) failForm.staff = pick.text;
     });
   });
+  // Another measure starts a range of its own.
   $effect(() => {
     const pick = measurePick;
     untrack(() => {
-      if (pick && failForm) Object.assign(failForm, pick);
+      if (
+        pick &&
+        failForm &&
+        (pick.page !== failForm.page || pick.m1 !== failForm.m1)
+      )
+        Object.assign(failForm, pick, { m2: "" });
+    });
+  });
+  // Where the host asks for another anchor (measures or staves), a note
+  // without text takes the one of the place now open. A written note keeps its
+  // own, whose fields stay shown.
+  let asked = untrack(() => measures);
+  $effect(() => {
+    if (measures === asked) return;
+    asked = measures;
+    untrack(() => {
+      if (notes && failForm && !failForm.body.trim()) notes[place] = newNote();
     });
   });
   /** The note with its staff in front: "Staff 3 (Violine I): …". A field
@@ -305,7 +322,7 @@
             bind:value={failForm.page}
           /></label
         >
-        {#if staffs}
+        {#if staffs || failForm.staff}
           <label
             >staff <input
               class="ctl staffin"
@@ -315,7 +332,7 @@
             /></label
           >
         {/if}
-        {#if measures}
+        {#if measures || failForm.m1 || failForm.m2}
           <label
             >m. <input
               class="ctl"

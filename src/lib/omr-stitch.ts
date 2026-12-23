@@ -96,8 +96,7 @@ const keyXml = (fifths: number): string =>
   `<key><fifths>${fifths}</fifths></key>`;
 
 /** A difference in fifths as the nearest of its enharmonic equivalents: -5 to 6. */
-export const wrapFifths = (d: number): number =>
-  ((((d + 5) % 12) + 12) % 12) - 5;
+const wrapFifths = (d: number): number => ((((d + 5) % 12) + 12) % 12) - 5;
 
 const timeXml = (time: Meter): string =>
   `<time${time.symbol ? ` symbol="${time.symbol}"` : ""}><beats>${time.beats}</beats><beat-type>${time.beatType}</beat-type></time>`;

@@ -74,7 +74,7 @@ export function encodedPiece(count: number): {
   ).replace(
     "</mdiv>",
     () =>
-      `</mdiv><mdiv><score>${scoreDef(second)}<section>${bar(4, second)}${bar(5, second)}<scoreDef keysig="2f"/>${bar(6, second)}${bar(7, second)}${bar(8, second)}${bar(9, second)}<scoreDef keysig="1s" meter.count="2" meter.unit="4"/>${bar(10, second)}${bar(11, second)}${bar(12, second)}</section></score></mdiv>`,
+      `</mdiv><mdiv><score>${scoreDef(second)}<section>${bar(4, second)}${bar(5, second)}<scoreDef keysig="2f"/>${bar(6, second)}${bar(7, second)}<staffDef n="4" keysig="4f"/>${bar(8, second)}${bar(9, second)}<scoreDef keysig="1s" meter.count="2" meter.unit="4"/>${bar(10, second)}${bar(11, second)}${bar(12, second)}</section></score></mdiv>`,
   );
   const zones: ZoneModel[] = Array.from({ length: 12 }, (_, i) => {
     const row = Math.floor((i % 6) / 3);

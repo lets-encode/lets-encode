@@ -11,21 +11,16 @@ import {
   type StaffPlan,
 } from "./instrument-naming.ts";
 import {
-  staffKeysig,
   type DefChangeModel,
   type ParsedFacsimile,
   type ScoreDefModel,
+  type StaffModel,
 } from "./mei-facsimile.ts";
 import { namedPieceStaves } from "./omr-page-checks.ts";
 import type { LayoutInstruments } from "./omr-layout.ts";
 import { fifthsFor, keysigFor } from "./omr-musicxml.ts";
 import type { OmrRecord } from "./omr-record.ts";
-import {
-  sameMeter,
-  signaturesRead,
-  wrapFifths,
-  type Meter,
-} from "./omr-stitch.ts";
+import { sameMeter, signaturesRead, type Meter } from "./omr-stitch.ts";
 import { scoreMeasures, stavesBetween } from "./omr-timeline.ts";
 import {
   appliedChange,
@@ -33,7 +28,8 @@ import {
   keyMeterOf,
   type KeyMeter,
 } from "./setup/segment-definitions.ts";
-import { unpitched } from "./staff-edit.ts";
+import { transOf, transposes, unpitched } from "./staff-edit.ts";
+import { concertKeysigs } from "./transposition.ts";
 
 /** What one staff reads at a measure, by its score staff (1-based). */
 type Reading = {
@@ -42,7 +38,8 @@ type Reading = {
   time: Meter | null;
 };
 
-/** The value more than half of `voters` staves give alike; null for none. */
+/** The first of `values` more than half of `voters` staves give alike; null for
+    none. */
 function agreed<T>(
   values: T[],
   voters: number,
@@ -56,34 +53,60 @@ function agreed<T>(
 }
 
 /**
+ * The score's key that more than half of the staves of `readings` print, each
+ * read against its transposition; null for none. Staves that print the same key
+ * in enharmonic spellings agree. It is then spelled as most of the staves that do
+ * not transpose print it; where all transpose, as the most of them allow; of
+ * several, as the one nearest to `inForce`. Staves with a key of their own do
+ * not count.
+ */
+function keyRead(
+  readings: Reading[],
+  inForce: string,
+  staves: StaffModel[],
+): string | null {
+  const keyed = readings.flatMap(({ staff, fifths }) => {
+    const model = staves[staff - 1];
+    if (!model || model.keysig !== undefined || unpitched(model)) return [];
+    const plain = !transposes(model);
+    return [
+      {
+        plain,
+        keys:
+          fifths === null
+            ? []
+            : concertKeysigs(keysigFor(fifths), transOf(model)),
+      },
+    ];
+  });
+  const alike = (a: string, b: string) =>
+    (fifthsFor(a) - fifthsFor(b)) % 12 === 0;
+  const key = agreed(
+    keyed.flatMap(({ keys }) => keys.slice(0, 1)),
+    keyed.length,
+    alike,
+  );
+  if (key === null) return null;
+  const agreeing = keyed.filter(({ keys }) => keys.some((k) => alike(k, key)));
+  const plain = agreeing.filter((staff) => staff.plain);
+  const spelled = (plain.length ? plain : agreeing).flatMap(({ keys }) => keys);
+  const count = (k: string) => spelled.filter((s) => s === k).length;
+  const distance = (k: string) => Math.abs(fifthsFor(k) - fifthsFor(inForce));
+  return [...new Set(spelled)].sort(
+    (a, b) => count(b) - count(a) || distance(a) - distance(b),
+  )[0];
+}
+
+/**
  * The change of key and meter the staves read at a measure (`readings`) under
- * `inForce`: what more than half of them read alike and is not in force. The
- * key goes by how far each staff's key is from the one in force on it, so
- * transposing staves count too, and staves with a key of their own do not.
+ * `inForce`: what more than half of them read alike and is not in force.
  */
 function changeRead(
   readings: Reading[],
   inForce: KeyMeter,
   def: ScoreDefModel,
 ): DefChangeModel {
-  const keyed = readings.filter(({ staff }) => {
-    const model = def.staves[staff - 1];
-    return model && model.keysig === undefined && !unpitched(model);
-  });
-  const shift = agreed(
-    keyed.flatMap(({ staff, fifths }) =>
-      fifths === null
-        ? []
-        : [
-            wrapFifths(
-              fifths -
-                fifthsFor(staffKeysig(inForce.keysig, def.staves[staff - 1])),
-            ),
-          ],
-    ),
-    keyed.length,
-    (a, b) => a === b,
-  );
+  const key = keyRead(readings, inForce.keysig, def.staves);
   const time = agreed(
     readings.flatMap((r) => (r.time ? [r.time] : [])),
     readings.length,
@@ -94,18 +117,11 @@ function changeRead(
     beatType: inForce.meterUnit,
     symbol: inForce.meterSym,
   };
-  const fifths = fifthsFor(inForce.keysig) + (shift ?? 0);
   const symbol =
     time?.symbol === "common" || time?.symbol === "cut" ? time.symbol : "";
   return changeValues(keyMeterOf(inForce), {
     ...keyMeterOf(inForce),
-    ...(shift
-      ? {
-          keysig: keysigFor(
-            fifths > 7 ? fifths - 12 : fifths < -7 ? fifths + 12 : fifths,
-          ),
-        }
-      : {}),
+    ...(key === null ? {} : { keysig: key }),
     ...(time && !sameMeter(time, current)
       ? {
           meterCount: symbol ? (symbol === "cut" ? "2" : "4") : time.beats,

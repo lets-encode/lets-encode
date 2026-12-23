@@ -42,8 +42,10 @@ export class SetupWalk {
 
   constructor(host: SetupWalkHost) {
     this.#host = host;
-    // What was shown of the open segment.
+    // What was shown of the open segment; another one opened shows a part of
+    // its own, also where that is the part open before.
     $effect(() => {
+      void this.steps.current;
       const { view } = host.changes().pages;
       const shown = !host.model()
         ? []

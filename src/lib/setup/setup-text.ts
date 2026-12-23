@@ -51,9 +51,10 @@ export const meterText = (
     ? METER_NAMES[m.meterSym as keyof typeof METER_NAMES].toLowerCase()
     : `${m.meterCount}/${m.meterUnit}`;
 
-/** The key and time signature a change states: "2♯ · 3/4"; '' for neither. */
-export const statedText = (change: DefChangeModel): string =>
-  [
+/** What a change states: "2♯ · 3/4", "2 staves" where it states only keys of
+    single staves; '' for nothing. */
+export function statedText(change: DefChangeModel): string {
+  const texts = [
     change.keysig === undefined ? "" : keysigText(change.keysig),
     change.meterSym || change.meterCount || change.meterUnit
       ? meterText({ meterCount: "", meterUnit: "", meterSym: "", ...change })
@@ -61,17 +62,14 @@ export const statedText = (change: DefChangeModel): string =>
   ]
     .filter(Boolean)
     .join(" · ");
-
-/** What a change from `before` to `after` changes: "2♯ · 3/4", "2 staves"
-    where only keys of single staves differ, "not set" for nothing. */
-export function changeText(before: KeyMeter, after: KeyMeter): string {
-  const change = changeValues(before, after);
   const n = Object.keys(change.staffKeys ?? {}).length;
-  return (
-    statedText(change) ||
-    (n ? `${n} ${n === 1 ? "staff" : "staves"}` : "not set")
-  );
+  return texts || (n ? `${n} ${n === 1 ? "staff" : "staves"}` : "");
 }
+
+/** What a change from `before` to `after` changes (statedText); "not set" for
+    nothing. */
+export const changeText = (before: KeyMeter, after: KeyMeter): string =>
+  statedText(changeValues(before, after)) || "not set";
 
 /** "1–3, 5" */
 function ranges(numbers: number[]): string {

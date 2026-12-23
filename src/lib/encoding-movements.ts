@@ -241,14 +241,13 @@ export function sourcesProblem(
  * whose staves take their music from `sources`; its definitions and everything
  * outside the range stay. The changes of key and meter and the signs of the
  * encoding are left out, as the score's own tasks set them, and so are the
- * keys of single staves at the measures of `rekeyed`, where a change is set.
+ * keys of single staves, which its changes hold.
  */
 export function mergeMovement(
   score: string,
   placed: PlacedEncoding,
   range: MovementRange,
   sources: StaffSources,
-  rekeyed: ReadonlySet<number> = new Set(),
 ): MergeResult {
   return mergeEncoding(
     score,
@@ -259,7 +258,7 @@ export function mergeMovement(
     {
       repeated: placed.repeated,
       within: range,
-      defined: { redefined: new Set([range.from]), rekeyed },
+      defined: { redefined: new Set([range.from]) },
     },
   );
 }
@@ -270,11 +269,10 @@ export const mergeMovements = (
   score: string,
   placed: PlacedEncoding,
   movements: (MovementRange & { sources: StaffSources })[],
-  rekeyed: ReadonlySet<number>,
 ): string =>
   movements.reduce(
     (mei, { sources, ...range }) =>
-      mergeMovement(mei, placed, range, sources, rekeyed).mei,
+      mergeMovement(mei, placed, range, sources).mei,
     score,
   );
 

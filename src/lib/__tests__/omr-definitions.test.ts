@@ -5,12 +5,15 @@ import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
   parseFacsimileMei,
+  staffKeysig,
   type PageModel,
   type ScoreDefModel,
+  type StaffModel,
   type ZoneModel,
 } from "../mei-facsimile.ts";
 import { transcribedDefinitions } from "../omr-definitions.ts";
 import type { LayoutInstruments } from "../omr-layout.ts";
+import { fifthsFor, keysigFor } from "../omr-musicxml.ts";
 import type { OmrRecord } from "../omr-record.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 
@@ -198,6 +201,46 @@ test("a change of key is read from transposing staves too, and not from a staff 
   ];
   const out = transcribedDefinitions(parsed, record, named);
   assert.deepEqual(out[1].change, { keysig: "3f" });
+});
+
+test("a change of key comes out as the staves print it, from any key to any other", () => {
+  const KEYS = Array.from({ length: 15 }, (_, i) => i - 7);
+  const { parsed, record, named } = piece([
+    { violin: clef("G", 2), cello: clef("F", 4) },
+    { violin: clef("G", 2), cello: clef("F", 4) },
+  ]);
+  const [plain, second] = parsed.scoreDef.staves;
+  const clarinet = { ...second, transDiat: -1, transSemi: -2 };
+  const proposed = (from: number, to: number, staves: StaffModel[]) => {
+    const [, page] = record.pages;
+    page.staves.forEach((staff, i) => {
+      const written = staffKeysig(keysigFor(to), staves[i]);
+      staff.musicxml = staffXml(key(fifthsFor(written)));
+    });
+    const scoreDef = { ...parsed.scoreDef, keysig: keysigFor(from), staves };
+    return transcribedDefinitions({ ...parsed, scoreDef }, record, named)[1]
+      ?.change.keysig;
+  };
+  for (const from of KEYS)
+    for (const to of KEYS) {
+      const expected = from === to ? undefined : keysigFor(to);
+      const text = `${keysigFor(from)} to ${keysigFor(to)}`;
+      assert.equal(proposed(from, to, [plain, second]), expected, text);
+      assert.equal(
+        proposed(from, to, [plain, clarinet]),
+        expected,
+        `${text}, with a clarinet`,
+      );
+      // Where all staves transpose, two keys of the score can be written alike;
+      // the nearer one is taken.
+      const alone = proposed(from, to, [clarinet, clarinet]);
+      if (alone !== expected)
+        assert.equal(
+          staffKeysig(alone ?? keysigFor(from), clarinet),
+          staffKeysig(keysigFor(to), clarinet),
+          `${text}, clarinets alone`,
+        );
+    }
 });
 
 test("a movement read from the transcription keeps the names, transpositions and groups of the definition it is put over", () => {

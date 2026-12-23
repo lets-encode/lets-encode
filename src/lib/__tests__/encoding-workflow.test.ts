@@ -32,8 +32,7 @@ import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
   definitionStarts,
-  proposedChange,
-  proposedPlaces,
+  proposedChanges,
   withEncodingStaves,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
@@ -93,14 +92,12 @@ async function definitionsOf(
     movementStavesOf(record),
   );
   const proposal = proposalOf(placed);
-  const starts = movements.map((m) => m.measure);
-  const stavesAt = (measure: number) =>
-    movements.findLast((m) => m.measure <= measure)!.scoreDef.staves;
-  const changes = new Map(
-    proposedPlaces(proposal, starts).map((measure) => [
+  const changes = proposedChanges(
+    proposal,
+    movements.map(({ measure, scoreDef }) => ({
       measure,
-      proposedChange(proposal, measure, stavesAt(measure))!,
-    ]),
+      staves: scoreDef.staves,
+    })),
   );
   edit(changes);
   const files: Record<string, string> = {
@@ -456,4 +453,59 @@ test("a change of the encoding that is removed stays out of the score, with its 
     meterSym: "cut",
   });
   await assertScore(own.mei, notesIn(file), "added");
+});
+
+test("a key of a single staff is a change that reaches the score, and goes only where it is taken out", async () => {
+  // Of three staves the second, a clarinet, gets a key of its own at measure 2, which is
+  // stated again at measure 4, and another clef there.
+  const own = (attributes: string) =>
+    `<staffDef n="2" keysig="3s"${attributes}/>`;
+  const bar = (n: number) => measure(n, 3);
+  const file = upload(
+    `${bar(1)}${own("")}${bar(2)}${bar(3)}${own(' clef.shape="C" clef.line="3"')}` +
+      `${bar(4)}${bar(5)}${bar(6)}${bar(7)}${bar(8)}`,
+    def("0", "2s", "2").replace(
+      "</staffGrp>",
+      () =>
+        '<staffDef n="3" lines="5" clef.shape="F" clef.line="4"><keySig sig="0"/><meterSig count="2" unit="4"/></staffDef></staffGrp>',
+    ),
+  );
+  const { score, record } = alignEncoding({
+    current: correctedScore(
+      buildPieceHead({ title: "Staff", composer: "" }, emptySourceMetadata()),
+    ),
+    upload: file,
+    pins: [],
+  });
+  const defined = async (edit?: Parameters<typeof definitionsOf>[3]) => {
+    const built = await definitionsOf(score, file, record, edit);
+    const mei = accepted(score, built.content, "scoredef", {
+      upload: file,
+      record,
+      submitted: built.record,
+    });
+    await assertScore(mei, notesIn(file), "defined");
+    const keys = definitionStates(mei).map(({ def }) =>
+      staffKeysig(def.keysig, def.staves[1]),
+    );
+    assert.equal(definitionStates(mei)[3].def.staves[1].clefShape, "C");
+    return { changes: parseFacsimileMei(mei).defChanges, keys };
+  };
+  const after = (key: string) => ["2s", ...Array(7).fill(key)];
+  const all = await defined();
+  assert.deepEqual(all.changes, { 1: { staffKeys: { 2: "3s" } } });
+  assert.deepEqual(all.keys, after("3s"));
+  // With a time signature added at the same measure the key stays.
+  const both = await defined((changes) =>
+    changes.set(1, { ...changes.get(1), meterCount: "3", meterUnit: "4" }),
+  );
+  assert.deepEqual(both.keys, after("3s"));
+  // Another key takes its place, also after the encoding states its own again.
+  const other = await defined((changes) =>
+    changes.set(1, { staffKeys: { 2: "1s" } }),
+  );
+  assert.deepEqual(other.keys, after("1s"));
+  const without = await defined((changes) => changes.delete(1));
+  assert.equal(without.changes, undefined);
+  assert.deepEqual(without.keys, after("2s"));
 });

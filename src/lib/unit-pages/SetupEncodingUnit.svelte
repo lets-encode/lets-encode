@@ -1,7 +1,7 @@
 <!--
   The score definition of a piece with an uploaded encoding of two movements,
-  the second with two staves more and two changes of key and time signature, on
-  drawn pages: the measure with its music, the source of each staff, what is not
+  the second with two staves more, two changes of key and time signature and one
+  of a single staff's key, on drawn pages: the measure with its music, the source of each staff, what is not
   used and what changes, and the part "Changes". With `?review` as the reviewer
   sees it, with `?staves=19` with more staves in the first movement, with
   `?from=nothing` without the encoding, and with `?from=transcription` with its
@@ -161,7 +161,6 @@
       from === "transcription" ? encodingProposal(upload, record) : null,
       from === "encoding" ? { upload, record, staves } : null,
       true,
-      !review,
     );
     changes.pages.ed.resetHistory();
     walk.load({ key: null, stamp: "" });

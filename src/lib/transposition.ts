@@ -132,6 +132,20 @@ export function writtenKeysig(concert: string, t: Transposition): string {
   return keysigFor(fifths);
 }
 
+/**
+ * The keys of the score (MEI @keysig) under which a staff with transposition `t`
+ * is written in `written` (writtenKeysig): one, or two that are enharmonically
+ * the same. Where no key gives that spelling, those that sound the same.
+ */
+export function concertKeysigs(written: string, t: Transposition): string[] {
+  const fifths = fifthsFor(written) + (7 * t.semi - 12 * t.diat);
+  const same = Array.from({ length: 15 }, (_, i) => i - 7)
+    .filter((key) => (key - fifths) % 12 === 0)
+    .map(keysigFor);
+  const exact = same.filter((key) => writtenKeysig(key, t) === written);
+  return exact.length ? exact : same;
+}
+
 /** A key signature as text: "1♯", "3♭", "None". */
 export function keysigText(keysig: string): string {
   const m = /^([1-7])([sf])$/.exec(keysig);

@@ -52,7 +52,6 @@ import {
   sourcesProblem,
   type PlacedEncoding,
 } from "./encoding-movements.ts";
-import { proposalOf } from "./encoding-proposal.ts";
 import {
   buildFacsimileMei,
   DEF_CHANGE_PREFIX,
@@ -79,7 +78,6 @@ import { applicationsIn, recordApplications } from "./mei-provenance.ts";
 import {
   emptyChange,
   emptyChangeProblem,
-  proposedPlaces,
 } from "./setup/segment-definitions.ts";
 import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
 
@@ -657,9 +655,6 @@ function encodingWriters(
     );
     if (problem) throw new Error(`${segmentTitle(movement)}: ${problem}.`);
   }
-  // The keys of single staves come from the score where it sets a change, and
-  // where the encoding has one that the score may leave out.
-  const proposed = proposedPlaces(proposalOf(placed), []);
   const writer =
     (staves: MovementStaves) =>
     (model: ParsedFacsimile): string =>
@@ -671,10 +666,6 @@ function encodingWriters(
           to,
           sources: staves[firstId],
         })),
-        new Set([
-          ...proposed,
-          ...zonesOf(model).flatMap((zone, i) => (zone.defChange ? [i] : [])),
-        ]),
       );
   const recorded = movementStavesOf(encoding.record);
   const noted = differing(baseMei, build(base), segments);

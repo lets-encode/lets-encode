@@ -209,9 +209,9 @@ export function definitionStarts(
 }
 
 /** The keys of single staves of `staves` that an uploaded encoding writes at
-    the change of key or meter at `measure`, where they are not those the change
-    itself gives them. A staff takes the key of its source; one without a source
-    has none. */
+    `measure`, where they are not those the staves have there anyway: at a change
+    of the score's key what that gives them, else the key before. A staff takes
+    the key of its source; one without a source has none. */
 function proposedStaffKeys(
   proposal: ProposedMeasure[],
   measure: number,
@@ -222,10 +222,12 @@ function proposedStaffKeys(
     const staff = staves[source - 1];
     return staff && staffKeysig(keysig, staff);
   };
-  const { change } = proposal[measure];
+  const { change, keyed = [] } = proposal[measure];
+  const changes = Object.keys(change).length > 0;
   return Object.fromEntries(
     staves.flatMap((staff, i) => {
-      if (!staff.source) return [];
+      if (!staff.source || !(changes || keyed.includes(staff.source)))
+        return [];
       const key = written(measure, staff.source);
       const expected = change.keysig
         ? staffKeysig(change.keysig, staff)
@@ -238,34 +240,44 @@ function proposedStaffKeys(
 /**
  * The change of key or time signature the piece's uploaded encoding or
  * transcription (`proposal`, per measure) has at `measure`, for a movement
- * with the staves `staves`, with the keys the encoding writes other staves in;
- * null for none.
+ * with the staves `staves`: the score's, with the keys the encoding writes
+ * other staves in, or the keys of single staves alone; null for none.
  */
 export function proposedChange(
   proposal: ProposedMeasure[],
   measure: number,
   staves: StaffModel[],
 ): DefChangeModel | null {
-  const change = proposal[measure]?.change;
-  if (!change || !Object.keys(change).length) return null;
+  const proposed = proposal[measure];
+  if (
+    !proposed ||
+    measure === 0 ||
+    !(Object.keys(proposed.change).length || proposed.keyed?.length)
+  )
+    return null;
   const staffKeys = proposedStaffKeys(proposal, measure, staves);
-  return {
-    ...change,
+  const change = {
+    ...proposed.change,
     ...(Object.keys(staffKeys).length ? { staffKeys } : {}),
   };
+  return Object.keys(change).length ? change : null;
 }
 
-/** The measures (ordinals) at which `proposal` has a change of key or time
-    signature, but for those in `movements`, which start a movement. */
-export const proposedPlaces = (
+/** The changes `proposal` has within the movements that start at `movements`,
+    each with its staves, by their measures (proposedChange). */
+export function proposedChanges(
   proposal: ProposedMeasure[],
-  movements: number[],
-): number[] =>
-  [...proposal.keys()].filter(
-    (i) =>
-      !movements.includes(i) &&
-      Object.keys(proposal[i]?.change ?? {}).length > 0,
-  );
+  movements: { measure: number; staves: StaffModel[] }[],
+): Map<number, DefChangeModel> {
+  const changes = new Map<number, DefChangeModel>();
+  for (const measure of proposal.keys()) {
+    const movement = movements.filter((m) => m.measure <= measure).at(-1);
+    if (!movement || movement.measure === measure) continue;
+    const change = proposedChange(proposal, measure, movement.staves);
+    if (change) changes.set(measure, change);
+  }
+  return changes;
+}
 
 /**
  * `movements` with the staves of the piece's uploaded encoding `placed`: one

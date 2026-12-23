@@ -64,13 +64,15 @@
     {
       loaded(d) {
         // An unsaved task starts from the values of the uploaded encoding or
-        // the transcription; saved work, and submitted work a change request
-        // is open for, holds the values entered.
-        const editing = d.holdsLock && d.status === "encoding_required";
+        // the transcription, also for a person who only reads it; saved work,
+        // and submitted work a change request is open for, holds the values
+        // entered.
         const fresh =
-          editing && !d.workSource && session.openRequests.length === 0;
+          d.status === "encoding_required" &&
+          !d.workSource &&
+          session.openRequests.length === 0;
         changes.load(d);
-        defs.load(d, d.proposal, d.encoding, fresh, editing);
+        defs.load(d, d.proposal, d.encoding, fresh);
         changes.pages.ed.resetHistory();
         walk.load({ ...session.stepsRecord(), noted: requested });
         // A request on the staves names no measure.

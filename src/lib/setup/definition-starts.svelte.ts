@@ -50,7 +50,7 @@ import {
   keyMeterOf,
   movementIdOf,
   proposedChange,
-  proposedPlaces,
+  proposedChanges,
   settledChange,
   withEncodingStaves,
   withProposedValues,
@@ -344,13 +344,18 @@ export class DefinitionStarts {
       values they state. */
   unused = $derived.by((): (DefinitionPlace & { change: DefChangeModel })[] =>
     this.#proposal
-      ? proposedPlaces(
-          this.#proposal,
-          this.movements.map(({ measure }) => measure),
-        ).flatMap((measure) => {
+      ? [
+          ...proposedChanges(
+            this.#proposal,
+            this.movements.map(({ measure }, i) => ({
+              measure,
+              staves: this.#definitionOf(i).staves,
+            })),
+          ),
+        ].flatMap(([measure, change]) => {
           const found = this.#measures[measure];
           return found && !found.zone.change
-            ? [{ ...found.place, change: this.#proposal![measure].change }]
+            ? [{ ...found.place, change }]
             : [];
         })
       : [],
@@ -360,9 +365,22 @@ export class DefinitionStarts {
     const zone = this.#zoneAt(measure);
     if (zone) zone.change = change;
   }
-  /** Set a change at `measure`, with the values in force there. */
+  /** What the encoding or transcription has at `measure`; null for no change. */
+  #proposedAt(measure: number): DefChangeModel | null {
+    const { staves } = this.#definitionOf(this.movementAt(measure));
+    return this.#proposal && proposedChange(this.#proposal, measure, staves);
+  }
+  /** Set a change at `measure`, with the values in force there and the keys the
+      encoding writes single staves in there, unless they belong to a change of
+      the score's key. */
   add(measure: number) {
-    this.#write(measure, {});
+    const proposed = this.#proposedAt(measure);
+    this.#write(
+      measure,
+      proposed?.staffKeys && proposed.keysig === undefined
+        ? { staffKeys: proposed.staffKeys }
+        : {},
+    );
     this.#host.commit();
   }
   remove(measure: number) {
@@ -371,9 +389,7 @@ export class DefinitionStarts {
   }
   /** Put the change of the encoding or transcription at `measure` back. */
   use(measure: number) {
-    const { staves } = this.#definitionOf(this.movementAt(measure));
-    const change =
-      this.#proposal && proposedChange(this.#proposal, measure, staves);
+    const change = this.#proposedAt(measure);
     if (!change) return;
     this.#write(measure, change);
     this.#host.commit();
@@ -458,28 +474,46 @@ export class DefinitionStarts {
    * gives per staff its place before, or null for a new one. The keys of single
    * staves its changes set go with their staves, and so do those of the later
    * movements that follow it; a new staff that takes its music from the
-   * encoding has the keys written there.
+   * encoding has the keys written there, and brings the changes that are its
+   * alone.
    */
   restaff(from: (number | null)[]) {
     let last = this.#inForm;
     while (last + 1 < this.movements.length && !this.#kept[last + 1]) last++;
-    for (const { measure, movement, own } of this.#stated) {
-      if (movement < this.#inForm || movement > last) continue;
-      const { staves } = this.#definitionOf(movement);
+    const end = this.movements[last + 1]?.measure ?? this.#measures.length;
+    const starts = this.movements.map(({ measure }) => measure);
+    const first = this.movements[this.#inForm].measure;
+    for (let measure = first; measure < end; measure++) {
+      const own = this.#zoneAt(measure)?.change;
+      if (
+        starts.includes(measure) ||
+        !(own || this.#proposal?.[measure]?.keyed)
+      )
+        continue;
+      const proposed = this.#proposedAt(measure);
+      const { staffKeys, ...others } = own ?? {};
+      // Without a change there, only one of new staves alone is set.
       const written =
-        (this.#proposal && proposedChange(this.#proposal, measure, staves))
-          ?.staffKeys ?? {};
-      if (!own.staffKeys && !Object.keys(written).length) continue;
-      this.#write(measure, {
-        ...own,
-        staffKeys: Object.fromEntries(
-          from.flatMap((was, k) => {
-            const key =
-              was === null ? written[k + 1] : own.staffKeys?.[was + 1];
-            return key === undefined ? [] : [[k + 1, key]];
-          }),
-        ),
-      });
+        own || (proposed && Object.keys(proposed).join() === "staffKeys")
+          ? (proposed?.staffKeys ?? {})
+          : {};
+      const keys = Object.fromEntries(
+        from.flatMap((was, k) => {
+          const key = was === null ? written[k + 1] : staffKeys?.[was + 1];
+          return key === undefined ? [] : [[k + 1, key]];
+        }),
+      );
+      const keyed = Object.keys(keys).length > 0;
+      if (!staffKeys && !keyed) continue;
+      // A change of removed staves alone goes with them.
+      this.#write(
+        measure,
+        keyed
+          ? { ...others, staffKeys: keys }
+          : Object.keys(others).length || !Object.keys(staffKeys ?? {}).length
+            ? others
+            : undefined,
+      );
     }
   }
 
@@ -572,27 +606,24 @@ export class DefinitionStarts {
    * not chosen yet opens with those of the encoding. `fresh` tells that
    * nothing was entered yet: the changes of the encoding or transcription are
    * then set, beside any the score marks; else none is, and a movement follows
-   * the transcription where its definition is still the one read there. With
-   * `editing` false the movements stay as the score has them. Throws when the
-   * score has no segments or no definition, and when the encoding cannot be
-   * read as the alignment recorded it.
+   * the transcription where its definition is still the one read there. Throws
+   * when the score has no segments or no definition, and when the encoding cannot
+   * be read as the alignment recorded it.
    */
   load(
     d: SetupInput,
     transcription: ProposedMeasure[] | null = null,
     encoding: UploadedEncoding | null = null,
     fresh = false,
-    editing = true,
   ): void {
     // The score as the builder writes it, which gives the segments and the
     // definitions their ids.
     const mei = buildFacsimileMei(d.model, { withBreaks: true });
     const found = definitionStarts(mei, d.model.pages);
     if ("error" in found) throw new Error(found.error);
-    const read = editing ? transcription : null;
     let movements =
-      read && fresh
-        ? withProposedValues(found.movements, d.model, read)
+      transcription && fresh
+        ? withProposedValues(found.movements, d.model, transcription)
         : found.movements;
     let opened: { placed: PlacedEncoding; held: EncodingMovement[] } | null =
       null;
@@ -620,7 +651,7 @@ export class DefinitionStarts {
     this.segments = found.segments;
     this.movements = movements;
     this.#read = movements.map(({ measure }) =>
-      measure > 0 ? (read?.[measure]?.readOver ?? null) : null,
+      measure > 0 ? (transcription?.[measure]?.readOver ?? null) : null,
     );
     // A definition of its own: the first, and one the score holds; from an
     // uploaded encoding one whose staves were chosen, or are not those of the
@@ -639,14 +670,15 @@ export class DefinitionStarts {
       found.changes.map(({ measure, change }) => [measure, change]),
     );
     if (fresh && proposal)
-      for (const measure of proposedPlaces(
+      for (const [measure, change] of proposedChanges(
         proposal,
-        movements.map((m) => m.measure),
-      )) {
-        const { staves } = movements[this.movementAt(measure)].scoreDef;
+        movements.map(({ measure, scoreDef }) => ({
+          measure,
+          staves: scoreDef.staves,
+        })),
+      ))
         if (!Object.keys(changes.get(measure) ?? {}).length)
-          changes.set(measure, proposedChange(proposal, measure, staves)!);
-      }
+          changes.set(measure, change);
     this.#measures.forEach(({ zone, place }) => {
       zone.change = changes.get(place.measure);
     });

@@ -115,12 +115,11 @@ export interface MergeResult {
 /**
  * The layout measures (indices) whose score definition the score sets itself:
  * where a movement's is set (`redefined`), the file's definitions before the
- * measure are left out; where a change of key or meter is set (`rekeyed`),
- * the keys of single staves are taken out of them.
+ * measure are left out. At every other measure the keys of single staves are
+ * taken out of them, as the score sets those with its changes.
  */
 export interface DefinedAt {
   redefined: ReadonlySet<number>;
-  rekeyed: ReadonlySet<number>;
 }
 
 /** The tag (or element) with its start tag's attribute `name` removed. */
@@ -624,7 +623,7 @@ export function mergeEncoding(
       measure && slot!.part === 0 && !defined?.redefined.has(i)
         ? leadingOf(measure, slot!.measure)
         : [];
-    const leading = defined?.rekeyed.has(i)
+    const leading = defined
       ? carried.map(withoutStaffKeys).filter(Boolean)
       : carried;
     out +=

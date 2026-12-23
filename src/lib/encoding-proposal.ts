@@ -25,7 +25,7 @@ import {
   type ZoneModel,
 } from "./mei-facsimile.ts";
 import { scoreSegments } from "./mei-segments.ts";
-import { elementsNamed, tagAttribute } from "./mei-xml.ts";
+import { elementsNamed, startTags, tagAttribute } from "./mei-xml.ts";
 
 /**
  * A section's name: its `@label`, else its xml:id where that is a name typed
@@ -59,6 +59,9 @@ export type ProposedMeasure = Pick<
 > & {
   /** The key and meter that change at the measure; empty for none. */
   change: DefChangeModel;
+  /** The staves of an uploaded encoding, by number, whose key it writes there
+      apart from the score's; absent for none. */
+  keyed?: number[];
   /** The definition in force at the measure, without ids: an uploaded
       encoding's in its own staves, a transcription's in the score's. */
   scoreDef: ScoreDefModel;
@@ -66,6 +69,16 @@ export type ProposedMeasure = Pick<
       read there. */
   readOver?: (def: ScoreDefModel) => ScoreDefModel;
 };
+
+/** The staves `definitions` (DefinitionState.kept) write a key for. */
+const keyedStaves = (definitions: string[]): number[] =>
+  definitions.flatMap((definition) =>
+    [...startTags(definition, "staffDef")].flatMap(({ tag }) =>
+      tagAttribute(tag, "keysig") === null
+        ? []
+        : [Number(tagAttribute(tag, "n"))],
+    ),
+  );
 
 /** The marks `file` (with an xml:id on every element) carries, per measure. */
 function fileMarks(file: string, measures: MeasureInfo[]) {
@@ -187,6 +200,12 @@ export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
         if (mark.mdivName) out[i].mdivName = mark.mdivName;
         if (mark.sectionName) out[i].sectionName = mark.sectionName;
       }
+    }
+    const keyed = repeated.has(m) ? [] : keyedStaves(states[m].kept);
+    if (keyed.length) {
+      const i = nextPlaced(m);
+      if (i !== null)
+        out[i].keyed = [...new Set([...(out[i].keyed ?? []), ...keyed])];
     }
     if (!repeated.has(m) && Object.keys(states[m].change).length) {
       const i = nextPlaced(m);
