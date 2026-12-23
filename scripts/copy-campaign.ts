@@ -415,6 +415,8 @@ const { names: topics } = await api<{ names: string[] }>(
   `/repos/${srcOwner}/${srcRepo}/topics`,
 );
 await gh.setRepoTopics(token, owner, name, topics);
+// GitHub emails the author of a pull request about the automation's comments.
+await gh.ignoreRepoNotifications(token, owner, name);
 
 console.log(
   `Created ${repo.html_url} (repository id ${repo.id}).\n` +

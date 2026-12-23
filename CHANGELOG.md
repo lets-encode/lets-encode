@@ -6,6 +6,7 @@ parentheses.
 ## 2026-12-23
 
 - On orchestral pages prepared by OMR, the measure correction starts with one box per measure.
+- The script that copies a campaign mutes the GitHub notifications of the new one.
 
 ## 2026-12-22
 
