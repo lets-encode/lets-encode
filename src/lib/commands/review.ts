@@ -38,14 +38,15 @@ export interface FailComment {
 }
 
 // Open a PR that sets the subtask's first open validation cell (pass/fail).
-// A fail carries its mandatory comment as one appended comment.csv row in the
-// same PR; the automation rejects a fail without one.
+// A fail carries its notes as appended comment.csv rows in the same PR; the
+// automation rejects a fail without one.
 const submitValidation: CommandDef<
   {
     task_id: string;
     subtask_id: string;
     verdict: string;
-    comment?: FailComment;
+    /** The notes of a change request, one row each. */
+    comments?: FailComment[];
   },
   Result
 > = {
@@ -58,12 +59,15 @@ const submitValidation: CommandDef<
     subtask_id,
     verdict,
   }),
-  async run({ task_id, subtask_id, verdict, comment }, ctx, envelope) {
+  async run({ task_id, subtask_id, verdict, comments = [] }, ctx, envelope) {
     const { forge: f, owner, repo } = ctx;
     if (verdict !== "pass" && verdict !== "fail") {
       return { error: `Invalid review verdict: ${verdict}.` };
     }
-    if (verdict === "fail" && !comment?.body.trim()) {
+    if (
+      verdict === "fail" &&
+      (!comments.length || comments.some((c) => !c.body.trim()))
+    ) {
       return {
         error:
           "A change request needs a note saying what to change — nothing was submitted.",
@@ -94,23 +98,24 @@ const submitValidation: CommandDef<
           // The id, author and timestamp are the Action's to write.
           files.push({
             path: COMMENT_PATH,
-            content: appendComments(commentCsv ?? "", [
-              {
+            content: appendComments(
+              commentCsv ?? "",
+              comments.map((comment) => ({
                 comment_id: "",
                 task_id,
                 subtask_id,
                 kind: "fail",
-                page: comment!.page,
-                measure_start: comment!.measure_start,
-                measure_end: comment!.measure_end,
+                page: comment.page,
+                measure_start: comment.measure_start,
+                measure_end: comment.measure_end,
                 author_id: "",
                 timestamp: "",
                 resolved: "",
                 parent_id: "",
-                body: comment!.body.trim(),
+                body: comment.body.trim(),
                 fragment: "",
-              },
-            ]),
+              })),
+            ),
           });
         }
         const body = `Submits a ${verdict} review of ${task_id}/${subtask_id}. Opened from the app.`;

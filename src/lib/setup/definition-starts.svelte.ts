@@ -1,21 +1,28 @@
-// A segment's score definition task (`scoredef-<segment id>`): the score
-// definitions that start in the segment (segment-definitions.ts), the one
-// selected in the step list, and the values of each change of key and time
-// signature. A movement's definition is the form's (SetupModel); a change
-// keeps the values the score or the volunteer states, and writes those that
-// differ from the key and meter in force before it, or that nothing changes.
+// The score definition task of a piece divided by segment (`scoredef`): the
+// places where a score definition starts (segment-definitions.ts), the one
+// selected, the definition of each movement and the values of each change of
+// key and time signature. The form (SetupModel) holds the definition of the
+// movement the selected place lies in; the others are kept here. A movement
+// without a definition of its own follows the one before it until something
+// in it is changed. A change keeps the values the score or the volunteer
+// states, and writes those that differ from the key and meter in force before
+// it, or that nothing changes.
 
 import {
   buildFacsimileMei,
+  withoutIds,
   withStaffKeys,
   type DefChangeModel,
   type ScoreDefModel,
   type StaffModel,
 } from "../mei-facsimile.ts";
 import type { ProposedMeasure } from "../encoding-proposal.ts";
-import type { ScoreSegment } from "../mei-segments.ts";
+import type { SegmentRange } from "../mei-segments.ts";
+import { groupsValid as groupsFit } from "../staff-groups.ts";
+import { keysigText } from "../transposition.ts";
 import type { SetupInput } from "./host.ts";
 import {
+  METER_NAMES,
   meterFields,
   meterTypeOf,
   meterValidOf,
@@ -24,10 +31,11 @@ import {
 import {
   appliedChange,
   changeValues,
+  definitionStarts,
+  readOver,
   emptyChangeProblem,
   followedStaffKey,
   keyMeterOf,
-  segmentDefinitionStarts,
   settledChange,
   withProposedValues,
   type DefinitionStart,
@@ -35,6 +43,14 @@ import {
   type KeyMeter,
 } from "./segment-definitions.ts";
 import type { SetupModel } from "./setup-model.svelte.ts";
+
+const METER_PROBLEM =
+  "enter a valid time signature (at least 1 beat per measure).";
+
+/** A definition as text, to tell whether it was changed; the xml:ids of its
+    staves and groups are no change. */
+const comparable = (def: ScoreDefModel): string =>
+  JSON.stringify(withoutIds(def));
 
 /** The change at a start as DefinitionStarts holds it: the values stated,
     and the key and meter in force before and after it. */
@@ -139,46 +155,83 @@ export class ChangeFields {
 
 export class DefinitionStarts {
   #model: SetupModel;
-  #task: () => { segment: string; name: string } | null;
+  #active: () => boolean;
+  #input: SetupInput | null = null;
 
-  /** The task's segment; null before a load and in any other task. */
-  segment = $state.raw<ScoreSegment | null>(null);
-  /** The score definitions that start in the segment, in score order. */
+  /** The segments a score definition starts in, in score order; empty before
+      a load and in any other task. */
+  segments = $state.raw<SegmentRange[]>([]);
+  /** The places where a score definition starts, in score order. */
   starts = $state.raw<DefinitionStart[]>([]);
   /** Per start, the change's values the score or the volunteer states;
       empty for a movement. */
   own = $state<DefChangeModel[]>([]);
   /** Per start, a change's fields; null for a movement. */
   fields = $state.raw<(ChangeFields | null)[]>([]);
-  /** The start selected in the step list. */
+  /** The selected start. */
   selected = $state(0);
 
-  /** `task` gives the task's segment id and the name of that id; null in
-      any other task. */
-  constructor(
-    model: SetupModel,
-    task: () => { segment: string; name: string } | null,
-  ) {
+  // Per start, a movement's definition as it was when the form left it; null
+  // for a change and for a movement that follows the one before it.
+  #kept = $state.raw<(ScoreDefModel | null)[]>([]);
+  // Per start, what the transcription reads for a movement that follows the
+  // one before it otherwise (readOver); null for none.
+  #read = $state.raw<(ScoreDefModel | null)[]>([]);
+  // The start of the movement in the form, and the form's definition as it
+  // was loaded.
+  #inForm = $state(0);
+  #loaded = $state.raw("");
+
+  /** `active` tells whether the task is a score definition by segment. */
+  constructor(model: SetupModel, active: () => boolean) {
     this.#model = model;
-    this.#task = task;
+    this.#active = active;
   }
 
-  /** Whether the task holds the definition of a movement, the form's. */
-  holdsMovement = $derived(this.starts[0]?.kind === "movement");
+  // The start of the movement start `i` lies in.
+  #movementOf(i: number): number {
+    while (i > 0 && this.starts[i].kind !== "movement") i--;
+    return i;
+  }
+
+  /** The definition the movement that starts at `i` follows while nothing in
+      it is changed: that of the movement before it, with what the
+      transcription reads here. */
+  #followedAt(i: number): ScoreDefModel {
+    const before = withoutIds(this.#definitionOf(this.#movementOf(i - 1)));
+    const read = this.#read[i];
+    return read ? readOver(read, before) : before;
+  }
+
+  /** The definition of the movement that starts at `i`: its own, else the one
+      it follows. */
+  #definitionOf(i: number): ScoreDefModel {
+    return i === this.#inForm
+      ? this.#model.scoreDef
+      : (this.#kept[i] ?? this.#followedAt(i));
+  }
+
+  /** Whether the movement that starts at `i` only copies the one before it. */
+  #follows(i: number): boolean {
+    if (this.#kept[i]) return false;
+    return (
+      i !== this.#inForm || comparable(this.#model.scoreDef) === this.#loaded
+    );
+  }
 
   /** Per start, the key and meter in force before and after a change; null
-      for a movement. A change follows the form's definition of its
-      movement where the task holds it, and the changes before it. */
+      for a movement. */
   chain = $derived.by(() => {
-    let inForce: KeyMeter | null = this.holdsMovement
-      ? keyMeterOf(this.#model.scoreDef)
-      : null;
+    let def: ScoreDefModel | null = null;
+    let inForce: KeyMeter | null = null;
     return this.starts.map((start, i) => {
-      if (start.kind === "movement") return null;
-      const before = inForce ?? start.before;
-      const staves = this.holdsMovement
-        ? this.#model.staves
-        : start.movementDef.staves;
+      if (start.kind === "movement") {
+        def = this.#definitionOf(i);
+        inForce = keyMeterOf(def);
+        return null;
+      }
+      const before: KeyMeter = inForce ?? start.before;
+      const { staves } = def ?? start.movementDef;
       const after = appliedChange(
         before,
         settledChange(before, this.own[i] ?? {}, staves),
@@ -194,20 +247,15 @@ export class DefinitionStarts {
     this.current?.kind === "change" ? this.fields[this.selected] : null,
   );
 
-  /** The segment's name: its label, else the name of its id. */
-  name = $derived.by(() => this.segment?.label || this.#task()?.name || "");
-
   /** What the preview renders while a change is selected: the movement's
       staves with the key and meter in force after the change, null while
       a value is invalid; undefined while no change is selected. */
   changeDef = $derived.by((): ScoreDefModel | null | undefined => {
     const fields = this.change;
     const after = this.chain[this.selected]?.after;
-    const start = this.current;
-    if (!fields || !after || start?.kind !== "change") return undefined;
-    if (!fields.meterValid) return null;
-    if (this.holdsMovement && !this.#model.groupsValid) return null;
-    const def = this.holdsMovement ? this.#model.scoreDef : start.movementDef;
+    if (!fields || !after) return undefined;
+    if (!fields.meterValid || !this.#model.groupsValid) return null;
+    const def = this.#model.scoreDef;
     return {
       ...def,
       staves: withStaffKeys(def.staves, after.staffKeys),
@@ -220,65 +268,131 @@ export class DefinitionStarts {
     };
   });
 
-  /** The values each start submits. */
+  /** The values the task submits: every change's, and the definition of each
+      movement that has one of its own. */
   values = $derived.by((): DefinitionValue[] =>
-    this.starts.map((start, i) =>
-      start.kind === "movement"
-        ? {
-            kind: "movement",
-            measure: start.measure,
-            scoreDef: this.#model.scoreDef,
-          }
-        : {
-            kind: "change",
-            measure: start.measure,
-            change: this.own[i].unchanged
-              ? { unchanged: true }
-              : changeValues(this.chain[i]!.before, this.chain[i]!.after),
-          },
-    ),
+    this.starts.flatMap((start, i): DefinitionValue[] => {
+      const { measure } = start;
+      if (start.kind === "movement") {
+        // A copy is made when the score is built.
+        return this.#follows(i) && !this.#read[i]
+          ? []
+          : [{ kind: "movement", measure, scoreDef: this.#definitionOf(i) }];
+      }
+      const { before, after } = this.chain[i]!;
+      return [
+        {
+          kind: "change",
+          measure,
+          change: this.own[i].unchanged
+            ? { unchanged: true }
+            : changeValues(before, after),
+        },
+      ];
+    }),
   );
 
-  /** Why the submission is refused: the first change that changes nothing
-      without stating so. */
-  problem = $derived.by(() => {
-    const i = this.values.findIndex(
-      (v) => v.kind === "change" && !Object.keys(v.change).length,
-    );
-    return i < 0 ? null : emptyChangeProblem(this.starts[i].label);
+  /** Why the submission is refused, and the start to go to: the first value
+      no renderer can read, or change that changes nothing without stating
+      so; null when there is none. */
+  problem = $derived.by((): { at: number; text: string } | null => {
+    for (const [i, start] of this.starts.entries()) {
+      if (start.kind === "movement") {
+        const def = this.#definitionOf(i);
+        const name = `Movement ${start.movement}`;
+        if (!meterValidOf(meterTypeOf(def.meterSym), def.meterCount))
+          return { at: i, text: `${name}: ${METER_PROBLEM}` };
+        if (!groupsFit(def.groups, def.staves.length))
+          return { at: i, text: `${name}: fix the staff groups.` };
+        continue;
+      }
+      if (!this.fields[i]!.meterValid)
+        return { at: i, text: `Measure ${start.label}: ${METER_PROBLEM}` };
+      const { before, after } = this.chain[i]!;
+      if (
+        !this.own[i].unchanged &&
+        !Object.keys(changeValues(before, after)).length
+      )
+        return { at: i, text: emptyChangeProblem(start.label) };
+    }
+    return null;
   });
 
-  /** Every change's time signature is one a renderer can read. */
-  ready = $derived(this.fields.every((f) => !f || f.meterValid));
+  /** The starts of segment `id`, by their indexes. */
+  startsIn = (id: string): number[] =>
+    this.starts.flatMap((s, i) => (s.segment === id ? [i] : []));
+
+  /** What segment `id` sets, for the step list: the number of staves of the
+      movement it starts, else the key and time signature of its first
+      change. */
+  summary = (id: string): string => {
+    const i = this.startsIn(id)[0];
+    if (i === undefined) return "";
+    if (this.starts[i].kind === "movement") {
+      const n = this.#definitionOf(i).staves.length;
+      return `${n} ${n === 1 ? "staff" : "staves"}`;
+    }
+    if (this.own[i].unchanged) return "no change";
+    const { before, after } = this.chain[i]!;
+    const values = changeValues(before, after);
+    const texts = [
+      values.keysig === undefined ? "" : keysigText(values.keysig),
+      values.meterSym
+        ? METER_NAMES[values.meterSym as keyof typeof METER_NAMES]
+        : values.meterCount || values.meterUnit
+          ? `${after.meterCount}/${after.meterUnit}`
+          : "",
+    ].filter(Boolean);
+    return texts.join(" · ") || "not set";
+  };
+
+  /** Select the start `i`; the form then holds its movement's definition. */
+  select(i: number) {
+    const movement = this.#movementOf(i);
+    if (movement !== this.#inForm) {
+      const def = this.#definitionOf(movement);
+      const left = this.#inForm;
+      this.#kept = this.#kept.with(
+        left,
+        this.#follows(left) ? null : this.#model.scoreDef,
+      );
+      this.#fill(movement, def);
+    }
+    this.selected = i;
+  }
+
+  /** Take the definition `def` of the movement that starts at `i` into the
+      form. */
+  #fill(i: number, def: ScoreDefModel) {
+    this.#inForm = i;
+    this.#model.load(this.#input!, def);
+    this.#loaded = comparable(this.#model.scoreDef);
+  }
 
   /**
-   * Read the segment's definition starts from the loaded score; returns the
-   * definition the form opens with (the movement's, else the movement of
-   * the first change), or undefined in any other task. With `proposal`, what
-   * the piece's uploaded encoding holds per measure, a definition the score
-   * has no values for starts from the encoding's (withProposedValues).
-   * Throws when the segment is unknown or no definition starts in it.
+   * Read the definition starts from the loaded score `d` and take the first
+   * into the form; false in any other task. With `proposal`, what the piece's
+   * uploaded encoding or transcription holds per measure, a definition the
+   * score has no values for starts from it (withProposedValues); `transcribed`
+   * tells that it is a transcription (readOver). Throws when
+   * the score has no segments or no definition.
    */
   load(
     d: SetupInput,
     proposal: ProposedMeasure[] | null = null,
-  ): ScoreDefModel | undefined {
-    const task = this.#task();
-    if (task === null) return undefined;
+    transcribed = false,
+  ): boolean {
+    if (!this.#active()) return false;
     // The score as the builder writes it, which gives the segments and the
     // definitions their ids.
     const mei = buildFacsimileMei(d.model, { withBreaks: true });
-    const found = segmentDefinitionStarts(
-      mei,
-      d.model.pages,
-      task.segment,
-      task.name,
-    );
+    const found = definitionStarts(mei, d.model.pages);
     if ("error" in found) throw new Error(found.error);
-    this.segment = found.segment;
     const starts = proposal
       ? withProposedValues(found.starts, d.model, proposal)
       : found.starts;
+    this.#input = d;
+    this.segments = found.segments;
     this.starts = starts;
     this.own = starts.map((s) => (s.kind === "change" ? { ...s.change } : {}));
     this.fields = starts.map((s, i) =>
@@ -289,8 +403,25 @@ export class DefinitionStarts {
           }))
         : null,
     );
-    if (this.selected >= found.starts.length) this.selected = 0;
-    const first = starts[0];
-    return first.kind === "movement" ? first.scoreDef : first.movementDef;
+    const proposed = (s: DefinitionStart, i: number) =>
+      s.measure > 0 && s !== found.starts[i];
+    this.#read = starts.map((s, i) =>
+      s.kind === "movement" && transcribed && proposed(s, i)
+        ? s.scoreDef
+        : null,
+    );
+    // A definition of its own: the first, one the score holds, one the
+    // uploaded encoding proposes.
+    this.#kept = starts.map((s, i) =>
+      s.kind === "movement" &&
+      (s.measure === 0 ||
+        d.model.movementDefs?.[s.measure] ||
+        (proposed(s, i) && !transcribed))
+        ? s.scoreDef
+        : null,
+    );
+    this.selected = 0;
+    this.#fill(0, this.#kept[0]!);
+    return true;
   }
 }

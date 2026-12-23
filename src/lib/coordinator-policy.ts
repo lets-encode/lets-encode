@@ -35,11 +35,8 @@ import {
   isPreTask,
   knownLocator,
   pageOfLocator,
-  repeatsSegmentOfLocator,
-  scoreDefSegmentOfLocator,
   segmentName,
   segmentOfLocator,
-  taskSegmentOf,
 } from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
 import { replaceMeiHead } from "./mei-facsimile.ts";
@@ -114,20 +111,16 @@ export function spliceTaskPart(
 /**
  * The part of a piece a submission of the task at `locator` contributes, as
  * the messages about it name it: "page surface-N", a segment by its name
- * (segmentName, "Movement 1 · Section 2"), "the repeats and endings of
- * <segment name>", "the score definition of <segment name>", "the
- * segmentation", or "the encoding" for any other.
+ * (segmentName, "Movement 1 · Section 2"), a setup task of a piece divided
+ * into segments by its name ("the repeats and endings"), or "the encoding"
+ * for any other.
  */
 export function submissionPart(locator: string): string {
   if (pageOfLocator(locator) !== null) return `page ${locator}`;
   const segment = segmentOfLocator(locator);
   if (segment !== null) return segmentName(segment);
-  const repeats = repeatsSegmentOfLocator(locator);
-  if (repeats !== null)
-    return `the repeats and endings of ${segmentName(repeats)}`;
-  const definition = scoreDefSegmentOfLocator(locator);
-  if (definition !== null)
-    return `the score definition of ${segmentName(definition)}`;
+  if (locator === "repeats") return "the repeats and endings";
+  if (locator === "scoredef") return "the score definition";
   if (locator === "staff-layout") return "the staff layout";
   if (locator === "staff-naming") return "the staff naming";
   return locator === "segmentation" ? "the segmentation" : "the encoding";
@@ -140,8 +133,14 @@ export function submissionPart(locator: string): string {
  */
 export const joinsParts = (locator: string): boolean =>
   pageOfLocator(locator) !== null ||
-  taskSegmentOf(locator) !== null ||
-  ["segmentation", "staff-layout", "staff-naming"].includes(locator);
+  segmentOfLocator(locator) !== null ||
+  [
+    "segmentation",
+    "staff-layout",
+    "staff-naming",
+    "repeats",
+    "scoredef",
+  ].includes(locator);
 
 /**
  * The campaign score a submitted encoding of `task` makes, as the campaign
@@ -216,7 +215,7 @@ export function assembleSubmission({
       (task.locator === "measure-zones" || task.locator === "omr-layout") &&
       tasks.some(
         (t) =>
-          t.fragment === task.fragment && taskSegmentOf(t.locator) !== null,
+          t.fragment === task.fragment && segmentOfLocator(t.locator) !== null,
       )
     )
       throw new Error(
@@ -541,7 +540,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 3;
+export const AUTOMATION_CONTRACT = 4;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

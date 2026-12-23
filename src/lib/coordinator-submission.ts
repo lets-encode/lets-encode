@@ -492,8 +492,8 @@ export interface ValidationIntent {
   task_id: string;
   subtask_id: string;
   status: "pass" | "fail";
-  /** The one comment row the PR appends; null when it appends none or several. */
-  failComment: CommentRow | null;
+  /** The comment rows the PR appends: the notes of a fail. */
+  failComments: CommentRow[];
   /** Whether the decision reads comment.csv. */
   wantsComments: boolean;
 }
@@ -539,19 +539,17 @@ export function validationIntent({
         },
       },
     };
-  // A fail's mandatory comment rides the same PR as one appended comment row.
-  let failComment: CommentRow | null = null;
-  if (changedPaths.includes(COMMENT_PATH)) {
-    const added = appendedCommentsFromPatch(
-      prFiles.find((f) => f.filename === COMMENT_PATH)?.patch,
-    );
-    failComment = added?.length === 1 ? added[0] : null;
-  }
+  // A fail's notes ride the same PR as appended comment rows.
+  const failComments = changedPaths.includes(COMMENT_PATH)
+    ? (appendedCommentsFromPatch(
+        prFiles.find((f) => f.filename === COMMENT_PATH)?.patch,
+      ) ?? [])
+    : [];
   return {
     task_id: diff.task_id,
     subtask_id: diff.subtask_id,
     status,
-    failComment,
+    failComments,
     wantsComments: changedPaths.includes(COMMENT_PATH) || status === "pass",
   };
 }
@@ -586,9 +584,9 @@ export function decideValidation({
   now: string;
   expired: LockRow[];
   held: LockRow[];
-  newId: string;
+  newId: () => string;
 }): SubmitDecision {
-  const { task_id, subtask_id, status, failComment } = intent;
+  const { task_id, subtask_id, status, failComments } = intent;
   let baseComments: CommentRow[] = [];
   if (intent.wantsComments)
     baseComments = parseCommentCsv(baseCommentCsv ?? "");
@@ -600,7 +598,7 @@ export function decideValidation({
     author: pr.author,
     changedPaths,
     passThreshold: passThresholdOf(configText, state.validationColumns.length),
-    failComment,
+    failComments,
     now,
     expired,
   });
@@ -621,19 +619,19 @@ export function decideValidation({
     { path: LOCK_PATH, content: serializeLockCsv([...verdict.locks, ...held]) },
   ];
   if (status === "fail") {
-    // The fail's comment is part of the verdict: it carries the verdict's own
-    // timestamp, which is what pairs the two in the tables.
-    const authoredComment: CommentRow = {
-      ...failComment!,
-      comment_id: newId,
+    // The fail's comments are part of the verdict: they carry the verdict's
+    // own timestamp, which is what pairs them with it in the tables.
+    const authoredComments = failComments.map((comment) => ({
+      ...comment,
+      comment_id: newId(),
       author_id: pr.author,
       timestamp: now,
       resolved: "",
       parent_id: "",
-    };
+    }));
     files.push({
       path: COMMENT_PATH,
-      content: serializeCommentCsv([...baseComments, authoredComment]),
+      content: serializeCommentCsv([...baseComments, ...authoredComments]),
     });
   } else {
     const resolved = resolveChangeRequests(baseComments, task_id);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageState from "$lib/components/PageState.svelte";
-  import { onDestroy, type Snippet } from "svelte";
+  import { onDestroy, tick, type Snippet } from "svelte";
   import { page } from "$app/state";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth, forge } from "$lib/auth.svelte.ts";
@@ -11,7 +11,7 @@
   import PreTaskStatus from "$lib/components/PreTaskStatus.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import type { CommandContext, Result } from "$lib/commands.ts";
-  import { taskDescription, taskSegmentOf } from "$lib/campaign-graph.ts";
+  import { isSegmentTask, taskDescription } from "$lib/campaign-graph.ts";
   import { planSegmentTasks } from "$lib/campaign-plan.ts";
   import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
   import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
@@ -38,6 +38,11 @@
   import EncodingBoxes from "$lib/components/zones/EncodingBoxes.svelte";
   import ZoneSteps from "$lib/components/zones/ZoneSteps.svelte";
   import SegmentOutline from "$lib/components/zones/SegmentOutline.svelte";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
+  import SegmentStepList from "$lib/components/SegmentStepList.svelte";
+  import { SegmentSteps } from "$lib/segment-steps.svelte.ts";
+  import { markNames } from "$lib/zones/measures.ts";
+  import { scopeText, segmentAt } from "$lib/zones/segments.ts";
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
   import ZoneFooter from "$lib/components/zones/ZoneFooter.svelte";
   import ZoneLoupe from "$lib/components/zones/ZoneLoupe.svelte";
@@ -52,6 +57,11 @@
     () => taskId,
     {
       loaded(d) {
+        segSteps.load({
+          steps: d.segments ?? [],
+          ...session.stepsRecord(),
+          noted: requested,
+        });
         c.load(d, d.holdsLock && d.status === "encoding_required");
       },
       // A claim of an OMR layout task whose score carries no zones yet
@@ -101,14 +111,14 @@
   // grand-staff boxes and names the instruments, the staff layout and the
   // staff naming, which do so in a campaign divided by segment, the
   // segmentation, which sets the movements and sections on the measures, or
-  // the repeats and endings of one segment, named after it.
-  const segment = $derived(data?.segment ?? null);
-  const locator = $derived(data?.locator ?? session.card?.locator ?? null);
-  const taskTitle = $derived(
-    locator
-      ? `${taskDescription(locator)}${segment ? ` · ${segment.label}` : ""}`
-      : "",
+  // the repeats and endings, whose steps are the segments.
+  const segments = $derived(data?.segments ?? null);
+  const segSteps = new SegmentSteps();
+  const segment = $derived(
+    segments?.find((s) => s.id === segSteps.current?.id) ?? null,
   );
+  const locator = $derived(data?.locator ?? session.card?.locator ?? null);
+  const taskTitle = $derived(locator ? taskDescription(locator) : "");
   const layoutSteps: LayoutStep[] = $derived(
     data && usesOmr(data.preparation)
       ? (LAYOUT_TASK_STEPS[data.locator] ?? []).filter(
@@ -118,12 +128,12 @@
   );
   const omr = $derived(layoutSteps.length > 0);
   const segmentation = $derived(data?.locator === "segmentation");
-  const repeats = $derived(!!segment);
+  const repeats = $derived(data?.locator === "repeats");
   // Measures are selected, not edited: no box is drawn or changed.
   const locked = $derived(segmentation || repeats);
   // A campaign divided by segment sets its movements in the segmentation
-  // and the repeats, endings and signs per segment, not in the measure
-  // correction.
+  // and the repeats, endings and signs in a task of their own, not in the
+  // measure correction.
   const sections = $derived(data?.division !== "segment");
   const marks = $derived(!segmentation && (sections || repeats));
   // Docked as a sheet, whether the side panel is open: closed, the outline
@@ -136,6 +146,8 @@
     naming: () => naming,
     steps: () => layoutSteps,
     segmentation: () => segmentation,
+    segments: () => segments,
+    segment: () => segment,
     canEdit: () => canEdit,
     runner,
     taskId: () => taskId,
@@ -177,10 +189,59 @@
           (r) =>
             r.fragment === fragment &&
             r.subtask_id === "" &&
-            taskSegmentOf(r.locator) !== null,
+            isSegmentTask(r.locator),
         ).length
       : null;
   });
+  // The segments the change request names, and those with a note in the
+  // reviewer's open form.
+  const segmentFor = (anchor: { page: string; measure_start: string }) =>
+    segments && segmentAt(segments, model.pages, anchor);
+  const requested = $derived(
+    session.openRequests.flatMap((r) => {
+      const found =
+        data?.segments && segmentAt(data.segments, data.model.pages, r);
+      return found ? [found.id] : [];
+    }),
+  );
+  let writing = $state<string[]>([]);
+  const noted = $derived(session.footerMode === "review" ? writing : requested);
+  function openSegment(i: number) {
+    if (i === segSteps.open) return;
+    segSteps.go(i);
+    c.segmentOpened();
+  }
+  const nextSegment = $derived.by(() => {
+    const i = segSteps.next;
+    return i === null
+      ? null
+      : { label: segSteps.steps[i].label, go: () => openSegment(i) };
+  });
+  // What a segment holds, for the step list.
+  const marksIn = (id: string) => {
+    const s = segments?.find((s) => s.id === id);
+    const n = model.pages
+      .flatMap((pg) => pg.zones)
+      .slice(s?.from, s?.to)
+      .reduce((n, zone) => n + markNames(zone).length, 0);
+    return n ? `${n} mark${n === 1 ? "" : "s"}` : "no marks";
+  };
+  const extentOf = (id: string) => {
+    const s = segments?.find((s) => s.id === id);
+    return s ? scopeText(s, model.pages) : "";
+  };
+  // Where a new note of a change request starts: the selected measure, in
+  // the repeats and endings else the segment's first.
+  function notePlace() {
+    const at = sel.reviewPrefill();
+    if (segment && !at.m1) {
+      const zones = model.pages.flatMap((pg) => pg.zones);
+      const first = zones[segment.from];
+      at.page = String(segment.pages[0] + 1);
+      at.m1 = first.override ?? first.label;
+    }
+    return { ...at, m1: anchorCell(at.m1), m2: anchorCell(at.m2) };
+  }
   const boxName = $derived(c.boxName);
   const setLayoutStep = c.setLayoutStep;
   // The side panel's tab; selecting a box shows its controls.
@@ -355,18 +416,42 @@
       </div>
     {/snippet}
 
-    <!-- The task tools in the side panel: the segments (a segmentation),
-         the marks (a segment's repeats and endings), the layout steps (an
+    <!-- The marks of the open segment. -->
+    {#snippet marksList()}
+      <SegmentOutline
+        {model}
+        {sel}
+        {canEdit}
+        summary={view.docked && !sheetOpen}
+        onlist={() => (sheetOpen = true)}
+        repeats
+        nested={segSteps.steps.length > 1}
+      />
+    {/snippet}
+
+    <!-- The task tools in the side panel: the segments (a segmentation), the
+         segments as steps (the repeats and endings), the layout steps (an
          OMR-prepared piece) or the counts. -->
     {#snippet tools()}
-      {#if locked}
+      {#if repeats}
+        <SegmentStepList
+          steps={segSteps}
+          extent={extentOf}
+          content={marksIn}
+          {noted}
+          docked={view.docked}
+          summary={!sheetOpen}
+          onopen={openSegment}
+          onlist={(open) => (sheetOpen = open)}
+          parts={marksList}
+        />
+      {:else if segmentation}
         <SegmentOutline
           {model}
           {sel}
           {canEdit}
           summary={view.docked && !sheetOpen}
           onlist={() => (sheetOpen = true)}
-          {repeats}
           tasks={segmentTasks}
         />
       {:else}<ZoneSteps
@@ -421,22 +506,30 @@
         {systems}
         {segmentation}
         {repeats}
+        nextSegment={canEdit ? nextSegment : null}
+        onshow={repeats &&
+        c.segmentProblem &&
+        c.segmentProblem.at !== segSteps.open
+          ? () => openSegment(c.segmentProblem!.at)
+          : undefined}
         {sections}
         unboxed={detection.needsDetection()}
       />
     {/snippet}
 
-    <!-- In a layout review, Approve's place until every step was opened: the
-         next step not opened yet. -->
+    <!-- Approve's place until every step was opened: the next step or segment
+         not opened yet. -->
     {#snippet reviewNext()}
-      <button
-        type="button"
-        class="btn"
-        onclick={() => setLayoutStep(steps.nextMissing as LayoutStep)}
-        title={`Go on to step ${steps.numberOf(steps.nextMissing)}. Approve is available once every step has been opened.`}
-      >
-        Next: {STEP_NAMES[steps.nextMissing - 1]}
-      </button>
+      {#if nextSegment}
+        <SegmentNext segment={nextSegment} action="Approve" />
+      {:else}<button
+          type="button"
+          class="btn"
+          onclick={() => setLayoutStep(steps.nextMissing as LayoutStep)}
+          title={`Go on to step ${steps.numberOf(steps.nextMissing)}. Approve is available once every step has been opened.`}
+        >
+          Next: {STEP_NAMES[steps.nextMissing - 1]}
+        </button>{/if}
     {/snippet}
 
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
@@ -444,17 +537,19 @@
       {#if session.card && session.reviewSub !== undefined}
         <ReviewActions
           {repoId}
-          approveBlock={steps.approveBlock}
+          approveBlock={nextSegment
+            ? "Open every segment before approving."
+            : steps.approveBlock}
           instead={reviewNext}
           task={session.card.task}
           sub={session.reviewSub}
           runner={session.runner}
-          prefill={() => {
-            const at = sel.reviewPrefill();
-            return { ...at, m1: anchorCell(at.m1), m2: anchorCell(at.m2) };
-          }}
-          onvalidate={(sub, verdict, comment) =>
-            session.validate(sub, verdict, comment)}
+          prefill={notePlace}
+          places={segSteps.steps}
+          place={segment?.id}
+          bind:noted={writing}
+          onvalidate={(sub, verdict, comments) =>
+            session.validate(sub, verdict, comments)}
           onreviewedit={async (sub, comment) => {
             steps.editFrom = steps.layoutStep;
             const result = await session.reviewEdit(sub, comment);
@@ -482,9 +577,7 @@
         <PreTaskBox
           {session}
           {campaign}
-          card={segment
-            ? { ...session.card, scope: segment.label }
-            : session.card}
+          card={session.card}
           tools={resultNote}
           {headAction}
         />
@@ -512,6 +605,9 @@
         selected={sel.selected}
         bind:tab={panelTab}
         {compose}
+        requestHere={segment
+          ? (r) => segmentFor(r)?.id === segment.id
+          : undefined}
         footer={session.footerMode === "edit"
           ? footer
           : session.footerMode === "review"
@@ -522,7 +618,13 @@
         composerHint={sel.selectedLabel
           ? `Comment on measure ${sel.selectedLabel}…`
           : ""}
-        onanchor={sel.showAnchorFor}
+        onanchor={async (comment) => {
+          const id = segmentFor(comment)?.id;
+          const i = segSteps.steps.findIndex((s) => s.id === id);
+          if (i >= 0) openSegment(i);
+          await tick();
+          sel.showAnchorFor(comment);
+        }}
         oncomment={(task, kind, body, parent_id) =>
           session.postComment(
             task,

@@ -363,8 +363,8 @@
           runner={session.runner}
           prefill={reviewPrefill}
           bind:asking={reviewAsking}
-          onvalidate={(sub, verdict, comment) =>
-            session.validate(sub, verdict, comment)}
+          onvalidate={(sub, verdict, comments) =>
+            session.validate(sub, verdict, comments)}
           onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
           onabandon={(sub) => session.abandon(sub)}
         />

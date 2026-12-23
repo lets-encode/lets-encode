@@ -718,7 +718,7 @@ test("a pull request is decided against the locks in force when it was opened", 
         author: "7",
         changedPaths: ["tracking/state.csv"],
         passThreshold: 1,
-        failComment: null,
+        failComments: [],
         now: "2026-11-03T10:40:00Z",
         expired: opening.expired,
       }),
@@ -962,7 +962,7 @@ test("spliceTaskPart splices a page for a page locator and a segment for a segme
     spliceTaskPart(base, fork, "segment-B"),
     spliceSegment(base, fork, "B"),
   );
-  for (const other of ["", "score-setup", "repeats-B"])
+  for (const other of ["", "score-setup", "repeats"])
     assert.equal(spliceTaskPart(base, fork, other), null);
   assert.throws(
     () => spliceTaskPart(base, fork, "segment-C"),

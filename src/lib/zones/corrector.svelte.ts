@@ -1,7 +1,7 @@
 // The measure and layout correction as one unit: its working copy, steps,
 // box editor, page view, selection, instruments step, staff transcription
 // and layout detection, wired to each other and to the page that hosts it.
-// The segmentation and a segment's repeats and endings use it with the boxes
+// The segmentation and the repeats and endings use it with the boxes
 // locked: measures are selected and their marks set, no box is changed.
 
 import { tick, untrack } from "svelte";
@@ -58,6 +58,10 @@ export interface CorrectorHost {
   /** The task is a segmentation: the measures' divisions are set, and no
       box is drawn, moved, resized or deleted. Absent: false. */
   segmentation?(): boolean;
+  /** The segments of the repeats and endings; absent or null in other tasks. */
+  segments?(): SegmentScope[] | null;
+  /** The one of them that is open. */
+  segment?(): SegmentScope | null;
   canEdit(): boolean;
   runner: UnitWork;
   taskId(): string;
@@ -88,7 +92,7 @@ export class Corrector {
   #host: CorrectorHost;
   #segmentation = () => this.#host.segmentation?.() ?? false;
   // No box is drawn, moved, resized or deleted: in the segmentation and in
-  // a task limited to one segment.
+  // the repeats and endings.
   #locked = () => this.#segmentation() || !!this.segment;
 
   constructor(host: CorrectorHost) {
@@ -100,6 +104,7 @@ export class Corrector {
     const model = (this.model = new ZonePages({
       canEdit,
       commit: () => this.ed.commit(),
+      segment: () => this.segment,
     }));
     const ed = (this.ed = new BoxEditor<{ box: MeasureBox }, ZoneSnapshot>({
       items: (p) => (model.pages[p] ? this.items(p) : []),
@@ -238,9 +243,17 @@ export class Corrector {
     });
   }
 
-  /** The segment a task limited to one covers; null in other tasks. */
+  /** The segment open in the repeats and endings; null in other tasks. */
   get segment(): SegmentScope | null {
-    return this.#host.data()?.segment ?? null;
+    return this.#host.segment?.() ?? null;
+  }
+
+  /** Another segment was opened: its first page, nothing selected, and a new
+      undo history, so that undo changes nothing out of view. */
+  segmentOpened() {
+    this.ed.clear();
+    this.ed.resetHistory();
+    void this.view.showTop(this.segment?.pages[0] ?? 0);
   }
 
   /** A touch screen. */
@@ -252,22 +265,29 @@ export class Corrector {
   items = (p: number, layer: Layer = this.steps.tool) =>
     this.model.items(p, layer);
 
+  // The first segment of the repeats and endings, by its index, with an
+  // ending without the one before it, and the message; null for none.
+  segmentProblem = $derived.by(() => {
+    const zones = this.model.pages.flatMap((pg) => pg.zones);
+    for (const [i, s] of (this.#host.segments?.() ?? []).entries()) {
+      const text = endingProblem(
+        zones.slice(s.from, s.to).map((zone) => ({
+          label: zone.override ?? zone.label,
+          ending: zone.ending,
+        })),
+      );
+      if (text) return { at: i, text };
+    }
+    return null;
+  });
+
   // Why the task cannot be submitted yet, or null when it can. No state
-  // blocks a segmentation; a segment's repeats and endings are blocked by
-  // an ending without the one before it.
+  // blocks a segmentation; repeats and endings are blocked by a segment's
+  // problem.
   submitBlock = $derived.by(() => {
     if (this.#segmentation()) return null;
-    const s = this.segment;
-    return s
-      ? endingProblem(
-          this.model.pages
-            .flatMap((pg) => pg.zones)
-            .slice(s.from, s.to)
-            .map((zone) => ({
-              label: zone.override ?? zone.label,
-              ending: zone.ending,
-            })),
-        )
+    return this.segment
+      ? (this.segmentProblem?.text ?? null)
       : submitBlockOf(this.work);
   });
 
@@ -283,7 +303,7 @@ export class Corrector {
   load(d: CorrectorInput, continuing: boolean) {
     const { steps, model, view, ed } = this;
     ed.clear();
-    view.anchor = { page: d.segment?.pages[0] ?? 0, frac: 0 };
+    view.anchor = { page: this.segment?.pages[0] ?? 0, frac: 0 };
     model.load(d);
     const from = steps.editFrom;
     steps.editFrom = null;

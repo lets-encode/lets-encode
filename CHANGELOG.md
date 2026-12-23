@@ -3,6 +3,10 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-23
+
+- On orchestral pages prepared by OMR, the measure correction starts with one box per measure.
+
 ## 2026-12-22
 
 - A campaign whose pieces start from uploaded encodings is divided by segment, and its setup tasks can take over the encoding's sections, repeats, signs and score definitions.
@@ -31,6 +35,8 @@ parentheses.
 - The encoding alignment assigns passages an encoding writes out again to the measures the pages print once.
 - Measure boxes can be corrected in the encoding alignment, and file measures without a place left out in one step.
 - A piece prepared by OMR gets its measure correction, staff layout and staff naming as three tasks.
+- Repeats and endings and the score definition are one task each per piece, with a step per segment.
+- A change request on such a task can hold a note for each of several segments.
 - The Preparation step sets measure detection or OMR for each piece.
 
 ## 2026-12-21

@@ -331,13 +331,13 @@
     task_id: string,
     subtask_id: string,
     verdict: string,
-    comment?: FailComment,
+    comments?: FailComment[],
   ) =>
     run(
       (c) =>
         invoke(
           commands.submitValidation,
-          { task_id, subtask_id, verdict, ...(comment ? { comment } : {}) },
+          { task_id, subtask_id, verdict, ...(comments ? { comments } : {}) },
           c,
         ),
       { overviewOnSuccess: true },
@@ -510,8 +510,8 @@
           sub={reviewSub}
           {runner}
           {prefill}
-          onvalidate={(sub, verdict, comment) =>
-            validate(card.task, sub, verdict, comment)}
+          onvalidate={(sub, verdict, comments) =>
+            validate(card.task, sub, verdict, comments)}
           onreviewedit={(sub, comment) => reviewEdit(card.task, sub, comment)}
           onabandon={(sub) => abandon(card.task, sub)}
         />

@@ -47,6 +47,8 @@ export interface ZonePagesHost {
   canEdit(): boolean;
   /** Record the change as one undoable step. */
   commit(): void;
+  /** The segment open in the repeats and endings; null in other tasks. */
+  segment(): SegmentScope | null;
 }
 
 export class ZonePages {
@@ -85,20 +87,20 @@ export class ZonePages {
       ),
   );
 
-  // What the piece's uploaded encoding proposes, and the segment a task
-  // limited to one sets; null for none.
+  // What the piece's uploaded encoding proposes; null for none.
   #proposal = $state.raw<ProposedMeasure[] | null>(null);
-  #segment = $state.raw<SegmentScope | null>(null);
   // The pages with the encoding's marks in place of their own; null without
   // a proposal, or when they carry all its marks.
-  #proposed = $derived(
-    this.#proposal && withProposal(this.pages, this.#proposal, this.#segment),
+  #proposed = $derived.by(
+    () =>
+      this.#proposal &&
+      withProposal(this.pages, this.#proposal, this.#host.segment()),
   );
   /** What the encoding proposes and the pages do not carry yet, as counts;
       '' for nothing. */
-  proposed = $derived(
+  proposed = $derived.by(() =>
     this.#proposal && this.#proposed
-      ? proposalText(this.#proposal, this.#segment)
+      ? proposalText(this.#proposal, this.#host.segment())
       : "",
   );
   /** Put the encoding's marks in place of the pages' own, as one step. */
@@ -146,7 +148,6 @@ export class ZonePages {
     this.named = d.instruments ?? NO_INSTRUMENTS;
     this.pages = editPagesFrom(d);
     this.#proposal = d.proposal ?? null;
-    this.#segment = d.segment ?? null;
     this.#encoding = d.encodingBoxes?.surfaces.length ? d.encodingBoxes : null;
     this.#sizes = d.model.pages.map(({ width, height }) => ({ width, height }));
     this.encodingFirst = undefined;

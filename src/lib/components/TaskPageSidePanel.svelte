@@ -38,6 +38,7 @@
     selected = null,
     tab = $bindable("selection"),
     compose,
+    requestHere,
     footer,
     bar,
     open = $bindable(false),
@@ -76,6 +77,8 @@
     tab?: "selection" | "comments";
     /** Each change opens the comment field (SidePanel). */
     compose?: number;
+    /** Which change requests a closed sheet names (SidePanel). */
+    requestHere?: (c: CommentRow) => boolean;
     /** The task's action, pinned to the panel's bottom. */
     footer?: Snippet;
     /** Docked as a sheet: a row at the sheet's top (SidePanel). */
@@ -134,6 +137,7 @@
   {selectionActive}
   bind:tab
   {compose}
+  {requestHere}
   {footer}
   {bar}
   bind:open

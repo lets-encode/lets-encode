@@ -11,7 +11,6 @@ import type { CocoLayout, LayoutInstruments } from "../omr-layout.ts";
 import type { PieceRecognition } from "../omr-piece-recognition.ts";
 import type { OmrRecord } from "../omr-record.ts";
 import type { EncodingBoxes } from "./encoding-boxes.ts";
-import type { SegmentScope } from "./segments.ts";
 
 /** The pages to correct. */
 export interface CorrectorInput {
@@ -23,8 +22,6 @@ export interface CorrectorInput {
   regions: MeasureBox[][];
   /** The instruments named so far; null when none. */
   instruments: LayoutInstruments | null;
-  /** In a task limited to one segment, that segment; absent or null otherwise. */
-  segment?: SegmentScope | null;
   /** What the piece's uploaded encoding proposes per measure; absent or null for none. */
   proposal?: ProposedMeasure[] | null;
   /** The measure boxes the piece's uploaded encoding holds; absent or null for none. */

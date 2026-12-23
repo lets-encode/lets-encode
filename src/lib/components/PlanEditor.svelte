@@ -15,7 +15,8 @@
     taskDescription,
     handle,
     pageOfLocator,
-    taskSegmentOf,
+    isSegmentTask,
+    segmentOfLocator,
   } from "$lib/campaign-graph.ts";
   import type { Logins } from "$lib/campaign-graph.ts";
   import {
@@ -134,7 +135,8 @@
       g.task.locator === "segmentation"
     )
       return "all pages";
-    if (taskSegmentOf(g.task.locator) !== null) return "1 segment";
+    if (segmentOfLocator(g.task.locator) !== null) return "1 segment";
+    if (isSegmentTask(g.task.locator)) return "all segments";
     if (g.task.locator === "score-setup") return "score definition";
     return "whole file";
   };
@@ -331,7 +333,7 @@
                 oninput={() => syncSubs(g)}
                 placeholder="whole file"
                 aria-label="Locator (empty = whole file, surface-N, or setup/segment locator)"
-                title="Which part of the file the task addresses: empty for the whole file, which a piece with page or segment tasks does not take, surface-N for one page, or a setup/segment locator such as segmentation, repeats-id, scoredef-id or segment-id."
+                title="Which part of the file the task addresses: empty for the whole file, which a piece with page or segment tasks does not take, surface-N for one page, or a setup/segment locator such as segmentation, repeats, scoredef or segment-id."
               />
             </div>
           {:else}
@@ -353,7 +355,7 @@
             >{/if}</span
         >
         <div class="pdep">
-          {#if g.editable && taskSegmentOf(g.task.locator) !== null}
+          {#if g.editable && isSegmentTask(g.task.locator)}
             <span
               class="muted"
               title="The tasks of a segment always wait for the tasks set up before them."

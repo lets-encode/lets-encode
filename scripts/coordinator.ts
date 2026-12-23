@@ -874,7 +874,7 @@ async function decideValidation(
     now,
     expired,
     held,
-    newId: shortId(),
+    newId: shortId,
   });
 }
 

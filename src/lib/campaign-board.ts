@@ -132,15 +132,16 @@ function taskCounts(comments: CommentRow[], task: string): TaskCounts {
     }
     return c?.resolved === "true";
   };
-  let fails = 0;
+  // The notes of one request carry one timestamp.
+  const fails = new Set<string>();
   let other = 0;
   for (const c of comments) {
     if (c.task_id !== task || c.resolved === "true") continue;
     if (c.kind === "reply" && rootResolved(c)) continue;
-    if (c.kind === "fail") fails++;
+    if (c.kind === "fail") fails.add(c.timestamp);
     else other++;
   }
-  return { fails, comments: other };
+  return { fails: fails.size, comments: other };
 }
 
 const countsTotal = (c: TaskCounts): number => c.fails + c.comments;

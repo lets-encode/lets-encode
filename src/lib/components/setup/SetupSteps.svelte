@@ -1,9 +1,10 @@
 <!--
   The score setup's two steps: the staves with the key and time signature,
-  then the groups, each with its count. A segment's score definition task
-  with several definition starts lists them, and while the movement's
-  definition is selected its two steps follow it as substeps (below the
-  list when docked); while a change is selected they are left out.
+  then the groups, each with its count. Where several score definitions start
+  they are listed, and while the movement's definition is selected its two
+  steps follow it as substeps (below the list when docked); while a change is
+  selected they are left out. As the parts of a segment's step (`nested`) the
+  two steps and the changes are one list of substeps.
 -->
 <script lang="ts">
   import StepGlyph from "$lib/components/StepGlyph.svelte";
@@ -18,6 +19,7 @@
     onpick,
     showSteps = true,
     docked = false,
+    nested = false,
   }: {
     step: 1 | 2;
     /** The number of staves. */
@@ -26,8 +28,9 @@
     groups: number;
     ongo: (step: 1 | 2) => void;
     /** The definition starts' names and kinds, in score order; listed
-        when there are several. */
-    starts?: { name: string; kind: "movement" | "change" }[];
+        when there are several. `short` names one in the docked list of a
+        segment's parts. */
+    starts?: { name: string; short: string; kind: "movement" | "change" }[];
     /** The selected start. */
     selected?: number;
     onpick?: (i: number) => void;
@@ -36,6 +39,8 @@
     showSteps?: boolean;
     /** Whether the panel is docked below the score as a sheet. */
     docked?: boolean;
+    /** The list stands below its segment's step. */
+    nested?: boolean;
   } = $props();
 
   const entries = $derived([
@@ -111,9 +116,51 @@
   </div>
 {/snippet}
 
-<!-- Several starts: their list, the steps as substeps of the selected
-     movement's definition. -->
-{#if starts.length > 1}
+<!-- The parts of a segment's step: the steps of a movement's definition, or
+     without them the definition, then the changes. -->
+{#snippet part(
+  label: string,
+  on: boolean,
+  onclick: () => void,
+  short: string = label,
+)}
+  <button
+    type="button"
+    class="substep"
+    class:on
+    aria-pressed={on}
+    aria-label={label}
+    {onclick}><span class="subdot"></span>{docked ? short : label}</button
+  >
+{/snippet}
+
+{#if nested}
+  {#if starts.length > 1 || (showSteps && starts[0]?.kind === "movement")}
+    <div class="substeps parts" role="group" aria-label="Parts of the segment">
+      {#each starts as start, i (i)}
+        {#if start.kind === "movement" && showSteps}
+          {#each entries as st (st.step)}
+            {@render part(
+              `${st.long} ${st.count}`,
+              selected === i && step === st.step,
+              () => {
+                if (selected !== i) onpick?.(i);
+                ongo(st.step);
+              },
+            )}
+          {/each}
+        {:else}
+          {@render part(
+            start.name,
+            selected === i,
+            () => onpick?.(i),
+            start.short,
+          )}
+        {/if}
+      {/each}
+    </div>
+  {/if}
+{:else if starts.length > 1}
   <div class="startsets">
     <div
       class="steps"
@@ -146,6 +193,22 @@
 {/if}
 
 <style>
+  /* Below a segment's step the parts are a plain list: the line from the
+     step's number would lead to the segment's name. */
+  .parts {
+    margin: 0;
+    padding: 0;
+  }
+  @media not all and (orientation: portrait) and (max-width: 1100px) {
+    .parts::before,
+    .parts::after {
+      display: none;
+    }
+    .parts .substep {
+      gap: 9px;
+      margin-left: -11px;
+    }
+  }
   .startsets {
     display: flex;
     flex-direction: column;

@@ -173,6 +173,37 @@ export class PreTaskSession {
         : null,
   );
 
+  /** The notes of the change request the task was sent back with; empty
+      while it is in review or done. */
+  openRequests = $derived.by(() =>
+    this.data?.status === "encoding_required"
+      ? (this.tables?.comments ?? []).filter(
+          (c) =>
+            c.task_id === this.#taskId() &&
+            c.kind === "fail" &&
+            c.resolved !== "true",
+        )
+      : [],
+  );
+
+  /** Where the browser keeps which steps of the task the viewer opened
+      (SegmentSteps), and the claim or submission they belong to; no key
+      while the viewer neither edits nor reviews the task. */
+  stepsRecord(): { key: string | null; stamp: string } {
+    const task = this.#taskId();
+    const stamp = this.holds
+      ? `edit:${this.data?.encodingLockExpires}`
+      : this.reviewSub !== undefined
+        ? `review:${findRow(this.tables?.rows ?? [], task, "")?.encoded_at}`
+        : "";
+    return {
+      key: stamp
+        ? `steps:${this.campaign.repoId}/${task}/${this.viewer}`
+        : null,
+      stamp,
+    };
+  }
+
   constructor(name: () => string, taskId: () => string, hooks: PreTaskHooks) {
     this.#name = name;
     this.#taskId = taskId;
@@ -518,7 +549,7 @@ export class PreTaskSession {
     );
   }
 
-  validate(subtask_id: string, verdict: string, comment?: FailComment) {
+  validate(subtask_id: string, verdict: string, comments?: FailComment[]) {
     return this.run(
       (c) =>
         invoke(
@@ -527,7 +558,7 @@ export class PreTaskSession {
             task_id: this.#taskId(),
             subtask_id,
             verdict,
-            ...(comment ? { comment } : {}),
+            ...(comments ? { comments } : {}),
           },
           c,
         ),

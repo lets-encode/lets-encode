@@ -253,6 +253,7 @@ test("withProposedValues: only definitions the score has no values for start fro
   const def = proposal[4].scoreDef;
   const change = {
     kind: "change" as const,
+    segment: "mdiv-2",
     measure: 6,
     label: "7",
     movement: 1,
@@ -263,6 +264,7 @@ test("withProposedValues: only definitions the score has no values for start fro
   };
   const movement = {
     kind: "movement" as const,
+    segment: "mdiv-2",
     measure: 4,
     label: "1",
     movement: 2,

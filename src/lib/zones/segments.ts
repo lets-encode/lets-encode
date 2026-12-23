@@ -8,13 +8,8 @@
 // one set of pages put on another, the measures of one segment of a built
 // file, and the check of a segment's endings.
 
-import type {
-  Division,
-  FacsimileModel,
-  PageModel,
-  ParsedFacsimile,
-} from "../mei-facsimile.ts";
-import { segmentName, segmentRanges } from "../mei-segments.ts";
+import type { Division, PageModel, ParsedFacsimile } from "../mei-facsimile.ts";
+import { segmentTitle, type SegmentRange } from "../mei-segments.ts";
 import { editPagesFrom, toPageModels, type EditPage } from "./edit-pages.ts";
 import { dropStale, renumber, sbActive, startsMovement } from "./measures.ts";
 
@@ -266,48 +261,72 @@ export function segmentedPages(
 }
 
 /**
- * One segment of a score as a task limited to it covers it: its measures by
- * their ordinals over the zones of all pages (from, and up to but excluding,
- * to) and the first and last page they lie on, 0-based.
+ * One segment of a score as a step of a task covers it: its measures by their
+ * ordinals over the zones of all pages (from, and up to but excluding, to) and
+ * the first and last page they lie on, 0-based.
  */
 export interface SegmentScope {
   id: string;
-  /** Its name as the file gives it; '' for none. */
+  /** Its name as the file gives it, else that of its id. */
   label: string;
   from: number;
   to: number;
   pages: [number, number];
 }
 
-/**
- * The segment `id` of the score `mei`, whose parse is `model`, with its
- * measures as segmentRanges finds them. A message when the score cannot be
- * divided into segments, its segments hold another number of measures than
- * its pages, or it has no segment `id`.
- */
-export function segmentScope(
-  mei: string,
-  model: FacsimileModel,
-  id: string,
-): SegmentScope | string {
-  const read = segmentRanges(
-    mei,
-    model.pages.reduce((n, pg) => n + pg.zones.length, 0),
-  );
-  if (!read.ok) return read.message;
-  const found = read.segments.find((s) => s.id === id);
-  if (!found) return `The score has no ${segmentName(id)}.`;
+/** `segments` with their names and pages, where `pages` are the score's. */
+export function segmentScopes(
+  segments: SegmentRange[],
+  pages: PageModel[],
+): SegmentScope[] {
   const pageOf = (i: number) => {
     let n = 0;
-    return model.pages.findIndex((pg) => (n += pg.zones.length) > i);
+    return pages.findIndex((pg) => (n += pg.zones.length) > i);
   };
-  return {
-    id,
-    label: found.label,
-    from: found.from,
-    to: found.to,
-    pages: [pageOf(found.from), pageOf(found.to - 1)],
-  };
+  return segments.map((s) => ({
+    id: s.id,
+    label: segmentTitle(s),
+    from: s.from,
+    to: s.to,
+    pages: [pageOf(s.from), pageOf(s.to - 1)],
+  }));
+}
+
+/** A segment's measures and pages: "measures 45–98 · pages 5–8". `pages` are
+    the score's. */
+export function scopeText(
+  s: SegmentScope,
+  pages: { zones: { label: string; override?: string | null }[] }[],
+): string {
+  const zones = pages.flatMap((pg) => pg.zones).slice(s.from, s.to);
+  const names = [zones[0], zones[zones.length - 1]].map(
+    (zone) => zone?.override ?? zone?.label ?? "",
+  );
+  const range = (one: string, a: string, b: string) =>
+    a === b ? `${one} ${a}` : `${one}s ${a}–${b}`;
+  return `${range("measure", names[0], names[1])} · ${range("page", `${s.pages[0] + 1}`, `${s.pages[1] + 1}`)}`;
+}
+
+/**
+ * The segment of `scopes` a comment anchored at page `page` and measure
+ * `measure` (as typed) is about: that of the first measure of this number on
+ * the page, or of the page's first measure without one; null when the page
+ * has no measure of these segments.
+ */
+export function segmentAt(
+  scopes: SegmentScope[],
+  pages: { zones: { label: string; override?: string | null }[] }[],
+  anchor: { page: string; measure_start: string },
+): SegmentScope | null {
+  const p = Number(anchor.page) - 1;
+  const zones = pages[p]?.zones;
+  if (!zones?.length) return null;
+  const first = pages.slice(0, p).reduce((n, pg) => n + pg.zones.length, 0);
+  const z = zones.findIndex(
+    (zone) => (zone.override ?? zone.label) === anchor.measure_start.trim(),
+  );
+  const at = first + Math.max(z, 0);
+  return scopes.find((s) => at >= s.from && at < s.to) ?? null;
 }
 
 /**

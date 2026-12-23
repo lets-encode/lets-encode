@@ -1,6 +1,6 @@
 // The marks an uploaded encoding proposes (encoding-proposal.ts) put on the
 // edit pages: in the segmentation its movements, sections and changes of key
-// or time signature, in a segment's repeats and endings its repeats, endings
+// or time signature, in the repeats and endings a segment's repeats, endings
 // and signs.
 
 import type { ProposedMeasure } from "../encoding-proposal.ts";
@@ -8,7 +8,7 @@ import { clonePages, type EditPage, type EditZone } from "./edit-pages.ts";
 import { dropStale, renumber } from "./measures.ts";
 import type { SegmentScope } from "./segments.ts";
 
-/** The marks a segmentation takes from the encoding, and those a segment's repeats and endings take. */
+/** The marks a segmentation takes from the encoding, and those the repeats and endings take. */
 const SEGMENTATION = [
   "division",
   "mdivName",

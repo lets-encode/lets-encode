@@ -12,7 +12,11 @@ import { goto } from "$app/navigation";
 import { tick } from "svelte";
 import type ScoreView from "../components/ScoreView.svelte";
 import type { BoardCard } from "../campaign-board.ts";
-import { pageOfLocator, taskHref, taskSegmentOf } from "../campaign-graph.ts";
+import {
+  pageOfLocator,
+  taskHref,
+  segmentOfLocator,
+} from "../campaign-graph.ts";
 import { commentAnchor, pieceLabel } from "../campaign-tables.ts";
 import type { CommentRow } from "../campaign-tables.ts";
 import type { MeasureAnchor } from "../editor-units.ts";
@@ -167,11 +171,11 @@ export class ScoreNav {
     const first = preview.segments[segment]?.pages[0]?.page;
     return first ? first - 1 : undefined;
   };
-  // The score view of an encoding, repeats and endings or score definition
-  // task opens at its segment's first page, once that is read.
+  // The score view of a segment's encoding task opens at the segment's first
+  // page, once that is read.
   viewCardScore = (card: BoardCard) => {
     const index = this.#model.pieceIndexByTask.get(card.task) ?? 0;
-    const segment = taskSegmentOf(card.locator);
+    const segment = segmentOfLocator(card.locator);
     if (segment !== null) {
       void this.#segmentPage(index, segment).then((page) =>
         this.viewScorePiece(index, page),

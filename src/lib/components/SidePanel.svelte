@@ -85,6 +85,7 @@
     tab = $bindable("selection"),
     compose = 0,
     footer,
+    requestHere,
     bar,
     sheet = false,
     open = $bindable(false),
@@ -143,6 +144,8 @@
     compose?: number;
     /** The task's action, pinned to the panel's bottom. */
     footer?: Snippet;
+    /** Which of the change requests a closed sheet names; all without it. */
+    requestHere?: (c: CommentRow) => boolean;
     /** Docked as a sheet: a row at the sheet's top, open or closed (e.g. the
         view's page toolbar). */
     bar?: Snippet;
@@ -253,6 +256,10 @@
       : allThreads
           .map((t) => t.root)
           .filter((c) => c.kind === "fail" && c.resolved !== "true"),
+  );
+  // Those a closed sheet's line names.
+  const requestsHere = $derived(
+    requestHere ? requests.filter(requestHere) : requests,
   );
 
   // A docked sheet asked to show the comments (the host switching the tab,
@@ -648,7 +655,7 @@
     {#if tools}
       <div class="sptools" bind:this={toolsEl}>{@render tools()}</div>
     {/if}
-    {#if requests.length && !taskBoxShown && !lowest}
+    {#if requestsHere.length && !taskBoxShown && !lowest}
       <!-- A closed sheet has room for one line; opened, it shows them. -->
       <button
         type="button"
@@ -656,10 +663,10 @@
         title="Open the panel to read what was requested"
         onclick={() => (open = true)}
         ><b
-          >{requests.length === 1
+          >{requestsHere.length === 1
             ? "Change request"
-            : `${requests.length} change requests`}</b
-        ><span>{requests[0].body}</span></button
+            : `${requestsHere.length} change requests`}</b
+        ><span>{requestsHere[0].body}</span></button
       >
     {/if}
     {#if peek && !lowest && selection && selectionActive}

@@ -1,7 +1,7 @@
 // The submissions of the setup tasks of a score divided into larger segments
 // (mei-segments.ts): the segmentation (locator `segmentation`), the repeats
-// and endings of a segment (`repeats-<xml:id>`) and the score definitions
-// that start in a segment (`scoredef-<xml:id>`). Pure functions: MEI text in,
+// and endings (`repeats`) and the score definitions (`scoredef`) of all
+// segments. Pure functions: MEI text in,
 // MEI text out. No DOM, filesystem or network access.
 //
 // Before a segment is encoded, its part of the score is a function of the
@@ -51,7 +51,6 @@ import { BaseScoreError, spliceSegments } from "./mei-page-splice.ts";
 import {
   divisionContents,
   scoreSegments,
-  segmentName,
   segmentRanges,
   segmentTitle,
   type ScoreSegment,
@@ -59,10 +58,6 @@ import {
 } from "./mei-segments.ts";
 import { applicationsIn } from "./mei-provenance.ts";
 import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
-import {
-  repeatsSegmentOfLocator,
-  scoreDefSegmentOfLocator,
-} from "./campaign-graph.ts";
 
 /** The fields of a measure the segmentation sets. */
 const SEGMENTATION_FIELDS = [
@@ -195,14 +190,6 @@ function segmentsOf(mei: string, model: ParsedFacsimile): SegmentRange[] {
   const read = segmentRanges(mei, zonesOf(model).length);
   if (!read.ok) throw new BaseScoreError(read.message);
   return read.segments;
-}
-
-/** The segment `id` of `segments`; throws a BaseScoreError without one. */
-function segmentNamed(segments: SegmentRange[], id: string): SegmentRange {
-  const segment = segments.find((s) => s.id === id);
-  if (!segment)
-    throw new BaseScoreError(`The score has no ${segmentName(id)}.`);
-  return segment;
 }
 
 // The elements whose xml:id the builder leaves to addXmlIds (mei-ids.ts),
@@ -514,31 +501,30 @@ export function mergeSegmentation(baseMei: string, forkMei: string): string {
 }
 
 /**
- * The score a repeats and endings task of segment `segmentId` makes: the
- * campaign's score with that segment's content built again with the repeat
- * barlines, endings and signs (`rptStart`, `rptEnd`, `rptBoth`, `ending`,
- * `signs`) of the submitted score's measures of the segment, matched by
- * position; everything else stays the campaign's. Throws as parseFork does,
- * when the segment holds notation, and as spliceSegments does (fromBuilt).
+ * The score a repeats and endings task makes: the campaign's score with the
+ * content of its segments built again with the repeat barlines, endings and
+ * signs (`rptStart`, `rptEnd`, `rptBoth`, `ending`, `signs`) of the submitted
+ * score's measures, matched by position; everything else stays the
+ * campaign's. Throws as parseFork does, when a segment holds notation, and as
+ * spliceSegments does (fromBuilt).
  */
-export function mergeRepeats(
-  baseMei: string,
-  forkMei: string,
-  segmentId: string,
-): string {
+export function mergeRepeats(baseMei: string, forkMei: string): string {
   const base = parseBase(baseMei);
   const fork = parseFork(forkMei, base);
-  const segment = segmentNamed(segmentsOf(baseMei, base), segmentId);
-  const seed = seedOf(baseMei, base, [segment], "the repeats and endings task");
+  const segments = segmentsOf(baseMei, base);
+  const seed = seedOf(baseMei, base, segments, "the repeats and endings task");
   const merged = structuredClone(base);
-  const zones = zonesOf(merged);
   const forkZones = zonesOf(fork);
-  for (let i = segment.from; i < segment.to; i++)
-    take(zones[i], forkZones[i], REPEAT_FIELDS);
+  zonesOf(merged).forEach((zone, i) => take(zone, forkZones[i], REPEAT_FIELDS));
   return fromBuilt(
     base,
     merged,
-    (built) => spliceSegments(baseMei, built, [segmentId]),
+    (built) =>
+      spliceSegments(
+        baseMei,
+        built,
+        segments.map((s) => s.id),
+      ),
     writerFor(baseMei, seed),
   );
 }
@@ -553,107 +539,68 @@ function definitionAt(model: ParsedFacsimile, ordinal: number): ScoreDefModel {
     .map(Number)
     .filter((k) => k <= ordinal)
     .sort((a, b) => b - a)[0];
-  return structuredClone(
-    at === undefined ? model.scoreDef : model.movementDefs![at],
-  );
+  return at === undefined ? model.scoreDef : model.movementDefs![at];
 }
 
 /**
- * The score a score definition task of segment `segmentId` makes. Of the
- * submitted score only the definitions that start in the segment are taken,
- * by the position of their measure: the movement's opening definition when
- * the segment is the first of its movement (the score's `scoreDef` for the
- * first movement, `movementDefs` otherwise), and the values of each change
- * of key or meter in the segment (`defChanges`), which take the place of the
- * keys of single staves an uploaded encoding has there. From the score built with
- * them, the campaign's score takes, when the segment starts a movement, the
- * movement's opening `<scoreDef>` and the content of every segment of that
- * movement, whose staves follow the definition, and the same of each
- * following movement without a definition of its own in the campaign's
- * score, which has a copy of it, up to the first movement with its own;
- * otherwise the content of this segment and of the segments after it in
- * the movement up to, not including, the next one in which a change with a
- * meter starts, as the signs of their measures stand at beats of the meter
- * in force. Throws when no definition starts in the segment
- * (BaseScoreError), as parseFork does, when one of those segments holds
- * notation, and as spliceSegments does (fromBuilt).
+ * The score a score definition task makes. Of the submitted score only the
+ * definitions are taken, by the position of their measure: the opening one
+ * (`scoreDef`), that of each later movement with one of its own
+ * (`movementDefs`; the others have a copy of the one before), and the values
+ * of each marked change of key or meter (`defChanges`), which take the place
+ * of the keys of single staves an uploaded encoding has there. From the score
+ * built with them, the campaign's score takes the opening `<scoreDef>` of
+ * every movement and the content of every segment, whose staves follow the
+ * definitions and whose signs stand at beats of the meter in force. Throws as
+ * parseFork does, when a segment holds notation, when the staves of a movement
+ * are given and the submission defines another number, and as spliceSegments
+ * does (fromBuilt).
  */
-export function mergeScoreDefinition(
-  baseMei: string,
-  forkMei: string,
-  segmentId: string,
-): string {
+export function mergeScoreDefinition(baseMei: string, forkMei: string): string {
   const base = parseBase(baseMei);
   const fork = parseFork(forkMei, base);
   const segments = segmentsOf(baseMei, base);
-  const segment = segmentNamed(segments, segmentId);
-  if (segment.definitions.length === 0)
-    throw new BaseScoreError(
-      `No score definition starts in ${segmentTitle(segment)}.`,
-    );
-  const movement = segments.filter((s) => s.mdiv === segment.mdiv);
-  const opens = movement[0].id === segmentId;
-  const after = movement.slice(movement.indexOf(segment) + 1);
-  // The signs of a measure stand at beats of the meter in force, so the
-  // segments up to the next change of meter follow this one's definitions.
-  // Their encoding tasks wait for this task, directly or through the score
-  // definition tasks of the changes of key between.
-  const zonesOfBase = zonesOf(base);
-  const setsMeter = (s: SegmentRange) =>
-    zonesOfBase.slice(s.from, s.to).some((zone, i) => {
-      const change = zone.defChange ? base.defChanges?.[s.from + i] : undefined;
-      return Boolean(
-        change?.meterSym || change?.meterCount || change?.meterUnit,
+  const seed = seedOf(baseMei, base, segments, "the score definition task");
+  // The first segment of each movement.
+  const openings = segments.filter(
+    (s, i) => i === 0 || s.mdiv !== segments[i - 1].mdiv,
+  );
+  for (const opening of openings) {
+    const staves = definitionAt(base, opening.from).staves.length;
+    const defined = definitionAt(fork, opening.from).staves.length;
+    if (defined === staves) continue;
+    if (holdsUpload(baseMei))
+      throw new Error(
+        `${segmentTitle(opening)} holds notation for ${staves} staves, the submission defines ${defined}.`,
       );
-    });
-  const next = after.findIndex(setsMeter);
-  // The movements after this one without a definition of their own have a
-  // copy of this one's, up to the first with its own. Their encoding tasks
-  // wait for their own score definition tasks, which come after this one.
-  const copies: string[] = [];
-  if (opens) {
-    const mdivs = [...new Set(segments.map((s) => s.mdiv))];
-    for (const mdiv of mdivs.slice(mdivs.indexOf(segment.mdiv) + 1)) {
-      const first = segments.find((s) => s.mdiv === mdiv)!;
-      if (base.movementDefs?.[first.from]) break;
-      copies.push(mdiv);
-    }
+    if (seed.emptyMeasures)
+      throw new Error(
+        `The piece's staves come from the naming of its staves, which gives ${staves}; the submission defines ${defined}.`,
+      );
   }
-  const range = opens
-    ? segments.filter((s) => s.mdiv === segment.mdiv || copies.includes(s.mdiv))
-    : [segment, ...(next < 0 ? after : after.slice(0, next))];
-  const seed = seedOf(baseMei, base, range, "the score definition task");
 
   const merged = structuredClone(base);
-  if (opens) {
-    const definition = definitionAt(fork, segment.from);
-    const staves = definitionAt(base, segment.from).staves.length;
-    if (holdsUpload(baseMei) && definition.staves.length !== staves)
-      throw new Error(
-        `${segmentTitle(segment)} holds notation for ${staves} staves, the submission defines ${definition.staves.length}.`,
-      );
-    if (seed.emptyMeasures && definition.staves.length !== staves)
-      throw new Error(
-        `The piece's staves come from the naming of its staves, which gives ${staves}; the submission defines ${definition.staves.length}.`,
-      );
-    if (segment.from === 0) merged.scoreDef = definition;
-    else
-      merged.movementDefs = {
-        ...merged.movementDefs,
-        [segment.from]: definition,
-      };
-  }
-  const zones = zonesOf(merged);
-  const changes = { ...merged.defChanges };
-  const rekeyed = new Set<number>();
-  for (let i = segment.from; i < segment.to; i++) {
-    if (!zones[i].defChange || (opens && i === segment.from)) continue;
-    rekeyed.add(i);
-    const values = fork.defChanges?.[i];
-    if (values) changes[i] = structuredClone(values);
-    else delete changes[i];
-  }
-  merged.defChanges = changes;
+  const starts = new Set(openings.map((s) => s.from));
+  const valuesAt = <T>(
+    values: Record<number, T> | undefined,
+    wanted: (ordinal: number) => boolean,
+  ) =>
+    structuredClone(
+      Object.fromEntries(
+        Object.entries(values ?? {}).filter(([i]) => wanted(Number(i))),
+      ),
+    ) as Record<number, T>;
+  merged.scoreDef = structuredClone(fork.scoreDef);
+  merged.movementDefs = valuesAt(
+    fork.movementDefs,
+    (i) => i > 0 && starts.has(i),
+  );
+  const rekeyed = new Set(
+    zonesOf(base).flatMap((zone, i) =>
+      zone.defChange && !starts.has(i) ? [i] : [],
+    ),
+  );
+  merged.defChanges = valuesAt(fork.defChanges, (i) => rekeyed.has(i));
   return fromBuilt(
     base,
     merged,
@@ -661,13 +608,10 @@ export function mergeScoreDefinition(
       spliceSegments(
         baseMei,
         built,
-        range.map((s) => s.id),
-        opens ? [segment.mdiv, ...copies] : [],
+        segments.map((s) => s.id),
+        openings.map((s) => s.mdiv),
       ),
-    writerFor(baseMei, seed, {
-      redefined: new Set(opens ? [segment.from] : []),
-      rekeyed,
-    }),
+    writerFor(baseMei, seed, { redefined: starts, rekeyed }),
   );
 }
 
@@ -712,10 +656,7 @@ export function mergeSetupSubmission(
   if (locator === "segmentation") return mergeSegmentation(baseMei, forkMei);
   if (locator === "staff-layout") return baseMei;
   if (locator === "staff-naming") return mergeStaffNaming(baseMei, forkMei);
-  const repeats = repeatsSegmentOfLocator(locator);
-  if (repeats !== null) return mergeRepeats(baseMei, forkMei, repeats);
-  const definition = scoreDefSegmentOfLocator(locator);
-  if (definition !== null)
-    return mergeScoreDefinition(baseMei, forkMei, definition);
+  if (locator === "repeats") return mergeRepeats(baseMei, forkMei);
+  if (locator === "scoredef") return mergeScoreDefinition(baseMei, forkMei);
   return null;
 }

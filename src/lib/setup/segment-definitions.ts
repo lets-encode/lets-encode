@@ -1,8 +1,8 @@
-// The score definitions that start in one larger segment, as the score
-// definition task of the segment (`scoredef-<segment id>`) edits them: the
-// full definition of a movement where the segment is the first of its
-// movement, and a change of key signature and time signature at each marked
-// measure in it. Pure functions: MEI text and models in, plain objects out.
+// The score definitions of a piece, as its score definition task (`scoredef`)
+// edits them, segment by segment: the full definition of a movement where a
+// segment is the first of its movement, and a change of key signature and time
+// signature at each marked measure. Pure functions: MEI text and models in,
+// plain objects out.
 
 import {
   scoreDefinitions,
@@ -15,7 +15,7 @@ import {
   type StaffModel,
 } from "../mei-facsimile.ts";
 import type { ProposedMeasure } from "../encoding-proposal.ts";
-import { scoreSegments, type ScoreSegment } from "../mei-segments.ts";
+import { segmentRanges, type SegmentRange } from "../mei-segments.ts";
 
 /** The key signature and time signature, with the value conventions of
     ScoreDefModel, and the keys of single staves a change set. */
@@ -25,8 +25,10 @@ export type KeyMeter = Pick<
 > &
   Pick<DefChangeModel, "staffKeys">;
 
-/** A score definition that starts in the segment. */
+/** A place where a score definition starts. */
 export type DefinitionStart = {
+  /** The xml:id of the segment it lies in. */
+  segment: string;
   /** The ordinal of the measure it starts at, over the zones of all pages
       (the keys of FacsimileModel.movementDefs and defChanges). */
   measure: number;
@@ -53,7 +55,8 @@ export type DefinitionStart = {
     }
 );
 
-/** A definition start's values as the score definition task submits them. */
+/** A definition start's values as the score definition task submits them. A
+    later movement without values has a copy of the definition before it. */
 export type DefinitionValue = { measure: number } & (
   | { kind: "movement"; scoreDef: ScoreDefModel }
   | { kind: "change"; change: DefChangeModel }
@@ -167,32 +170,26 @@ export function changeValues(
 }
 
 /**
- * The score definitions that start in the larger segment `segmentId` of
- * `mei` (scoreSegments), in score order, with their values (scoreDefinitions);
- * `pages` are the score's pages as parseFacsimileMei reads them, `name` the
- * segment's name from its id, which messages use for a segment without a
- * label. An error
- * when the segments cannot be read, the score has no such segment, or no
- * score definition starts in it.
+ * The score definitions that start in the score `mei`, whose pages are
+ * `pages`, in score order, and the segments they lie in. An error when the
+ * score cannot be divided into segments, its segments hold another number of
+ * measures than its pages, or it has no score definition.
  */
-export function segmentDefinitionStarts(
+export function definitionStarts(
   mei: string,
   pages: PageModel[],
-  segmentId: string,
-  name: string,
-): { segment: ScoreSegment; starts: DefinitionStart[] } | { error: string } {
-  const segments = scoreSegments(mei);
-  if (!segments.ok)
-    return { error: "The movements and sections of the score cannot be read." };
-  const segment = segments.segments.find((s) => s.id === segmentId);
-  if (!segment) return { error: `The score has no ${name}.` };
+): { segments: SegmentRange[]; starts: DefinitionStart[] } | { error: string } {
   const zones = pages.flatMap((page, p) =>
     page.zones.map((zone, z) => ({
       label: zone.label,
       at: { page: p, zone: z },
     })),
   );
-  const wanted = new Set(segment.definitions.filter(Boolean));
+  const read = segmentRanges(mei, zones.length);
+  if (!read.ok) return { error: read.message };
+  const segmentOf = new Map(
+    read.segments.flatMap((s) => s.definitions.map((id) => [id, s.id])),
+  );
   const starts: DefinitionStart[] = [];
   let movement = 0;
   let movementDef: ScoreDefModel | null = null;
@@ -200,12 +197,13 @@ export function segmentDefinitionStarts(
   for (const start of scoreDefinitions(mei)) {
     const zone = zones[start.measure];
     if (!zone) break;
-    const place = { measure: start.measure, ...zone };
+    const segment = segmentOf.get(start.id);
+    const place = { segment: segment ?? "", measure: start.measure, ...zone };
     if (start.kind === "movement") {
       movement++;
       movementDef = start.scoreDef;
       inForce = keyMeterOf(start.scoreDef);
-      if (wanted.has(start.id))
+      if (segment)
         starts.push({
           kind: "movement",
           movement,
@@ -213,7 +211,7 @@ export function segmentDefinitionStarts(
           ...place,
         });
     } else if (movementDef && inForce) {
-      if (wanted.has(start.id))
+      if (segment)
         starts.push({
           kind: "change",
           movement,
@@ -225,11 +223,9 @@ export function segmentDefinitionStarts(
       inForce = appliedChange(inForce, start.change);
     }
   }
-  if (!starts.length)
-    return {
-      error: `No score definition starts in ${segment.label || name}.`,
-    };
-  return { segment, starts };
+  if (!starts.length) return { error: "The score has no score definition." };
+  const held = new Set(starts.map((s) => s.segment));
+  return { segments: read.segments.filter((s) => held.has(s.id)), starts };
 }
 
 /**
@@ -246,7 +242,7 @@ export function withProposedValues(
   model: FacsimileModel,
   proposal: ProposedMeasure[],
 ): DefinitionStart[] {
-  // The staves of the movement a change lies in, where the segment opens it.
+  // The staves of the movement a change lies in.
   let opening: StaffModel[] | null = null;
   const written = (measure: number, i: number) => {
     const { keysig, staves } = proposal[measure].scoreDef;
@@ -303,6 +299,33 @@ export function withProposedValues(
   });
 }
 
+/**
+ * The definition of a movement as a transcription reads it (`read`), on the
+ * staves of the movement before it as they are now (`followed`): the clefs,
+ * the keys of single staves, the key and the meter are read, the names,
+ * transpositions and groups follow.
+ */
+export const readOver = (
+  read: ScoreDefModel,
+  followed: ScoreDefModel,
+): ScoreDefModel => ({
+  ...followed,
+  ...keyMeterOf(read),
+  staves: followed.staves.map((staff, i) => {
+    const own = read.staves[i];
+    if (!own) return staff;
+    const { keysig: _, ...rest } = staff;
+    return {
+      ...rest,
+      clefShape: own.clefShape,
+      clefLine: own.clefLine,
+      clefDis: own.clefDis,
+      clefDisPlace: own.clefDisPlace,
+      ...(own.keysig ? { keysig: own.keysig } : {}),
+    };
+  }),
+});
+
 /** A definition start's name in the step list: "Movement 2 · measure 1",
     "Key / time signature · measure 45". */
 export const startName = (start: DefinitionStart): string =>
@@ -315,12 +338,13 @@ export const emptyChangeProblem = (label: string): string =>
 /**
  * The model of `parsed` with the definitions of `starts` set from `values`:
  * a movement's definition as `scoreDef` for the first movement and in
- * `movementDefs` for a later one, a change in `defChanges`. Every other
- * field is the parsed one. An error when a start has no value, or a change
- * changes nothing without stating so (`unchanged`); with `allowEmpty`, such a
+ * `movementDefs` for a later one, a change in `defChanges`. A later movement
+ * without a value gets no definition of its own. Every other field is the
+ * parsed one. An error when another start has no value, or a change changes
+ * nothing without stating so (`unchanged`); with `allowEmpty`, such a
  * change is left without values instead.
  */
-export function withSegmentDefinitions(
+export function withDefinitions(
   parsed: ParsedFacsimile,
   starts: DefinitionStart[],
   values: DefinitionValue[],
@@ -333,8 +357,12 @@ export function withSegmentDefinitions(
     const value = values.find(
       (v) => v.measure === start.measure && v.kind === start.kind,
     );
-    if (!value)
-      return { error: `The values for measure ${start.label} are missing.` };
+    if (!value) {
+      if (start.kind !== "movement" || start.measure === 0)
+        return { error: `The values for measure ${start.label} are missing.` };
+      delete movementDefs[start.measure];
+      continue;
+    }
     if (value.kind === "movement") {
       if (start.measure === 0) scoreDef = value.scoreDef;
       else movementDefs[start.measure] = value.scoreDef;

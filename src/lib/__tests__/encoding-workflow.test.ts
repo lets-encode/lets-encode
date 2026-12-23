@@ -23,7 +23,7 @@ import {
 import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
-  segmentDefinitionStarts,
+  definitionStarts,
   withProposedValues,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
@@ -137,42 +137,35 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
     [2, 3, 3],
   );
 
-  let from = 0;
-  for (const { id, label, measures } of read.segments) {
-    const to = from + measures;
-    const model = parseFacsimileMei(score);
-    const found = segmentDefinitionStarts(score, model.pages, id, id);
-    if (!("error" in found)) {
-      const values = withProposedValues(
-        found.starts,
-        model,
-        encodingProposal(score, FILE, aligned.record),
-      ) as DefinitionValue[];
-      const ctx = {
-        forge: { getRepoFile: async () => score },
-        owner: "o",
-        repo: "r",
-      } as unknown as CommandContext;
-      const built = await scoreDefinitionScore(
-        ctx,
-        { fragment: FRAGMENT, locator: `scoredef-${id}` } as TaskRow,
-        values,
-        false,
-      );
-      if ("error" in built) throw new Error(built.error);
-      score = accepted(score, built.content, `scoredef-${id}`);
-      await assertScore(score, notes, `definition of ${id}`);
-    }
-    if (from === 2) {
-      score = accepted(
-        score,
-        takenOver({ id, label, from, to, pages: [0, 0] }),
-        `repeats-${id}`,
-      );
-      await assertScore(score, notes, `repeats of ${id}`);
-    }
-    from = to;
-  }
+  const model = parseFacsimileMei(score);
+  const found = definitionStarts(score, model.pages);
+  assert.ok(!("error" in found));
+  const ctx = {
+    forge: { getRepoFile: async () => score },
+    owner: "o",
+    repo: "r",
+  } as unknown as CommandContext;
+  const built = await scoreDefinitionScore(
+    ctx,
+    { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    withProposedValues(
+      found.starts,
+      model,
+      encodingProposal(score, FILE, aligned.record),
+    ) as DefinitionValue[],
+    false,
+  );
+  if ("error" in built) throw new Error(built.error);
+  score = accepted(score, built.content, "scoredef");
+  await assertScore(score, notes, "definitions");
+  // The marks of the second segment, taken over in its step.
+  const { id, label } = read.segments[1];
+  score = accepted(
+    score,
+    takenOver({ id, label, from: 2, to: 5, pages: [0, 0] }),
+    "repeats",
+  );
+  await assertScore(score, notes, "repeats");
 
   // Every staff has the key and the meter the file gives it, all through.
   const table = (mei: string) =>
@@ -215,7 +208,7 @@ test("a score definition cannot change the number of staves of an uploaded encod
       accepted(
         score,
         buildFacsimileMei(model, { withBreaks: true }),
-        `scoredef-${read.segments[0].id}`,
+        "scoredef",
       ),
     /holds notation for 2 staves, the submission defines 1/,
   );
@@ -250,14 +243,9 @@ test("the approved keys of single staves take the place of the encoding's, its c
     "segmentation",
   );
   const parsed = parseFacsimileMei(score);
-  const found = segmentDefinitionStarts(
-    score,
-    parsed.pages,
-    "section-1-2",
-    "section 2",
-  );
+  const found = definitionStarts(score, parsed.pages);
   assert.ok(!("error" in found));
-  const [start] = withProposedValues(
+  const [, start] = withProposedValues(
     found.starts,
     parsed,
     encodingProposal(score, file, aligned.record),
@@ -270,7 +258,7 @@ test("the approved keys of single staves take the place of the encoding's, its c
       { ...parsed, defChanges: { [start.measure]: change } },
       { withBreaks: true },
     );
-    const mei = accepted(score, fork, "scoredef-section-1-2");
+    const mei = accepted(score, fork, "scoredef");
     const { def } = definitionStates(mei)[2];
     assert.equal(def.staves[0].clefShape, "F");
     return { mei, keys: def.staves.map((s) => staffKeysig(def.keysig, s)) };

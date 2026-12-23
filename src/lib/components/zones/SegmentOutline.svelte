@@ -7,9 +7,10 @@
   removable; a row selects its first measure, and A and D step on from
   it. Removing a segment moves the focus to the row of the segment its
   measures join. A closed sheet shows one line with the button that opens
-  the list. In a segment's repeats and endings (`repeats`) the list "Marks"
-  instead: each measure of the segment that carries a mark, with its marks;
-  a row selects the measure. Where the piece starts from an uploaded
+  the list. In the repeats and endings (`repeats`) the list "Marks" of the
+  open segment instead: each of its measures that carries a mark, with its
+  marks; a row selects the measure. As a step's part (`nested`) it has no
+  heading, and a closed sheet shows the marks in one line. Where the piece starts from an uploaded
   encoding, a line above the list, or above the closed sheet's line, gives
   what the encoding holds, with a button that takes it over, until the
   pages carry it.
@@ -34,6 +35,7 @@
     summary,
     onlist,
     repeats = false,
+    nested = false,
     tasks = null,
   }: {
     model: ZonePages;
@@ -43,8 +45,10 @@
     summary: boolean;
     /** Opens the list. */
     onlist: () => void;
-    /** The list of the marks of the task's segment. */
+    /** The list of the marks of the open segment. */
     repeats?: boolean;
+    /** The list stands below its segment's step. */
+    nested?: boolean;
     /** How many tasks the segments get; null when that is not known. */
     tasks?: number | null;
   } = $props();
@@ -140,13 +144,21 @@
       >
     </div>
   {/if}
-  {#if repeats && summary}
+  {#if nested && summary}
+    <div class="olsum">
+      <b>Marks</b><span class="olmarks"
+        >{marked.map((m) => m.text).join(", ") || "No marks set"}</span
+      >
+    </div>
+  {:else if repeats && summary}
     <div class="olsum">
       <b>Marks</b><span>{extent}</span>
       <button type="button" class="btn btn-small" onclick={onlist}>List</button>
     </div>
   {:else if repeats}
-    <div class="olhead"><b>Marks</b><span>{extent}</span></div>
+    {#if !nested}
+      <div class="olhead"><b>Marks</b><span>{extent}</span></div>
+    {/if}
     {#each marked as m (`${m.at.p}-${m.at.z}`)}
       <div
         class="olrow"
@@ -172,7 +184,7 @@
   {:else}
     <div class="olhead">
       <b>Segments</b><span
-        title="Each segment gets a repeats and endings task and an encoding task. A segment that starts a movement, or in which the key or time signature changes, also gets a score definition task."
+        title="Each segment gets an encoding task. The piece gets one task for its repeats and endings and one for its score definition, with the segments as steps."
         >{taskCount(n, tasks)}</span
       >
     </div>
@@ -236,6 +248,12 @@
   .olsum {
     align-items: center;
     margin-bottom: 0;
+  }
+  .olmarks {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .olsum .btn {
     margin-left: auto;

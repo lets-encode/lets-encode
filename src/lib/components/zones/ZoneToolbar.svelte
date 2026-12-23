@@ -40,7 +40,7 @@
     omr: boolean;
     /** The task is a segmentation. */
     segmentation?: boolean;
-    /** The task sets one segment's repeats and endings. */
+    /** The task sets the repeats and endings. */
     repeats?: boolean;
     /** The measure correction sets movement starts and the marks. */
     sections?: boolean;

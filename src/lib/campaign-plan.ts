@@ -9,15 +9,11 @@
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
 import {
   isDivided,
+  isSegmentTask,
   knownLocator,
   pageOfLocator,
-  repeatsLocator,
-  repeatsSegmentOfLocator,
-  scoreDefLocator,
-  scoreDefSegmentOfLocator,
   segmentLocator,
   segmentOfLocator,
-  taskSegmentOf,
 } from "./campaign-graph.ts";
 import type {
   HistoryRow,
@@ -259,14 +255,20 @@ export function replanPageTasks(
 }
 
 /** Setup tasks whose submission is merged onto the campaign's score. */
-const MERGED = new Set(["segmentation", "staff-layout", "staff-naming"]);
+const MERGED = new Set([
+  "segmentation",
+  "staff-layout",
+  "staff-naming",
+  "repeats",
+  "scoredef",
+]);
 
 /**
- * The task the first score definition of a piece waits for: the staff naming
+ * The task the score definition of a piece waits for: the staff naming
  * where the piece has one, which gives the score its staves, else the
  * segmentation; '' without either. `tasks` are the piece's task rows.
  */
-const beforeDefinitions = (tasks: TaskRow[]): string =>
+const beforeDefinition = (tasks: TaskRow[]): string =>
   ["staff-naming", "segmentation"]
     .map((locator) => tasks.find((r) => r.locator === locator)?.task_id)
     .find(Boolean) ?? "";
@@ -275,7 +277,8 @@ const beforeDefinitions = (tasks: TaskRow[]): string =>
  * The first task of an edited plan whose locator would have it replace other
  * tasks' work, or null. Read for every task that is new or whose locator or
  * score file differs from `current`: `unknown_locator` when the locator
- * addresses nothing, or a segment the piece has no tasks of;
+ * addresses nothing, a segment the piece has no task of, or the repeats and
+ * endings or the score definition of a piece not divided by segment;
  * `duplicate_locator` when another task of the piece has the same one;
  * `overlapping_locator` for a task of the whole file, whose submission
  * replaces the score, beside tasks of pages or segments, and for a page task
@@ -290,14 +293,13 @@ export function locatorProblem(
     const { task_id: task, fragment, locator } = row;
     const before = findRow(current, task, "");
     if (before?.locator === locator && before.fragment === fragment) continue;
-    const segment = taskSegmentOf(locator);
+    const segment = segmentOfLocator(locator);
+    const pieceHas = (test: (locator: string) => boolean) =>
+      tasksOf(current).some((r) => r.fragment === fragment && test(r.locator));
     if (
       !knownLocator(locator) ||
-      (segment !== null &&
-        !tasksOf(current).some(
-          (r) =>
-            r.fragment === fragment && taskSegmentOf(r.locator) === segment,
-        ))
+      (segment !== null && !pieceHas((other) => other === locator)) ||
+      (isSegmentTask(locator) && !pieceHas(isSegmentTask))
     )
       return { task, reason: "unknown_locator" };
     const others = tasksOf(plan)
@@ -318,58 +320,45 @@ export function locatorProblem(
   return null;
 }
 
-/** A segment's place in its score from its xml:id (`mdiv-K`,
-    `section-K-J`), comparable between the segments of a piece; null for an id
-    of another form. */
-function segmentPlace(id: string): number | null {
-  const m = /^(?:mdiv-(\d+)|section-(\d+)-(\d+))$/.exec(id);
-  return m ? Number(m[1] ?? m[2]) * 1e6 + Number(m[3] ?? 0) : null;
+/**
+ * What the tasks of a piece divided by segment wait for, computed from the
+ * piece's task rows `piece`: the repeats and endings for the segmentation,
+ * the score definition for beforeDefinition, and an encoding for both; null
+ * for any other locator and in a piece without a segmentation task. Where the
+ * piece has no score definition task, an encoding waits for what that task
+ * would wait for.
+ */
+function segmentDependencies(locator: string, piece: TaskRow[]): string | null {
+  const idOf = (other: string) =>
+    piece.find((r) => r.locator === other)?.task_id;
+  const segmentation = idOf("segmentation");
+  if (!segmentation) return null;
+  if (locator === "repeats") return segmentation;
+  if (locator === "scoredef") return beforeDefinition(piece);
+  if (segmentOfLocator(locator) === null) return null;
+  return [idOf("repeats"), idOf("scoredef") ?? beforeDefinition(piece)]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
  * An edited plan with the dependencies its segment tasks need, as
- * planSegmentTasks gives them, computed from the tasks the plan holds: with a
- * score definition task removed, the tasks after it wait for the one before
- * it. A submission of a setup task is refused once a segment it covers holds
- * notation, so an encoding must not start before them. Tasks for which
- * `started` holds, and those of a piece without a segmentation task, are left
- * as they are.
+ * planSegmentTasks gives them, computed from the tasks the plan holds
+ * (segmentDependencies). A submission of a setup task is refused once a
+ * segment holds notation, so an encoding must not start before them. Tasks
+ * for which `started` holds are left as they are.
  */
 export function withSegmentDependencies(
   plan: TaskRow[],
   started: (task: string) => boolean,
 ): TaskRow[] {
   return plan.map((row) => {
-    const place = segmentPlace(taskSegmentOf(row.locator) ?? "");
-    if (row.subtask_id !== "" || place === null || started(row.task_id))
-      return row;
-    const piece = plan.filter(
-      (r) => r.subtask_id === "" && r.fragment === row.fragment,
+    if (row.subtask_id !== "" || started(row.task_id)) return row;
+    const depends_on = segmentDependencies(
+      row.locator,
+      plan.filter((r) => r.subtask_id === "" && r.fragment === row.fragment),
     );
-    const segmentation = piece.find((r) => r.locator === "segmentation");
-    if (!segmentation) return row;
-    if (repeatsSegmentOfLocator(row.locator) !== null)
-      return { ...row, depends_on: segmentation.task_id };
-    const encodes = segmentOfLocator(row.locator);
-    const definition = piece
-      .flatMap((r) => {
-        const at = segmentPlace(scoreDefSegmentOfLocator(r.locator) ?? "");
-        return at !== null && (encodes === null ? at < place : at <= place)
-          ? [{ id: r.task_id, at }]
-          : [];
-      })
-      .sort((a, b) => b.at - a.at)[0];
-    const repeats =
-      encodes === null
-        ? undefined
-        : piece.find((r) => r.locator === repeatsLocator(encodes));
-    return {
-      ...row,
-      depends_on: [
-        ...(repeats ? [repeats.task_id] : []),
-        definition?.id ?? beforeDefinitions(piece),
-      ].join(" "),
-    };
+    return depends_on === null ? row : { ...row, depends_on };
   });
 }
 
@@ -386,28 +375,23 @@ export interface PlannedSegment {
  * accepted. `segments` are the piece's larger segments in score order;
  * `segmentationTask` is the id of the piece's segmentation task.
  *
- * Each segment gets a repeats and endings pre-task (locator
- * `repeats-<xml:id>`) that depends on the segmentation task. A segment in
- * which a score definition starts gets a score definition pre-task (locator
- * `scoredef-<xml:id>`) that depends on the score definition task before it
- * in score order, the first one on the staff naming task where the piece has
- * one, else on the segmentation task. Each segment gets
- * an encoding task (locator `segment-<xml:id>`) that depends on the
- * segment's repeats and endings task and on the last score definition task
- * at or before the segment.
+ * The piece gets a repeats and endings pre-task (locator `repeats`) that
+ * depends on the segmentation task, a score definition pre-task (locator
+ * `scoredef`) that depends on the staff naming task where the piece has one,
+ * else on the segmentation task, and per segment an encoding task (locator
+ * `segment-<xml:id>`) that depends on both.
  *
- * A segment that already has a task of a kind keeps its id, and a started
- * task is carried over as it stands; a new pre-task gets the next free
- * `P####` id and a new encoding task the next free `T####` id (nextTaskId,
- * past the ids `history` names). Every new or rebuilt task gets the subtask
- * rows of the segmentation task.
+ * A task the piece already has keeps its id, and a started task is carried
+ * over as it stands; a new pre-task gets the next free `P####` id and a new
+ * encoding task the next free `T####` id (nextTaskId, past the ids `history`
+ * names). Every new or rebuilt task gets the subtask rows of the segmentation
+ * task.
  *
  * The piece's other tasks after the segmentation are dropped: its page tasks
  * (`surface-N`), its whole-file task (empty locator), its `score-setup`
- * task and the tasks of segments that no longer exist, or of a segment that
- * no longer starts a score definition. The segment tasks stand after the
- * piece's remaining rows: all repeats and endings tasks, then all score
- * definition tasks, then all encoding tasks, each in score order.
+ * task and the encoding tasks of segments that no longer exist. The tasks
+ * stand after the piece's remaining rows: the repeats and endings, the score
+ * definition, then the encoding tasks in score order.
  *
  * Not ok, and the tables stay as they are: `no_segments`;
  * `duplicate_segment`; `no_first_definition` when the first segment has no
@@ -441,7 +425,7 @@ export function planSegmentTasks(
     )
   )
     return { ok: false, reason: "unknown_dependency" };
-  const isSegmentRow = (r: TaskRow) => taskSegmentOf(r.locator) !== null;
+  const isSegmentRow = (r: TaskRow) => isSegmentTask(r.locator);
   // What goes: the piece's score setup, its encoding tasks by page or whole
   // file, and its segment tasks, which are built again below.
   const isReplaced = (r: TaskRow) =>
@@ -489,24 +473,17 @@ export function planSegmentTasks(
       });
     return id;
   };
-  const repeatsIds = segments.map((s) =>
-    build(repeatsLocator(s.id), "P", segmentationTask),
-  );
-  // Per segment, the score definition task it follows: its own or the last
-  // one before it.
   const setup = kept.filter(
     (r) => r.fragment === fragment && r.subtask_id === "",
   );
-  const definitionIds: string[] = [];
-  let definition = beforeDefinitions(setup) || segmentationTask;
-  for (const s of segments) {
-    if (s.definition)
-      definition = build(scoreDefLocator(s.id), "P", definition);
-    definitionIds.push(definition);
-  }
-  segments.forEach((s, i) =>
-    build(segmentLocator(s.id), "T", `${repeatsIds[i]} ${definitionIds[i]}`),
+  const repeats = build("repeats", "P", segmentationTask);
+  const definition = build(
+    "scoredef",
+    "P",
+    beforeDefinition(setup) || segmentationTask,
   );
+  for (const s of segments)
+    build(segmentLocator(s.id), "T", `${repeats} ${definition}`);
 
   const last = kept.map((r) => r.fragment).lastIndexOf(fragment);
   const at = last < 0 ? kept.length : last + 1;

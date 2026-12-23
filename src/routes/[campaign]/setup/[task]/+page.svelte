@@ -6,6 +6,8 @@
 </script>
 
 <script lang="ts">
+  import { anchorCell } from "$lib/campaign-submit.ts";
+  import { usesOmr } from "$lib/campaign-init.ts";
   import { commentAnchor } from "$lib/campaign-tables.ts";
   import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
@@ -43,9 +45,12 @@
   import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
-  import { scoreDefTaskSegment, taskScope } from "$lib/campaign-graph.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import { startName } from "$lib/setup/segment-definitions.ts";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
+  import SegmentStepList from "$lib/components/SegmentStepList.svelte";
+  import { SegmentSteps } from "$lib/segment-steps.svelte.ts";
+  import { scopeText, segmentAt, segmentScopes } from "$lib/zones/segments.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -60,7 +65,17 @@
         // An unsaved task starts from the uploaded encoding's values.
         const starting =
           d.holdsLock && d.status === "encoding_required" && !d.workSource;
-        editor.model.load(d, defs.load(d, starting ? d.proposal : null));
+        const proposal = starting ? d.proposal : null;
+        if (!defs.load(d, proposal, usesOmr(d.preparation))) {
+          editor.model.load(d);
+          return;
+        }
+        segSteps.load({
+          steps: scopes,
+          ...session.stepsRecord(),
+          noted: requested,
+        });
+        openStart(segSteps.open);
       },
       // A claim of an OMR piece's setup task continues into the piece's
       // recognition in the same overlay.
@@ -73,11 +88,11 @@
   );
   const runner = session.runner;
   const data = $derived(session.data);
-  // A segment's score definition task (`scoredef-<segment id>`) edits the
-  // definitions that start in the segment; null for the piece's score
-  // setup and before the task is loaded. The loaded hook runs after
-  // session.data is set.
-  const segmentId = $derived(data ? scoreDefTaskSegment(data) : null);
+  // The score definition of a piece divided by segment (`scoredef`) edits
+  // every definition of the piece, with the segments one starts in as steps;
+  // false for the piece's score setup and before the task is loaded. The
+  // loaded hook runs after session.data is set.
+  const bySegment = $derived(data?.locator === "scoredef");
   // The recognition service's calls stop when the page goes away.
   const omrStop = new AbortController();
   onDestroy(() => omrStop.abort());
@@ -105,9 +120,9 @@
     },
     picking: () => reviewAsking,
     pickStaff: (i) => pickStaff(i),
-    // A segment's score definition task saves the values of its starts.
+    // A score definition by segment saves the values of its starts.
     draft: () => {
-      if (segmentId === null) submission.saveDraft();
+      if (!bySegment) submission.saveDraft();
       else if (session.canEdit && defs.starts.length > 0)
         session.draft({ definitions: defs.values });
     },
@@ -115,24 +130,72 @@
     changeDef: () => defs.changeDef,
   });
   const { model, preview, marking, staffList, recognition } = editor;
-  const defs = new DefinitionStarts(model, () =>
-    data && segmentId !== null
-      ? { segment: segmentId, name: taskScope(data.locator) }
-      : null,
+  const defs = new DefinitionStarts(model, () => bySegment);
+  // The segments a definition starts in, and the open one.
+  const segSteps = new SegmentSteps();
+  const scopes = $derived(
+    data ? segmentScopes(defs.segments, data.model.pages) : [],
   );
-  // The step list's entries for a segment's definition starts.
+  const openId = $derived(segSteps.current?.id ?? "");
+  // The starts of the open segment, by their indexes, and their entries in
+  // the list of its parts.
+  const startsHere = $derived(defs.startsIn(openId));
   const startEntries = $derived(
-    defs.starts.map((s) => ({ name: startName(s), kind: s.kind })),
+    startsHere.map((i) => ({
+      name: startName(defs.starts[i]),
+      short: `Measure ${defs.starts[i].label}`,
+      kind: defs.starts[i].kind,
+    })),
   );
+  const nested = $derived(segSteps.steps.length > 1);
   function pickStart(i: number) {
-    defs.selected = i;
+    defs.select(i);
     editor.anchorPage = null;
-    marking.clearMark();
+    editor.goStep(1);
   }
-  // The heading's scope: the segment's name, else the piece's.
-  const scope = $derived(
-    segmentId === null ? session.pieceName || campaign : defs.name,
+  // The first definition of segment `i`.
+  function openStart(i: number) {
+    const [first] = defs.startsIn(segSteps.steps[i]?.id ?? "");
+    if (first !== undefined) pickStart(first);
+  }
+  function openSegment(i: number) {
+    segSteps.go(i);
+    openStart(i);
+  }
+  const nextSegment = $derived.by(() => {
+    const i = segSteps.next;
+    return i === null
+      ? null
+      : { label: segSteps.steps[i].label, go: () => openSegment(i) };
+  });
+  // The next definition of the open segment, by its index.
+  const nextHere = $derived(startsHere[startsHere.indexOf(defs.selected) + 1]);
+  // Goes to the definition the submission is refused for; undefined while it
+  // is shown.
+  const showProblem = $derived.by(() => {
+    const at = defs.problem?.at;
+    if (at === undefined || at === defs.selected) return undefined;
+    return () => {
+      segSteps.go(
+        segSteps.steps.findIndex((s) => s.id === defs.starts[at].segment),
+      );
+      pickStart(at);
+    };
+  });
+  const extentOf = (id: string) => {
+    const s = scopes.find((s) => s.id === id);
+    return s && data ? scopeText(s, data.model.pages) : "";
+  };
+  // The segments the change request names, and those with a note in the
+  // reviewer's open form.
+  const segmentFor = (anchor: { page: string; measure_start: string }) =>
+    data && segmentAt(scopes, data.model.pages, anchor);
+  const requested = $derived(
+    session.openRequests.flatMap((r) => segmentFor(r)?.id ?? []),
   );
+  let writing = $state<string[]>([]);
+  const noted = $derived(session.footerMode === "review" ? writing : requested);
+  const scope = $derived(session.pieceName || campaign);
   const firstMeasure = $derived(editor.firstMeasure);
   const anchorPage = $derived(editor.anchorPage);
   const shownPage = $derived(editor.shownPage);
@@ -157,12 +220,20 @@
   let sidePanel = $state(readSidePanel());
   // A comment anchor shows its page whole until the fit button returns.
   function showAnchorFor(c: CommentRow) {
+    const id = segmentFor(c)?.id;
+    const i = segSteps.steps.findIndex((s) => s.id === id);
+    if (i >= 0 && i !== segSteps.open) openSegment(i);
     const p = commentAnchor(c).page - 1;
     editor.anchorPage =
       data && p >= 0 && p < data.model.pages.length ? p : null;
   }
-  // The anchor a change request opens with: the page shown.
-  const reviewPrefill = () => ({ page: String(shownPage + 1), m1: "", m2: "" });
+  // The anchor a change request opens with: the page shown, and the measure
+  // the selected definition starts at.
+  const reviewPrefill = () => ({
+    page: String((defs.current?.at.page ?? shownPage) + 1),
+    m1: anchorCell(defs.current?.label ?? ""),
+    m2: "",
+  });
 
   // The divider moves the boundary between the source and the preview; each
   // keeps at least a fifth of the width.
@@ -194,7 +265,7 @@
     model,
     recognition,
   );
-  // A segment's score definition task submits the values of its starts.
+  // A score definition by segment submits the values of its starts.
   let submittingDefs = $state(false);
   async function submitDefinitions() {
     submittingDefs = true;
@@ -228,11 +299,7 @@
 />
 
 <svelte:head>
-  <title
-    >Score definition · {scope}{segmentId !== null && session.pieceName
-      ? ` · ${session.pieceName}`
-      : ""} · Let's Encode!</title
-  >
+  <title>Score definition · {scope} · Let's Encode!</title>
 </svelte:head>
 
 {#if runner.busy && runner.overlay}
@@ -306,9 +373,7 @@
         <SetupPreviewPane
           {preview}
           meterValid={defs.change ? defs.change.meterValid : model.meterValid}
-          groupsValid={defs.change && !defs.holdsMovement
-            ? true
-            : model.groupsValid}
+          groupsValid={model.groupsValid}
           {markable}
           picking={reviewAsking}
           lit={marking.lit}
@@ -323,16 +388,6 @@
     <!-- The setup form, in the side panel's Setup tab. -->
     {#snippet setupForm()}
       {#if !holds && !defs.change}
-        {#if docked && startEntries.length > 1}<SetupSteps
-            step={setupStep}
-            staves={model.staves.length}
-            groups={model.groups.length}
-            ongo={goStep}
-            starts={startEntries}
-            selected={defs.selected}
-            onpick={pickStart}
-            showSteps={false}
-          />{/if}
         <SetupSummary
           {model}
           {preview}
@@ -356,24 +411,47 @@
           {compact}
           {tapWord}
           change={defs.change}
-          starts={startEntries}
-          selected={defs.selected}
-          onpick={pickStart}
+          stepsAbove={bySegment}
         />
       {/if}
     {/snippet}
 
-    <!-- The task tools: the setup's steps, and transcribing failed
-         staves again (an OMR-prepared piece). -->
+    <!-- The definitions of the open segment. -->
+    {#snippet parts()}
+      <SetupSteps
+        step={setupStep}
+        staves={model.staves.length}
+        groups={model.groups.length}
+        ongo={goStep}
+        starts={startEntries}
+        selected={startsHere.indexOf(defs.selected)}
+        onpick={(i) => pickStart(startsHere[i])}
+        showSteps={canEdit}
+        {docked}
+        {nested}
+      />
+    {/snippet}
+
+    <!-- The task tools: the segments as steps or the setup's steps, and
+         transcribing failed staves again (an OMR-prepared piece). -->
     {#snippet tools()}
-      {#if !docked}<SetupSteps
+      {#if bySegment}
+        <SegmentStepList
+          steps={segSteps}
+          extent={extentOf}
+          content={defs.summary}
+          {noted}
+          {docked}
+          summary={!sheetOpen}
+          onopen={openSegment}
+          onlist={(open) => (sheetOpen = open)}
+          {parts}
+        />
+      {:else if !docked}<SetupSteps
           step={setupStep}
           staves={model.staves.length}
           groups={model.groups.length}
           ongo={goStep}
-          starts={startEntries}
-          selected={defs.selected}
-          onpick={pickStart}
           showSteps={canEdit}
         />{/if}
       {#if recognition.omr && canEdit && recognition.result && recognition.result.failed.length > 0}
@@ -407,13 +485,21 @@
           !runner.overlay}
         step={setupStep}
         ongo={goStep}
-        onsubmit={segmentId === null ? submission.submit : submitDefinitions}
+        onsubmit={bySegment ? submitDefinitions : submission.submit}
         change={defs.change}
-        next={defs.starts[defs.selected + 1]?.label ?? null}
-        onnext={() => pickStart(defs.selected + 1)}
-        problem={defs.problem}
-        ready={defs.ready}
+        next={defs.starts[nextHere]?.label ?? null}
+        onnext={() => pickStart(nextHere)}
+        nextSegment={canEdit ? nextSegment : null}
+        problem={defs.problem?.text ?? null}
+        onshow={showProblem}
       />
+    {/snippet}
+
+    <!-- Approve's place until every segment was opened: the next one. -->
+    {#snippet reviewNext()}
+      {#if nextSegment}
+        <SegmentNext segment={nextSegment} action="Approve" />
+      {/if}
     {/snippet}
 
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
@@ -429,8 +515,15 @@
           staffs
           {staffPick}
           bind:asking={reviewAsking}
-          onvalidate={(sub, verdict, comment) =>
-            session.validate(sub, verdict, comment)}
+          places={segSteps.steps}
+          place={openId}
+          bind:noted={writing}
+          approveBlock={nextSegment
+            ? "Open every segment before approving."
+            : null}
+          instead={reviewNext}
+          onvalidate={(sub, verdict, comments) =>
+            session.validate(sub, verdict, comments)}
           onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
           onabandon={(sub) => session.abandon(sub)}
         />
@@ -442,14 +535,12 @@
       <RunnerBanner {runner} surface="inline" />
     {/snippet}
 
-    <!-- A segment's task box is named as the heading above: by the
-         segment's label where it has one. -->
     {#snippet taskBox(headAction: Snippet | undefined)}
       {#if session.card}
         <PreTaskBox
           {session}
           {campaign}
-          card={segmentId === null ? session.card : { ...session.card, scope }}
+          card={session.card}
           tools={resultNote}
           {headAction}
         />
@@ -470,7 +561,8 @@
           ? PANEL_MIN_REVIEW
           : undefined}
         {taskBox}
-        tools={canEdit || startEntries.length > 1 ? tools : undefined}
+        tools={canEdit || nested || startEntries.length > 1 ? tools : undefined}
+        requestHere={nested ? (r) => segmentFor(r)?.id === openId : undefined}
         selection={setupForm}
         selectionLabel="Setup"
         selectionActive={canEdit}

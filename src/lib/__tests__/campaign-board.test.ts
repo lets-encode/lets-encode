@@ -374,10 +374,10 @@ test("timeAgo says how long ago, and nothing for an unreadable time", () => {
 test("blocked card waitsFor lists all unmet dependencies and drops completed ones", () => {
   const taskDefs = parseTaskCsv(
     "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-      "P0003,,sources/a.mei,repeats-section-1-2,,,\n" +
-      "P0003,S0001,sources/a.mei,repeats-section-1-2,,,\n" +
-      "P0006,,sources/a.mei,scoredef-section-1-2,,,\n" +
-      "P0006,S0001,sources/a.mei,scoredef-section-1-2,,,\n" +
+      "P0003,,sources/a.mei,repeats,,,\n" +
+      "P0003,S0001,sources/a.mei,repeats,,,\n" +
+      "P0006,,sources/a.mei,scoredef,,,\n" +
+      "P0006,S0001,sources/a.mei,scoredef,,,\n" +
       "T0002,,sources/a.mei,segment-section-1-2,,,P0003 P0006\n" +
       "T0002,S0001,sources/a.mei,segment-section-1-2,,,\n",
   );
@@ -407,10 +407,10 @@ test("blocked card waitsFor lists all unmet dependencies and drops completed one
     .find((c) => c.task === "T0002")!;
   assert.equal(
     both.waitsFor,
-    `${taskName("repeats-section-1-2")}, ${taskName("scoredef-section-1-2")}`,
+    `${taskName("repeats")}, ${taskName("scoredef")}`,
   );
   const one = boardWith("completed", "validation_required")
     .columns.flatMap((c) => c.cards)
     .find((c) => c.task === "T0002")!;
-  assert.equal(one.waitsFor, taskName("scoredef-section-1-2"));
+  assert.equal(one.waitsFor, taskName("scoredef"));
 });

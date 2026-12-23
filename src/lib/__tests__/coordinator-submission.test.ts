@@ -469,9 +469,9 @@ const PASS_PATCH =
   "@@ -3 +3 @@\n-T0001,S0001,validation_required,,,\n+T0001,S0001,validation_required,,,pass";
 const FAIL_PATCH = PASS_PATCH.replace(/pass$/, "fail");
 const COMMENT_APPEND =
-  "@@ -1 +1,2 @@\n+,T0001,S0001,fail,,,,,,,,Slur missing.,";
+  "@@ -1 +1,3 @@\n+,T0001,S0001,fail,,,,,,,,Slur missing.,\n+,T0001,S0001,fail,12,134,,,,,,Repeat end missing.,";
 
-test("a review verdict's intent is one validation cell and its fail comment", () => {
+test("a review verdict's intent is one validation cell and the notes of a fail", () => {
   const args = {
     prFiles: [{ filename: STATE_PATH, patch: PASS_PATCH }],
     changedPaths: [STATE_PATH],
@@ -483,7 +483,7 @@ test("a review verdict's intent is one validation cell and its fail comment", ()
     task_id: "T0001",
     subtask_id: "S0001",
     status: "pass",
-    failComment: null,
+    failComments: [],
     wantsComments: true,
   });
   const fail = validationIntent({
@@ -496,7 +496,10 @@ test("a review verdict's intent is one validation cell and its fail comment", ()
   });
   assert.ok(!("rejected" in fail));
   assert.equal(fail.status, "fail");
-  assert.equal(fail.failComment?.body, "Slur missing.");
+  assert.deepEqual(
+    fail.failComments.map((c) => c.body),
+    ["Slur missing.", "Repeat end missing."],
+  );
   assert.equal(fail.wantsComments, true);
   const bareFail = validationIntent({
     ...args,
@@ -551,7 +554,7 @@ const intent = (over: Partial<ValidationIntent> = {}): ValidationIntent => ({
   task_id: "T0001",
   subtask_id: "S0001",
   status: "pass",
-  failComment: null,
+  failComments: [],
   wantsComments: true,
   ...over,
 });
@@ -569,7 +572,7 @@ test("an accepted pass records the verdict and resolves the change requests", ()
     now: NOW,
     expired: [],
     held: [held],
-    newId: "abcd1234",
+    newId: () => "abcd1234",
   };
   const pass = decideValidation(args);
   assert.equal(pass.ok, true);
@@ -589,12 +592,16 @@ test("an accepted pass records the verdict and resolves the change requests", ()
   );
 });
 
-test("an accepted fail records the verdict with its re-authored comment", () => {
+let ids = 0;
+test("an accepted fail records the verdict with its re-authored notes", () => {
   const fail = decideValidation({
     pr: PR,
     intent: intent({
       status: "fail",
-      failComment: failComment({ comment_id: "forged", author_id: "1" }),
+      failComments: [
+        failComment({ comment_id: "forged", author_id: "1" }),
+        failComment({ page: "12", measure_start: "134" }),
+      ],
     }),
     state: reviewState(),
     locks: [reviewLock],
@@ -604,15 +611,21 @@ test("an accepted fail records the verdict with its re-authored comment", () => 
     now: NOW,
     expired: [],
     held: [],
-    newId: "abcd1234",
+    newId: () => `id${++ids}`,
   });
   assert.equal(fail.ok, true);
   assert.equal(fail.history?.detail, "fail");
   const comments = parseCommentCsv(fileOf(fail.files!, COMMENT_PATH)!);
-  assert.equal(comments.length, 2);
+  assert.equal(comments.length, 3);
   assert.deepEqual(comments[1], {
     ...failComment(),
-    comment_id: "abcd1234",
+    comment_id: "id1",
+    author_id: "42",
+    timestamp: NOW,
+  });
+  assert.deepEqual(comments[2], {
+    ...failComment({ page: "12", measure_start: "134" }),
+    comment_id: "id2",
     author_id: "42",
     timestamp: NOW,
   });
@@ -631,7 +644,7 @@ test("a rejected verdict carries only its history row", () => {
     now: NOW,
     expired: [],
     held: [],
-    newId: "abcd1234",
+    newId: () => "abcd1234",
   });
   assert.deepEqual(rejected, {
     ok: false,

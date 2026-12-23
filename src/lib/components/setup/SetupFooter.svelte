@@ -2,15 +2,16 @@
   The score setup's action at the side panel's bottom: the setup's summary
   line, the draft's state, and "Next: groups" in step 1 or "Submit score
   definition" in step 2 or while a change of key and time signature is
-  selected (a segment's score definition task), with the reason the
-  submission is refused. Where a further change starts in the segment, a
-  button that goes to it takes the place of Submit.
+  selected (a piece divided by segment), with the reason the submission is
+  refused. Where a further change starts in the segment, or a segment was not
+  opened yet, a button that goes there takes the place of Submit.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ChangeFields } from "$lib/setup/definition-starts.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupRecognition } from "$lib/setup/setup-recognition.svelte.ts";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
   let {
@@ -26,8 +27,9 @@
     change = null,
     next = null,
     onnext,
+    nextSegment = null,
     problem = null,
-    ready = true,
+    onshow,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
@@ -44,14 +46,16 @@
     /** The selected change of key and time signature; null for the
         form's definition. */
     change?: ChangeFields | null;
-    /** The number of the measure the segment's next score definition starts
-        at; null after the last. */
+    /** The number of the measure the open segment's next score definition
+        starts at; null after the last. */
     next?: string | null;
     onnext?: () => void;
+    /** The next segment not opened yet; null after the last. */
+    nextSegment?: { label: string; go: () => void } | null;
     /** Why the submission is refused; null when it is not. */
     problem?: string | null;
-    /** Every other value the submission carries is valid. */
-    ready?: boolean;
+    /** Goes to what `problem` is about; absent when it is shown. */
+    onshow?: () => void;
   } = $props();
 
   const meterText = (m: {
@@ -65,15 +69,16 @@
         ? "common time"
         : "cut time";
   const showGroups = $derived(step === 1 && !change);
-  const showSubmit = $derived(!showGroups && next === null);
+  const showSubmit = $derived(!showGroups && next === null && !nextSegment);
   const activeProblem = $derived(
     !showSubmit
       ? null
-      : !model.meterValid || !ready
-        ? "Enter a valid time signature (at least 1 beat per measure)."
-        : !model.groupsValid
-          ? "Fix the staff groups before submitting."
-          : problem,
+      : (problem ??
+          (!model.meterValid
+            ? "Enter a valid time signature (at least 1 beat per measure)."
+            : !model.groupsValid
+              ? "Fix the staff groups before submitting."
+              : null)),
   );
 </script>
 
@@ -105,11 +110,16 @@
       type="button"
       class="btn"
       onclick={onnext}
-      title="Go on to the change of key or time signature at measure {next}. Submission is at the last score definition of this segment."
+      title="Go on to the change of key or time signature at measure {next}. It is in this segment as well."
     >
       Next: measure {next}
     </button>
+  {:else if nextSegment}
+    <SegmentNext segment={nextSegment} action="Submission" />
   {:else}
+    {#if problem && onshow}
+      <button type="button" class="btn" onclick={onshow}>Show</button>
+    {/if}
     <button
       type="button"
       class="btn btn-primary btn-pre"

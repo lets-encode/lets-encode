@@ -22,7 +22,7 @@ export interface BoxSelectionHost {
   /** The boxes are selected, not edited: no box is drawn, moved, resized
       or deleted. */
   locked(): boolean;
-  /** In a task limited to one segment, its measures by their ordinals over
+  /** In the repeats and endings, the open segment's measures by their ordinals over
       all pages: from, and up to but excluding, to; null otherwise. */
   scope(): { from: number; to: number } | null;
   /** Page p's boxes changed: re-sort them and record the step. */
@@ -71,7 +71,7 @@ export class BoxSelection {
       return first;
     });
   });
-  /** In a task limited to one segment, the places of its measures in
+  /** In the repeats and endings, the places of the open segment's measures in
       order; null otherwise. */
   scoped = $derived.by((): MeasureAt[] | null => {
     const s = this.#host.scope();
@@ -177,7 +177,7 @@ export class BoxSelection {
       : undefined;
 
   /** Select the box before (-1) or after (1) the selected one in reading
-      order, across pages, in a task limited to one segment within it;
+      order, across pages, in the repeats and endings within the open segment;
       `reveal` scrolls it into view. Keyboard focus on a box moves with the
       selection. */
   async stepSelection(delta: 1 | -1, reveal = true) {

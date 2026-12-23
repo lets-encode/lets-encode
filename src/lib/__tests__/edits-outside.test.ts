@@ -39,7 +39,7 @@ test("editsOutside names the measures changed outside the task's segment or page
   assert.equal(outside(fork), "4, 6");
   assert.equal(outside(fork, "segment-section-1-2"), "2");
   assert.equal(outside(fork, "surface-1"), "");
-  assert.equal(outside(fork, "repeats-section-1-1"), "");
+  assert.equal(outside(fork, "repeats"), "");
   assert.equal(editsOutside(fork, undefined, "segment-section-1-1"), "");
   const removed = fork.replace(
     /<measure xml:id="measure-5"[\s\S]*?<\/measure>\s*/,

@@ -83,15 +83,15 @@ export interface TaskNode {
 
 /**
  * Whether a task is a pre-task: score definition (`score-setup`, the score's
- * staves, clefs, key signature and meter, filled in the setup editor; per
- * segment `scoredef-<xml:id>`), measure correction (`measure-zones`, or
+ * staves, clefs, key signature and meter, filled in the setup editor;
+ * `scoredef` in a piece divided by segment), measure correction (`measure-zones`, or
  * `omr-layout` for an OMR-prepared piece, which also corrects the staff
  * boxes; both in the zone editor), staff layout (`staff-layout`) and staff
  * naming (`staff-naming`) of an OMR-prepared piece divided by segment, also in
  * the zone editor, encoding alignment (`encoding-align`: an
  * uploaded encoding's measures placed in the corrected ones, in the
  * alignment editor), segmentation (`segmentation`) or repeats and endings
- * (`repeats-<xml:id>`), both in the zone editor. Encoding tasks — whole-file
+ * (`repeats`), both in the zone editor. Encoding tasks — whole-file
  * (empty locator), per-page (`surface-N`) and per-segment
  * (`segment-<xml:id>`) — are not pre-tasks and use mei-friend.
  */
@@ -191,33 +191,23 @@ const PRE_TASKS: Record<
     route: "zones",
     stage: "repeats and endings",
     name: "Repeats and endings",
-    brief: "Mark the repeat barlines, endings and signs of this segment.",
-    full: "Mark the repeat barlines, endings and signs of this segment.",
+    brief: "Mark the repeat barlines, endings and signs of every segment.",
+    full: "Mark the repeat barlines, endings and signs, segment by segment.",
   },
   scoredef: {
     route: "setup",
     stage: "score definition",
     name: "Score definition",
     brief:
-      "Enter the staves, clefs, key signature and time signature where this segment starts.",
-    full: "Enter the staves, clefs, key signature and time signature where this segment starts.",
+      "Enter the staves, clefs, key signature and time signature of each movement and the changes within it.",
+    full: "Enter the staves, clefs, key signature and time signature where each movement starts, and the key signature or time signature at each marked change.",
   },
 };
 
-/**
- * The kind of pre-task a locator addresses: the locator itself for the
- * piece-wide pre-tasks, 'repeats' for `repeats-<xml:id>` and 'scoredef' for
- * `scoredef-<xml:id>`; null for an encoding task's locator or any other.
- */
+/** The kind of pre-task a locator addresses, which is the locator itself; null
+    for an encoding task's locator or any other. */
 export function preTaskKind(locator: string): PreTaskKind | null {
-  if (repeatsSegmentOfLocator(locator) !== null) return "repeats";
-  if (scoreDefSegmentOfLocator(locator) !== null) return "scoredef";
-  // The per-segment kinds are no locators on their own.
-  return Object.hasOwn(PRE_TASKS, locator) &&
-    locator !== "repeats" &&
-    locator !== "scoredef"
-    ? (locator as PreTaskKind)
-    : null;
+  return Object.hasOwn(PRE_TASKS, locator) ? (locator as PreTaskKind) : null;
 }
 
 /** What the app knows of the pre-task a locator addresses; null for any other. */
@@ -228,9 +218,6 @@ const preTaskOf = (locator: string) => {
 
 /** What a pre-task asks for, briefly or in full; '' for any other locator. */
 export function preTaskInstruction(locator: string, full = false): string {
-  // A section after a movement's first has no definition of its own staves.
-  if (/^section-\d+-(?!1$)\d+$/.test(scoreDefSegmentOfLocator(locator) ?? ""))
-    return "Enter the key signature or time signature that changes in this segment.";
   const pre = preTaskOf(locator);
   if (!pre) return "";
   return full ? pre.full : pre.brief;
@@ -418,35 +405,12 @@ export function segmentOfLocator(locator: string): string | null {
   return m ? m[1] : null;
 }
 
-/** The locator of the repeats and endings task of the segment with xml:id `id`. */
-export const repeatsLocator = (id: string): string => `repeats-${id}`;
-
-/** The segment's xml:id of a repeats and endings locator (`repeats-<xml:id>`); null for any other. */
-export function repeatsSegmentOfLocator(locator: string): string | null {
-  const m = /^repeats-(.+)$/.exec(locator);
-  return m ? m[1] : null;
-}
-
-/** The locator of the score definition task of the segment with xml:id `id`. */
-export const scoreDefLocator = (id: string): string => `scoredef-${id}`;
-
-/** The segment's xml:id of a score definition locator (`scoredef-<xml:id>`); null for any other. */
-export function scoreDefSegmentOfLocator(locator: string): string | null {
-  const m = /^scoredef-(.+)$/.exec(locator);
-  return m ? m[1] : null;
-}
-
-/** The segment whose score definitions a loaded setup task edits, read from
-    the task's locator, not its id; null for a piece's score setup. */
-export const scoreDefTaskSegment = (task: { locator: string }): string | null =>
-  scoreDefSegmentOfLocator(task.locator);
-
-/** The segment's xml:id of an encoding, repeats and endings or score
-    definition locator; null for any other. */
-export const taskSegmentOf = (locator: string): string | null =>
-  segmentOfLocator(locator) ??
-  repeatsSegmentOfLocator(locator) ??
-  scoreDefSegmentOfLocator(locator);
+/** Whether a task is planned when its piece's segmentation is accepted: the
+    repeats and endings, the score definition, and a segment's encoding. */
+export const isSegmentTask = (locator: string): boolean =>
+  locator === "repeats" ||
+  locator === "scoredef" ||
+  segmentOfLocator(locator) !== null;
 
 /** A segment's name from its xml:id (mei-segments.ts). */
 export { segmentName };
@@ -465,7 +429,7 @@ export const isDivided = (locators: string[]): boolean =>
   locators.some(
     (locator) =>
       pageOfLocator(locator) !== null ||
-      taskSegmentOf(locator) !== null ||
+      isSegmentTask(locator) ||
       locator === "segmentation",
   );
 
@@ -480,12 +444,8 @@ export function taskDescription(locator: string): string {
 export function taskScope(locator: string): string {
   const page = pageOfLocator(locator);
   if (page !== null) return `p. ${page}`;
-  const segment = taskSegmentOf(locator);
-  if (segment === null) return "";
-  // The score definition task of a movement's first section defines the
-  // whole movement's staves.
-  const first = /^scoredef-section-(\d+)-1$/.exec(locator);
-  return first ? `Movement ${first[1]}` : segmentName(segment);
+  const segment = segmentOfLocator(locator);
+  return segment === null ? "" : segmentName(segment);
 }
 
 /** A task's name without its piece: description, then scope. */

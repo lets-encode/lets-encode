@@ -67,11 +67,11 @@ export interface CheckValidationArgs {
   changedPaths: string[];
   passThreshold: number;
   /**
-   * The comment row the PR adds to comment.csv, when it adds exactly one
-   * (parsed by the coordinator); null otherwise. A fail verdict requires it —
-   * the validator cannot fail an encoding without saying why.
+   * The comment rows the PR adds to comment.csv (parsed by the coordinator):
+   * the notes of a fail verdict, which needs at least one — the validator
+   * cannot fail an encoding without saying why.
    */
-  failComment: CommentRow | null;
+  failComments: CommentRow[];
   now: string;
   /**
    * Locks dropped as expired before this decision; the author's own lock
@@ -321,8 +321,8 @@ export function checkEncoding({
 
 /**
  * Validation outcome. The PR may change only state.csv (as the verdict
- * vehicle) — plus comment.csv on a fail, whose one added row carries the
- * mandatory explanation. The author must hold the subtask's active validation
+ * vehicle) — plus comment.csv on a fail, whose added rows carry the
+ * mandatory explanation, one note each. The author must hold the subtask's active validation
  * lock, and there must be an open validate_status slot. On accept: the first
  * open slot becomes `<verdict>|<author>|<now>` and the validation lock is
  * removed. A fail sends the task back for encoding in the same step: it is
@@ -338,7 +338,7 @@ export function checkValidation({
   author,
   changedPaths,
   passThreshold,
-  failComment,
+  failComments,
   now,
   expired = [],
 }: CheckValidationArgs): SubmitResult {
@@ -351,16 +351,21 @@ export function checkValidation({
       return reject("out_of_bounds");
     }
     if (
-      !failComment ||
-      failComment.kind !== "fail" ||
-      failComment.task_id !== intent.task_id ||
-      failComment.subtask_id !== intent.subtask_id ||
-      failComment.body.trim() === ""
+      failComments.length === 0 ||
+      failComments.some(
+        (c) =>
+          c.kind !== "fail" ||
+          c.task_id !== intent.task_id ||
+          c.subtask_id !== intent.subtask_id ||
+          c.body.trim() === "",
+      )
     ) {
       return reject("fail_without_comment");
     }
-    const cells = commentCellsError(failComment);
-    if (cells) return reject(cells);
+    for (const comment of failComments) {
+      const cells = commentCellsError(comment);
+      if (cells) return reject(cells);
+    }
   } else if (!boundaryCheck(changedPaths, [STATE_PATH])) {
     return reject("out_of_bounds");
   }

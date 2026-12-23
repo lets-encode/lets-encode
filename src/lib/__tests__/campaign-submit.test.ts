@@ -39,10 +39,10 @@ type SubmitView = {
 
 const enc = (args: CheckEncodingArgs): SubmitView => checkEncoding(args);
 const val = (
-  args: Omit<CheckValidationArgs, "failComment"> & {
-    failComment?: CommentRow | null;
+  args: Omit<CheckValidationArgs, "failComments"> & {
+    failComments?: CommentRow[];
   },
-): SubmitView => checkValidation({ failComment: null, ...args });
+): SubmitView => checkValidation({ failComments: [], ...args });
 const commentReason = (args: Parameters<typeof checkComment>[0]) =>
   (checkComment(args) as SubmitView).reason;
 const resolveReason = (args: Parameters<typeof checkResolveComment>[0]) =>
@@ -337,7 +337,7 @@ test("validation: a fail with its comment sends the task back for encoding", () 
     author: "carol",
     changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
     passThreshold: 2,
-    failComment: comment({}),
+    failComments: [comment({}), comment({ page: "5" })],
     now: NOW,
   });
   assert.equal(v.ok, true);
@@ -374,12 +374,12 @@ test("validation: a fail without its comment row is rejected", () => {
     val({ ...base, changedPaths: ["tracking/state.csv"] }).reason,
     "fail_without_comment",
   );
-  // comment.csv changed, but not a clean single-row append.
+  // comment.csv changed, but no rows appended.
   assert.equal(
     val({
       ...base,
       changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComment: null,
+      failComments: [],
     }).reason,
     "fail_without_comment",
   );
@@ -388,7 +388,7 @@ test("validation: a fail without its comment row is rejected", () => {
     val({
       ...base,
       changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComment: comment({ body: "   " }),
+      failComments: [comment({ body: "   " })],
     }).reason,
     "fail_without_comment",
   );
@@ -397,7 +397,16 @@ test("validation: a fail without its comment row is rejected", () => {
     val({
       ...base,
       changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComment: comment({ subtask_id: "S0002" }),
+      failComments: [comment({ subtask_id: "S0002" })],
+    }).reason,
+    "fail_without_comment",
+  );
+  // One such row among several refuses them all.
+  assert.equal(
+    val({
+      ...base,
+      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
+      failComments: [comment({}), comment({ body: " " })],
     }).reason,
     "fail_without_comment",
   );
@@ -406,7 +415,7 @@ test("validation: a fail without its comment row is rejected", () => {
     val({
       ...base,
       changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComment: comment(over),
+      failComments: [comment({}), comment(over)],
     }).reason;
   assert.equal(failWith({ body: "x".repeat(MAX_COMMENT_LENGTH) }), undefined);
   assert.equal(

@@ -211,7 +211,6 @@ test("a change of key restating the key of a transposing staff validates", async
       },
       { withBreaks: true },
     ),
-    "mdiv-1",
   );
   const mergedCheck = await validateMei(merged);
   assert.ok(mergedCheck.ok, `score definition task: ${mergedCheck.error}`);

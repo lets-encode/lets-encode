@@ -6,7 +6,7 @@
   move into the ⋯ menu; none changes place. How many pages a row shows is
   in the toolbar, or in the ⋯ menu below MEDIUM_TOOL. In draw mode the
   toolbar takes the class "drawing". With the boxes locked (the
-  segmentation, a segment's repeats and endings) no box is drawn or moved:
+  segmentation, the repeats and endings) no box is drawn or moved:
   there are no draw and select toggles and no overlaps.
 -->
 <script lang="ts">

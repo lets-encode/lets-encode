@@ -40,7 +40,7 @@ export interface HelpState {
   readonly omr: boolean;
   /** The task is a segmentation. */
   readonly segmentation: boolean;
-  /** The task sets one segment's repeats and endings. */
+  /** The task sets the repeats and endings. */
   readonly repeats: boolean;
   /** The measure correction sets movement starts and the repeats, endings
       and signs (a campaign not divided by segment). */
@@ -51,10 +51,10 @@ export interface HelpState {
 const MARKS_LINE =
   "A repeat start shows in the measure's label, a repeat end or double repeat in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.";
 
-// The repeats and endings of one segment set marks on its measures and
+// The repeats and endings set marks on the measures of the open segment and
 // edit no box.
 const repeatsHelp = (s: HelpState): HelpPart[][] => [
-  ["Measures outside this segment are dimmed and cannot be selected."],
+  ["Measures outside the open segment are dimmed and cannot be selected."],
   [MARKS_LINE],
   s.coarse
     ? [

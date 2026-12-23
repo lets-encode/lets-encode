@@ -1,13 +1,14 @@
 // The Musibot layout model's output (a COCO document, `layout.json`) turned
-// into the boxes the zone editor works with: `systemMeasure` boxes become the
-// measure boxes, `staff` and `grandstaff` boxes the staff and grand-staff
-// boxes. Pure functions, no DOM.
+// into the boxes the zone editor works with: `systemMeasure` boxes, or the
+// columns of `staffMeasure` boxes, become the measure boxes, `staff` and
+// `grandstaff` boxes the staff and grand-staff boxes. Pure functions, no DOM.
 
-import type {
-  MeasureBox,
-  PageModel,
-  StaffBox,
-  ZoneModel,
+import {
+  readingOrderRows,
+  type MeasureBox,
+  type PageModel,
+  type StaffBox,
+  type ZoneModel,
 } from "./mei-facsimile.ts";
 import type { OmrPipeline } from "./omr-client.ts";
 import { centreInRegions } from "./box-geometry.ts";
@@ -318,6 +319,70 @@ export interface PageLayout {
  */
 export const LAYOUT_PARAMETERS: Record<string, unknown> = {};
 
+/** The width two boxes share, whatever their height; negative when they are apart. */
+const sharedWidth = (a: MeasureBox, b: MeasureBox): number =>
+  Math.min(a.lrx, b.lrx) - Math.max(a.ulx, b.ulx);
+
+/** Whether two boxes of one system cannot both be measures: they share more than half of the narrower one's width. */
+const compete = (a: MeasureBox, b: MeasureBox): boolean =>
+  sharedWidth(a, b) > Math.min(a.lrx - a.ulx, b.lrx - b.ulx) / 2;
+
+const median = (values: number[]): number =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/** Whether two boxes have about the same horizontal extent: they share more than half of the width they span together. */
+const sameColumn = (a: MeasureBox, b: MeasureBox): boolean =>
+  sharedWidth(a, b) > (Math.max(a.lrx, b.lrx) - Math.min(a.ulx, b.ulx)) / 2;
+
+/**
+ * The measures of one system from its boxes per measure and staff: boxes of
+ * about the same horizontal extent are one measure, as wide as their median
+ * and as high as the system. The extent found on the most staves is taken
+ * first; one that competes with a measure already taken is left out.
+ */
+function measureColumns(staffMeasures: MeasureBox[]): MeasureBox[] {
+  const uly = Math.min(...staffMeasures.map((b) => b.uly));
+  const lry = Math.max(...staffMeasures.map((b) => b.lry));
+  const measures: MeasureBox[] = [];
+  let rest = staffMeasures;
+  while (rest.length) {
+    const column = rest
+      .map((box) => rest.filter((other) => sameColumn(box, other)))
+      .reduce((most, next) => (next.length > most.length ? next : most));
+    const measure = {
+      ulx: median(column.map((b) => b.ulx)),
+      uly,
+      lrx: median(column.map((b) => b.lrx)),
+      lry,
+    };
+    if (!measures.some((m) => compete(m, measure))) measures.push(measure);
+    rest = rest.filter((box) => !column.includes(box));
+  }
+  return measures;
+}
+
+/**
+ * One box per measure. In systems of many staves the model returns a measure
+ * as several `systemMeasure` boxes, each over part of the staves; such a
+ * system's measures come from its `staffMeasure` boxes instead.
+ */
+function measureBoxes(
+  systemMeasures: MeasureBox[],
+  staffMeasures: MeasureBox[],
+): MeasureBox[] {
+  return readingOrderRows(systemMeasures).flatMap((row) => {
+    if (!row.some((a, i) => row.slice(i + 1).some((b) => compete(a, b))))
+      return row;
+    const top = Math.min(...row.map((b) => b.uly));
+    const bottom = Math.max(...row.map((b) => b.lry));
+    const own = staffMeasures.filter((b) => {
+      const centre = (b.uly + b.lry) / 2;
+      return centre >= top && centre <= bottom;
+    });
+    return own.length ? measureColumns(own) : row;
+  });
+}
+
 /**
  * The measure, staff and grand-staff boxes of a layout, scaled to `page`'s pixel size when
  * the document declares another image size, clamped to the page, rounded to
@@ -331,17 +396,14 @@ export function layoutBoxes(
   const declared = layout.images?.[0];
   const sx = declared?.width ? page.width / declared.width : 1;
   const sy = declared?.height ? page.height / declared.height : 1;
-  const out: PageLayout = { measures: [], staves: [], grandstaves: [] };
+  const found: Record<string, MeasureBox[]> = {
+    systemMeasure: [],
+    staffMeasure: [],
+    staff: [],
+    grandstaff: [],
+  };
   for (const a of layout.annotations ?? []) {
-    const name = names.get(a.category_id);
-    const target =
-      name === "systemMeasure"
-        ? out.measures
-        : name === "staff"
-          ? out.staves
-          : name === "grandstaff"
-            ? out.grandstaves
-            : null;
+    const target = found[names.get(a.category_id) ?? ""];
     if (!target || !Array.isArray(a.bbox) || a.bbox.length !== 4) continue;
     const [x, y, w, h] = a.bbox;
     const box = {
@@ -352,7 +414,11 @@ export function layoutBoxes(
     };
     if (box.lrx > box.ulx && box.lry > box.uly) target.push(box);
   }
-  return out;
+  return {
+    measures: measureBoxes(found.systemMeasure, found.staffMeasure),
+    staves: found.staff,
+    grandstaves: found.grandstaff,
+  };
 }
 
 /**

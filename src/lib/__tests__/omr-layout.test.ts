@@ -17,6 +17,7 @@ import {
 import {
   buildFacsimileMei,
   parseFacsimileMei,
+  sortReadingOrder,
   type PageModel,
 } from "../mei-facsimile.ts";
 
@@ -84,6 +85,72 @@ test("boxes are scaled to the page when the document declares another image size
     staves: [],
     grandstaves: [],
   });
+});
+
+type Bbox = [number, number, number, number];
+const annotated = (category_id: number, bboxes: Bbox[]) =>
+  bboxes.map((bbox) => ({ category_id, bbox }));
+
+test("a system whose measures come back several times takes them from the boxes per staff, other systems keep theirs", () => {
+  // Three staves with two measures; on one staff they are read as one.
+  const perStaff: Bbox[] = [
+    [100, 100, 700, 40],
+    [100, 200, 300, 40],
+    [404, 200, 396, 40],
+    [102, 300, 298, 40],
+    [400, 300, 400, 40],
+    [101, 400, 300, 40],
+    [402, 400, 398, 40],
+  ];
+  const layout = (boxes: Bbox[]) => ({
+    categories,
+    annotations: [
+      ...annotated(6, [
+        [100, 100, 300, 240],
+        [110, 200, 295, 240],
+        [400, 100, 400, 340],
+        [100, 600, 350, 140],
+        [450, 600, 350, 140],
+      ]),
+      ...annotated(4, boxes),
+      // The second system's boxes per staff.
+      ...annotated(4, [
+        [100, 600, 340, 40],
+        [460, 600, 340, 40],
+      ]),
+    ],
+  });
+  const page = { width: 1000, height: 1500 };
+  const measures = [
+    { ulx: 101, uly: 100, lrx: 400, lry: 440 },
+    { ulx: 402, uly: 100, lrx: 800, lry: 440 },
+    { ulx: 100, uly: 600, lrx: 450, lry: 740 },
+    { ulx: 450, uly: 600, lrx: 800, lry: 740 },
+  ];
+  assert.deepEqual(
+    sortReadingOrder(layoutBoxes(layout(perStaff), page).measures),
+    measures,
+  );
+  assert.deepEqual(
+    sortReadingOrder(
+      layoutBoxes(layout([...perStaff].reverse()), page).measures,
+    ),
+    measures,
+  );
+});
+
+test("measures that come back several times are kept when there are no boxes per staff", () => {
+  const layout = {
+    categories,
+    annotations: annotated(6, [
+      [100, 100, 300, 240],
+      [110, 200, 295, 240],
+    ]),
+  };
+  assert.equal(
+    layoutBoxes(layout, { width: 1000, height: 1500 }).measures.length,
+    2,
+  );
 });
 
 test("a layout without annotations or categories is an empty page", () => {

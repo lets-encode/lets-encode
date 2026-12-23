@@ -301,10 +301,10 @@ export class PageView {
     scrollToRow(this.desk, this.rowEls.slice(0, this.spreads.length), row);
     this.deskScrolled();
   }
-  /** Back to the top of the first page once the step's view is drawn; until
-      then no page counts as shown in the step. */
-  async showTop() {
-    this.anchor = { page: 0, frac: 0 };
+  /** Back to the top of the first page shown, `page` (0-based), once the
+      step's view is drawn; until then no page counts as shown in the step. */
+  async showTop(page = 0) {
+    this.anchor = { page, frac: 0 };
     this.shownRows = [];
     await tick();
     this.desk?.scrollTo({ top: 0 });

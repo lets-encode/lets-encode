@@ -1,5 +1,5 @@
 // The facsimile pre-tasks (zone editor): reading a pre-task, and submitting a
-// measure or layout correction, a segmentation, a segment's repeats and
+// measure or layout correction, a segmentation, a piece's repeats and
 // endings, a score definition or an encoding alignment.
 
 import { shortId } from "../util.ts";
@@ -60,18 +60,14 @@ import type {
 } from "../omr-layout.ts";
 import { transcribedDefinitions } from "../omr-definitions.ts";
 import { omrRecordPath, parseOmrRecord } from "../omr-record.ts";
-import {
-  repeatsSegmentOfLocator,
-  scoreDefSegmentOfLocator,
-  segmentName,
-  taskDescription,
-} from "../campaign-graph.ts";
+import { taskDescription } from "../campaign-graph.ts";
+import { segmentRanges } from "../mei-segments.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import { encodingSurfaces } from "../encoding-surfaces.ts";
 import type { EncodingBoxes } from "../zones/encoding-boxes.ts";
 import {
   segmentedPages,
-  segmentScope,
+  segmentScopes,
   type SegmentScope,
 } from "../zones/segments.ts";
 import {
@@ -150,8 +146,8 @@ export interface FacsimileTaskData {
    * corrected layout, which the alignment is made on; null otherwise.
    */
   campaignScore: { mei: string; corrected: string | null } | null;
-  /** For a repeats and endings task, its segment; null otherwise. */
-  segment: SegmentScope | null;
+  /** For a repeats and endings task, the piece's segments; null otherwise. */
+  segments: SegmentScope[] | null;
   /**
    * For a setup task after the alignment of an uploaded encoding, what the
    * encoding proposes per measure of the score; for a score definition of a
@@ -247,15 +243,15 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
         regions,
       );
     const instruments = corrected ? layoutInstruments(corrected) : null;
-    // A repeats and endings task covers the measures of its segment.
-    const segmentId = repeatsSegmentOfLocator(task.locator);
-    const scope =
-      segmentId === null ? null : segmentScope(mei, model, segmentId);
-    if (typeof scope === "string") throw new Error(scope);
-    const segment = scope && {
-      ...scope,
-      label: scope.label || segmentName(scope.id),
-    };
+    let segments: SegmentScope[] | null = null;
+    if (task.locator === "repeats") {
+      const read = segmentRanges(
+        mei,
+        model.pages.reduce((n, pg) => n + pg.zones.length, 0),
+      );
+      if (!read.ok) throw new Error(read.message);
+      segments = segmentScopes(read.segments, model.pages);
+    }
     const aligning = task.locator === "encoding-align";
     const [upload, alignment, campaignScore] = aligning
       ? await alignmentInputs(ctx, task, configYaml, from)
@@ -267,11 +263,9 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     );
     const proposal =
       encodingPath &&
-      (task.locator === "segmentation" ||
-        segmentId !== null ||
-        scoreDefSegmentOfLocator(task.locator) !== null)
+      ["segmentation", "repeats", "scoredef"].includes(task.locator)
         ? await readProposal(ctx, task, encodingPath)
-        : instruments && scoreDefSegmentOfLocator(task.locator) !== null
+        : instruments && task.locator === "scoredef"
           ? await readTranscribed(ctx, task, model, instruments)
           : null;
     const encodingBoxes =
@@ -321,7 +315,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       upload,
       alignment,
       campaignScore,
-      segment,
+      segments,
       proposal,
       encodingBoxes,
     };

@@ -3,13 +3,15 @@
   not available yet, the transcription's state in the instruments step, the
   claim or the draft state and give back, then the next step, the other
   systems after the first system's instruments, or the submission; in the
-  segmentation the submission of the division; in a segment's repeats and
-  endings its submission, below the error that blocks it.
+  segmentation the submission of the division; in the repeats and endings the
+  next segment not opened yet, then the submission, below the error that
+  blocks it.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { UNBOXED, type LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
   import type { StaffTranscription } from "$lib/zones/staff-transcription.svelte.ts";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
   let {
@@ -26,6 +28,8 @@
     systems = null,
     segmentation = false,
     repeats = false,
+    nextSegment = null,
+    onshow,
     sections = true,
     unboxed = false,
   }: {
@@ -51,8 +55,13 @@
     } | null;
     /** The task is a segmentation. */
     segmentation?: boolean;
-    /** The task sets one segment's repeats and endings. */
+    /** The task sets the repeats and endings. */
     repeats?: boolean;
+    /** In the repeats and endings, the next segment not opened yet; null
+        after the last. */
+    nextSegment?: { label: string; go: () => void } | null;
+    /** Goes to the segment `submitBlock` is about; absent when it is open. */
+    onshow?: () => void;
     /** The measure correction sets movement starts. */
     sections?: boolean;
     /** The pages of the layout task carry no boxes yet. */
@@ -124,8 +133,15 @@
     {#if toOthers.block}
       <p class="blockline">{toOthers.block}</p>
     {/if}
-  {:else if submitBlock && canEdit && next === null}
-    <p class="blockline" class:err={repeats}>{submitBlock}</p>
+  {:else if submitBlock && canEdit && next === null && !nextSegment}
+    <p class="blockline showline" class:err={repeats}>
+      <span>{submitBlock}</span>
+      {#if onshow}
+        <button type="button" class="btn btn-small" onclick={onshow}
+          >Show</button
+        >
+      {/if}
+    </p>
   {/if}
   {#if step4 && canEdit && transcription}
     <p
@@ -150,6 +166,8 @@
   {@render status()}
   {#if next}
     {@render nextStep()}
+  {:else if nextSegment}
+    <SegmentNext segment={nextSegment} action="Submission" />
   {:else if toOthers}
     <button
       type="button"
@@ -171,7 +189,7 @@
         (segmentation
           ? "Submit the division for review. When it is approved, each segment gets its tasks."
           : repeats
-            ? "Submit the repeats, endings and signs of this segment for review"
+            ? "Submit the repeats, endings and signs for review"
             : steps.length
               ? `Submit the corrected ${corrected} for review`
               : `Submit the corrected ${breaks} for review`)}
@@ -194,7 +212,8 @@
     margin-left: auto;
   }
   /* A failed transcription's line, with its retry at the right end. */
-  .retryline {
+  .retryline,
+  .showline {
     display: flex;
     align-items: center;
     justify-content: space-between;

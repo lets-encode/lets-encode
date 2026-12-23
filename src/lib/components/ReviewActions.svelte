@@ -5,6 +5,8 @@
   back task (onabandon) at the row's start and Approve at its end. With
   `staffs` the note form has a staff field, which the host fills from a
   click on a staff or group (staffPick) and which leads the note when sent.
+  In a task with a step per segment (`places`) the form holds a note for each:
+  it shows that of the open segment, and all are sent as one request.
   Commands run through callbacks the host passes in.
 -->
 <script lang="ts">
@@ -30,6 +32,9 @@
     staffs = false,
     staffPick = null,
     asking = $bindable(false),
+    places = [],
+    place = "",
+    noted = $bindable([]),
     approveBlock = null,
     instead,
     onvalidate,
@@ -53,6 +58,13 @@
     staffPick?: { text: string } | null;
     /** The note form is open. */
     asking?: boolean;
+    /** The task's segments, each of which takes a note of its own; empty in
+        other tasks. */
+    places?: { id: string; label: string }[];
+    /** The open segment's id. */
+    place?: string;
+    /** The segments with a note in the open form. */
+    noted?: string[];
     /** Why Approve is not available yet (the host's own condition); null when it is. */
     approveBlock?: string | null;
     /** Shown in Approve's place while `approveBlock` holds (the host's way there). */
@@ -60,7 +72,7 @@
     onvalidate: (
       sub: string,
       verdict: string,
-      comment?: FailComment,
+      comments?: FailComment[],
     ) => Promise<Result | null>;
     /** Switch the viewer's review to editing. */
     onreviewedit: (sub: string, comment: FailComment) => Promise<Result | null>;
@@ -72,30 +84,52 @@
   // the controls hold until it lands — a repeat would only be rejected.
   const processing = $derived(pendingVerdicts.taskProcessing(task, repoId));
 
-  // The inline form a fail verdict or an edit from review fills in (its
-  // mandatory comment).
-  let failForm = $state<{
+  /** A note of the form a fail verdict or an edit from review fills in. */
+  interface Note {
     body: string;
     staff: string;
     page: string;
     m1: string;
     m2: string;
-  } | null>(null);
+  }
+  // The open form's notes, by segment ("" in a task without segments).
+  let notes = $state<Record<string, Note> | null>(null);
+  const newNote = (): Note => ({ body: "", staff: "", ...prefill() });
+  // Another segment opened while the form is open gets a note of its own.
+  $effect.pre(() => {
+    if (notes && !notes[place]) notes[place] = newNote();
+  });
+  // The note shown.
+  const failForm = $derived(notes?.[place] ?? null);
+  // The notes with text, in the order of the segments.
+  const written = $derived.by(() => {
+    const held = notes ?? {};
+    const order = places.length ? places.map((p) => p.id) : [""];
+    return order.flatMap((id) =>
+      held[id]?.body.trim() ? [{ id, note: held[id] }] : [],
+    );
+  });
+  const others = $derived(
+    places.filter((p) => p.id !== place && written.some((w) => w.id === p.id)),
+  );
 
   $effect(() => {
-    asking = failForm !== null;
+    asking = notes !== null;
+  });
+  $effect(() => {
+    noted = places.length ? written.map((w) => w.id) : [];
   });
   // An open form is kept across a reload the app makes (unsent-text.ts) and
   // opens again with what was entered.
-  const unsentKey = $derived(`fail:${repoId}/${task}/${sub}`);
+  const unsentKey = $derived(`notes:${repoId}/${task}/${sub}`);
   $effect(() => {
     const key = unsentKey;
-    const kept = takeUnsent<NonNullable<typeof failForm>>(
+    const kept = takeUnsent<Record<string, Note>>(
       key,
       auth.user?.login ?? null,
     );
-    if (kept) untrack(() => (failForm = kept));
-    return keepUnsent(key, () => failForm);
+    if (kept) untrack(() => (notes = kept));
+    return keepUnsent(key, () => notes);
   });
   // A click on a staff or group while the form is open fills the field.
   $effect(() => {
@@ -116,33 +150,37 @@
   }
   const uid = $props.id();
   // The note as sent, staff in front, is what the length limit applies to.
-  const noteLength = $derived(
-    failForm ? withStaff(failForm.staff, failForm.body).length : 0,
-  );
+  const lengthOf = (note: Note) => withStaff(note.staff, note.body).length;
+  const noteLength = $derived(failForm ? lengthOf(failForm) : 0);
   const staffLength = $derived(
     failForm ? withStaff(failForm.staff, "").length : 0,
   );
   const noteTooLong = $derived(noteLength > MAX_COMMENT_LENGTH);
   // An open change request holds Approve.
   const approveHeld = $derived(
-    approveBlock ??
-      (failForm ? "Send or cancel the change request first." : null),
+    approveBlock ?? (notes ? "Send or cancel the change request first." : null),
+  );
+  // Nothing can be sent now.
+  const sendHeld = $derived(
+    runner.busy ||
+      processing ||
+      written.length === 0 ||
+      written.some((w) => lengthOf(w.note) > MAX_COMMENT_LENGTH),
   );
 
   async function submitFail(edit: boolean) {
-    if (!failForm || !failForm.body.trim() || noteTooLong) return;
-    const form = failForm;
-    const comment = {
-      body: withStaff(form.staff, form.body),
-      page: form.page.trim(),
-      measure_start: form.m1.trim(),
-      measure_end: form.m2.trim(),
-    };
-    const stop = reopenWhenRejected(form, edit ? "review-edit" : "validate");
+    if (!notes || sendHeld) return;
+    const comments = written.map(({ note }) => ({
+      body: withStaff(note.staff, note.body),
+      page: note.page.trim(),
+      measure_start: note.m1.trim(),
+      measure_end: note.m2.trim(),
+    }));
+    const stop = reopenWhenRejected(notes, edit ? "review-edit" : "validate");
     const result = edit
-      ? await onreviewedit(sub, comment)
-      : await onvalidate(sub, "fail", comment);
-    if (result?.ok) failForm = null;
+      ? await onreviewedit(sub, comments[0])
+      : await onvalidate(sub, "fail", comments);
+    if (result?.ok) notes = null;
     if (!result?.ok || !(result.background || result.outcome === "pending"))
       stop();
   }
@@ -158,7 +196,7 @@
   // run is not a verdict: the submission is followed on until decided.
   // Returns the function that ends it.
   function reopenWhenRejected(
-    form: NonNullable<typeof failForm>,
+    form: Record<string, Note>,
     kind: "validate" | "review-edit",
   ): () => void {
     const sent = { repoId, task, sub, key: unsentKey };
@@ -174,7 +212,7 @@
       )
         return;
       if (entry.state === "rejected") {
-        if (mounted && !failForm) failForm = content;
+        if (mounted && !notes) notes = content;
         else if (!mounted && account) storeUnsent(sent.key, account, content);
       }
       if (entry.state !== "timeout") stop();
@@ -204,24 +242,30 @@
     <button
       type="button"
       class="btn btn-danger failbtn"
-      class:on={!!failForm}
-      onclick={() =>
-        (failForm = failForm ? null : { body: "", staff: "", ...prefill() })}
+      class:on={!!notes}
+      onclick={() => (notes = notes ? null : { [place]: newNote() })}
       disabled={runner.busy || processing}
-      title={failForm
+      title={notes
         ? "Close the change request without sending it."
         : "Ask for changes — a request carries a note saying what needs to change."}
       ><!-- Both labels share one grid cell, so the button keeps the width
         of the longer one. --><span
         class="faillabel"
-        ><span class:off={!!failForm}>Request changes</span><span
-          class:off={!failForm}>Cancel request</span
+        ><span class:off={!!notes}>Request changes</span><span
+          class:off={!notes}>Cancel request</span
         ></span
       ></button
     >
   </span>
   {#if failForm}
     <div class="failform">
+      {#if places.length > 1}
+        <p class="failplace">
+          What to change in <b
+            >{places.find((p) => p.id === place)?.label ?? ""}</b
+          >
+        </p>
+      {/if}
       <textarea
         class="ctl"
         rows="3"
@@ -282,6 +326,11 @@
           >
         {/if}
       </div>
+      {#if others.length}
+        <p class="editnote">
+          Also with a note: {others.map((p) => p.label).join(", ")}.
+        </p>
+      {/if}
       <p class="editnote">
         Edit yourself gives you the task to edit. Your edit is then reviewed by
         someone else.
@@ -291,22 +340,23 @@
           type="button"
           class="btn btn-small"
           onclick={() => submitFail(true)}
-          disabled={runner.busy ||
-            !failForm.body.trim() ||
-            noteTooLong ||
-            processing}
-          title="Requests changes with this note and gives you the task to edit. Your edit is then reviewed by someone else."
+          disabled={sendHeld || written.length > 1}
+          title={written.length > 1
+            ? "Available with one note only."
+            : "Requests changes with this note and gives you the task to edit. Your edit is then reviewed by someone else."}
           >Edit yourself</button
         >
         <button
           type="button"
           class="btn btn-small btn-danger"
           onclick={() => submitFail(false)}
-          disabled={runner.busy ||
-            !failForm.body.trim() ||
-            noteTooLong ||
-            processing}
-          title="Sends the change request with this note.">Send request</button
+          disabled={sendHeld}
+          title={written.length > 1
+            ? "Sends one change request with these notes."
+            : "Sends the change request with this note."}
+          >{written.length > 1
+            ? `Send ${written.length} notes`
+            : "Send request"}</button
         >
       </div>
     </div>
@@ -383,6 +433,13 @@
     height: auto;
     padding: 7px 10px;
     resize: vertical;
+  }
+  .failplace {
+    margin: 0;
+    font-size: 12.5px;
+  }
+  .failplace b {
+    font-weight: 600;
   }
   .editnote {
     margin: 0;

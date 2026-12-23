@@ -30,7 +30,7 @@
   import {
     pageOfLocator,
     taskAction,
-    taskSegmentOf,
+    segmentOfLocator,
     type TaskAction,
   } from "$lib/campaign-graph.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
@@ -209,11 +209,10 @@
     loadPreview(path, scoreVersion(history, taskDefs, path));
   };
 
-  /** Where the segment of an encoding, repeats and endings or score
-      definition task lies, from its piece's preview; null for any other
-      task and while the preview loads. */
+  /** Where the segment of an encoding task lies, from its piece's preview;
+      null for any other task and while the preview loads. */
   const segmentOf = (c: BoardCard): SegmentPlace | null => {
-    const id = taskSegmentOf(c.locator);
+    const id = segmentOfLocator(c.locator);
     const path = pieces[pieceIndex.get(c.task) ?? 0]?.path;
     return id === null || !path ? null : (previews[path]?.segments[id] ?? null);
   };

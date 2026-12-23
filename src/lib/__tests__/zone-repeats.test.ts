@@ -9,7 +9,13 @@ import {
   type ZoneModel,
 } from "../mei-facsimile.ts";
 import { rebuildModel } from "../commands/pre-task.ts";
-import { endingProblem, segmentScope } from "../zones/segments.ts";
+import { segmentRanges } from "../mei-segments.ts";
+import {
+  endingProblem,
+  scopeText,
+  segmentAt,
+  segmentScopes,
+} from "../zones/segments.ts";
 
 const zone = (i: number, more: Partial<ZoneModel> = {}): ZoneModel => ({
   box: { ulx: 100 * i, uly: 10, lrx: 100 * i + 90, lry: 90 },
@@ -50,34 +56,53 @@ const model = (): FacsimileModel => ({
   defChanges: { 7: { meterCount: "3", meterUnit: "4" } },
 });
 
-test("segmentScope gives a segment's measures, pages and label", () => {
-  const mei = buildFacsimileMei(model(), { withBreaks: true });
-  const parsed = parseFacsimileMei(mei);
-  assert.deepEqual(segmentScope(mei, parsed, "section-1-2"), {
-    id: "section-1-2",
-    label: "Walzer 2",
-    from: 4,
-    to: 6,
-    pages: [1, 1],
-  });
-  assert.deepEqual(segmentScope(mei, parsed, "mdiv-2"), {
-    id: "mdiv-2",
-    label: "",
-    from: 6,
-    to: 9,
-    pages: [2, 2],
-  });
-  assert.deepEqual(segmentScope(mei, parsed, "section-1-1"), {
-    id: "section-1-1",
-    label: "Walzer 1",
-    from: 0,
-    to: 4,
-    pages: [0, 1],
-  });
-  assert.equal(
-    segmentScope(mei, parsed, "section-9-9"),
-    "The score has no Movement 9 · Section 9.",
+// The measures of the three segments' movements, numbered.
+const numbered = (): FacsimileModel => {
+  const m = model();
+  m.pages
+    .flatMap((pg) => pg.zones)
+    .forEach((z, i) => (z.label = String(i < 6 ? i + 1 : i - 5)));
+  return m;
+};
+const scopesOf = (mei: string) => {
+  const read = segmentRanges(mei, 9);
+  assert.ok(read.ok);
+  return segmentScopes(read.segments, parseFacsimileMei(mei).pages);
+};
+
+test("segmentScopes gives each segment's measures, pages and name", () => {
+  const mei = buildFacsimileMei(numbered(), { withBreaks: true });
+  const scopes = scopesOf(mei);
+  assert.deepEqual(scopes, [
+    { id: "section-1-1", label: "Walzer 1", from: 0, to: 4, pages: [0, 1] },
+    { id: "section-1-2", label: "Walzer 2", from: 4, to: 6, pages: [1, 1] },
+    { id: "mdiv-2", label: "Movement 2", from: 6, to: 9, pages: [2, 2] },
+  ]);
+  const { pages } = parseFacsimileMei(mei);
+  assert.deepEqual(
+    scopes.map((s) => scopeText(s, pages)),
+    [
+      "measures 1–4 · pages 1–2",
+      "measures 5–6 · page 2",
+      "measures 1–3 · page 3",
+    ],
   );
+});
+
+test("segmentAt finds the segment a comment is about", () => {
+  const mei = buildFacsimileMei(numbered(), { withBreaks: true });
+  const { pages } = parseFacsimileMei(mei);
+  const at = (page: string, measure_start: string) =>
+    segmentAt(scopesOf(mei), pages, { page, measure_start })?.id;
+  assert.equal(at("2", "4"), "section-1-1");
+  assert.equal(at("2", "5"), "section-1-2");
+  // Movement 2 counts its measures from 1.
+  assert.equal(at("3", "2"), "mdiv-2");
+  // Without a measure of the page, the page's first.
+  assert.equal(at("2", ""), "section-1-1");
+  assert.equal(at("2", "99"), "section-1-1");
+  assert.equal(at("4", "1"), undefined);
+  assert.equal(at("", ""), undefined);
 });
 
 test("endingProblem refuses an ending 2 or 3 without the ending before it", () => {

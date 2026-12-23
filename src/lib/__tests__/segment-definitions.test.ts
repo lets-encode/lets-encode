@@ -15,9 +15,10 @@ import {
   appliedChange,
   changeValues,
   settledChange,
-  segmentDefinitionStarts,
+  definitionStarts,
+  readOver,
   startName,
-  withSegmentDefinitions,
+  withDefinitions,
   type DefinitionStart,
 } from "../setup/segment-definitions.ts";
 
@@ -89,11 +90,10 @@ const model: FacsimileModel = {
 };
 const mei = buildFacsimileMei(model, { withBreaks: true });
 const parsed = parseFacsimileMei(mei);
-const startsOf = (id: string) => {
-  const found = segmentDefinitionStarts(mei, parsed.pages, id, id);
-  if ("error" in found) throw new Error(found.error);
-  return found.starts;
-};
+const found = definitionStarts(mei, parsed.pages);
+if ("error" in found) throw new Error(found.error);
+const { starts: allStarts, segments } = found;
+const startsOf = (id: string) => allStarts.filter((s) => s.segment === id);
 
 test("a movement's first segment holds its definition and the changes in it, each with the key and meter in force before it", () => {
   const starts = startsOf("mdiv-1");
@@ -149,15 +149,19 @@ test("a later movement's sections: the first holds the movement's definition, a 
   });
 });
 
-test("an unknown segment and a segment in which no definition starts are errors", () => {
+test("the segments a definition starts in, with their measures; a score without definitions is an error", () => {
   assert.deepEqual(
-    segmentDefinitionStarts(mei, parsed.pages, "mdiv-9", "Movement 9"),
-    { error: "The score has no Movement 9." },
+    segments.map((s) => [s.id, s.from, s.to]),
+    [
+      ["mdiv-1", 0, 4],
+      ["section-2-1", 4, 6],
+      ["section-2-2", 6, 8],
+    ],
   );
-  assert.deepEqual(
-    segmentDefinitionStarts(mei, parsed.pages, "section-2-3", "Section 3"),
-    { error: "No score definition starts in Section 3." },
-  );
+  const bare = mei.replace(/<scoreDef\b[\s\S]*?(?:\/>|<\/scoreDef>)/g, "");
+  assert.deepEqual(definitionStarts(bare, parsed.pages), {
+    error: "The score has no score definition.",
+  });
 });
 
 test("a change writes only the key and the time signature that differ from those in force", () => {
@@ -196,7 +200,7 @@ test("a change writes only the key and the time signature that differ from those
   assert.deepEqual(appliedChange(before, {}), before);
 });
 
-test("the submitted model sets only the segment's definitions; the built score keeps every other one", () => {
+test("the submitted model sets the definitions given; the built score keeps every other one", () => {
   const values = (starts: DefinitionStart[]) =>
     starts.map((s) =>
       s.kind === "movement"
@@ -210,7 +214,7 @@ test("the submitted model sets only the segment's definitions; the built score k
   const before = scoreDefinitions(mei);
 
   const starts = startsOf("section-2-2");
-  const changed = withSegmentDefinitions(parsed, starts, values(starts));
+  const changed = withDefinitions(parsed, starts, values(starts));
   assert.ok(!("error" in changed));
   const after = scoreDefinitions(
     buildFacsimileMei(changed, { withBreaks: true }),
@@ -228,7 +232,7 @@ test("the submitted model sets only the segment's definitions; the built score k
   });
 
   const opening = startsOf("section-2-1");
-  const moved = withSegmentDefinitions(parsed, opening, values(opening));
+  const moved = withDefinitions(parsed, opening, values(opening));
   assert.ok(!("error" in moved));
   assert.deepEqual(moved.scoreDef, parsed.scoreDef);
   assert.deepEqual(moved.defChanges, parsed.defChanges);
@@ -246,13 +250,30 @@ test("the submitted model sets only the segment's definitions; the built score k
   );
 });
 
+test("a later movement without a value gets no definition of its own and copies the one before", () => {
+  const model = withDefinitions(parsed, startsOf("section-2-1"), []);
+  assert.ok(!("error" in model));
+  assert.equal(model.movementDefs, undefined);
+  const [, movement2] = scoreDefinitions(
+    buildFacsimileMei(model, { withBreaks: true }),
+  ).filter((s) => s.kind === "movement");
+  assert.equal(
+    movement2.kind === "movement" && movement2.scoreDef.keysig,
+    "1s",
+  );
+  // The first movement needs its value.
+  assert.deepEqual(withDefinitions(parsed, startsOf("mdiv-1"), []), {
+    error: "The values for measure 1 are missing.",
+  });
+});
+
 test("a submission without a start's values, or with a change that changes nothing, is refused", () => {
   const starts = startsOf("section-2-2");
-  assert.deepEqual(withSegmentDefinitions(parsed, starts, []), {
+  assert.deepEqual(withDefinitions(parsed, starts, []), {
     error: "The values for measure 4 are missing.",
   });
   assert.deepEqual(
-    withSegmentDefinitions(parsed, starts, [
+    withDefinitions(parsed, starts, [
       { kind: "change", measure: 7, change: {} },
     ]),
     {
@@ -261,7 +282,7 @@ test("a submission without a start's values, or with a change that changes nothi
     },
   );
   // That nothing changes is kept with the change, and read back.
-  const none = withSegmentDefinitions(
+  const none = withDefinitions(
     { ...parsed, defChanges: { ...parsed.defChanges, 7: { keysig: "2f" } } },
     starts,
     [{ kind: "change", measure: 7, change: { unchanged: true } }],
@@ -274,7 +295,7 @@ test("a submission without a start's values, or with a change that changes nothi
     unchanged: true,
   });
   // A draft leaves a change that changes nothing without values.
-  const draft = withSegmentDefinitions(
+  const draft = withDefinitions(
     { ...parsed, defChanges: { ...parsed.defChanges, 7: { keysig: "2f" } } },
     starts,
     [{ kind: "change", measure: 7, change: {} }],
@@ -286,12 +307,12 @@ test("a submission without a start's values, or with a change that changes nothi
 
 test("the coordinator's merge takes the submitted definitions into the campaign's score", () => {
   const starts = startsOf("section-2-2");
-  const fork = withSegmentDefinitions(parsed, starts, [
+  const fork = withDefinitions(parsed, starts, [
     { kind: "change", measure: 7, change: { meterSym: "cut" } },
   ]);
   assert.ok(!("error" in fork));
   const merged = mergeSetupSubmission(
-    "scoredef-section-2-2",
+    "scoredef",
     mei,
     buildFacsimileMei(fork, { withBreaks: true }),
   );
@@ -351,4 +372,40 @@ test("a change's keys of single staves are written into the score and read back"
   assert.match(built, /<staffDef [^>]*n="1" keysig="0"\/>/);
   assert.match(built, /<staffDef [^>]*n="2" keysig="2f"\/>/);
   assert.deepEqual(parseFacsimileMei(built).defChanges, { 7: change });
+});
+
+test("a movement read from the transcription keeps the names and transpositions of the one before it", () => {
+  const named = {
+    ...first,
+    staves: [
+      { ...plainStaff(), label: "Clarinet", transDiat: -1, transSemi: -2 },
+      { ...plainStaff(), label: "Bass", keysig: "2f" },
+    ],
+    groups: [
+      {
+        start: 1,
+        end: 2,
+        symbol: "bracket",
+        label: "",
+        barThru: true,
+        oneInstrument: false,
+      },
+    ],
+  };
+  // Read before the staves were named and with one staff in another key.
+  const read = {
+    ...second,
+    staves: [{ ...second.staves[0], keysig: "1f" }, second.staves[1]],
+  };
+  const def = readOver(read, named);
+  assert.deepEqual(
+    def.staves.map((s) => [s.label, s.clefShape, s.keysig, s.transSemi]),
+    [
+      ["Clarinet", "G", "1f", -2],
+      ["Bass", "F", undefined, undefined],
+    ],
+  );
+  assert.equal(def.keysig, "0");
+  assert.equal(def.meterSym, "common");
+  assert.deepEqual(def.groups, named.groups);
 });

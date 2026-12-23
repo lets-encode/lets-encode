@@ -109,7 +109,7 @@
         : `: select, drag, or edit its number, breaks${marks ? " and repeats" : ""}`;
     return `${name}${facts.map((f) => `, ${f}`).join("")}${action}`;
   };
-  // In a task limited to one segment, the numbers of its first and last
+  // In the repeats and endings, the numbers of the open segment's first and last
   // measure, and the title of a measure outside it.
   const covers = $derived.by(() => {
     const s = sel.scoped;
@@ -118,7 +118,7 @@
     return `${at(s[0])}–${at(s[s.length - 1])}`;
   });
   const outsideTitle = (p: number, z: number) =>
-    `Measure ${pages[p].zones[z].label} belongs to "${outline.segments[outline.segmentOf[p]?.[z]]?.label ?? ""}". This task covers measures ${covers}.`;
+    `Measure ${pages[p].zones[z].label} belongs to "${outline.segments[outline.segmentOf[p]?.[z]]?.label ?? ""}". The open segment covers measures ${covers}.`;
   const selected = $derived(sel.selected);
   const v = $derived(view.shownArea(pg));
   const vw = $derived(v.lrx - v.ulx);

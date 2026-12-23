@@ -2,8 +2,9 @@
   The score setup form in the side panel: in step 1 the key and time
   signature and the staves, in step 2 the groups; for a change of key and
   time signature (a segment's score definition task) its key and time
-  signature, or that nothing changes, and the key of each staff. Docked below the score as a sheet, the steps head the
-  form.
+  signature, or that nothing changes, and the key of each staff. Docked below
+  the score as a sheet, the steps head the form, unless the host shows them
+  with the segments (`stepsAbove`).
 -->
 <script lang="ts">
   import KeyTimeFields from "$lib/components/KeyTimeFields.svelte";
@@ -35,6 +36,7 @@
     starts = [],
     selected = 0,
     onpick,
+    stepsAbove = false,
   }: {
     model: SetupModel;
     staffList: StaffListEditor;
@@ -57,9 +59,11 @@
         definition. */
     change?: ChangeFields | null;
     /** A segment's definition starts, for the steps (SetupSteps). */
-    starts?: { name: string; kind: "movement" | "change" }[];
+    starts?: { name: string; short: string; kind: "movement" | "change" }[];
     selected?: number;
     onpick?: (i: number) => void;
+    /** The steps are shown above the form also when docked. */
+    stepsAbove?: boolean;
   } = $props();
 
   // Whether it is stated that nothing changes at the selected change.
@@ -72,7 +76,7 @@
   class:presses-docked={docked}
   onsubmit={(e) => e.preventDefault()}
 >
-  {#if docked}<SetupSteps
+  {#if docked && !stepsAbove}<SetupSteps
       {step}
       staves={model.staves.length}
       groups={model.groups.length}
