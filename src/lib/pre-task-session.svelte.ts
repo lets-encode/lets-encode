@@ -39,6 +39,7 @@ import { CampaignResolution } from "./campaign-resolution.svelte.ts";
 import { CommandRunner, viewerId } from "./command-runner.svelte.ts";
 import { pendingVerdicts } from "./pending-verdicts.svelte.ts";
 import { startAutoRefresh } from "./auto-refresh.ts";
+import { workMode } from "./work-mode.ts";
 
 export interface PreTaskHooks {
   /** Fill the editor's working copy from a fresh load. */
@@ -160,6 +161,20 @@ export class PreTaskSession {
     this.card
       ? buildRecord(this.card, this.viewer).find((r) => r.mine)?.sub
       : undefined,
+  );
+  /** What the viewer does here, for the page's colour and the side panel's
+      first line; null until the tables load. */
+  mode = $derived.by(() =>
+    this.card
+      ? workMode(this.card, {
+          viewer: this.viewer,
+          logins: this.tables!.logins,
+          encoder: findRow(this.tables!.rows, this.#taskId(), "")?.encoder,
+          editing: this.canEdit,
+          submitting: this.submitting,
+          claimRanOut: this.claimRanOut,
+        })
+      : null,
   );
   /** What the side panel's footer holds: the editor's actions while the
       task is encoded, the viewer's verdict while they hold its review. */

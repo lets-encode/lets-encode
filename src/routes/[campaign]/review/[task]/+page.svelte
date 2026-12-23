@@ -51,6 +51,7 @@
   import { preTaskHref, segmentOfLocator } from "$lib/campaign-graph.ts";
   import { segmentPlace } from "$lib/segment-places.ts";
   import { buildBoard, buildRecord } from "$lib/campaign-board.ts";
+  import { workMode } from "$lib/work-mode.ts";
   import { liveLocks } from "$lib/campaign-reaper.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import { PANEL_MIN_REVIEW, readSidePanel } from "$lib/side-panels.ts";
@@ -129,6 +130,15 @@
   /** The review slot the viewer holds on the task, if any. */
   const reviewSub = $derived(
     card ? buildRecord(card, viewer).find((r) => r.mine)?.sub : undefined,
+  );
+  const mode = $derived(
+    card
+      ? workMode(card, {
+          viewer,
+          logins,
+          encoder: findRow(rows, taskId, "")?.encoder,
+        })
+      : null,
   );
   // A pre-task is reviewed in its own editor; its review address leads there.
   $effect(() => {
@@ -411,7 +421,7 @@
   <RunnerBanner {runner} surface="inline" />
 {/snippet}
 
-<div class="review sidehost" data-stage="review">
+<div class="review sidehost" data-stage={mode?.stage ?? "review"}>
   {#if auth.status === "loading"}
     <PageState loading="the task" />
   {:else if place.error}
@@ -441,7 +451,7 @@
         {viewer}
         {canPush}
         {runner}
-        inView
+        mode={mode ?? undefined}
         tools={resultBanner}
         changeRequestUrl={(n) =>
           readForge().changeRequestWebUrl(owner, repo, n)}
@@ -456,7 +466,9 @@
         <Notice
           tone="warn"
           icon="eye"
-          title={auth.expired ? "Your GitHub login has expired" : "Read-only"}
+          title={auth.expired
+            ? "Your GitHub login has expired"
+            : "You are not logged in"}
           detail="Log in to review this task."
           action={{ label: "Log in with GitHub", run: () => login() }}
         />
@@ -493,7 +505,11 @@
         page={selectedPage()}
         {preview}
         oncomment={auth.user ? () => (panelTab = "comments") : undefined}
-        empty="Select a measure on the score to comment on it or to anchor a change request."
+        empty={mode?.kind === "review"
+          ? "Select a measure on the score to comment on it or to anchor a change request."
+          : auth.user
+            ? "Select a measure on the score to comment on it."
+            : "Select a measure on the score to see it on the page."}
       />
     {/snippet}
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
@@ -520,6 +536,7 @@
       {runner}
       bind:panel={sidePanel}
       minWidth={reviewSub !== undefined ? PANEL_MIN_REVIEW : undefined}
+      {mode}
       review={card.column === "validation"}
       done={card.column === "done"}
       {taskBox}

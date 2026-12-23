@@ -304,7 +304,7 @@
      image menu) outside text fields and comment text. -->
 <div
   class="workshell corrector sidehost"
-  data-stage="pre"
+  data-stage={session.mode?.stage ?? "pre"}
   role="presentation"
   oncontextmenu={(e) => {
     if (
@@ -564,6 +564,7 @@
         {repoId}
         {tables}
         {taskId}
+        mode={session.mode}
         review={data?.status === "validation_required"}
         done={data?.status === "completed"}
         {viewer}

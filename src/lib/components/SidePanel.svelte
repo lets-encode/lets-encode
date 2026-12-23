@@ -22,7 +22,8 @@
   lowers it, its content scrolling; lowered so far that the footer would
   cover the tools, it shows only the bar and the tools. Dragging a lowered
   sheet up raises it, and dragging it up from its full closed height opens
-  it.
+  it. In a task's own view the panel's first line states what the viewer does
+  there (WorkModeBand); it stays in view at every height.
 -->
 <script module lang="ts">
   // Whether resolved threads are hidden; held for the session across views.
@@ -58,6 +59,8 @@
   import CommentCard from "./CommentCard.svelte";
   import CommentComposer from "./CommentComposer.svelte";
   import PanelResizeHandle from "./PanelResizeHandle.svelte";
+  import WorkModeBand from "./WorkModeBand.svelte";
+  import type { WorkMode } from "$lib/work-mode.ts";
 
   let {
     repoId,
@@ -70,6 +73,7 @@
     runner,
     panel = $bindable(),
     minWidth = PANEL_MIN,
+    mode = null,
     review = false,
     done = false,
     inScore = false,
@@ -110,6 +114,9 @@
     /** The narrowest the panel gets beside the content, for a view whose
         tools need more room than PANEL_MIN. */
     minWidth?: number;
+    /** What the viewer does on the task's own page, on the panel's first
+        line; null elsewhere. */
+    mode?: WorkMode | null;
     /** Tint the comments in the review colour. */
     review?: boolean;
     /** The task is done: its change requests read as history. */
@@ -182,7 +189,7 @@
     if (!selectionActive || !selEl || !aside) return;
     const top = selEl.getBoundingClientRect().top;
     const view = aside.getBoundingClientRect();
-    if (top < view.top || top > view.bottom - 40)
+    if (top < view.top + modeHeight || top > view.bottom - 40)
       selEl.scrollIntoView({ block: "nearest" });
   });
   let fieldOpen = $state(false);
@@ -213,6 +220,7 @@
   // With a selection the list area shows its controls or the comments.
   const commentsShown = $derived(!selection || tab === "comments");
   let footHeight = $state(0);
+  let modeHeight = $state(0);
   // The footer's height while shown, for lowestFit.
   let footShownHeight = 0;
   $effect(() => {
@@ -578,6 +586,8 @@
   class:docked
   class:sheet={docked && sheet}
   class:cramped
+  class:working={mode && mode.kind !== "read"}
+  class:reading={mode?.kind === "read"}
   class:dragging={drag !== null}
   style={docked
     ? drag !== null
@@ -603,7 +613,7 @@
     {dockText}
     dockUp={!open && hasMore}
     dockDown={open || sheet}
-    barBelow={!!bar && sheet}
+    barBelow={!!bar && sheet && !mode}
     ondockend={dockEnd}
     ondockstep={dockStep}
     ondocktap={dockTap}
@@ -616,8 +626,10 @@
     style={zone ? `--zone: var(--zone-${zone})` : ""}
     aria-label={task ? "Task" : "Campaign"}
     style:--spfoot-h={`${footer ? footHeight : 0}px`}
+    style:--spmode-h={`${mode ? modeHeight : 0}px`}
     {@attach docked && sheet ? markHidden : null}
   >
+    {#if mode}<WorkModeBand {mode} {docked} bind:height={modeHeight} />{/if}
     {#if docked && sheet}<div class="spedge top" aria-hidden="true"></div>{/if}
     {#if bar && docked && sheet}<div class="spbar" bind:this={barEl}>
         {@render bar()}
@@ -801,6 +813,23 @@
     box-shadow: 0 -2px 8px var(--shade);
     background: var(--card);
   }
+  /* The grip stands on the colour of the mode's band below it. The panel
+     starts in that colour too, so no paper shows between the two where they
+     meet within a pixel. */
+  .spwrap.docked.working {
+    --mode-bg: var(--st-solid);
+    --grip: rgba(255, 255, 255, 0.7);
+    --grip-on: #fff;
+  }
+  .spwrap.docked.reading {
+    --mode-bg: var(--st-wash);
+  }
+  .spwrap.docked:is(.working, .reading) {
+    background: var(--mode-bg);
+  }
+  .spwrap.docked:is(.working, .reading) .sp {
+    background: linear-gradient(var(--mode-bg) 2px, var(--card) 2px);
+  }
   .spwrap.docked.dragging {
     position: relative;
     z-index: 3;
@@ -825,6 +854,7 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scroll-padding-top: var(--spmode-h, 0px);
   }
   .docked .sp {
     border: 0;
@@ -1015,7 +1045,7 @@
   }
   .sheet .sp {
     /* A field focused near either edge scrolls clear of the fades. */
-    scroll-padding-top: 26px;
+    scroll-padding-top: calc(var(--spmode-h, 0px) + 26px);
     scroll-padding-bottom: calc(var(--spfoot-h, 0px) + 26px);
   }
   /* A sheet fades out at its top, and above the composer or else the
@@ -1029,7 +1059,7 @@
     height: 0;
   }
   .spedge.top {
-    top: 0;
+    top: var(--spmode-h, 0px);
   }
   .spedge.bottom {
     bottom: 0;

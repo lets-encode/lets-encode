@@ -31,6 +31,7 @@
     tool,
     step4,
     canEdit,
+    reviewing = false,
     coarse,
     docked,
     labelMax,
@@ -46,6 +47,8 @@
     /** The instruments step is in view. */
     step4: boolean;
     canEdit: boolean;
+    /** The viewer reviews the task: what to check is said. */
+    reviewing?: boolean;
     /** A touch screen. */
     coarse: boolean;
     /** The side panel is docked as a sheet below the pages. */
@@ -203,16 +206,21 @@
        the help (?) has the full text. -->
   <div class="namehelp">
     <p class="namewhy">{NAMING_WHY}</p>
-    <ol>
-      {#each namingSteps(canEdit) as line, i (i)}
-        <li>{line}</li>
-      {/each}
-    </ol>
+    {#if canEdit || reviewing}
+      <ol>
+        {#each namingSteps(canEdit) as line, i (i)}
+          <li>{line}</li>
+        {/each}
+      </ol>
+    {/if}
   </div>
 {:else}
   <p class="selnone">
     {#if segmentation}
-      {coarse ? "Tap" : "Click"} the first measure of a movement or section.
+      {coarse ? "Tap" : "Click"}
+      {canEdit
+        ? "the first measure of a movement or section"
+        : "a measure to see its movement and section"}.
     {:else if repeats}
       {coarse ? "Tap" : "Click"} a measure of this segment to {canEdit
         ? "set"

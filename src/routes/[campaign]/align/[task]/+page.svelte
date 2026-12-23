@@ -225,7 +225,7 @@
   />
 {/if}
 
-<div class="workshell sidehost" data-stage="pre">
+<div class="workshell sidehost" data-stage={session.mode?.stage ?? "pre"}>
   {#if session.campaign.error}
     <PageState
       error={session.campaign.error}
@@ -390,6 +390,7 @@
         repoId={session.campaign.repoId}
         {tables}
         {taskId}
+        mode={session.mode}
         review={data.status === "validation_required"}
         done={data.status === "completed"}
         viewer={session.viewer}

@@ -37,6 +37,7 @@
     stageOf,
   } from "$lib/campaign-board.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
+  import type { WorkMode } from "$lib/work-mode.ts";
   import AbandonButton from "./AbandonButton.svelte";
   import TaskHeading from "./TaskHeading.svelte";
   import TaskRunState from "./TaskRunState.svelte";
@@ -56,7 +57,7 @@
     runner,
     editorError = null,
     changeRequestUrl,
-    inView = false,
+    mode,
     tools,
     headAction,
     onclaim,
@@ -89,11 +90,11 @@
     /** The web address of the campaign's pull request `number`, for the
         link of a rejected submission. */
     changeRequestUrl?: (number: number) => string;
-    /** The box sits in the task's own view (the review view or the
-        pre-task's editor): the footer leaves out the links to that view, and
-        Give back task goes to the view's side panel footer (ReviewActions),
-        beside the verdict controls. */
-    inView?: boolean;
+    /** What the viewer does in the task's own view (the review view or the
+        pre-task's editor), where the box sits in it: the footer leaves out the
+        links to that view, and Give back task goes to the view's side panel
+        footer (ReviewActions), beside the verdict controls. */
+    mode?: WorkMode;
     /** The view's own controls, below the status row. */
     tools?: Snippet;
     /** A control at the heading's right end (the side panel's comments
@@ -106,6 +107,7 @@
     onabandon: (task_id: string, subtask_id: string) => Promise<unknown>;
   } = $props();
 
+  const inView = $derived(mode !== undefined);
   // A submission on this task still being processed: every action in the
   // footer holds until it lands.
   const processing = $derived(
@@ -154,9 +156,10 @@
   );
 
   // What the task asks of the volunteer, and for the score definition how its
-  // view is used: the panel is where a touch screen reads it.
+  // view is used: the panel is where a touch screen reads it. In the task's own
+  // view a viewer who only reads it has nothing to do; the mode says why.
   const help = $derived.by(() => {
-    if (card.column === "done") return "";
+    if (card.column === "done" || mode?.kind === "read") return "";
     if (card.column === "validation") {
       const piece = pieceName ? `“${pieceName}”` : "";
       const what = [card.scope, piece].filter(Boolean).join(" of ");
@@ -164,7 +167,7 @@
       return taskState?.encoder === viewer && !claimableSub && !myReview
         ? "Another volunteer reviews your submission."
         : card.pre
-          ? `Check the submitted work in the ${editorName} and approve it or request changes.`
+          ? `Check the submitted work${inView ? "" : ` in the ${editorName}`} and approve it or request changes.`
           : inView
             ? `Compare ${encoding} with the scan and approve it or request changes.`
             : `Compare ${encoding} with the scan in the review view and approve it or request changes.`;
@@ -176,7 +179,7 @@
   });
 
   // The stage whose colour the box and its side panel take (ui.css).
-  const stage = $derived(stageOf(card));
+  const stage = $derived(mode?.stage ?? stageOf(card));
 </script>
 
 <!-- A main button's label: in full, or without the place where the footer

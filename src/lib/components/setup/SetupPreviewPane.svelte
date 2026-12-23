@@ -146,7 +146,7 @@
     pointer-events: none;
   }
   .staffmark.lit {
-    color: rgb(var(--paper-select));
+    color: var(--st-solid);
   }
   .sheet > :global(svg) {
     display: block;
@@ -177,7 +177,7 @@
   /* The staves a row of the form points at, and the marked ones. */
   .sheet :global(g.staff.pointed),
   .sheet :global(g.staff.pointed *) {
-    fill: rgb(var(--paper-select));
-    stroke: rgb(var(--paper-select));
+    fill: var(--st-solid);
+    stroke: var(--st-solid);
   }
 </style>

@@ -13,6 +13,7 @@
   import type { CommentRow } from "$lib/campaign-tables.ts";
   import { findRow, pieceZone } from "$lib/campaign-tables.ts";
   import type { SidePanelState } from "$lib/side-panels.ts";
+  import type { WorkMode } from "$lib/work-mode.ts";
   import SidePanel from "./SidePanel.svelte";
 
   type PanelTables = Pick<
@@ -28,6 +29,7 @@
     runner,
     panel = $bindable(),
     minWidth,
+    mode,
     review = false,
     done = false,
     composerHint = "",
@@ -57,6 +59,8 @@
     panel: SidePanelState;
     /** The narrowest the panel gets beside the view (SidePanel). */
     minWidth?: number;
+    /** What the viewer does here, on the panel's first line. */
+    mode: WorkMode | null;
     /** The task awaits review: comments take the review colour. */
     review?: boolean;
     /** The task is done: its change requests read as history. */
@@ -129,6 +133,7 @@
   {runner}
   bind:panel
   {minWidth}
+  {mode}
   inScore
   {composerHint}
   {taskBox}

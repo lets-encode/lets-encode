@@ -395,7 +395,9 @@
         <li>
           <span
             class="ptext"
-            title="Where the pages print this passage once, with repeat signs, assign it to the measures of its first time. Where they print it twice, leave it as it is."
+            title={canEdit
+              ? "Where the pages print this passage once, with repeat signs, assign it to the measures of its first time. Where they print it twice, leave it as it is."
+              : "Where the pages print this passage once, with repeat signs, it belongs to the measures of its first time."}
             >{passage.text}</span
           >
           {@render showing(passage.measures)}

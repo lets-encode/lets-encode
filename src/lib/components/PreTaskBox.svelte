@@ -38,7 +38,7 @@
   viewer={session.viewer}
   canPush={tables.canPush}
   runner={session.runner}
-  inView
+  mode={session.mode ?? undefined}
   {tools}
   {headAction}
   onclaim={(_, sub) => session.claimValidation(sub)}

@@ -224,7 +224,7 @@
       opacity: 0.8;
     }
     .handle.docked:hover::before {
-      background: var(--accent);
+      background: var(--grip-on, var(--accent));
     }
   }
   .handle.docked:hover,
@@ -234,6 +234,9 @@
   .handle:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .handle.docked:focus-visible {
+    outline-color: var(--grip-on, var(--accent));
   }
   /* The embossed double line marking the bar as draggable. */
   .handle::before,
@@ -259,7 +262,7 @@
     height: 5px;
     transform: translate(-50%, -50%);
     border-radius: 3px;
-    background: var(--line-input);
+    background: var(--grip, var(--line-input));
   }
   .handle.docked::after {
     inset: 0 -40px -28px;
@@ -272,6 +275,6 @@
     inset: -24px -40px -4px;
   }
   .handle.docked.active::before {
-    background: var(--accent);
+    background: var(--grip-on, var(--accent));
   }
 </style>

@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-23
 
+- Every task page states on its first line whether one is editing, reviewing or only reading, in the colour of the stage.
 - Every campaign is divided by segment; the division by page is removed.
 - The Upload step names the staves whose own time signature is not kept.
 - The score view keeps the staves without notes and has a button that hides them.

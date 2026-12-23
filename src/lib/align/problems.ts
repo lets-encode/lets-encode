@@ -45,7 +45,7 @@ export function alignmentProblems(
     out.push({
       text: `${measuresWord(alignment.ambiguous)} ${labelRanges(layout, alignment.ambiguous)}: placement not certain`,
       title:
-        "The pages do not decide which file measures go here. Check them against the file and fix a measure where it is wrong.",
+        "The pages do not decide which file measures go here, so they have to be checked against the file.",
       measures: alignment.ambiguous,
     });
   const conflicts = alignment.conflicts.flatMap((c, i) => (c ? [i] : []));

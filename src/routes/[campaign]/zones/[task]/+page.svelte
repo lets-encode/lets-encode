@@ -316,7 +316,7 @@
      image menu) outside text fields and comment text. -->
 <div
   class="workshell corrector sidehost"
-  data-stage="pre"
+  data-stage={session.mode?.stage ?? "pre"}
   role="presentation"
   oncontextmenu={(e) => {
     if (
@@ -461,6 +461,7 @@
         tool={steps.tool}
         step4={steps.step4}
         {canEdit}
+        reviewing={session.mode?.kind === "review"}
         {coarse}
         docked={view.docked}
         labelMax={MAX_ANCHOR_LENGTH}
@@ -572,6 +573,7 @@
         {repoId}
         {tables}
         {taskId}
+        mode={session.mode}
         review={data?.status === "validation_required"}
         done={data?.status === "completed"}
         {viewer}

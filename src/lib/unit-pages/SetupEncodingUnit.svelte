@@ -225,6 +225,13 @@
       repoId={0}
       tables={{ taskDefs: [], comments: [], logins: {}, canPush: false }}
       taskId="fixture"
+      mode={{
+        kind: review ? "review" : "edit",
+        stage: review ? "review" : "pre",
+        heading: review ? "Reviewing the work of volunteer" : "You are editing",
+        detail: "",
+        lost: false,
+      }}
       {review}
       viewer=""
       runner={runner as unknown as Runner}

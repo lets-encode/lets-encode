@@ -375,7 +375,7 @@
   }
   .ffmark {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--st-solid);
     stroke-width: 2;
   }
   /* The zoom controls in the view's top band. 32px buttons with a 44px

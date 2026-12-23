@@ -565,12 +565,12 @@
   .staff:focus:not(:focus-visible) {
     outline: none;
   }
-  /* Keyboard focus: a dashed accent border, drawn as the box's stroke so it
-     shows wherever SVG outlines do not. */
+  /* Keyboard focus: a dashed border in the stage's colour, drawn as the
+     box's stroke so it shows wherever SVG outlines do not. */
   .zone:focus-visible,
   .staff:focus-visible {
     outline: none;
-    stroke: var(--accent);
+    stroke: var(--st-solid);
     stroke-width: calc(3px * var(--stroke-scale, 1));
     stroke-dasharray: 6 3;
   }

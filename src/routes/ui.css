@@ -247,6 +247,14 @@ a.btn[aria-disabled="true"] {
   --st-tint-hover: color-mix(in srgb, var(--st) 24%, var(--card));
 }
 
+/* On a task's own page the focus rings, sliders and marked rows take the
+   stage's colour in place of the accent blue. The marks on the paper keep
+   theirs: the selected measure blue, a change request's red. */
+.sidehost:is([data-stage="pre"], [data-stage="review"], [data-stage="done"]) {
+  --accent: var(--st);
+  --accent-tint-strong: var(--st-tint);
+}
+
 /* Pointer targets are at least 24px tall (WCAG 2.2, 2.5.8): the small pill
    controls below carry a min-height rather than extra visible padding. */
 
