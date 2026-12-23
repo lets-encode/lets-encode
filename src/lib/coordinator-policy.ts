@@ -505,7 +505,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 5;
+export const AUTOMATION_CONTRACT = 6;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

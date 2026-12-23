@@ -1,7 +1,7 @@
 // The marks an uploaded encoding proposes (encoding-proposal.ts) put on the
 // edit pages: in the segmentation its movements, sections and changes of key
-// or time signature, in the repeats and endings a segment's repeats, endings
-// and signs.
+// or time signature, in the repeats and endings a segment's barlines, repeats,
+// endings and signs.
 
 import type { ProposedMeasure } from "../encoding-proposal.ts";
 import { clonePages, type EditPage, type EditZone } from "./edit-pages.ts";
@@ -15,7 +15,14 @@ const SEGMENTATION = [
   "sectionName",
   "defChange",
 ] as const;
-const REPEATS = ["rptStart", "rptEnd", "rptBoth", "ending", "signs"] as const;
+const REPEATS = [
+  "rptStart",
+  "rptEnd",
+  "rptBoth",
+  "barline",
+  "ending",
+  "signs",
+] as const;
 
 const zonesOf = (pages: EditPage[]): EditZone[] =>
   pages.flatMap((p) => p.zones);
@@ -47,9 +54,9 @@ function carries(
 /**
  * A copy of `pages` with the marks of `proposal` in place of their own: the
  * divisions, names and changes of every measure, or with `segment` the
- * repeats, endings and signs of its measures. Null when the proposal covers
- * another number of measures than the pages have, or the pages carry all its
- * marks.
+ * barlines, repeats, endings and signs of its measures. Null when the proposal
+ * covers another number of measures than the pages have, or the pages carry all
+ * its marks.
  */
 export function withProposal(
   pages: EditPage[],
@@ -67,6 +74,7 @@ export function withProposal(
         rptStart: marks.rptStart,
         rptEnd: marks.rptEnd,
         rptBoth: marks.rptBoth,
+        barline: marks.barline,
         ending: marks.ending,
         signs: marks.signs ? [...marks.signs] : undefined,
       });
@@ -109,6 +117,14 @@ export function proposalText(
         count((m) => !!(m.rptStart || m.rptEnd || m.rptBoth)),
         "measure with a repeat",
         "measures with a repeat",
+      ),
+      ...words(
+        count((m) => m.barline === "dbl"),
+        "double barline",
+      ),
+      ...words(
+        count((m) => m.barline === "end"),
+        "final barline",
       ),
       ...words(endings, "ending"),
       ...words(

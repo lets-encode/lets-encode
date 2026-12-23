@@ -334,6 +334,34 @@ test("spliceSegment refuses a change to what other tasks own", () => {
   }
 });
 
+test("spliceSegment keeps the score's double and final barlines and lets the encoding add one", () => {
+  const model = segmentModel();
+  const zones = model.pages.flatMap((page) => page.zones);
+  zones[2].barline = "dbl";
+  zones[4].barline = "end";
+  const score = buildFacsimileMei(model, { withBreaks: true });
+  const kept = spliceSegment(
+    score,
+    noted(score).replace(
+      '<measure xml:id="measure-4"',
+      '<measure right="dbl" xml:id="measure-4"',
+    ),
+    "section-1-2",
+  );
+  assert.equal(kept.match(/right="dbl"/g)?.length, 2);
+  assert.equal(kept.match(/right="end"/g)?.length, 1);
+  for (const [from, to, name] of [
+    [' right="dbl"', "", "double barline of measure 3"],
+    [' right="end"', ' right="dbl"', "final barline of measure 5"],
+  ])
+    assert.throws(
+      () => spliceSegment(score, score.replace(from, to), "section-1-2"),
+      {
+        message: `The submission removes or changes the ${name} in Movement 1 · Section 2; it is set in the repeats and endings task.`,
+      },
+    );
+});
+
 test("spliceSegment lets the encoding change everything else inside the measures", () => {
   const measure4 = /<measure xml:id="measure-4"[^>]*>/.exec(repeated)![0];
   const fork = noted(repeated)

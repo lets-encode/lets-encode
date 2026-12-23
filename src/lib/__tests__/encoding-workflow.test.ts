@@ -25,6 +25,7 @@ import {
   buildFacsimileMei,
   parseFacsimileMei,
   staffKeysig,
+  type Barline,
   type DefChangeModel,
 } from "../mei-facsimile.ts";
 import { tidyMei } from "../mei-format.ts";
@@ -122,6 +123,12 @@ const notesIn = (mei: string) =>
     (m) => m[1] + m[2],
   );
 
+/** The measures (0-based) with a double, final or plain barline at the end. */
+const barlinesOf = (mei: string) =>
+  parseFacsimileMei(mei)
+    .pages.flatMap((page) => page.zones)
+    .flatMap((zone, i) => (zone.barline ? [`${i}: ${zone.barline}`] : []));
+
 async function assertScore(mei: string, notes: string[], label: string) {
   const check = await validateMei(mei);
   assert.ok(check.ok, `${label}: ${check.error}`);
@@ -213,6 +220,8 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
     "repeats",
   );
   await assertScore(score, notes, "repeats");
+  // The final barlines at the ends of the movements, the first in an ending.
+  assert.deepEqual(barlinesOf(score), ["4: end", "7: end"]);
 
   // Every staff has the key and the meter the file gives it, all through.
   const table = (mei: string) =>
@@ -233,6 +242,55 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
   const edited = `${score.slice(0, at)}oct="5"${score.slice(at + 7)}`;
   score = accepted(score, edited, `segment-${last}`);
   await assertScore(score, [...notes.slice(0, -1), "c5"], "encoded");
+  assert.deepEqual(barlinesOf(score), ["4: end", "7: end"]);
+});
+
+test("the encoding's barlines are kept unless the repeats and endings take them back, before or after the score definition", async () => {
+  const file = FILE.replace('n="2"><staff', 'n="2" right="dbl"><staff');
+  assert.notEqual(file, FILE);
+  const corrected = correctedScore(
+    buildPieceHead({ title: "Barlines", composer: "" }, emptySourceMetadata()),
+  );
+  const { score, record } = alignEncoding({
+    current: corrected,
+    upload: file,
+    pins: [],
+  });
+  const defined = async (mei: string) => {
+    const built = await definitionsOf(mei, file, record);
+    return accepted(mei, built.content, "scoredef", {
+      upload: file,
+      record,
+      submitted: built.record,
+    });
+  };
+  const repeats = (mei: string, barlines: Record<number, Barline>) => {
+    const model = parseFacsimileMei(mei);
+    model.pages[0].zones.forEach((zone, i) => {
+      delete zone.barline;
+      if (barlines[i]) zone.barline = barlines[i];
+    });
+    return accepted(
+      mei,
+      buildFacsimileMei(model, { withBreaks: true }),
+      "repeats",
+    );
+  };
+  // Measure 2 plain, measure 5 not mentioned, measure 6 set by hand.
+  const choice = { 1: "single", 5: "dbl", 7: "end" } as const;
+  const result = ["1: single", "4: end", "5: dbl", "7: end"];
+  for (const mei of [
+    await defined(repeats(score, choice)),
+    repeats(await defined(score), choice),
+  ]) {
+    assert.deepEqual(barlinesOf(mei), result);
+    await assertScore(mei, notesIn(file), "barlines");
+  }
+  assert.deepEqual(barlinesOf(await defined(score)), [
+    "1: dbl",
+    "4: end",
+    "7: end",
+  ]);
 });
 
 test("the coordinator takes only the staves from a submitted alignment record", async () => {

@@ -183,9 +183,10 @@
   --shade: rgba(31, 36, 51, 0.16);
 
   /* Piece / zone colours for the region editors, rails, mosaics and piece
-     tints. Each piece is drawn in a distinct hue; --zone-N is the stroke/label
-     colour and --zone-N-fill the translucent interior. The hues are muted on
-     purpose: piece colours mark identity, while the saturated stage colours
+     tints, and for the segments of one piece in its segmentation. Each piece
+     or segment is drawn in a distinct hue; --zone-N is the stroke/label colour
+     and --zone-N-fill the translucent interior. The hues are muted on purpose:
+     these colours mark identity, while the saturated stage colours
      (--pre, --warn, --info, --ok, --danger) carry meaning, and the two must
      not be mistaken for each other. Dark-mode variants are set below. */
   --zone-1: #5a7aa8;

@@ -90,6 +90,7 @@ const REPEAT_FIELDS = [
   "rptStart",
   "rptEnd",
   "rptBoth",
+  "barline",
   "ending",
   "signs",
 ] as const;
@@ -540,11 +541,13 @@ export function mergeSegmentation(baseMei: string, forkMei: string): string {
 
 /**
  * The score a repeats and endings task makes: the campaign's score with the
- * content of its segments built again with the repeat barlines, endings and
- * signs (`rptStart`, `rptEnd`, `rptBoth`, `ending`, `signs`) of the submitted
- * score's measures, matched by position; everything else stays the
- * campaign's. Throws as parseFork does, when a segment holds notation, and as
- * spliceSegments does (fromBuilt).
+ * content of its segments built again with the barlines, endings and
+ * signs (`rptStart`, `rptEnd`, `rptBoth`, `barline`, `ending`, `signs`) of
+ * the submitted score's measures, matched by position; everything else stays
+ * the campaign's. Where the score holds an uploaded encoding, a measure the
+ * submission gives no barline keeps the encoding's (withNotation). Throws as
+ * parseFork does, when a segment holds notation, and as spliceSegments does
+ * (fromBuilt).
  */
 export function mergeRepeats(baseMei: string, forkMei: string): string {
   const base = parseBase(baseMei);

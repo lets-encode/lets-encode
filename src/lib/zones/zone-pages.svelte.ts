@@ -33,6 +33,8 @@ import {
   rowStarts,
   setDivision,
   toggleDefChange,
+  toggleEndBarline,
+  type EndBarline,
 } from "./measures.ts";
 import { proposalText, withProposal } from "./proposal.ts";
 import { outline as outlineOf, type SegmentScope } from "./segments.ts";
@@ -211,20 +213,19 @@ export class ZonePages {
     this.#host.commit();
   }
 
-  // Repeat barlines at the measure's start or end, the ending it belongs to
-  // ('' for none) and its navigation signs.
-  toggleRepeat(p: number, z: number, side: "start" | "end" | "both") {
+  // The repeat barline at the measure's start, the barline at its end, the
+  // ending it belongs to ('' for none) and its navigation signs.
+  toggleRepeatStart(p: number, z: number) {
     if (!this.#host.canEdit()) return;
     const zone = this.pages[p].zones[z];
-    // The measure's end carries a repeat end or a double repeat, not both.
-    if (side === "start") zone.rptStart = !zone.rptStart;
-    else if (side === "end") {
-      zone.rptEnd = !zone.rptEnd;
-      if (zone.rptEnd) zone.rptBoth = false;
-    } else {
-      zone.rptBoth = !zone.rptBoth;
-      if (zone.rptBoth) zone.rptEnd = false;
-    }
+    zone.rptStart = !zone.rptStart;
+    this.#host.commit();
+  }
+  /** Set or take back the barline at the measure's end, which carries one of
+      them. */
+  toggleEndBarline(p: number, z: number, bar: EndBarline) {
+    if (!this.#host.canEdit()) return;
+    toggleEndBarline(this.pages[p].zones[z], bar, this.#proposal !== null);
     this.#host.commit();
   }
   setEnding(p: number, z: number, ending: string) {

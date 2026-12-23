@@ -5,6 +5,7 @@
 
 import {
   labelOverrides,
+  type Barline,
   type Division,
   type MeasureSign,
 } from "../mei-facsimile.ts";
@@ -35,10 +36,11 @@ export type EditZone = {
   mdivName?: string;
   sectionName?: string;
   defChange?: boolean;
-  // Repeat barlines, the ending and the navigation signs (ZoneModel).
+  // The barlines, the ending and the navigation signs (ZoneModel).
   rptStart?: boolean;
   rptEnd?: boolean;
   rptBoth?: boolean;
+  barline?: Barline;
   ending?: string;
   signs?: MeasureSign[];
 };
@@ -130,6 +132,7 @@ export function editPagesFrom(
         rptStart: z.rptStart,
         rptEnd: z.rptEnd,
         rptBoth: z.rptBoth,
+        barline: z.barline,
         ending: z.ending,
         signs: z.signs ? [...z.signs] : undefined,
       })),
@@ -202,6 +205,7 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
       rptStart: z.rptStart || undefined,
       rptEnd: z.rptEnd || undefined,
       rptBoth: z.rptBoth || undefined,
+      barline: z.barline,
       ending: z.ending || undefined,
       signs: z.signs?.length ? [...z.signs] : undefined,
     })),

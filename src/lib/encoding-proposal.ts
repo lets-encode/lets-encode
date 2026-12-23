@@ -1,9 +1,9 @@
 // What an uploaded encoding proposes for the setup of a
-// piece: its movements and sections, the changes of key and meter, the
-// repeats, endings and signs, each at the measure of the score its measure
-// was placed in. The encoding alignment leaves these out of the score; the
-// segmentation, the repeats and endings and the score definition tasks can
-// start from them.
+// piece: its movements and sections, the changes of key and meter, the double
+// and final barlines, repeats, endings and signs, each at the measure of the
+// score its measure was placed in. But for the barlines, the encoding alignment
+// leaves these out of the score; the segmentation, the repeats and endings and
+// the score definition tasks can start from them.
 //
 // Pure functions: MEI text and the alignment record in, plain data out. No
 // DOM, forge or network access.
@@ -11,7 +11,11 @@
 import type { MeasureInfo } from "./encoding-align.ts";
 import { placedEncoding, type PlacedEncoding } from "./encoding-movements.ts";
 import { repeatStructure } from "./encoding-passages.ts";
-import { fileSignOf, movementStarts } from "./encoding-structure.ts";
+import {
+  dividingBars,
+  fileSignOf,
+  movementStarts,
+} from "./encoding-structure.ts";
 import {
   MEASURE_SIGNS,
   withoutIds,
@@ -50,6 +54,7 @@ export type ProposedMeasure = Pick<
   | "rptStart"
   | "rptEnd"
   | "rptBoth"
+  | "barline"
   | "ending"
   | "signs"
 > & {
@@ -124,7 +129,8 @@ function fileMarks(file: string, measures: MeasureInfo[]) {
  * it was aligned with. A mark at a measure of the file that has no place in
  * the score goes to the next measure that has one (a repeat end to the one
  * before), a division not past the division after it; a repeat start or a
- * sign there is left out. A passage the file writes out again proposes the
+ * sign there is left out. Double and final barlines are those of dividingBars,
+ * where no repeat ends. A passage the file writes out again proposes the
  * repeat signs and endings the pages print in its place (repeatStructure); the
  * marks of its later times are left out.
  */
@@ -211,9 +217,12 @@ export function proposalOf(placed: PlacedEncoding): ProposedMeasure[] {
     }
     if (mark.signs && first.has(m)) out[first.get(m)!].signs = mark.signs;
   });
+  const bars = dividingBars(file, measures, matches, repeated);
   matches.forEach((slot, i) => {
     const ending = slot && marks[slot.measure]?.ending;
     if (ending) out[i].ending = ending;
+    if (bars.has(i) && !out[i].rptEnd && !out[i].rptBoth)
+      out[i].barline = bars.get(i);
     // A movement start has a score definition of its own.
     if (i === 0 || out[i].division === "mdiv") delete out[i].defChange;
   });

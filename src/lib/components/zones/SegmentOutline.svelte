@@ -1,8 +1,9 @@
 <!--
   The segmentation's task tools in the side panel: the segments and the
   number of tasks they give, a row per movement with its numbered disc and,
-  in a movement with sections, a row per section with a dot; each segment
-  with its pages, a bar of its size against the largest and its measures.
+  in a movement with sections, a row per section; each segment with a dot in
+  its colour on the page, its pages, a bar of its size against the largest and
+  its measures.
   The segment of the selected measure is tinted and, but for the first,
   removable; a row selects its first measure, and A and D step on from
   it. Removing a segment moves the focus to the row of the segment its
@@ -18,6 +19,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import { pieceColour } from "$lib/pieces.ts";
   import { markNames } from "$lib/zones/measures.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
   import {
@@ -103,9 +105,8 @@
       title={extentTitle(s)}
       onclick={() => sel.showMeasure(s.first)}
     >
-      {#if disc}<span class="stepno">{s.movement}</span>{:else}<span
-          class="subdot"
-        ></span>{/if}
+      {#if disc}<span class="stepno">{s.movement}</span>{/if}
+      <span class="piecedot" style:--zone={pieceColour(i)}></span>
       <span class="olname"
         ><b>{s.label}</b><small>{pageRange(s.pages)}</small></span
       >
@@ -138,7 +139,7 @@
         class="btn btn-small"
         onclick={() => model.takeProposal()}
         title={repeats
-          ? `Set the repeats, endings and signs${nested ? " of this segment" : ""} as in the uploaded encoding. Marks already set${nested ? " in this segment" : ""} are replaced; undo brings them back.`
+          ? `Set the barlines, repeats, endings and signs${nested ? " of this segment" : ""} as in the uploaded encoding. Marks already set${nested ? " in this segment" : ""} are replaced; undo brings them back.`
           : "Set the movements, sections and changes of key or time signature as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
         >Take over</button
       >
@@ -219,7 +220,7 @@
 
 <style>
   /* The outline in the side panel's tools section; the numbered disc
-     (.stepno) and the dot (.subdot) are the step list's (ui.css). */
+     (.stepno) is the step list's, the dot (.piecedot) the pieces' (ui.css). */
   .outline {
     display: flex;
     flex-direction: column;
@@ -320,15 +321,6 @@
     .olrow:not(.on) .olmain:hover {
       background: var(--btn-bg-hover, var(--soft-hover));
     }
-  }
-  /* A section's dot in the movement ink, filled on the selected segment.
-     Docked, ui.css hides the step list's dots; the outline keeps them. */
-  .olrow .subdot {
-    display: block;
-    border-color: rgb(var(--layer-movement));
-  }
-  .olrow.on .subdot {
-    background: rgb(var(--layer-movement));
   }
   .olname {
     flex: 1;

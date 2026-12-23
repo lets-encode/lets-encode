@@ -5,8 +5,8 @@
   the overlaps, the first corner of a box drawn by two clicks and a Shift+drag's
   rectangle; over the page the selected box's handles. With the boxes locked a
   click selects a measure, a click beside the boxes deselects it, and no box is
-  drawn or changed. In the segmentation the measures take the movement ink in
-  two tints, one per segment in turn, with their divisions' bars and labels. In
+  drawn or changed. In the segmentation the measures take their segment's colour,
+  the pieces' colours in turn, with their divisions' bars and labels. In
   a task limited to one segment the measures outside it are veiled, with their
   numbers only, and cannot be selected. Cropped to the piece's part of the page,
   the frame shows that part of the full-size canvas, shifted by its offset;
@@ -16,6 +16,7 @@
   import BoxHandles from "$lib/components/BoxHandles.svelte";
   import { drawnBox } from "$lib/box-geometry.ts";
   import type { MeasureBox } from "$lib/mei-facsimile.ts";
+  import { pieceColour } from "$lib/pieces.ts";
   import {
     itemName,
     overlaps,
@@ -66,9 +67,9 @@
     coarse: boolean;
     /** Measures are selected, not edited: no box is drawn or changed. */
     locked?: boolean;
-    /** The segmentation: the segments' tints and divisions are drawn. */
+    /** The segmentation: the segments' colours and divisions are drawn. */
     segmentation?: boolean;
-    /** The repeats, endings and signs are drawn. */
+    /** The barlines, repeats, endings and signs are drawn. */
     marks?: boolean;
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
     measuresBehind?: boolean;
@@ -100,7 +101,7 @@
     const action = !canEdit
       ? ""
       : locked
-        ? ": select to set its repeats, ending and signs"
+        ? ": select to set its barlines, repeats, ending and signs"
         : `: select, drag, or edit its number, breaks${marks ? " and repeats" : ""}`;
     return `${name}${facts.map((f) => `, ${f}`).join("")}${action}`;
   };
@@ -290,7 +291,9 @@
               class="zonebox-measure zone"
               class:selected={sel.inSelection(p, z)}
               class:segment={segmentation}
-              class:alt={segmentation && outline.segmentOf[p][z] % 2 === 1}
+              style:--zone={segmentation
+                ? pieceColour(outline.segmentOf[p][z])
+                : undefined}
               vector-effect="non-scaling-stroke"
               role="button"
               tabindex={sel.tabStop(p, z)}
@@ -492,8 +495,8 @@
     touch-action: none;
     user-select: none;
   }
-  /* Teal for measures, purple for the segments: both hues sit outside the
-     piece-region palette (--zone-1…8), so a colour never carries two meanings. */
+  /* Teal for measures, purple for the divisions: both hues sit outside the
+     palette of pieces and segments (--zone-1…8). */
   /* Strokes are screen pixels — the markup sets
      vector-effect="non-scaling-stroke" — scaled by the damped zoom factor
      --stroke-scale. A box at rest is .zonebox-measure (ui.css). */
@@ -503,19 +506,18 @@
     stroke: rgb(var(--layer-measure));
     stroke-width: calc(3px * var(--stroke-scale, 1));
   }
-  /* The segmentation: the measures in the movement ink with a 1px edge,
-     their fill in two strengths, one per segment in turn; the selected
-     measure as a selected box. */
+  /* The segmentation: the measures in their segment's colour, the edge mixed
+     with the paper's ink, which keeps it readable on the paper in both themes;
+     the selected measure in the movement ink. */
   .segment {
-    fill: rgba(var(--layer-movement), 0.07);
-    stroke: rgba(var(--layer-movement), 0.5);
-    stroke-width: calc(1px * var(--stroke-scale, 1));
-  }
-  .segment.alt {
-    fill: rgba(var(--layer-movement), 0.2);
+    fill: var(--zone);
+    fill-opacity: 0.3;
+    stroke: color-mix(in srgb, var(--zone) 70%, rgb(var(--paper-ink)));
+    stroke-width: calc(1.5px * var(--stroke-scale, 1));
   }
   .segment.selected {
-    fill: rgba(var(--layer-movement), 0.42);
+    fill: rgb(var(--layer-movement));
+    fill-opacity: 0.42;
     stroke: rgb(var(--layer-movement));
     stroke-width: calc(3px * var(--stroke-scale, 1));
   }

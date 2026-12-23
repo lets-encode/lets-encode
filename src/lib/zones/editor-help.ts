@@ -44,9 +44,9 @@ export interface HelpState {
   readonly repeats: boolean;
 }
 
-// How the repeats, endings and signs are drawn.
+// How the barlines, repeats, endings and signs are drawn.
 const MARKS_LINE =
-  "A repeat start shows in the measure's label, a repeat end or double repeat in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.";
+  "A repeat start shows in the measure's label, a repeat end, double repeat, double or final barline in a label at the box's top right, an ending as a bracket with its number over its measures, and segno, coda, D.C., D.S., Fine and To Coda as tags at the box's bottom right.";
 
 // The repeats and endings set marks on the measures of the open segment and
 // edit no box.
@@ -65,7 +65,7 @@ const repeatsHelp = (s: HelpState): HelpPart[][] => [
 // The segmentation sets divisions on measures and edits no box.
 const segmentationHelp = (s: HelpState): HelpPart[][] => [
   [
-    "A movement start is a double bar with a filled label. A section start is a single bar with a label. The measures of one segment share a tint.",
+    "A movement start is a double bar with a filled label. A section start is a single bar with a label. The measures of one segment share a colour, that of its dot in the list.",
   ],
   [
     "A label with a dashed edge, “Key / time signature”, marks a measure where the key or time signature changes.",

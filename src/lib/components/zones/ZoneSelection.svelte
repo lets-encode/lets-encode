@@ -227,7 +227,7 @@
     {:else if repeats}
       {coarse ? "Tap" : "Click"} a measure{several ? " of this segment" : ""} to {canEdit
         ? "set"
-        : "see"} its repeats, ending and signs.
+        : "see"} its barlines, repeats, ending and signs.
     {:else if coarse && canEdit && ed.pickMode}
       Tap boxes to select them.
     {:else if coarse && canEdit && !ed.drawMode}

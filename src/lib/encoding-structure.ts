@@ -5,7 +5,11 @@
 // Pure functions: MEI text in, plain data out. No DOM, forge or network
 // access.
 
-import { readMeasures, type MeasureInfo } from "./encoding-align.ts";
+import {
+  readMeasures,
+  type FileSlot,
+  type MeasureInfo,
+} from "./encoding-align.ts";
 import {
   MEASURE_SIGNS,
   parseScoreDef,
@@ -323,6 +327,56 @@ export function movementStarts(
     if (m < measures.length) starts.set(m, tagAttribute(tag, "label") ?? "");
   }
   return starts;
+}
+
+/** Whether `value` of a barline is a double or a final one. */
+export const isDividingBar = (
+  value: string | null | undefined,
+): value is "dbl" | "end" => value === "dbl" || value === "end";
+
+/**
+ * The double and final barlines of the uploaded file `file` at the measures of
+ * the score, by the score measure they end; `matches` gives the file measure
+ * each score measure holds. A barline written at the start of a measure
+ * (`@left`) is that of the measure before it, unless a movement starts there.
+ * That of a file measure without a place goes to the nearest one before it that
+ * has a place and neither a repeat nor such a barline at its end; those of the
+ * measures of `repeated` (repeatedMeasures) are left out.
+ */
+export function dividingBars(
+  file: string,
+  measures: MeasureInfo[],
+  matches: (FileSlot | null)[],
+  repeated: ReadonlyMap<number, unknown>,
+): Map<number, "dbl" | "end"> {
+  const movements = movementStarts(file, measures);
+  const tagOf = (m: number) =>
+    /^<[^>]*>/.exec(file.slice(measures[m].start))![0];
+  // Per file measure, the last score measure it is placed in.
+  const last = new Map<number, number>();
+  matches.forEach((slot, i) => {
+    if (slot) last.set(slot.measure, i);
+  });
+  const ends = measures.map((_, m) => {
+    const right = tagAttribute(tagOf(m), "right");
+    if (isDividingBar(right) || right?.startsWith("rpt")) return right;
+    const next =
+      m + 1 < measures.length && !movements.has(m + 1)
+        ? tagAttribute(tagOf(m + 1), "left")
+        : null;
+    return isDividingBar(next) || next === "rptend" || next === "rptboth"
+      ? next
+      : null;
+  });
+  const bars = new Map<number, "dbl" | "end">();
+  ends.forEach((bar, m) => {
+    if (!isDividingBar(bar) || repeated.has(m)) return;
+    let k = m;
+    while (k >= 0 && !last.has(k)) k--;
+    if (k < 0 || (k < m && ends[k])) return;
+    if (!bars.has(last.get(k)!)) bars.set(last.get(k)!, bar);
+  });
+  return bars;
 }
 
 /** The score definition at each measure of the uploaded file `file` (readMeasures). */

@@ -798,7 +798,7 @@ const submitSegmentation: CommandDef<
     submitFacsimile(ctx, task_id, pages, envelope, "segmentation"),
 };
 
-// Repeats and endings: submit the repeat barlines, endings and signs of the
+// Repeats and endings: submit the barlines, repeats, endings and signs of the
 // measures of the task's segment, taken from `pages` by position onto the
 // campaign's current score (mergeSetupSubmission); everything else stays the
 // campaign's. Fails when a page of `pages` holds another number of measures
@@ -817,6 +817,13 @@ const submitRepeats: CommandDef<
     repeats: pages.reduce(
       (n, p) =>
         n + p.zones.filter((z) => z.rptStart || z.rptEnd || z.rptBoth).length,
+      0,
+    ),
+    barlines: pages.reduce(
+      (n, p) =>
+        n +
+        p.zones.filter((z) => z.barline === "dbl" || z.barline === "end")
+          .length,
       0,
     ),
     endings: pages.reduce(

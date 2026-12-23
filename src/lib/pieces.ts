@@ -43,7 +43,8 @@ export interface Piece {
 export const PIECE_COLOURS = 8;
 
 /**
- * The CSS custom property colouring a piece's regions. Colours repeat once
+ * The CSS custom property colouring a piece's regions, and on the pages of a
+ * segmentation the measures of a segment by its index. Colours repeat once
  * there are more pieces than distinct hues, so the index is what identifies a
  * piece to the eye, not the colour alone.
  */

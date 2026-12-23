@@ -16,6 +16,12 @@ import {
   segmentAt,
   segmentScopes,
 } from "../zones/segments.ts";
+import { editPagesFrom } from "../zones/edit-pages.ts";
+import {
+  endBarlineOf,
+  markNames,
+  toggleEndBarline,
+} from "../zones/measures.ts";
 
 const zone = (i: number, more: Partial<ZoneModel> = {}): ZoneModel => ({
   box: { ulx: 100 * i, uly: 10, lrx: 100 * i + 90, lry: 90 },
@@ -146,4 +152,34 @@ test("rebuildModel carries the movements' score definitions and the changes' val
   assert.deepEqual(again.defChanges, parsed.defChanges);
   assert.equal(again.pages[1].zones[1].ending, "1");
   assert.deepEqual(rebuildModel(parsed).pages, parsed.pages);
+});
+
+test("a measure's end carries one barline: a repeat end, a double repeat, a double or a final barline", () => {
+  const [page] = editPagesFrom({
+    model: parseFacsimileMei(buildFacsimileMei(model(), { withBreaks: true })),
+    regions: [],
+    imageUrls: ["", "", ""],
+  });
+  const [zone] = page.zones;
+  zone.rptStart = true;
+  for (const [bar, name] of [
+    ["dbl", "Double barline"],
+    ["rptend", "Repeat end"],
+    ["end", "Final barline"],
+    ["rptboth", "Double repeat"],
+    ["dbl", "Double barline"],
+  ] as const) {
+    toggleEndBarline(zone, bar, false);
+    assert.equal(endBarlineOf(zone), bar);
+    assert.deepEqual(markNames(zone), ["Repeat start", name]);
+  }
+  toggleEndBarline(zone, "dbl", false);
+  assert.equal(endBarlineOf(zone), null);
+  assert.equal(zone.barline, undefined);
+  // With an uploaded encoding, whose barline would else be taken.
+  toggleEndBarline(zone, "end", true);
+  toggleEndBarline(zone, "end", true);
+  assert.equal(endBarlineOf(zone), null);
+  assert.equal(zone.barline, "single");
+  assert.deepEqual(markNames(zone), ["Repeat start"]);
 });

@@ -173,22 +173,59 @@ export const SIGN_TITLE: Record<MeasureSign, string> = {
   fine: "Fine at the end of this measure: the end of the piece after a repeat",
   toCoda: "To Coda at the end of this measure: on to the coda",
 };
-// The repeats, ending and signs of a measure, for its title and the
+/** The double and final barline as the panel and the titles name them. */
+export const BARLINE_NAME = {
+  dbl: "Double barline",
+  end: "Final barline",
+} as const;
+// The barlines, repeats, ending and signs of a measure, for its title and the
 // read-only panel.
 export const markNames = (zone: EditZone) => {
   return [
     zone.rptStart ? "Repeat start" : "",
     zone.rptEnd ? "Repeat end" : "",
     zone.rptBoth ? "Double repeat" : "",
+    zone.barline && zone.barline !== "single" ? BARLINE_NAME[zone.barline] : "",
     zone.ending ? `Ending ${zone.ending}` : "",
     ...(zone.signs ?? []).map((s) => SIGN_NAME[s]),
   ].filter(Boolean);
 };
 
+/** The barlines a measure's end can carry, one at a time. */
+export type EndBarline = "rptend" | "rptboth" | "dbl" | "end";
+/** The barline at the measure's end; null for a plain one. */
+export const endBarlineOf = (zone: EditZone): EndBarline | null =>
+  zone.rptBoth
+    ? "rptboth"
+    : zone.rptEnd
+      ? "rptend"
+      : zone.barline && zone.barline !== "single"
+        ? zone.barline
+        : null;
+
+/**
+ * Set or take back `bar` as the barline at the measure's end, in place of any
+ * other. `encoded` says that the piece has an uploaded encoding, whose barline
+ * the score takes where nothing is said of it: taken back, the barline is then
+ * a plain one.
+ */
+export function toggleEndBarline(
+  zone: EditZone,
+  bar: EndBarline,
+  encoded: boolean,
+) {
+  const on = endBarlineOf(zone) !== bar;
+  zone.rptEnd = on && bar === "rptend";
+  zone.rptBoth = on && bar === "rptboth";
+  if (on) zone.barline = bar === "dbl" || bar === "end" ? bar : undefined;
+  else zone.barline = encoded ? "single" : undefined;
+}
+
 // Hover tooltip naming a measure's breaks, pickup flag and marks, if it has
-// any. On the page a system start shows as a blue bracket in the label, repeats
-// as their signs in the label or a label at the top right, an ending as a
-// bracket over its measures and the signs as tags at the bottom right.
+// any. On the page a system start shows as a blue bracket in the label, barlines
+// and repeats as their signs in the label or a label at the top right, an
+// ending as a bracket over its measures and the signs as tags at the bottom
+// right.
 export const zoneTitle = (pages: EditPage[], p: number, z: number) =>
   [
     pages[p].zones[z].pickup ? "Pickup" : "",

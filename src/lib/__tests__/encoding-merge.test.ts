@@ -192,6 +192,31 @@ test("the file's final barline is kept, its repeats are not", () => {
   assert.match(tags[2], /right="end"/);
 });
 
+test("a double barline written at the start of a measure stands at the end of the one before, once, and not where the layout has a barline", () => {
+  const file = upload(
+    measure(1) +
+      measure(2, 1, ' left="dbl"') +
+      measure(3, 1, ' right="dbl"') +
+      measure(4, 1, ' left="dbl"') +
+      measure(5, 1, ' right="end"'),
+  );
+  const tagsOf = (flags: Parameters<typeof skeleton>[2]) =>
+    measuresOf(merge(skeleton([5], 1, flags), file).mei).map(
+      ({ tag }) =>
+        `${/left="(\w+)"/.exec(tag)?.[1] ?? ""}|${/right="(\w+)"/.exec(tag)?.[1] ?? ""}`,
+    );
+  assert.deepEqual(tagsOf({}), ["|dbl", "|", "|dbl", "|", "|end"]);
+  assert.deepEqual(
+    tagsOf({
+      0: { barline: "dbl" },
+      1: { barline: "dbl" },
+      2: { rptEnd: true },
+      4: { barline: "single" },
+    }),
+    ["|dbl", "|dbl", "|rptend", "|", "|single"],
+  );
+});
+
 test("a score that holds the merged notation merges into the same score", () => {
   const fileMei = upload(
     measure(1) +

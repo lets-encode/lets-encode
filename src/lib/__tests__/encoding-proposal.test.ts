@@ -173,6 +173,52 @@ test("encodingProposal: a later <mdiv> is a movement with its own definition", (
   assert.equal(proposal[2].scoreDef.keysig, "1f");
 });
 
+test("encodingProposal: double and final barlines beside repeats and endings, and what the merge keeps is what is proposed", () => {
+  const file = upload(
+    `<section>${m(1, ' right="dbl"')}<scoreDef meter.count="3" meter.unit="4"/>${m(2, ' left="rptstart"')}` +
+      `<ending n="1.">${m(3, ' right="rptend"')}</ending><ending n="2.">${m(4)}</ending>` +
+      `${m(5, ' left="dbl"')}${m(6)}${m(7, ' right="end"')}</section>`,
+    DEF,
+  );
+  const { aligned, proposal } = align(file, 7);
+  const barlines = (of: { barline?: string }[]) => of.map((z) => z.barline);
+  const none = undefined;
+  const expected = ["dbl", none, none, "dbl", none, none, "end"];
+  assert.deepEqual(barlines(proposal), expected);
+  assert.deepEqual(
+    barlines(parseFacsimileMei(aligned.merged.mei).pages[0].zones),
+    expected,
+  );
+  assert.doesNotMatch(aligned.merged.mei, /left="dbl"/);
+  assert.equal(proposal[1].rptStart, true);
+  assert.equal(proposal[3].ending, "2");
+  // The page lacks measure 7: its barline stands at the end of measure 6.
+  const short = align(file, 6);
+  assert.deepEqual(barlines(short.proposal), [...expected.slice(0, 5), "end"]);
+  assert.deepEqual(
+    barlines(parseFacsimileMei(short.aligned.merged.mei).pages[0].zones),
+    [...expected.slice(0, 5), "end"],
+  );
+
+  // Taken over in the task: set, counted, and nothing left to take.
+  const pages = editPagesFrom({
+    model: parseFacsimileMei(skeleton([7], 1)),
+    regions: [],
+    imageUrls: [""],
+  });
+  const segment = { id: "mdiv-1", label: "", from: 0, to: 7 };
+  const scope = { ...segment, pages: [0, 0] as [number, number] };
+  assert.equal(
+    proposalText(proposal, scope),
+    "2 measures with a repeat, 2 double barlines, 1 final barline, 2 endings",
+  );
+  const taken = withProposal(pages, proposal, scope)!;
+  assert.deepEqual(barlines(taken[0].zones), expected);
+  assert.equal(withProposal(taken, proposal, scope), null);
+  taken[0].zones[0].barline = "single";
+  assert.ok(withProposal(taken, proposal, scope));
+});
+
 test("encodingProposal: a record that cannot be read throws", () => {
   assert.throws(() => encodingProposal(FILE, "{}"), /placement cannot be read/);
 });

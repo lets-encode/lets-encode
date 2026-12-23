@@ -59,6 +59,8 @@
     | "repeat-start"
     | "repeat-end"
     | "repeat-both"
+    | "barline-double"
+    | "barline-final"
     | "segno"
     | "coda"
     | "wand"
@@ -125,6 +127,8 @@
     "repeat-end": "M17 4h3v16h-3zM13 4v16M8.5 9h.01M8.5 15h.01",
     "repeat-both":
       "M3 9h.01M3 15h.01M7.5 4v16M10.5 4h3v16h-3zM16.5 4v16M21 9h.01M21 15h.01",
+    "barline-double": "M9 4v16M15 4v16",
+    "barline-final": "M14 4h3v16h-3zM8 4v16",
     segno:
       "M16 7c-1.5-2.5-8-2.5-8 1s8 4.5 8 8-6.5 3.5-8 1M6 18 18 6M7 11h.01M17 13h.01",
     coda: "M12 5a4.5 7 0 1 0 0 14 4.5 7 0 1 0 0-14zM12 2v20M3 12h18",

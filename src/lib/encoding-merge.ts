@@ -43,7 +43,10 @@ import {
 } from "./encoding-passages.ts";
 import {
   definitionStates,
+  dividingBars,
   fileSignOf,
+  isDividingBar,
+  movementStarts,
   withoutStaffKeys,
 } from "./encoding-structure.ts";
 import { addXmlIds } from "./mei-ids.ts";
@@ -291,8 +294,9 @@ function indentAt(xml: string, start: number): string {
  * those without a place are dropped, and an ossia with them.
  *
  * The file's changes of key and meter and its navigation signs are left out:
- * the tasks after the alignment set them (encoding-proposal.ts). Its final
- * barlines stay wherever they stand.
+ * the tasks after the alignment set them (encoding-proposal.ts). Its double and
+ * final barlines (dividingBars) and its other ones but repeats are kept where
+ * the layout has none.
  *
  * The measures of `repeated` (repeatedMeasures) are not written: the score
  * holds the measures they repeat. A control event that leads from one of them
@@ -570,6 +574,8 @@ export function mergeEncoding(
     return [withAttr(child.text, "staff", String(top))];
   };
 
+  const starts = movementStarts(file, fileMeasures);
+  const bars = dividingBars(file, fileMeasures, alignment.matches, repeated);
   let out = "";
   let last = 0;
   for (const plan of plans) {
@@ -588,10 +594,12 @@ export function mergeEncoding(
     let open = /^<[^>]*>/
       .exec(skeleton.slice(box.start, box.end))![0]
       .replace(/\/>$/, ">");
-    // The file's other barlines (final, double …) are kept where the layout
-    // has none; repeats come from the layout alone. A
-    // multi-measure rest's left barline goes to its first measure, its right
-    // to its last.
+    // The file's barlines are kept where the layout has none; repeats come from
+    // the layout alone, double and final ones stand at the end of a measure
+    // (dividingBars). A multi-measure rest's left barline goes to its first
+    // measure, its right to its last.
+    if (!tagAttribute(open, "right") && bars.has(i))
+      open = withAttr(open, "right", bars.get(i)!);
     const fileOpen = measure
       ? /^<[^>]*>/.exec(file.slice(measure.start))![0]
       : "";
@@ -601,7 +609,15 @@ export function mergeEncoding(
     ];
     for (const side of sides) {
       const barline = tagAttribute(fileOpen, side);
-      if (!tagAttribute(open, side) && barline && !barline.startsWith("rpt"))
+      if (
+        !tagAttribute(open, side) &&
+        barline &&
+        !barline.startsWith("rpt") &&
+        !(
+          isDividingBar(barline) &&
+          (side === "right" || !starts.has(slot!.measure))
+        )
+      )
         open = withAttr(open, side, barline);
     }
     const carried =

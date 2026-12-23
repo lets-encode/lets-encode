@@ -330,7 +330,8 @@ test("a segmentation numbers a pickup at a movement start 0 and keeps the number
 const repeatsOf = (zones: ZoneModel[]) => {
   Object.assign(zones[3], { rptStart: true, signs: ["segno"] });
   Object.assign(zones[4], { ending: "1", rptEnd: true });
-  Object.assign(zones[5], { ending: "2", signs: ["fine"] });
+  // At the end of a section, and below at the end of a movement.
+  Object.assign(zones[5], { ending: "2", barline: "dbl", signs: ["fine"] });
 };
 
 test("a repeats and endings task takes the marks of every segment and nothing else", () => {
@@ -339,6 +340,7 @@ test("a repeats and endings task takes the marks of every segment and nothing el
     (zones, model) => {
       repeatsOf(zones);
       zones[0].rptStart = true;
+      zones[11].barline = "end";
       zones[10].rptBoth = true;
       // Outside the task: a moved box, another name, another definition.
       zones[4].box = { ulx: 0, uly: 0, lrx: 5, lry: 5 };
@@ -356,6 +358,7 @@ test("a repeats and endings task takes the marks of every segment and nothing el
         z.rptStart && "start",
         z.rptEnd && "end",
         z.rptBoth && "both",
+        z.barline,
         z.ending && `ending ${z.ending}`,
         ...(z.signs ?? []),
       ].filter(Boolean);
@@ -365,8 +368,9 @@ test("a repeats and endings task takes the marks of every segment and nothing el
       "0: start",
       "3: start, segno",
       "4: end, ending 1",
-      "5: ending 2, fine",
+      "5: dbl, ending 2, fine",
       "10: both",
+      "11: end",
     ],
   );
   assert.equal(
@@ -945,7 +949,10 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
   score = tidyMei(
     mergeRepeats(
       score,
-      forkOf(score, (zones) => Object.assign(zones[2], { rptEnd: true })),
+      forkOf(score, (zones) => {
+        zones[2].rptEnd = true;
+        zones[3].barline = "dbl";
+      }),
     ),
   );
   empty(score);
@@ -960,6 +967,7 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
   );
   empty(score);
   assert.match(score, /Flute/);
+  assert.match(score, /right="dbl"/);
   // The staves come from the layout correction.
   assert.throws(
     () =>

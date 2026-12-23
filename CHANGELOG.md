@@ -5,6 +5,8 @@ parentheses.
 
 ## 2026-12-23
 
+- In the segmentation every segment has a colour of its own on the page and in the list.
+- Double and final barlines can be set in the repeats and endings and are proposed from an uploaded encoding.
 - When a staff of an uploaded encoding is left out, its dynamics and hairpins are left out with it, and a staff taken back returns to its place.
 - A staff moved past a group with the arrow keys or the move buttons no longer joins it.
 - The staff layout names staff boxes that cover only a part of their system, and their music starts at the right measure.

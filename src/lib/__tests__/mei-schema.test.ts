@@ -91,9 +91,14 @@ test("repeats, endings and signs validate, an ending also across a page break", 
   const [a, b, c] = model.pages[0].zones;
   Object.assign(a, { rptStart: true, rptBoth: true, signs: ["segno"] });
   Object.assign(b, { ending: "1", rptEnd: true });
-  Object.assign(c, { ending: "2", signs: ["fine", "toCoda"] });
+  Object.assign(c, {
+    ending: "2",
+    barline: "dbl",
+    signs: ["fine", "toCoda"],
+  });
   Object.assign(model.pages[1].zones[0], {
     ending: "2",
+    barline: "end",
     signs: ["coda", "daCapo", "dalSegno"],
   });
   const check = await validateMei(

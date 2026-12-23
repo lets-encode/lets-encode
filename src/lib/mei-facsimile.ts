@@ -131,6 +131,13 @@ export interface ZoneModel {
    */
   rptBoth?: boolean;
   /**
+   * The barline at the measure's end where it is no repeat (@right): "dbl" a
+   * double, "end" a final barline, "single" a plain one, set where an uploaded
+   * encoding has another and the score does not take it over. rptEnd and
+   * rptBoth take its place. Absent means that nothing is said of it.
+   */
+  barline?: Barline;
+  /**
    * The ending (volta) the measure belongs to: "1", "2", "3". Consecutive
    * measures of one section with the same ending form one <ending>. Absent
    * means none.
@@ -139,6 +146,9 @@ export interface ZoneModel {
   /** The navigation signs the measure carries (MEASURE_SIGNS order). */
   signs?: MeasureSign[];
 }
+
+/** A barline that is no repeat, as @right names it. */
+export type Barline = "dbl" | "end" | "single";
 
 /** The level of a division: a movement (<mdiv>) or a section (<section>). */
 export type Division = "mdiv" | "section";
@@ -982,7 +992,7 @@ export function buildFacsimileMei(
         openEnding = ending;
       }
       parts.push(
-        `               <measure xml:id="${measureId}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}">\n` +
+        `               <measure xml:id="${measureId}" n="${xmlEscape(zone.label)}"${zone.pickup ? ' metcon="false"' : ""}${zone.rptStart ? ' left="rptstart"' : ""}${zone.rptBoth ? ' right="rptboth"' : zone.rptEnd ? ' right="rptend"' : ""} facs="#${zoneId}"${!zone.rptBoth && !zone.rptEnd && zone.barline ? ` right="${zone.barline}"` : ""}>\n` +
           movements[movements.length - 1].body +
           signsXml(zone.signs, measureId, meterBeats(meter)) +
           `               </measure>`,
@@ -1383,6 +1393,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   const rptStartZones = new Set<string>();
   const rptEndZones = new Set<string>();
   const rptBothZones = new Set<string>();
+  const barlineOf = new Map<string, Barline>();
   const measureIdOf = new Map<string, string>();
   const endingOf = new Map<string, string>();
   const signsOf = new Map<string, MeasureSign[]>();
@@ -1476,10 +1487,11 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
           pickupZones.add(facs.slice(1));
         if (tagAttribute(token, "left") === "rptstart")
           rptStartZones.add(facs.slice(1));
-        if (tagAttribute(token, "right") === "rptend")
-          rptEndZones.add(facs.slice(1));
-        if (tagAttribute(token, "right") === "rptboth")
-          rptBothZones.add(facs.slice(1));
+        const right = tagAttribute(token, "right");
+        if (right === "rptend") rptEndZones.add(facs.slice(1));
+        if (right === "rptboth") rptBothZones.add(facs.slice(1));
+        if (right === "dbl" || right === "end" || right === "single")
+          barlineOf.set(facs.slice(1), right);
         if (ending !== null) endingOf.set(facs.slice(1), ending);
         lastZone = facs.slice(1);
       } else {
@@ -1548,6 +1560,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
         ...(rptStartZones.has(id) ? { rptStart: true } : {}),
         ...(rptEndZones.has(id) ? { rptEnd: true } : {}),
         ...(rptBothZones.has(id) ? { rptBoth: true } : {}),
+        ...(barlineOf.has(id) ? { barline: barlineOf.get(id) } : {}),
         ...(endingOf.has(id) ? { ending: endingOf.get(id) } : {}),
         ...(signsOf.has(id)
           ? {

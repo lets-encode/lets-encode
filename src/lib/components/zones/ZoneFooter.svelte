@@ -149,7 +149,7 @@
         (segmentation
           ? "Submit the division for review. When it is approved, each segment gets its tasks."
           : repeats
-            ? "Submit the repeats, endings and signs for review"
+            ? "Submit the barlines, repeats, endings and signs for review"
             : `Submit the corrected ${corrected} for review`)}
     >
       {segmentation

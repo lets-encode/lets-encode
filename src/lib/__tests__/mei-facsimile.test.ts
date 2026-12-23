@@ -235,6 +235,38 @@ test("a double repeat is written as right=rptboth on its measure and parsed back
   assert.equal(zones[1].rptBoth, undefined);
 });
 
+test("double, final and plain barlines are written at the measure's end and parsed back, a repeat takes their place", () => {
+  const m = model();
+  const [a, b] = m.pages[0].zones;
+  Object.assign(a, { barline: "dbl", rptStart: true });
+  Object.assign(b, { barline: "end", ending: "2" });
+  const read = () => {
+    const mei = buildFacsimileMei(m, { withBreaks: true });
+    const parsed = parseFacsimileMei(mei);
+    assert.equal(
+      buildFacsimileMei(
+        { headXml: parsed.headXml, pages: parsed.pages },
+        { withBreaks: true },
+      ),
+      mei,
+    );
+    return parsed.pages[0].zones
+      .slice(0, 2)
+      .map((z) => [z.rptStart, z.rptEnd, z.rptBoth, z.barline, z.ending]);
+  };
+  const none = undefined;
+  assert.deepEqual(read(), [
+    [true, none, none, "dbl", none],
+    [none, none, none, "end", "2"],
+  ]);
+  a.barline = "single";
+  b.rptEnd = true;
+  assert.deepEqual(read(), [
+    [true, none, none, "single", none],
+    [none, true, none, none, "2"],
+  ]);
+});
+
 test("an ending closes at a new section and before a measure without one", () => {
   const m = model();
   Object.assign(m.pages[0].zones[0], { ending: "1" });

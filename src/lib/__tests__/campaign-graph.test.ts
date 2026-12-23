@@ -446,7 +446,7 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
   );
   assert.equal(
     preTaskInstruction("repeats", true),
-    "Mark the repeat barlines, endings and signs of the piece.",
+    "Mark the barlines, repeats, endings and signs of the piece.",
   );
   assert.equal(
     preTaskInstruction("scoredef"),

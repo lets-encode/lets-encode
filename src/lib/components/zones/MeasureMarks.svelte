@@ -1,9 +1,10 @@
 <!--
   A measure box's marks on the page, in its SVG: the label with the measure
   number, a system start's bracket and a repeat start's sign before it; a repeat
-  end or double repeat in a label at the box's top right; the navigation signs
+  end, double repeat, double or final barline in a label at the box's top right;
+  the navigation signs
   as tags along its bottom edge. The label repeats the box's name for the eye.
-  Without `marks`, and in the segmentation (`seg`), the repeats and signs are
+  Without `marks`, and in the segmentation (`seg`), the barlines and signs are
   not drawn. In the segmentation a movement start has a double bar at the box's
   left edge and a filled label above the box, a section start a single bar and a
   label on paper (a movement start also its first section's name, when it has
@@ -16,6 +17,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { SIGN_TEXT } from "$lib/mei-facsimile.ts";
   import type { EditZone } from "$lib/zones/edit-pages.ts";
+  import { endBarlineOf } from "$lib/zones/measures.ts";
 
   let {
     zone,
@@ -32,7 +34,7 @@
     system: boolean;
     /** The measure is selected. */
     on: boolean;
-    /** The repeats and signs are drawn. */
+    /** The barlines and signs are drawn. */
     marks?: boolean;
     /** In the segmentation: the division the measure starts with its
         label's text and, at a movement start, its first section's name;
@@ -51,6 +53,13 @@
   const sy = $derived(system ? fs * 0.6 : 0);
   const rs = $derived(showMarks && zone.rptStart ? fs * 1.15 : 0);
   const pre = $derived(sy + rs);
+  const END_ICON = {
+    rptend: "repeat-end",
+    rptboth: "repeat-both",
+    dbl: "barline-double",
+    end: "barline-final",
+  } as const;
+  const end = $derived(showMarks ? endBarlineOf(zone) : null);
   const lblW = $derived(lbl.length * fs * 0.62 + fs * 0.9 + pre);
   const b = $derived(zone.box);
 </script>
@@ -86,10 +95,11 @@
   text-anchor="middle"
   font-size={fs}>{lbl}</text
 >
-<!-- Repeat signs as icons on the label's paper: a
-     start in the number's label, an end or a double
-     repeat in a label at the box's top right, at
-     the barline it stands on. -->
+<!-- Barlines as icons on the label's paper: a repeat
+     start in the number's label, the barline at the
+     measure's end in a label at the box's top right,
+     where it stands, below the number in a box too
+     narrow for both. -->
 {#if rs}
   <g
     aria-hidden="true"
@@ -100,15 +110,17 @@
     <Icon name="repeat-start" size={24} />
   </g>
 {/if}
-{#if showMarks && (zone.rptEnd || zone.rptBoth)}
+{#if end}
   {@const rw = fs * 1.7}
   {@const rx = b.lrx - inset - rw}
+  {@const ry =
+    b.uly + inset + (b.ulx + inset + lblW > rx ? fs * 1.55 + fs * 0.25 : 0)}
   <rect
     aria-hidden="true"
     class="labelbg"
     class:on
     x={rx}
-    y={b.uly + inset}
+    y={ry}
     width={rw}
     height={fs * 1.55}
     rx={fs * 0.28}
@@ -117,9 +129,9 @@
     aria-hidden="true"
     class="repicon"
     class:on
-    transform={`translate(${rx + rw / 2 - fs * 0.5} ${b.uly + inset + fs * 0.27}) scale(${fs / 24})`}
+    transform={`translate(${rx + rw / 2 - fs * 0.5} ${ry + fs * 0.27}) scale(${fs / 24})`}
   >
-    <Icon name={zone.rptBoth ? "repeat-both" : "repeat-end"} size={24} />
+    <Icon name={END_ICON[end]} size={24} />
   </g>
 {/if}
 <!-- The signs, as tags along the box's bottom
@@ -242,7 +254,7 @@
   .sysmark.on {
     stroke: rgb(var(--paper-label));
   }
-  /* A repeat sign on its label: the label's ink, white on a selected box. */
+  /* A barline on its label: the label's ink, white on a selected box. */
   .repicon {
     color: rgb(var(--paper-ink));
     pointer-events: none;

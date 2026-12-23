@@ -349,6 +349,9 @@ function showsStaves(element: string): boolean {
 /** The repeat barlines of `@left` and `@right`. */
 const isRepeatBar = (value: string): boolean => value.startsWith("rpt");
 
+/** The double and final barlines the repeats and endings set. */
+const BARLINE_NAME: Record<string, string> = { dbl: "double", end: "final" };
+
 /**
  * What of a segment's content `xml` the encoding may not change: each
  * measure's repeat barlines (`@left`, `@right`) and whether it is a pickup
@@ -436,7 +439,8 @@ const signName = (element: string): string => {
  * and markers (same xml:ids at the same measures, with the same element as
  * markerElement compares it where `strict`). With `strict` (an encoding),
  * also what encodingOwned reads must be the base's, but for a change of
- * `@left` or `@right` that involves no repeat barline. The messages name
+ * `@left` or `@right` that involves no repeat barline and, at `@right`, takes
+ * the place of no double or final one. The messages name
  * the segment by its label or name and the other score as `other`. A fault
  * of the base is a BaseScoreError.
  */
@@ -586,6 +590,11 @@ function segmentParts(
         throw new Error(
           `${capital(other)} changes the repeat barlines of ${name} in ${title}; repeats are set in the repeats and endings task.`,
         );
+      const barline = BARLINE_NAME[before.right];
+      if (barline && after.right !== before.right)
+        throw new Error(
+          `${capital(other)} removes or changes the ${barline} barline of ${name} in ${title}; it is set in the repeats and endings task.`,
+        );
     });
     if (JSON.stringify(is.endings) !== JSON.stringify(was.endings))
       throw new Error(
@@ -622,7 +631,8 @@ function segmentParts(
  * meter are not the base's (same xml:ids at the same measures with the same
  * attributes and content, compared as markerElement compares them); when it
  * changes what other tasks own (segmentParts with `strict`: measure numbers,
- * pickups, repeat barlines, endings, the signs the builder wrote, a score
+ * pickups, repeat barlines, a double or final barline at the end of a
+ * measure, endings, the signs the builder wrote, a score
  * definition); when the result fails the page break and measure id checks
  * (assertSpliceIntegrity); when a page break of the segment stands at
  * another measure; or when the result divides into other segments than the

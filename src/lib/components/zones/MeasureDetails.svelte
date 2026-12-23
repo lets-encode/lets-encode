@@ -1,12 +1,15 @@
 <!--
-  The selected measure's properties in the side panel: its breaks, repeats,
-  ending and signs as toggles; read-only, the ones that apply as one line.
-  `breaks` and `marks` show the breaks and the repeats, ending and signs.
+  The selected measure's properties in the side panel: its breaks, barlines,
+  repeats, ending and signs as toggles; read-only, the ones that apply as one
+  line. `breaks` and `marks` show the breaks and the barlines, repeats, ending
+  and signs. Of the barlines at the measure's end one can be on.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import { MEASURE_SIGNS } from "$lib/mei-facsimile.ts";
   import {
+    BARLINE_NAME,
+    endBarlineOf,
     markNames,
     pbAt,
     sbActive,
@@ -31,11 +34,41 @@
     canEdit: boolean;
     /** The group "Breaks": system start, movement start, pickup. */
     breaks?: boolean;
-    /** The groups "Repeats" and "Signs". */
+    /** The groups "Barlines and repeats" and "Signs". */
     marks?: boolean;
   } = $props();
 
   const pages = $derived(model.pages);
+  // The barlines a measure's end can carry.
+  const END_BARLINES = [
+    {
+      bar: "rptend",
+      icon: "repeat-end",
+      name: "Repeat end",
+      title: "A repeat barline at the end of this measure",
+    },
+    {
+      bar: "rptboth",
+      icon: "repeat-both",
+      name: "Double repeat",
+      title:
+        "A double repeat barline at the end of this measure: the end of one repeat and the start of the next",
+    },
+    {
+      bar: "dbl",
+      icon: "barline-double",
+      name: BARLINE_NAME.dbl,
+      title:
+        "Two thin lines at the end of this measure. Before a change of key or time signature, set it on the measure before the change.",
+    },
+    {
+      bar: "end",
+      icon: "barline-final",
+      name: BARLINE_NAME.end,
+      title:
+        "A thin and a thick line at the end of this measure, as at the end of a movement",
+    },
+  ] as const;
 </script>
 
 {#if canEdit}
@@ -69,41 +102,32 @@
       </div>
     {/if}
     {#if marks}
-      <p class="selgroup">Repeats</p>
-      <div class="selflags" role="group" aria-label="Repeats">
+      <p class="selgroup">Barlines and repeats</p>
+      <div class="selflags" role="group" aria-label="Barlines and repeats">
         <button
           type="button"
           class="chip-switch"
           class:on={!!pages[p].zones[z].rptStart}
           aria-pressed={!!pages[p].zones[z].rptStart}
-          onclick={() => model.toggleRepeat(p, z, "start")}
+          onclick={() => model.toggleRepeatStart(p, z)}
           aria-label="Repeat start"
           title="A repeat barline at the start of this measure"
           ><Icon name="repeat-start" /><span class="sellong">Repeat start</span
           ></button
         >
-        <button
-          type="button"
-          class="chip-switch"
-          class:on={!!pages[p].zones[z].rptEnd}
-          aria-pressed={!!pages[p].zones[z].rptEnd}
-          onclick={() => model.toggleRepeat(p, z, "end")}
-          aria-label="Repeat end"
-          title="A repeat barline at the end of this measure"
-          ><Icon name="repeat-end" /><span class="sellong">Repeat end</span
-          ></button
-        >
-        <button
-          type="button"
-          class="chip-switch"
-          class:on={!!pages[p].zones[z].rptBoth}
-          aria-pressed={!!pages[p].zones[z].rptBoth}
-          onclick={() => model.toggleRepeat(p, z, "both")}
-          title="A double repeat barline at the end of this measure: the end of one repeat and the start of the next"
-          aria-label="Double repeat"
-          ><Icon name="repeat-both" /><span class="sellong">Double repeat</span
-          ></button
-        >
+        {#each END_BARLINES as { bar, icon, name, title } (bar)}
+          {@const on = endBarlineOf(pages[p].zones[z]) === bar}
+          <button
+            type="button"
+            class="chip-switch"
+            class:on
+            aria-pressed={on}
+            onclick={() => model.toggleEndBarline(p, z, bar)}
+            aria-label={name}
+            {title}
+            ><Icon name={icon} /><span class="sellong">{name}</span></button
+          >
+        {/each}
         <div
           class="seg"
           role="group"
