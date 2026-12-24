@@ -49,8 +49,7 @@ export function alignmentProblems(
   if (alignment.ambiguous.length)
     out.push({
       text: `${measuresWord(alignment.ambiguous)} ${labelRanges(layout, alignment.ambiguous)}: placement not certain`,
-      title:
-        "The pages do not decide which encoding measures go here, so they have to be checked against the encoding.",
+      title: "The placement is not certain here. Compare the notes.",
       measures: alignment.ambiguous,
     });
   const empty = emptyBoxes(file, alignment);

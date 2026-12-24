@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import type { PageView } from "$lib/zones/page-view.svelte.ts";
   import { pagesWord } from "$lib/zones/submission.ts";
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
@@ -35,10 +36,15 @@
   });
   const inView = $derived(view.shownPages.filter((p) => open.includes(p)));
 
-  function take(list: number[]) {
-    editor.clear();
-    model.takeEncodingBoxes(list);
-  }
+  const take = (list: number[]) =>
+    keepFocus(
+      () => {
+        editor.clear();
+        model.takeEncodingBoxes(list);
+      },
+      () =>
+        document.querySelector<SVGElement>('.desk [data-box][tabindex="0"]'),
+    );
 </script>
 
 {#if placed && (open.length || unknown)}

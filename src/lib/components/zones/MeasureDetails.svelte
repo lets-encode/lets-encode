@@ -32,7 +32,7 @@
     /** The measure's index on its page. */
     z: number;
     canEdit: boolean;
-    /** The group "Breaks": system start, movement start, pickup. */
+    /** The group "Measure": system start, pickup. */
     breaks?: boolean;
     /** The groups "Barlines and repeats" and "Signs". */
     marks?: boolean;
@@ -74,8 +74,8 @@
 {#if canEdit}
   <div class="selprops">
     {#if breaks}
-      <p class="selgroup">Breaks</p>
-      <div class="selflags selgrid" role="group" aria-label="Breaks">
+      <p class="selgroup">Measure</p>
+      <div class="selflags selgrid" role="group" aria-label="Measure">
         <button
           type="button"
           class="chip-switch"

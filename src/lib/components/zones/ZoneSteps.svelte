@@ -1,9 +1,11 @@
 <!--
   The measure correction's task tools in the side panel: the measure count; in
-  the staff layout its two steps with their counts; in the staff naming, for an
-  editor, its two parts, the first system and the other systems.
+  the staff layout its two steps with their counts, one that was shown marked
+  and one with an error too; in the staff naming, for an editor, its two parts,
+  the first system and the other systems.
 -->
 <script lang="ts">
+  import Icon from "$lib/components/Icon.svelte";
   import StepGlyph from "$lib/components/StepGlyph.svelte";
   import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
@@ -12,6 +14,8 @@
     model,
     steps,
     layoutStep,
+    shown = [],
+    wrong = [],
     onstep,
     systems = null,
   }: {
@@ -19,6 +23,10 @@
     /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
     steps: LayoutStep[];
     layoutStep: LayoutStep;
+    /** The steps that were shown, with all their pages. */
+    shown?: number[];
+    /** The steps the submission is refused for. */
+    wrong?: number[];
     onstep: (step: LayoutStep) => void;
     /** The instruments step's parts, for an editor: whether the other systems are open, why they cannot be opened yet (null when they can), and the switch between them. */
     systems?: {
@@ -61,21 +69,26 @@
       title="The steps of this task. Each step edits only its own boxes."
     >
       {#each staffSteps as s (s.step)}
+        {@const bad = wrong.includes(s.step)}
+        {@const seen = shown.includes(s.step)}
+        {@const open = layoutStep === s.step}
         <button
           type="button"
           class="step"
-          class:on={layoutStep === s.step}
-          aria-pressed={layoutStep === s.step}
+          class:on={open}
+          aria-pressed={open}
           onclick={() => onstep(s.step)}
-          aria-label={`${s.step} · ${s.long}, ${s.count}`}
-          ><span class="stepno">{s.step}</span><StepGlyph
-            kind={s.glyph}
-            tone={s.tone}
-          /><span class="steplong">{s.long}</span><span class="stepshort"
-            >{s.short}</span
-          ><span class="stepn">{s.count}</span><span class="stepcount"
+          aria-label={`${s.step} · ${s.long}, ${s.count}${bad ? ", to correct" : seen ? "" : ", not seen yet"}`}
+          ><span
+            class="stepno"
+            class:opened={seen && !open}
+            class:wrong={bad && !open}
+            >{#if bad && !open}<Icon name="warning" />{:else}{s.step}{/if}</span
+          ><StepGlyph kind={s.glyph} tone={s.tone} /><span class="steplong"
+            >{s.long}</span
+          ><span class="stepshort">{s.short}</span><span class="stepn"
             >{s.count}</span
-          ></button
+          ><span class="stepcount">{s.count}</span></button
         >
       {/each}
     </div>
@@ -117,6 +130,21 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  /* Without the steps above them the parts are a plain list. */
+  @media not all and (orientation: portrait) and (max-width: 1100px) {
+    .wtools > .substeps:first-child {
+      margin: 0;
+      padding: 0;
+    }
+    .wtools > .substeps:first-child::before,
+    .wtools > .substeps:first-child::after {
+      display: none;
+    }
+    .wtools > .substeps:first-child .substep {
+      gap: 9px;
+      margin-left: -11px;
+    }
   }
   .abcount {
     font-size: 12.5px;

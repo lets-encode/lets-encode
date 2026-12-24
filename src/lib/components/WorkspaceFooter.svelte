@@ -4,11 +4,14 @@
   the task's forward button at the right end. Above it, each on a line of its
   own, the task's summary, what is to be done before the submission and why it
   is refused, with Show where the host can lead there. A question asked in the
-  status takes a row of its own, so the forward button keeps its place. A label
-  too long for the narrowest panel has a short form (.wlong, .wshort).
+  status takes a row of its own, so the forward button keeps its place. The
+  line is announced when it changes. Where Show goes away with the keyboard on
+  it, the focus goes to what it showed. A label too long for the narrowest panel
+  has a short form (.wlong, .wshort).
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
+  import { placeShown } from "$lib/keep-focus.ts";
 
   let {
     summary,
@@ -39,20 +42,44 @@
     /** Classes the task adds to the row. */
     class?: string;
   } = $props();
+
+  // Show was pressed with the keyboard and still has the focus. When it goes
+  // away the focus goes to what it showed, never to a button that submits, which
+  // a held Enter would press.
+  let pressed = false;
+  $effect(() => {
+    if ((onshow && (problem ?? todo)) || !pressed) return;
+    pressed = false;
+    if (document.activeElement === document.body)
+      placeShown(problem !== null)?.focus();
+  });
+  // The focus moved on; a button taken away can lose it as well.
+  async function left(button: HTMLButtonElement) {
+    await tick();
+    if (button.isConnected) pressed = false;
+  }
 </script>
 
 <div class="wfoot {extra}">
   {#if summary}<span class="abcount wsum">{@render summary()}</span>{/if}
-  {#if problem ?? todo}
-    <p class="blockline showline" class:err={problem}>
-      <span>{problem ?? todo}</span>
-      {#if onshow}
-        <button type="button" class="btn btn-small" onclick={onshow}
-          >Show</button
-        >
-      {/if}
-    </p>
-  {/if}
+  <div class="wline" role="status">
+    {#if problem ?? todo}
+      <p class="blockline showline" class:err={problem}>
+        <span>{problem ?? todo}</span>
+        {#if onshow}
+          <button
+            type="button"
+            class="btn btn-small"
+            onclick={(e) => {
+              pressed = e.detail === 0;
+              onshow();
+            }}
+            onblur={(e) => left(e.currentTarget)}>Show</button
+          >
+        {/if}
+      </p>
+    {/if}
+  </div>
   {@render lines?.()}
   {#if status}<span class="wstatus">{@render status()}</span>{/if}
   <span class="wmain">{@render children()}</span>
@@ -66,7 +93,12 @@
     align-items: center;
     gap: 8px;
   }
+  /* The announced region is always there, and takes no row while empty. */
+  .wline {
+    display: contents;
+  }
   .wsum,
+  .wline > .blockline,
   .wfoot > :global(.blockline) {
     grid-column: 1 / -1;
   }

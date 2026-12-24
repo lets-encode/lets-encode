@@ -32,6 +32,7 @@ import {
   lookAt,
   submitBlock as submitBlockOf,
   unseenPages,
+  wrongSteps,
   type SubmitState,
   type ZoneWork,
 } from "./submission.ts";
@@ -314,6 +315,15 @@ export class Corrector {
   stepBlock = $derived.by(() =>
     lookAt(unseenPages(this.work, this.steps.tool), "going on"),
   );
+  /** The layout steps that were opened with all their pages with boxes shown,
+      and those the submission is refused for. */
+  shownSteps = $derived.by(() =>
+    this.steps.stepsSeen.filter((step) => {
+      const layer = STEP_LAYERS[step - 1];
+      return !layer || !unseenPages(this.work, layer).length;
+    }),
+  );
+  wrongSteps = $derived.by(() => wrongSteps(this.work));
   /** Goes to the page the submission or the next step waits for; undefined
       when it waits for something else. */
   showPending = $derived.by((): (() => void) | undefined => {

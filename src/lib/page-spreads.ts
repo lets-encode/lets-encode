@@ -47,10 +47,8 @@ export function shownPagesLabel(
 
 /**
  * The page label's width in `ch`, fitting its longest form for `total` pages,
- * so the paging buttons beside it keep their place as the label changes;
- * with `range`, for a label that ends in a range of pages ("of 8–11").
+ * so the paging buttons beside it keep their place as the label changes.
  */
-export function pagesLabelCh(total: number, range = false): number {
-  return `Pages ${total}–${total} of ${total}${range ? `–${total}` : ""}`
-    .length;
+export function pagesLabelCh(total: number): number {
+  return `Pages ${total}–${total} of ${total}`.length;
 }

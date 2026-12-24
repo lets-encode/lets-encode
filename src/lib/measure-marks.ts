@@ -56,15 +56,7 @@ export interface PageBox {
  */
 export function measureBoxes(svg: Element): Map<string, PageBox> {
   const boxes = new Map<string, PageBox>();
-  const outer = svg.getBoundingClientRect();
-  // The drawing inside the sheet's border, which is the same on every side.
-  const border = parseFloat(getComputedStyle(svg).borderLeftWidth) || 0;
-  const page = {
-    left: outer.left + border,
-    top: outer.top + border,
-    width: outer.width - 2 * border,
-    height: outer.height - 2 * border,
-  };
+  const page = svg.getBoundingClientRect();
   if (page.width <= 0 || page.height <= 0) return boxes;
   const rectsOf = (list: Iterable<Element>) =>
     [...list].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);

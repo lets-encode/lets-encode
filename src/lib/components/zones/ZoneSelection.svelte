@@ -19,6 +19,7 @@
     itemName,
     type Layer,
   } from "$lib/zones/edit-pages.ts";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import { MOD } from "$lib/zones/editor-help.ts";
   import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
@@ -81,6 +82,14 @@
   const ondeselect = $derived(
     docked && canEdit ? undefined : () => ed.select(0, null),
   );
+  // The keyboard goes on at a box of the pages, else at Undo.
+  const remove = (action: () => void) =>
+    keepFocus(
+      action,
+      () =>
+        document.querySelector<SVGElement>('.desk [data-box][tabindex="0"]') ??
+        document.querySelector<HTMLElement>(".vtoolbar [aria-label='Undo']"),
+    );
   // The active layer's glyph in the side panel's heading.
   const toolGlyph = $derived(
     tool === "staves"
@@ -122,10 +131,27 @@
   <button
     type="button"
     class="btn btn-small btn-danger"
-    onclick={() => ed.deleteSelection()}
+    onclick={() => remove(() => ed.deleteSelection())}
     aria-label={`Delete the ${boxName}`}
     title={`Delete the ${boxName}`}><Icon name="trash" />Delete</button
   >
+  {#if tool === "grandstaves" && selectedItem}
+    {@const { p } = selectedItem}
+    {@const all = model.items(p, tool)}
+    {#if all.length > 1}
+      <button
+        type="button"
+        class="btn btn-small btn-danger"
+        onclick={() =>
+          remove(() => {
+            ed.selectItems(p, all);
+            ed.deleteSelection();
+          })}
+        title={`Delete the ${all.length} ${boxNames} of page ${p + 1}. Undo brings them back.`}
+        >Delete all</button
+      >
+    {/if}
+  {/if}
 {/snippet}
 
 {#if selectedItem && groupZs.length && !locked}
@@ -148,7 +174,7 @@
       <button
         type="button"
         class="btn btn-small btn-danger"
-        onclick={() => ed.deleteSelection()}
+        onclick={() => remove(() => ed.deleteSelection())}
         aria-label={`Delete the ${groupZs.length} ${boxNames}`}
         title={`Delete the ${groupZs.length} ${boxNames}`}
         ><Icon name="trash" />Delete</button
@@ -161,7 +187,7 @@
     glyph={toolGlyph.kind}
     tone={toolGlyph.tone}
     page={p}
-    item={segmentation ? "division" : boxName}
+    item={segmentation ? "start" : boxName}
     onstep={(dir) =>
       segmentation ? sel.stepToDivision(dir) : sel.stepSelection(dir)}
     canStep={(dir) =>
@@ -230,7 +256,10 @@
         <button
           type="button"
           class="btn btn-small"
-          onclick={naming.confirmAll}
+          onclick={() =>
+            keepFocus(naming!.confirmAll, () =>
+              document.querySelector<HTMLElement>(".naming .field-row .name"),
+            )}
           title="Take the warnings away once every name marked with one was checked. Undo brings them back."
           >All names are right</button
         >
@@ -244,6 +273,9 @@
       {canEdit
         ? "the first measure of a movement or section"
         : "a measure to see its movement and section"}.
+      {#if canEdit && model.outline.segments.length === 1}
+        One movement without sections: submit as it is.
+      {/if}
     {:else if repeats}
       {coarse ? "Tap" : "Click"} a measure{several ? " of this segment" : ""} to {canEdit
         ? "set"

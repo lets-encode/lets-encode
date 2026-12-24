@@ -1833,11 +1833,21 @@ select.ctl:disabled {
   background: var(--st-solid);
   border-color: var(--st-solid);
 }
+/* A step that was shown and is not open. */
+.stepno.opened {
+  background: var(--bg-tint);
+}
 /* A completed step of a sequence that is worked through once. */
 .stepno.done {
   color: #fff;
   background: var(--ok-solid);
   border-color: var(--ok-solid);
+}
+/* A step the submission is refused for. */
+.stepno.wrong {
+  color: var(--danger);
+  background: var(--danger-wash);
+  border-color: var(--danger);
 }
 .steplong {
   flex: 1;

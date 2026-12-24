@@ -14,6 +14,9 @@ parentheses.
 - The controls of a selected measure stay in view in every editor, whatever the number of segments and change requests.
 - A segmentation, the repeats and endings and every review of a setup task wait until every page was shown.
 - The encoding alignment says rightly what to do with a measure the encoding lacks.
+- The encoding alignment shows the encoding with its key and time changes and the staves of each movement.
+- In the staff naming the pictures can be enlarged, and in the staff layout all grand staves of a page deleted at once.
+- A change request on the staff layout or the staff naming names the staff, filled in by a click on it.
 - A refused encoding says what was wrong and what to do, and the reason stays in the task's panel until the next submission.
 - The progress window closes by itself when all went well, and a task submitted in one browser tab becomes read-only in the others.
 - Reviews show more of the work, a comment's measure is selected in the score, and texts on the campaign page and in the wizard are true for every kind of piece.

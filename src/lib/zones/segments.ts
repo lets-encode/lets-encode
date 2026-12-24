@@ -179,11 +179,11 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const extentTitle = (e: Extent) =>
   `${count(e.measures, "measure")} in ${count(e.systems, "system")} on ${pageRange(e.pages)}. Click to go to its first measure.`;
 
-/** "3 segments = 9 tasks"; without `tasks`, "3 segments". */
+/** "3 segments, 9 more tasks"; without `tasks`, "3 segments". */
 export const taskCount = (segments: number, tasks: number | null) =>
   tasks === null
     ? count(segments, "segment")
-    : `${count(segments, "segment")} = ${count(tasks, "task")}`;
+    : `${count(segments, "segment")}, ${count(tasks, "more task")}`;
 
 /**
  * The division measure p, z starts, as its label on the page and its title

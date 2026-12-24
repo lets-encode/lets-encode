@@ -334,13 +334,12 @@ export class SetupWalk {
     ];
   });
 
-  /** In the part "Changes", the page in view and the number of changes:
-      "page 3 of 4 · 1 change"; '' in the others. */
+  /** In the part "Changes", the number of changes: "1 change"; '' in the
+      others. */
   pageLine = $derived.by(() => {
     const { segment } = this;
     if (!this.inChanges || !segment) return "";
-    const [a, b] = segment.pages;
     const n = this.#host.defs().changesIn(segment.id).length;
-    return `page ${this.#host.changes().page - a + 1} of ${b - a + 1} · ${n ? count(n, "change") : "no changes"}`;
+    return n ? count(n, "change") : "no changes";
   });
 }

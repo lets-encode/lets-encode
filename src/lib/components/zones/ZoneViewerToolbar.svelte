@@ -73,16 +73,30 @@
 />
 
 {#snippet toolbarItems()}
-  {#if !step4}<ZoomLevel
+  {@const layout = view.narrow && coarse ? "pinch" : "steps"}
+  {#if step4}
+    <!-- The pictures beside the names: no smaller than their fields. -->
+    <ZoomLevel
+      bind:value={
+        () => Math.round(view.step4Zoom * 100),
+        (v) => (view.step4Zoom = v / 100)
+      }
+      bind:fit={view.step4Fit}
+      fitPage={view.narrow ? undefined : null}
+      fitPageTitle="Not available beside the names"
+      least={100}
+      {layout}
+    />
+  {:else}<ZoomLevel
       bind:value={
         () => Math.round(view.zoom * 100), (v) => (view.zoom = v / 100)
       }
       bind:fit={view.fit}
       fitPage={view.narrow ? undefined : view.fitZoom() * 100}
-      layout={view.narrow && coarse ? "pinch" : "steps"}
+      {layout}
       onfitpage={view.fitWholePage}
-    />
-    <span class="vline"></span>{/if}
+    />{/if}
+  <span class="vline"></span>
   {#if canEdit}
     <button
       type="button"
@@ -159,7 +173,7 @@
       label={view.spreadLabel}
       {total}
       compact
-      range={view.ranged}
+      title={view.pieceLabel}
       atStart={view.atTop}
       atEnd={view.atEnd}
       ongo={view.go}

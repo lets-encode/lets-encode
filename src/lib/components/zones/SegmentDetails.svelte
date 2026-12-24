@@ -1,7 +1,7 @@
 <!--
   The selected measure in the segmentation's Selection tab: what it starts,
   and the names of the movement and the section it lies in, which are kept on
-  their first measures; read-only, these as lines. Docked as a sheet, the
+  their first measures, the section's first where the measure starts one; read-only, these as lines. Docked as a sheet, the
   segment it lies in as one line.
 -->
 <script lang="ts">
@@ -38,7 +38,7 @@
   }[] = [
     {
       value: undefined,
-      long: "No division",
+      long: "Nothing new",
       short: "None",
       title: "This measure continues the segment before it.",
     },
@@ -47,7 +47,7 @@
       long: "A section",
       short: "Section",
       title:
-        "A named part within a movement, such as a minuet, a trio, an introduction, a waltz or a coda. Also a theme, an exposition, or another division you find useful.",
+        "A named part within a movement, such as a minuet, a trio, an introduction, a waltz or a coda. Also a theme, an exposition, or another part you find useful.",
     },
     {
       value: "mdiv",
@@ -91,6 +91,13 @@
   />
 {/snippet}
 
+{#snippet movementName()}
+  {@render nameField("Movement name", "mdiv", movement.first, movement.name)}
+{/snippet}
+{#snippet sectionName()}
+  {@render nameField("Section name", "section", segment.first, segment.name)}
+{/snippet}
+
 {#if canEdit}
   <div class="selprops">
     <p class="selgroup">This measure starts</p>
@@ -118,14 +125,12 @@
         {/each}
       </div>
     </div>
-    {@render nameField("Movement name", "mdiv", movement.first, movement.name)}
-    {#if movement.divided}
-      {@render nameField(
-        "Section name",
-        "section",
-        segment.first,
-        segment.name,
-      )}
+    {#if movement.divided && division === "section"}
+      {@render sectionName()}
+      {@render movementName()}
+    {:else}
+      {@render movementName()}
+      {#if movement.divided}{@render sectionName()}{/if}
     {/if}
     {#if docked}
       <p class="selflagtext">{segmentLine}</p>

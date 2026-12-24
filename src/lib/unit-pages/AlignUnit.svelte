@@ -40,7 +40,7 @@
           bind:this={preview}
           score={{
             name: "fixture",
-            document: aligned.merged.mei,
+            document: editor.preview!,
             pages: [image],
           }}
           anchor={shown}

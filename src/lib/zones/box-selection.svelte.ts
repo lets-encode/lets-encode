@@ -313,6 +313,7 @@ export class BoxSelection {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
       this.#host.editor.selectItems(p, [item]);
+      this.focusBox(p, z);
       return;
     }
     if (!this.#host.editor.boxKeydown(e, p, item)) return;

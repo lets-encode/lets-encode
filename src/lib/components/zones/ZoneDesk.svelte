@@ -35,6 +35,8 @@
     marks = true,
     changeText = null,
     measuresBehind = false,
+    picked = null,
+    onpick,
   }: {
     editor: ZoneEditor;
     model: ZonePages;
@@ -58,6 +60,9 @@
     changeText?: ComponentProps<typeof ZonePageCanvas>["changeText"];
     /** The measure boxes are drawn behind the staff and grand-staff boxes. */
     measuresBehind?: boolean;
+    /** The staff picked beside the names, and its choice (InstrumentNaming). */
+    picked?: ComponentProps<typeof InstrumentNaming>["picked"];
+    onpick?: ComponentProps<typeof InstrumentNaming>["onpick"];
   } = $props();
 
   const pages = $derived(model.pages);
@@ -70,8 +75,13 @@
   bind:clientHeight={view.deskH}
   onscroll={view.deskScrollEvent}
   {@attach zoomGestures({
-    get: () => view.zoom,
+    get: () => (step4 ? view.step4Zoom : view.zoom),
     set: (z) => {
+      if (step4) {
+        view.step4Zoom = Math.min(ZOOM_MAX, Math.max(1, z));
+        view.step4Fit = null;
+        return;
+      }
       view.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
       view.fit = null;
     },
@@ -81,10 +91,13 @@
   {#if step4}
     <InstrumentNaming
       whole={view.step4Pages}
+      zoom={view.step4Zoom}
       pages={instruments.namingModels}
       urls={pages.map((pg) => (pg.failed ? "" : pg.url))}
       named={instruments.shownNamed}
       {canEdit}
+      {picked}
+      {onpick}
       ondefine={instruments.naming4.define}
       onassign={instruments.naming4.assign}
       onconfirm={instruments.naming4.confirm}

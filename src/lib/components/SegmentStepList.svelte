@@ -10,8 +10,9 @@
   an error (`wrong`) says so at once.
 -->
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import type { SegmentSteps } from "$lib/segment-steps.svelte.ts";
 
   let {
@@ -61,18 +62,23 @@
     if (docked && summary) listing = false;
   });
   // The keyboard focus goes to the open segment's row, and back to its name.
-  async function list() {
-    listing = true;
-    if (docked) onlist(true);
-    await tick();
-    root?.querySelector<HTMLElement>(".segrow.on")?.focus();
-  }
-  async function close() {
-    listing = false;
-    if (docked) onlist(false);
-    await tick();
-    root?.querySelector<HTMLElement>(".segname")?.focus();
-  }
+  const list = () =>
+    keepFocus(
+      () => {
+        listing = true;
+        if (docked) onlist(true);
+      },
+      () => root?.querySelector<HTMLElement>(".segrow.on"),
+    );
+  const close = (then?: () => void) =>
+    keepFocus(
+      () => {
+        then?.();
+        listing = false;
+        if (docked) onlist(false);
+      },
+      () => root?.querySelector<HTMLElement>(".segname"),
+    );
   const stateOf = (i: number, id: string) =>
     wrong.includes(id)
       ? "wrong"
@@ -172,10 +178,7 @@
         class="segrow"
         class:on={i === steps.open}
         aria-current={i === steps.open ? "step" : undefined}
-        onclick={() => {
-          onopen(i);
-          void close();
-        }}
+        onclick={() => close(() => onopen(i))}
       >
         {@render disc(i, s.id)}
         <span class="segtext"
@@ -212,14 +215,6 @@
   .segcontent.wrong {
     font-weight: 600;
     color: var(--danger);
-  }
-  .stepno.opened {
-    background: var(--bg-tint);
-  }
-  .stepno.wrong {
-    color: var(--danger);
-    background: var(--danger-wash);
-    border-color: var(--danger);
   }
   .stepno.note {
     color: var(--warn);

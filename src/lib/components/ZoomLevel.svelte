@@ -83,19 +83,23 @@
     fitPage,
     fit = $bindable(null),
     layout = "steps",
+    least = ZOOM_MIN,
     most = ZOOM_MAX,
     onfitpage,
     fitPageName = "Fit the whole page",
     fitPageTitle = "Fit the whole page, top to bottom",
   }: {
-    /** Percent, between LEAST and `most`. */
+    /** Percent, between `least` and `most`. */
     value: number;
-    /** The page-fit zoom in percent. Without it there is no page fit. */
-    fitPage?: number;
+    /** The page-fit zoom in percent. Without it there is no page fit; null:
+        its button is off and keeps its place. */
+    fitPage?: number | null;
     /** The fit in force, if any. */
     fit?: "width" | "page" | null;
     /** Zoom out, zoom in and the fits, or only the fits where a pinch zooms. */
     layout?: "steps" | "pinch";
+    /** The smallest zoom. */
+    least?: number;
     /** The largest zoom. */
     most?: number;
     /** Called for the page fit in place of setting `fit`, for a viewer that
@@ -108,13 +112,14 @@
 
   $effect(() => {
     if (fit === "width") value = 100;
-    else if (fit === "page" && fitPage !== undefined)
-      value = Math.max(LEAST, fitPage);
+    else if (fit === "page" && typeof fitPage === "number")
+      value = Math.max(least, fitPage);
   });
 
-  const LEAST = ZOOM_MIN;
   function step(dir: 1 | -1) {
-    value = stepZoom(value, dir, most);
+    const next = stepZoom(value, dir, most);
+    // The stops lie beside `least`, not on it.
+    value = next < least * 1.02 ? least : next;
     fit = null;
   }
 </script>
@@ -126,7 +131,7 @@
       class="tbtn tbtn-icon"
       aria-label="Zoom out"
       title="Zoom out"
-      disabled={value <= LEAST}
+      disabled={value <= least}
       onclick={() => step(-1)}><Icon name="zoom-out" /></button
     >
     <button
@@ -153,6 +158,7 @@
       class="tbtn tbtn-icon fit-page"
       class:on={fit === "page"}
       aria-pressed={fit === "page"}
+      disabled={fitPage === null}
       onclick={() => (onfitpage ? onfitpage() : (fit = "page"))}
       aria-label={fitPageName}
       title={fitPageTitle}><FitIcon kind="page" /></button

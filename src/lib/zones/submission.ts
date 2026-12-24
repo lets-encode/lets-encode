@@ -89,6 +89,43 @@ export function firstUnseen(
   return null;
 }
 
+// Why the staff boxes cannot be submitted: two on one staff, or a page with
+// staves and no measures or the other way round.
+function staffProblem(pages: EditPage[]): string | null {
+  // The naming asks for an instrument for every box.
+  for (const [p, { staves }] of pages.entries())
+    for (const [i, { box }] of staves.entries()) {
+      const other = staves.findIndex(
+        (staff, k) => k > i && sameStaff(box, staff.box),
+      );
+      if (other > 0)
+        return `Page ${p + 1} has two boxes on one staff (staves ${i + 1} and ${other + 1}). Delete one of them before submitting.`;
+    }
+  const noMeasures = pages.flatMap((pg, p) =>
+    pg.staves.length && !pg.zones.length ? [p] : [],
+  );
+  if (noMeasures.length) {
+    return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures. Delete the staff boxes before submitting.`;
+  }
+  const noStaves = pages.flatMap((pg, p) =>
+    pg.zones.length && !pg.staves.length ? [p] : [],
+  );
+  if (noStaves.length)
+    return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes. Draw the staff boxes before submitting.`;
+  return null;
+}
+
+/** The task's layout steps the submission is refused for: their boxes lie
+    outside the piece or, in the staff boxes, do not fit the measures. */
+export const wrongSteps = (s: Pick<SubmitState, "steps" | "pages">): number[] =>
+  s.steps.filter((step) => {
+    const layer = STEP_LAYERS[step - 1];
+    return (
+      (!!layer && outsideRegions(s.pages, layer).length > 0) ||
+      (step === 1 && staffProblem(s.pages) !== null)
+    );
+  });
+
 // Why the task cannot be submitted yet, or null when it can. Submission
 // waits until every page with boxes in a step has been on screen in that
 // step: a page without any (no music, no braces) is a valid result that
@@ -116,28 +153,9 @@ export function submitBlock(s: SubmitState): string | null {
     const block = outside(layer, where);
     if (block) return block;
   }
-  // Staves and measures belong together on every page with either.
   if (s.steps.includes(1)) {
-    // The naming asks for an instrument for every box.
-    for (const [p, { staves }] of s.pages.entries())
-      for (const [i, { box }] of staves.entries()) {
-        const other = staves.findIndex(
-          (staff, k) => k > i && sameStaff(box, staff.box),
-        );
-        if (other > 0)
-          return `Page ${p + 1} has two boxes on one staff (staves ${i + 1} and ${other + 1}). Delete one of them before submitting.`;
-      }
-    const noMeasures = s.pages.flatMap((pg, p) =>
-      pg.staves.length && !pg.zones.length ? [p] : [],
-    );
-    if (noMeasures.length) {
-      return `${noMeasures.length === 1 ? "Page" : "Pages"} ${pageList(noMeasures)} ${noMeasures.length === 1 ? "has" : "have"} staff boxes but no measures. Delete the staff boxes before submitting.`;
-    }
-    const noStaves = s.pages.flatMap((pg, p) =>
-      pg.zones.length && !pg.staves.length ? [p] : [],
-    );
-    if (noStaves.length)
-      return `${noStaves.length === 1 ? "Page" : "Pages"} ${pageList(noStaves)} ${noStaves.length === 1 ? "has" : "have"} measures but no staff boxes. Draw the staff boxes before submitting.`;
+    const problem = staffProblem(s.pages);
+    if (problem) return problem;
   }
   if (!s.naming) return null;
   if (!s.named.fixed)

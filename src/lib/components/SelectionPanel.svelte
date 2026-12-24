@@ -3,7 +3,8 @@
   ui.css): its glyph, name and page, stepping to the previous and next item,
   and clearing the selection at the heading's right end, then what the view says
   about it on one line (`children`), its actions on one row (the view's own at
-  the left, Comment at the right end) and its properties (`details`). Every row
+  the left, Comment at the right end; without any of its own Comment is an icon
+  in the heading) and its properties (`details`). Every row
   is the same at every width of the panel. The keys named in `keys` go into the
   stepping buttons' titles.
 -->
@@ -72,9 +73,18 @@
       ><StepGlyph kind={glyph} {tone} size={20} />{@render name()}</span
     >
     {#if page >= 0}<span class="selwhere">page {page + 1}</span>{/if}
-    {#if onstep || ondeselect}
+    {#if onstep || ondeselect || (oncomment && !actions)}
       <span class="selnav">
         {@render tool?.()}
+        {#if oncomment && !actions}
+          <button
+            type="button"
+            class="btn btn-icon"
+            onclick={oncomment}
+            aria-label={commentTitle}
+            title={commentTitle}><Icon name="comment" /></button
+          >
+        {/if}
         {#if onstep}
           {#each [-1, 1] as const as dir (dir)}
             <button
@@ -103,9 +113,9 @@
     {/if}
   </div>
   {@render children?.()}
-  {#if actions || oncomment}
+  {#if actions}
     <div class="selactions">
-      {@render actions?.()}
+      {@render actions()}
       {#if oncomment}
         <button
           type="button"

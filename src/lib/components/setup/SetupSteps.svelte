@@ -135,19 +135,11 @@
   .substep.shown:not(.on) .subdot {
     background: var(--line-strong);
   }
-  .stepno.opened:not(.done, .wrong) {
-    background: var(--bg-tint);
-  }
   .substep.wrong {
     color: var(--danger);
   }
   .substep.wrong .subdot {
     background: var(--danger);
-    border-color: var(--danger);
-  }
-  .stepno.wrong {
-    color: var(--danger);
-    background: var(--danger-wash);
     border-color: var(--danger);
   }
   /* Below a segment's step the parts are a plain list: the line from the

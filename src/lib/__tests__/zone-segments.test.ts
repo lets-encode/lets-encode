@@ -120,7 +120,7 @@ test("a piece without divisions is one segment, and its texts are singular", () 
     o.segments.map((s) => [s.id, s.label, s.measures]),
     [["mdiv-1", "Movement 1", 1]],
   );
-  assert.equal(taskCount(o.segments.length, 3), "1 segment = 3 tasks");
+  assert.equal(taskCount(o.segments.length, 3), "1 segment, 3 more tasks");
   assert.equal(taskCount(7, null), "7 segments");
   assert.equal(
     extentTitle(o.segments[0]),

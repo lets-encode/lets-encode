@@ -862,9 +862,9 @@ export interface AlignedEncoding {
   foundPassages: Passage[];
   summary: AlignmentSummary;
   /**
-   * A preview of the score with the file's notation, with every staff the
-   * file has in any movement, in its order. It is not written into the
-   * campaign.
+   * The score with the file's notation in every staff the file has in any
+   * movement, in its order, under the definition it opens with: what the merge
+   * leaves out or moves is read from it. It is not written into the campaign.
    */
   merged: MergeResult;
   /** The score the alignment writes into the campaign: the campaign's, with its corrected boxes. */

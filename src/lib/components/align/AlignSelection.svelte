@@ -13,6 +13,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import MeasureSelection from "$lib/components/MeasureSelection.svelte";
   import Notice, { splitMessage } from "$lib/components/Notice.svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import type ScorePreview from "$lib/components/ScorePreview.svelte";
 
   let {
@@ -54,6 +55,9 @@
   export function focusBoxes() {
     boxesButton?.focus();
   }
+  // The keyboard goes to "Correct boxes" from a line that goes away with what
+  // it does.
+  const settle = (action: () => void) => keepFocus(action, () => boxesButton);
   // Without a measure left to remove the button is off.
   async function removeHeld() {
     editor.act(() => editor.leaveOut([editor.selectedMatch!.measure]));
@@ -119,8 +123,8 @@
   const repeat = $derived(
     repeating && editor.repeatFrom(repeating.from, repeating.to),
   );
-  const fileName = (i: number) =>
-    editor.ownLabel(aligned.file[i].id, aligned.file[i].label);
+  const fileName = (i: number, row = false) =>
+    editor.ownLabel(aligned.file[i].id, aligned.file[i].label, row);
   // What the selected measure holds.
   const holds = $derived.by(() => {
     const { selectedBox, selectedMatch: match, selectedRepeats } = editor;
@@ -131,7 +135,7 @@
         ? "Holds an added empty measure"
         : `Holds encoding ${selectedRepeats.length ? "measures" : "measure"} ${[
             editor.fileLabel(match),
-            ...selectedRepeats.map(fileName),
+            ...selectedRepeats.map((i) => fileName(i)),
           ].join(" and ")}`;
     return held + (editor.selectedFixed ? " · anchored" : "");
   });
@@ -154,6 +158,37 @@
   {/if}
 {/snippet}
 
+<!-- Which encoding measure the selected measure holds. -->
+{#snippet choose()}
+  <select
+    class="ctl"
+    value={editor.selectedMatch ? String(editor.selectedMatch.measure) : ""}
+    onchange={(e) => {
+      const v = e.currentTarget.value;
+      editor.act(() =>
+        editor.fix(v === "" ? null : { measure: Number(v), part: 0 }),
+      );
+    }}
+    aria-label="Encoding measure for this measure"
+    title="Choose the encoding measure this measure holds, or none. The measures around it are placed again to fit; anchored ones move only where they would be out of order with it."
+  >
+    <option value="">No encoding measure</option>
+    {#each aligned.file as m, i (i)}
+      <option value={String(i)}
+        >{editor.addedIds.has(m.id)
+          ? "Added empty measure"
+          : `Encoding measure ${editor.ownLabel(m.id, m.label, true)}`}{!editor.held.has(
+          i,
+        )
+          ? " (no place)"
+          : aligned.repeated.has(i)
+            ? " (repeats)"
+            : ""}</option
+      >
+    {/each}
+  </select>
+{/snippet}
+
 <MeasureSelection
   label={editor.selectedMeasure}
   page={editor.selectedMeasure
@@ -161,42 +196,12 @@
     : -1}
   {preview}
   {oncomment}
+  actions={canEdit && editor.selectedBox !== null ? choose : undefined}
   empty="Select a measure on the score to see which encoding measure it holds."
 >
   {#if holds}
     <p class="selflagtext selline" title={holds}>{holds}</p>
   {/if}
-  {#snippet actions()}
-    {#if canEdit && editor.selectedBox !== null}
-      <select
-        class="ctl"
-        value={editor.selectedMatch ? String(editor.selectedMatch.measure) : ""}
-        onchange={(e) => {
-          const v = e.currentTarget.value;
-          editor.act(() =>
-            editor.fix(v === "" ? null : { measure: Number(v), part: 0 }),
-          );
-        }}
-        aria-label="Encoding measure for this measure"
-        title="Choose the encoding measure this measure holds, or none. The measures around it are placed again to fit; anchored ones move only where they would be out of order with it."
-      >
-        <option value="">No encoding measure</option>
-        {#each aligned.file as m, i (i)}
-          <option value={String(i)}
-            >{editor.addedIds.has(m.id)
-              ? "Added empty measure"
-              : `Encoding measure ${editor.ownLabel(m.id, m.label)}`}{!editor.held.has(
-              i,
-            )
-              ? " (no place)"
-              : aligned.repeated.has(i)
-                ? " (repeats)"
-                : ""}</option
-          >
-        {/each}
-      </select>
-    {/if}
-  {/snippet}
   {#snippet details()}
     {#if canEdit && editor.selectedBox !== null}
       {@const match = editor.selectedMatch}
@@ -211,7 +216,7 @@
               : editor.fixPlaced()}
           title={editor.selectedFixed
             ? "Place this measure automatically again; later changes can move it"
-            : "Keep this measure as it is: later changes do not move it"}
+            : "Keep this measure where it is. A choice that puts it out of order releases it."}
           ><Icon
             name={editor.selectedFixed ? "wand" : "lock"}
           />{editor.selectedFixed ? "Release" : "Anchor"}</button
@@ -221,7 +226,7 @@
             type="button"
             class="btn btn-small"
             onclick={() => editor.fixPlaced(true)}
-            title="Keep this measure and all measures before it as they are: later changes do not move them"
+            title="Keep this measure and all before it where they are. A choice that puts one of them out of order releases it."
             >Anchor up to here</button
           >
         {/if}
@@ -392,7 +397,7 @@
             {#each aligned.file as m, i (m.id)}
               {#if i > held}
                 <option value={String(i)}
-                  >{fileName(i)}{editor.held.has(i)
+                  >{fileName(i, true)}{editor.held.has(i)
                     ? ""
                     : " (no place)"}</option
                 >
@@ -438,7 +443,7 @@
         <button
           type="button"
           class="btn btn-icon btn-small"
-          onclick={editor.dropBoxes}
+          onclick={() => settle(editor.dropBoxes)}
           aria-label="Take back the corrected boxes"
           title="Take back the corrected boxes: the pages have those of the measure correction again"
           ><Icon name="undo" /></button
@@ -479,7 +484,7 @@
             <button
               type="button"
               class="btn btn-small"
-              onclick={() => editor.leaveOut(problem.unplaced!)}
+              onclick={() => settle(() => editor.leaveOut(problem.unplaced!))}
               title="Take these measures out of the encoding. Each can be put back in the list of changes."
               >Leave out</button
             >
@@ -508,7 +513,7 @@
             <button
               type="button"
               class="btn btn-icon btn-small"
-              onclick={passage.undo}
+              onclick={() => settle(passage.undo)}
               aria-label="Do not assign this passage"
               title="Do not assign this passage: its measures get places of their own"
               ><Icon name="undo" /></button
@@ -530,7 +535,7 @@
             <button
               type="button"
               class="btn btn-small btn-pre"
-              onclick={passage.assign}>Assign</button
+              onclick={() => settle(passage.assign)}>Assign</button
             >
           {/if}
         </li>
@@ -559,10 +564,11 @@
       <ConfirmInline
         question="Place all measures automatically again?"
         confirm="Release all"
-        onconfirm={() => {
-          askingRelease = false;
-          editor.releaseAll();
-        }}
+        onconfirm={() =>
+          settle(() => {
+            askingRelease = false;
+            editor.releaseAll();
+          })}
         oncancel={async () => {
           askingRelease = false;
           await tick();
@@ -584,7 +590,7 @@
             <button
               type="button"
               class="btn btn-icon btn-small"
-              onclick={change.undo}
+              onclick={() => settle(change.undo)}
               aria-label={change.undoName}
               title={change.undoName}><Icon name={change.icon} /></button
             >

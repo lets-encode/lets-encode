@@ -114,9 +114,13 @@ export class PageView {
 
   // The instruments step shows the name fields beside each system's
   // opening or beside the whole pages (InstrumentNaming's `whole`), not the
-  // page view of the other steps; its controls (pages, zoom, page count)
+  // page view of the other steps; its controls (pages, page count)
   // stay out of the toolbar. Each view keeps its scroll position.
   step4Pages = $state(false);
+  // The size of its pictures: 1 is the size at which their name fields fit
+  // beside the staves, the smallest there is.
+  step4Zoom = $state(1);
+  step4Fit = $state<"width" | "page" | null>("width");
   step4Top = { names: 0, pages: 0 };
 
   // A phone in portrait: the side panel is a sheet below the pages, and the
@@ -205,26 +209,29 @@ export class PageView {
   shownPages = $derived(
     this.shownRows.flatMap((r) => this.spreads[r]?.pages ?? []),
   );
-  /** The pages are limited to a range of more than one page. */
-  ranged = $derived.by(() => {
-    const range = this.#host.range();
-    return !!range && range[0] !== range[1];
-  });
-  // "Pages 8–9 of 11"; with a range, "Pages 8–9 of 8–11" or "Page 9 of 9".
+  #labelRows = $derived(
+    this.shownRows.length ? this.shownRows : [this.rowIndex],
+  );
+  // "Pages 8–9 of 11"; with a range, the pages' places in it: "Page 2 of 4".
   spreadLabel = $derived.by(() => {
-    const label = shownPagesLabel(
-      this.spreads,
-      this.shownRows.length ? this.shownRows : [this.rowIndex],
-      this.#host.pages().length,
-    );
-    const range = this.#host.range();
-    if (!range) return label;
-    const [a, b] = range;
-    return label.replace(
-      / of \d+$/,
-      ` of ${a === b ? a + 1 : `${a + 1}–${b + 1}`}`,
+    const [a, b] = this.#host.range() ?? [0, this.#host.pages().length - 1];
+    return shownPagesLabel(
+      this.spreads.map((s) => ({ ...s, pages: s.pages.map((p) => p - a) })),
+      this.#labelRows,
+      b - a + 1,
     );
   });
+  /** With a range, the pages in view as the piece counts them: "Page 9 of the
+      piece"; undefined without one. */
+  pieceLabel = $derived.by(() =>
+    this.#host.range()
+      ? shownPagesLabel(
+          this.spreads,
+          this.#labelRows,
+          this.#host.pages().length,
+        ).replace(/ of \d+$/, " of the piece")
+      : undefined,
+  );
   hasPartPages = $derived.by(() =>
     this.#shown.some((pg) => !this.isWhole(this.partOf(pg), pg)),
   );

@@ -18,12 +18,13 @@
   step (`nested`), without a heading, and a closed sheet shows the marks in one
   line. Where the piece starts from an uploaded
   encoding, a line above the list, or above the closed sheet's line, gives
-  what the encoding holds, with a button that takes it over, until the
+  what the encoding holds, with a button that uses it, until the
   pages carry it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import { byKeyboard, keepFocus } from "$lib/keep-focus.ts";
   import { pieceColour } from "$lib/pieces.ts";
   import { markNames } from "$lib/zones/measures.ts";
   import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
@@ -70,14 +71,15 @@
   } = $props();
 
   let list = $state<HTMLDivElement>();
-  /** Scroll the list into view and focus the segment of the selected measure,
+  /** Scroll the list into view; the keyboard goes to the segment of the selected measure,
       else the first. */
   export function show() {
     list?.scrollIntoView({ block: "nearest" });
-    (
-      list?.querySelector<HTMLElement>(".olrow.on .olmain") ??
-      list?.querySelector<HTMLElement>(".olmain")
-    )?.focus();
+    if (byKeyboard())
+      (
+        list?.querySelector<HTMLElement>(".olrow.on .olmain") ??
+        list?.querySelector<HTMLElement>(".olmain")
+      )?.focus();
   }
   // Removing a division keeps the selected measure, which then belongs to
   // the segment before; that segment's row takes the focus.
@@ -147,26 +149,30 @@
       <button
         type="button"
         class="btn btn-icon btn-small btn-danger"
-        aria-label="Remove this division"
-        title="Remove this division. Its measures join the segment before it."
+        aria-label="Remove this start"
+        title="Remove this start. Its measures join the segment before it."
         onclick={() => remove(s)}><Icon name="trash" /></button
       >
     {/if}
   </div>
 {/snippet}
 
-<div class="outline" bind:this={list}>
+<div class="outline" class:bins={canEdit && !repeats && n > 1} bind:this={list}>
   {#if canEdit && model.proposed && !line}
     <div class="olenc">
       <span>In the uploaded encoding: {model.proposed}</span>
       <button
         type="button"
         class="btn btn-small"
-        onclick={() => model.takeProposal()}
+        onclick={() =>
+          keepFocus(
+            () => model.takeProposal(),
+            () => list?.querySelector<HTMLElement>(".olmain"),
+          )}
         title={repeats
           ? `Set the barlines, repeats, endings and signs${several ? " of this segment" : ""} as in the uploaded encoding. Marks already set${several ? " in this segment" : ""} are replaced; undo brings them back.`
           : "Set the movements and sections as in the uploaded encoding. Marks already set are replaced; undo brings them back."}
-        >Take over</button
+        >Use these</button
       >
     </div>
   {/if}
@@ -181,7 +187,7 @@
           : `${n} segment${n === 1 ? "" : "s"}`}</b
       >
       {#if tasks !== null}<span title={TASKS}
-          >{tasks} task{tasks === 1 ? "" : "s"}</span
+          >{tasks} more task{tasks === 1 ? "" : "s"}</span
         >{/if}
       <button type="button" class="btn btn-small" onclick={onlist}
         >Segments</button
@@ -355,6 +361,18 @@
   }
   .olrow.on {
     background: var(--st-tint);
+  }
+  /* Every row keeps the column of the selected one's trash button. */
+  .bins {
+    --bin: 26px;
+  }
+  @media (pointer: coarse) {
+    .bins {
+      --bin: 32px;
+    }
+  }
+  .bins .olrow:not(:has(> .btn)) {
+    padding-right: calc(var(--bin) + 4px);
   }
   .olmain {
     flex: 1;

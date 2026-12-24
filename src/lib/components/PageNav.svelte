@@ -12,7 +12,7 @@
     label,
     total,
     compact = false,
-    range = false,
+    title,
     item = "page",
     atStart,
     atEnd,
@@ -23,8 +23,8 @@
     /** The page count, for the label's width. */
     total: number;
     compact?: boolean;
-    /** The label ends in a range of pages ("of 8–11"). */
-    range?: boolean;
+    /** The label's tooltip, in place of the full label of a compact toolbar. */
+    title?: string;
     item?: string;
     atStart: boolean;
     atEnd: boolean;
@@ -43,8 +43,8 @@
 >
 <span
   class="pglabel"
-  style={`min-width:${pagesLabelCh(total, range) - (compact ? "Pages ".length : 0)}ch`}
-  title={compact ? label : undefined}
+  style={`min-width:${pagesLabelCh(total) - (compact ? "Pages ".length : 0)}ch`}
+  title={title ?? (compact ? label : undefined)}
   >{compact ? label.replace(/^Pages? /, "") : label}</span
 >
 <button

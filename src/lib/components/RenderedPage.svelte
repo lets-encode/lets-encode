@@ -90,14 +90,13 @@
   /* The page is paper: it stays light in both themes. */
   .sheet {
     position: relative;
+    box-shadow: var(--shadow-paper);
   }
   .sheet > :global(svg) {
     position: relative;
     width: 100%;
     height: auto;
     display: block;
-    border: 1px solid var(--line-input);
-    box-shadow: var(--shadow-paper);
     /* The whole page is clickable (clicks resolve to a measure's bounding
        box), so the cursor says so everywhere on it. */
     cursor: pointer;
@@ -106,10 +105,7 @@
   .sheet > .marks {
     position: absolute;
     inset: 0;
-    height: calc(100% - 2px);
-    border-color: transparent;
-    box-shadow: none;
-    background: var(--facsimile-paper);
+    height: 100%;
   }
   /* As the facsimile's zones (ScorePreview). */
   .marks rect {

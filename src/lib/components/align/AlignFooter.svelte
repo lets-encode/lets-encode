@@ -9,8 +9,10 @@
   import { differentReason } from "$lib/encoding-align.ts";
   import type { AlignedEncoding } from "$lib/encoding-merge.ts";
   import { submitQuestion } from "$lib/align/problems.ts";
-  import { pagesWord } from "$lib/zones/submission.ts";
+  import { counted } from "$lib/util.ts";
+  import { lookAt } from "$lib/zones/submission.ts";
   import ConfirmInline from "$lib/components/ConfirmInline.svelte";
+  import { splitMessage } from "$lib/components/Notice.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
   let {
@@ -41,24 +43,24 @@
     onsubmit: () => void;
   } = $props();
 
-  const look = $derived(
-    canEdit && unseen.length && !failed
-      ? `Look at ${pagesWord(unseen)} before submitting.`
-      : null,
-  );
+  const look = $derived(canEdit && !failed ? lookAt(unseen) : null);
   const todo = $derived(
     canEdit && failed
       ? "The score could not be shown. Reload the page to try again, or submit without looking at it."
       : look,
   );
-  // Why the alignment cannot be submitted; null when it can.
-  const block = $derived(
-    aligned.summary.kind === "different"
-      ? differentReason(aligned.summary)
-      : aligned.problems.length
-        ? "The score has errors, listed in the panel. Correct them before submitting."
-        : look,
+  // The encoding is another piece or the score has errors, which the panel
+  // lists; and why the alignment cannot be submitted, null when it can.
+  const problem = $derived(
+    !canEdit
+      ? null
+      : aligned.summary.kind === "different"
+        ? splitMessage(differentReason(aligned.summary)).title
+        : aligned.problems.length
+          ? "The score has errors, listed in the panel. Correct them before submitting."
+          : null,
   );
+  const block = $derived(problem ?? look);
   const held = $derived(busy || !canEdit || block !== null);
   const question = $derived(submitQuestion(aligned, failed));
   let asking = $state(false);
@@ -69,15 +71,21 @@
 </script>
 
 {#snippet summary()}
-  {aligned.summary.filled} of {aligned.layout.length} measures from the encoding
+  {aligned.summary.filled} of {aligned.layout.length} measures filled
   {#if aligned.summary.empty}· {aligned.summary.empty} empty{/if}
-  {#if aligned.summary.unplaced}· {aligned.summary.unplaced} without a place{/if}
+  {#if aligned.summary.unplaced}· {counted(
+      aligned.summary.unplaced,
+      "encoding measure",
+    )} left over{/if}
 {/snippet}
 
 <WorkspaceFooter
   {summary}
   {todo}
-  onshow={look && onshowpage ? () => onshowpage(unseen[0]) : undefined}
+  {problem}
+  onshow={!problem && look && onshowpage
+    ? () => onshowpage(unseen[0])
+    : undefined}
   status={asking ? undefined : status}
 >
   {#if asking && question}
@@ -85,7 +93,7 @@
       {question}
       confirm="Submit alignment"
       soft
-      stacked
+      ends
       onconfirm={() => {
         asking = false;
         onsubmit();

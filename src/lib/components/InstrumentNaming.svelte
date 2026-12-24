@@ -13,13 +13,15 @@
   marked with its page for the reviewer. With the first system's instruments
   confirmed, the editor sees a summary of the instruments and the groups
   first. A viewer who cannot edit (the reviewer) sees every system with the
-  names as text instead of fields. With `whole`, every page is shown whole,
+  names as text instead of fields; with `onpick` a click on a staff or its
+  name picks the staff. With `whole`, every page is shown whole,
   with the same fields beside its staves.
 -->
 <script lang="ts">
   import GroupFields from "$lib/components/GroupFields.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import MusicGlyph from "$lib/components/MusicGlyph.svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import type { PageModel } from "$lib/mei-facsimile.ts";
   import type {
     LayoutGroup,
@@ -44,6 +46,9 @@
     named,
     canEdit,
     whole = false,
+    zoom = 1,
+    picked = null,
+    onpick,
     ondefine,
     onassign,
     onconfirm,
@@ -59,6 +64,12 @@
     canEdit: boolean;
     /** Every page whole beside the fields, instead of each system's opening. */
     whole?: boolean;
+    /** How much larger the pictures are than their name fields need. */
+    zoom?: number;
+    /** The picked unit of a viewer who cannot edit. */
+    picked?: NamingUnit | null;
+    /** Pick a unit, or none with a click on the picked one. */
+    onpick?: (unit: NamingUnit | null) => void;
     /** Name a unit by instrument name and parts ('' clears it); `added` is the 1-based page of an instrument added after the first system. */
     ondefine: (
       unit: NamingUnit,
@@ -300,6 +311,10 @@
   let otherParts = $state<Record<string, boolean>>({});
   const keyOf = (unit: NamingUnit) => `${unit.page}/${unit.staves.join("-")}`;
 
+  const isPicked = (unit: NamingUnit) =>
+    !!onpick && !!picked && keyOf(unit) === keyOf(picked);
+  const pick = (unit: NamingUnit) => onpick?.(isPicked(unit) ? null : unit);
+
   function pickInstrument(unit: NamingUnit, value: string) {
     const key = keyOf(unit);
     if (value === NEW) {
@@ -326,7 +341,22 @@
     );
   }
 
-  // Groups of instruments.
+  // The keyboard goes on at the next name to join, else at the first staff.
+  const merge = (d: DoubleNaming) =>
+    keepFocus(
+      () => onmerge(d),
+      () =>
+        document.querySelector<HTMLElement>(".naming .drow .btn") ??
+        document.querySelector<HTMLElement>(".naming .field-row .name"),
+    );
+  let addButton = $state<HTMLButtonElement>();
+  // Groups of instruments. The staves of one instrument have a bracket of their
+  // own, which is no group.
+  const noGroups = $derived(
+    named.instruments.some((i) => !i.grand && i.staves.length > 1)
+      ? "Staves of one instrument are joined by a bracket. No other groups."
+      : "No groups.",
+  );
   function addGroup() {
     const ids = named.instruments.map((i) => i.id);
     if (!ids.length) return;
@@ -462,6 +492,19 @@
   {/each}
 </datalist>
 
+{#snippet nameText(shown: ReturnType<typeof shownOf>)}
+  {#if shown}
+    {shown.instrument.name}
+    {#if shown.instrument.parts.length}
+      <span class="parts-text"
+        >{partsLabel(shown.instrument, shown.staff) || "—"}</span
+      >
+    {/if}
+  {:else}
+    Not named
+  {/if}
+{/snippet}
+
 <div class="naming">
   {#if firstCount > 0 && named.instruments.length > firstCount}
     <p
@@ -495,7 +538,7 @@
                 type="button"
                 class="btn btn-small"
                 title={`Name its staves ${result} instead. One step, undo restores it.`}
-                onclick={() => onmerge(d)}>Make it {result}</button
+                onclick={() => merge(d)}>Make it {result}</button
               >
             {/if}
           </div>
@@ -545,7 +588,7 @@
                         type="button"
                         class="btn btn-small merge"
                         title={`Name its staves ${result} instead. One step, undo restores it.`}
-                        onclick={() => onmerge(d)}>Make it {result}</button
+                        onclick={() => merge(d)}>Make it {result}</button
                       >
                     {/if}
                   {/if}
@@ -602,7 +645,7 @@
               )}{#if group.barThru}<span class="faint">, bar through</span>{/if}
             </span>
           {:else}
-            <span class="faint">None</span>
+            <span class="faint">{noGroups}</span>
           {/each}
         </div>
       </div>
@@ -621,7 +664,12 @@
             {@const v = strip.view}
             {@const w = v.lrx - v.ulx}
             {@const h = v.lry - v.uly}
-            <div class="strip" class:whole class:readonly={!canEdit}>
+            <div
+              class="strip"
+              class:whole
+              class:zoomed={zoom > 1}
+              class:readonly={!canEdit}
+            >
               <div class="fields">
                 {#each strip.units as unit (unit.staves.join("-"))}
                   {@const shown = shownOf(unit)}
@@ -634,6 +682,8 @@
                     style:top={`${((centre(unit) - v.uly) / h) * 100}%`}
                   >
                     {#if !canEdit}
+                      {@const double =
+                        shown && doubleTitle(shown.instrument.id)}
                       {#if byPlace(unit)}
                         <span
                           class="placemark"
@@ -643,27 +693,27 @@
                           ><Icon name="warning" size={14} /></span
                         >
                       {/if}
-                      <span
-                        class="named-text"
-                        class:missing={!shown}
-                        class:double={shown &&
-                          doubleOf.has(shown.instrument.id)}
-                        title={shown
-                          ? doubleTitle(shown.instrument.id)
-                          : undefined}
-                      >
-                        {#if shown}
-                          {shown.instrument.name}
-                          {#if shown.instrument.parts.length}
-                            <span class="parts-text"
-                              >{partsLabel(shown.instrument, shown.staff) ||
-                                "—"}</span
-                            >
-                          {/if}
-                        {:else}
-                          Not named
-                        {/if}
-                      </span>
+                      {#if onpick}
+                        <button
+                          type="button"
+                          class="named-text"
+                          class:missing={!shown}
+                          class:double={!!double}
+                          aria-pressed={isPicked(unit)}
+                          title={double ||
+                            "Select this staff for a change request"}
+                          onclick={() => pick(unit)}
+                          >{@render nameText(shown)}</button
+                        >
+                      {:else}
+                        <span
+                          class="named-text"
+                          class:missing={!shown}
+                          class:double={!!double}
+                          title={double || undefined}
+                          >{@render nameText(shown)}</span
+                        >
+                      {/if}
                       {#if shown?.instrument.added}
                         <span
                           class="added"
@@ -858,8 +908,13 @@
                           class="btn btn-icon btn-small placemark"
                           aria-label={`${where(unit, strip.units)}: the name is right`}
                           title={`${BY_PLACE} Click when the name is right, or choose another.`}
-                          onclick={() => onconfirm(unit)}
-                          ><Icon name="warning" size={14} /></button
+                          onclick={(e) => {
+                            const row = e.currentTarget.parentElement;
+                            void keepFocus(
+                              () => onconfirm(unit),
+                              () => row?.querySelector("select"),
+                            );
+                          }}><Icon name="warning" size={14} /></button
                         >
                       {/if}
                     {/if}
@@ -888,7 +943,7 @@
                 <svg
                   class="sheet crop"
                   viewBox={`${v.ulx} ${v.uly} ${w} ${h}`}
-                  style:width={`${w * strip.scale}px`}
+                  style:width={`${w * strip.scale * zoom}px`}
                   role="img"
                   aria-label={whole
                     ? `Page ${p + 1}`
@@ -906,9 +961,14 @@
                   {#each strip.units as unit (unit.staves.join("-"))}
                     {#each unit.staves as i (i)}
                       {@const b = naming[p].staves[i]}
+                      <!-- The keyboard picks the staff at its name. -->
+                      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                       <rect
                         class="sbox"
                         class:grand={unit.staves.length > 1}
+                        class:pickable={onpick}
+                        class:picked={isPicked(unit)}
+                        onclick={onpick ? () => pick(unit) : undefined}
                         x={b.ulx}
                         y={b.uly}
                         width={b.lrx - b.ulx}
@@ -949,14 +1009,19 @@
               barThru={group.barThru}
               onbarthru={(v) => setGroup(k, { barThru: v })}
               disabled={!canEdit}
-              onremove={() => ongroups(named.groups.filter((_, i) => i !== k))}
+              onremove={() =>
+                keepFocus(
+                  () => ongroups(named.groups.filter((_, i) => i !== k)),
+                  () => addButton,
+                )}
             />
           </div>
         {:else}
-          <p class="note">No groups.</p>
+          <p class="note">{noGroups}</p>
         {/each}
         {#if canEdit && !named.fixed}
           <button
+            bind:this={addButton}
             type="button"
             class="btn"
             disabled={!named.instruments.length}
@@ -1037,6 +1102,22 @@
   .named-text.missing,
   .named-text.double {
     color: var(--warn);
+  }
+  button.named-text {
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    text-align: inherit;
+    cursor: pointer;
+  }
+  button.named-text:hover {
+    background: var(--bg-tint);
+  }
+  button.named-text[aria-pressed="true"] {
+    background: rgba(var(--layer-staff), 0.24);
   }
   .doubles {
     display: flex;
@@ -1141,8 +1222,9 @@
     font-weight: 600;
     margin-left: 6px;
   }
-  /* A whole page keeps the size its rows need and scrolls sideways in its
-     box; a system's opening shrinks to the column. */
+  /* A whole page keeps the size its rows need, an enlarged picture its own, and
+     both scroll sideways in their box; a system's opening shrinks to the
+     column. */
   .cropbox {
     min-width: 0;
     overflow-x: auto;
@@ -1152,7 +1234,7 @@
     max-width: 100%;
     height: auto;
   }
-  .strip.whole .crop {
+  .strip:is(.whole, .zoomed) .crop {
     max-width: none;
   }
   .sbox {
@@ -1162,6 +1244,15 @@
   }
   .sbox.grand {
     stroke: var(--ink-grand);
+  }
+  .sbox.pickable {
+    pointer-events: all;
+    cursor: pointer;
+  }
+  .sbox.picked {
+    fill: rgba(var(--layer-staff), 0.4);
+    stroke: rgb(var(--layer-staff));
+    stroke-width: 3;
   }
   /* The confirmed instruments, as a card like the pieces table. */
   .summary {

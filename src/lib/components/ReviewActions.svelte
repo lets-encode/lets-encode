@@ -4,7 +4,8 @@
   in. They sit in the side panel's footer of a task's own view, with Give
   back task (onabandon) at the row's start and Approve at its end. With
   `staffs` the note form has a staff field, which the host fills from a
-  click on a staff or group (staffPick) and which leads the note when sent. The
+  click on a staff or group (staffPick), or with the one selected when the form
+  opens (prefill), and which leads the note when sent. The
   page and the measures follow the selection (measurePick) until they are typed.
   In a task with a step per segment (`places`) the form holds a note for each:
   it shows that of the open segment, and all are sent as one request.
@@ -32,6 +33,7 @@
     prefill,
     measures = true,
     staffs = false,
+    staffHint = "",
     staffPick = null,
     measurePick = null,
     asking = $bindable(false),
@@ -50,15 +52,19 @@
     /** The review slot the viewer holds. */
     sub: string;
     runner: CommandRunner;
-    /** The anchor a fresh fail form opens with (page and measure range). */
-    prefill: () => { page: string; m1: string; m2: string };
+    /** The anchor a fresh fail form opens with: page, measure range and the
+        selected staff. */
+    prefill: () => { page: string; m1: string; m2: string; staff?: string };
     /** The fail form asks for a measure range besides the page. */
     measures?: boolean;
     /** The fail form asks which staff or staves the request concerns. */
     staffs?: boolean;
+    /** How a click fills the staff field, where only staves can be clicked. */
+    staffHint?: string;
     /** The staff or group the viewer last clicked, e.g. "3 (Violine I)" or
-        "2–4 (brace)"; a new object for each click. */
-    staffPick?: { text: string } | null;
+        "2–4 (brace)", with its page where the staff belongs to one; a new
+        object for each click. */
+    staffPick?: { text: string; page?: string } | null;
     /** The selected measure, or box, with its page; a new object for each
         selection. */
     measurePick?: { page: string; m1: string; m2?: string } | null;
@@ -143,7 +149,9 @@
   $effect(() => {
     const pick = staffPick;
     untrack(() => {
-      if (pick && failForm) failForm.staff = pick.text;
+      if (!pick || !failForm) return;
+      failForm.staff = pick.text;
+      if (pick.page) failForm.page = pick.page;
     });
   });
   // Another measure starts a range of its own.
@@ -316,12 +324,14 @@
           /></label
         >
         {#if staffs || failForm.staff}
-          <label
+          <label class="stafflabel"
             >staff <input
               class="ctl staffin"
               bind:value={failForm.staff}
-              placeholder="click a staff or group"
-              title="Click a staff in the preview or in the list, or a group in the list, to fill this in. It is put in front of the text."
+              placeholder={staffHint
+                ? "click a staff"
+                : "click a staff or group"}
+              title={`${staffHint || "Click a staff in the preview or in the list, or a group in the list, to fill this in."} It is put in front of the text.`}
             /></label
           >
         {/if}
@@ -531,7 +541,14 @@
   .edityourself {
     margin-right: auto;
   }
+  .stafflabel {
+    flex: 1 1 14em;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
   .failform-anchor .staffin {
-    width: 12em;
+    flex: 1;
+    min-width: 0;
   }
 </style>

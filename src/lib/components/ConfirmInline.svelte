@@ -2,8 +2,10 @@
   A confirmation in place of the control that asked for it: the question,
   Cancel and the confirming button (danger, or soft where nothing is lost).
   `stacked` puts the question on its own line above the buttons, for a
-  question longer than a few words. Rich text goes in `children`. Cancel takes the
-  keyboard focus, which the control that asked had; the host gives it back.
+  question longer than a few words; `ends` also puts Cancel at the left end of
+  the row and the confirming button at the right, where the control stood that
+  asked. The second click of a double click on that control confirms nothing.
+  Rich text goes in `children`. Cancel takes the keyboard focus, which the control that asked had; the host gives it back.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -17,6 +19,7 @@
     soft = false,
     disabled = false,
     stacked = false,
+    ends = false,
     small = false,
   }: {
     question?: string;
@@ -29,12 +32,14 @@
     soft?: boolean;
     disabled?: boolean;
     stacked?: boolean;
+    /** The question on its own line, the buttons at both ends of the row. */
+    ends?: boolean;
     /** Small buttons. */
     small?: boolean;
   } = $props();
 </script>
 
-<span class="ask" class:stacked>
+<span class="ask" class:stacked={stacked || ends} class:ends>
   <span class="q"
     >{#if children}{@render children()}{:else}{question}{/if}</span
   >
@@ -52,7 +57,9 @@
       class:btn-danger={!soft}
       class:btn-small={small}
       {disabled}
-      onclick={onconfirm}>{confirm}</button
+      onclick={(e) => {
+        if (e.detail < 2) onconfirm();
+      }}>{confirm}</button
     >
   </span>
 </span>
@@ -69,6 +76,13 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+  .ask.ends {
+    flex: 1;
+    align-items: stretch;
+  }
+  .ends .btns {
+    justify-content: space-between;
   }
   .q {
     font-size: 13px;

@@ -185,15 +185,20 @@
     if (page >= 0) preview?.showPage(page);
   }
 
-  // Mark a comment's measures and turn to their page, or take the mark away.
-  const anchorShown = (c: CommentRow) =>
-    !Array.isArray(anchor) && marksComment(anchor, c);
-  function showAnchorFor(c: CommentRow) {
-    if (anchorShown(c)) {
+  // Mark a comment's measures, select the first and turn to their page, or take
+  // the mark away. The box editor selects the measure's box.
+  const anchorShown = (comment: CommentRow) =>
+    !boxing && !Array.isArray(anchor) && marksComment(anchor, comment);
+  function showAnchorFor(comment: CommentRow) {
+    if (boxing) {
+      c.sel.showAnchorFor(comment);
+      return;
+    }
+    if (anchorShown(comment)) {
       anchor = null;
       return;
     }
-    anchor = commentAnchor(c);
+    anchor = commentAnchor(comment);
     preview?.setZones(true);
     preview?.showPage(anchor.page - 1);
   }
@@ -328,8 +333,9 @@
           owner={session.campaign.owner}
           repo={session.campaign.repo}
           fragment={data.fragment}
-          mei={aligned.merged.mei}
+          mei={editor.preview}
           {anchor}
+          selectMarked
           anchored={editor.fixedBoxes}
           initialPane={session.canEdit && scoreW - 32 < 560 ? "facs" : "both"}
           onmeasureselect={(label, index) => {

@@ -54,6 +54,7 @@
     hasStoredPanelWidth,
     type SidePanelState,
   } from "$lib/side-panels.ts";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import { markHidden } from "$lib/scroll-edges.ts";
   import { keepUnsent, takeUnsent } from "$lib/unsent-text.ts";
   import Icon from "./Icon.svelte";
@@ -642,11 +643,11 @@
           {inScore}
           {anchorShown}
           onanchor={onanchor &&
-            (async (c) => {
-              showRequest(c);
-              await tick();
-              foldButton?.focus();
-            })}
+            ((c) =>
+              keepFocus(
+                () => showRequest(c),
+                () => foldButton,
+              ))}
           {onresolve}
         />
       {/each}

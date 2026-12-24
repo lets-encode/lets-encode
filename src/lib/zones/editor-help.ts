@@ -109,7 +109,7 @@ const segmentationHelp = (s: HelpState): HelpGroup[] => [
       ],
     ],
   },
-  selectingKeys(s, "division"),
+  selectingKeys(s, "start"),
 ];
 
 const namingHelp = (s: HelpState): HelpGroup[] => [
@@ -296,7 +296,9 @@ export const alignHelp = (
       [
         "Every measure box on the pages holds a measure of the encoding. A selected measure is marked on the page and in the score: both should be the same music.",
       ],
-      ["A lock marks an anchored measure: later changes do not move it."],
+      [
+        "A lock marks an anchored measure: it stays where it is, unless a choice puts it out of order.",
+      ],
     ],
   },
   ...(s.canEdit

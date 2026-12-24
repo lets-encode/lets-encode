@@ -56,6 +56,9 @@
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
   import ZoneFooter from "$lib/components/zones/ZoneFooter.svelte";
   import ZoneLoupe from "$lib/components/zones/ZoneLoupe.svelte";
+  import { toPageModels } from "$lib/zones/edit-pages.ts";
+  import { boxPlace, unitPlace } from "$lib/zones/staff-place.ts";
+  import type { NamingUnit } from "$lib/instrument-naming.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -67,6 +70,7 @@
     () => taskId,
     {
       loaded(d) {
+        pickedUnit = null;
         segSteps.load({
           steps: (d.segments ?? []).map((s) => ({
             ...s,
@@ -288,8 +292,33 @@
       at.page = String(segment.pages[0] + 1);
       at.m1 = first.override ?? first.label;
     }
-    return { ...at, m1: anchorCell(at.m1), m2: anchorCell(at.m2) };
+    return {
+      ...at,
+      m1: anchorCell(at.m1),
+      m2: anchorCell(at.m2),
+      ...(staffPick && { page: staffPick.page, staff: staffPick.text }),
+    };
   }
+  // A change request on the staff layout or the staff naming names a staff:
+  // the selected box, or the staff a reviewer picked beside the names.
+  const onStaves = $derived(layoutSteps.includes(1) || naming);
+  let pickedUnit = $state.raw<NamingUnit | null>(null);
+  const staffPick = $derived.by(() => {
+    if (!onStaves) return null;
+    if (steps.step4) {
+      if (!pickedUnit) return null;
+      const { page } = pickedUnit;
+      const pg = instruments.namingModels[page];
+      return {
+        page: String(page + 1),
+        text: unitPlace(instruments.shownNamed, pg, pickedUnit),
+      };
+    }
+    const at = sel.selectedItem;
+    if (!at) return null;
+    const [pg] = toPageModels([model.pages[at.p]], true);
+    return { page: String(at.p + 1), text: boxPlace(pg, steps.tool, at.z) };
+  });
   // The selected box's page, and its number where it is a measure.
   const measurePick = $derived.by(() => {
     if (!sel.selected) return null;
@@ -438,6 +467,10 @@
         {segmentation}
         {marks}
         measuresBehind={!layoutSteps.includes(3)}
+        picked={pickedUnit}
+        onpick={session.footerMode === "review"
+          ? (unit) => (pickedUnit = unit)
+          : undefined}
       />
       <DraftBubble {session} />
     </div>
@@ -527,6 +560,8 @@
           {model}
           steps={layoutSteps}
           layoutStep={steps.layoutStep}
+          shown={c.shownSteps}
+          wrong={c.wrongSteps}
           onstep={setLayoutStep}
           {systems}
         />
@@ -640,6 +675,12 @@
           sub={session.reviewSub}
           runner={session.runner}
           prefill={notePlace}
+          measures={!onStaves}
+          staffs={onStaves}
+          staffHint={naming
+            ? "Click a staff or its name to fill this in."
+            : "Click a staff or grand staff on the page to fill this in."}
+          {staffPick}
           {measurePick}
           places={segSteps.steps}
           place={segment?.id}

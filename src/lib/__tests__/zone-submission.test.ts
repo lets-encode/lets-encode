@@ -11,6 +11,7 @@ import {
   pagesWord,
   rawLayoutRecord,
   submitBlock,
+  wrongSteps,
   type SubmitState,
   type ZoneWork,
 } from "../zones/submission.ts";
@@ -191,6 +192,26 @@ test("a staff layout is not submitted with two boxes on one staff", () => {
   );
   second.box = { ulx: 100, uly: 150, lrx: 900, lry: 210 };
   assert.equal(block(), null);
+});
+
+test("wrongSteps: the steps of a staff layout whose boxes block the submission", () => {
+  const steps = [1, 2];
+  const good = page("a", { staves: 1, zones: 1 });
+  assert.deepEqual(wrongSteps({ steps, pages: [good] }), []);
+  // Pages not looked at yet are no error; missing staves are one.
+  assert.deepEqual(
+    wrongSteps({ steps, pages: [good, page("b", { zones: 1 })] }),
+    [1],
+  );
+  const outside = page("a", { staves: 1, zones: 1 });
+  outside.regions = [{ ulx: 0, uly: 0, lrx: 100, lry: 50 }];
+  outside.grandstaves = [{ box: { ulx: 0, uly: 60, lrx: 100, lry: 90 } }];
+  assert.deepEqual(wrongSteps({ steps, pages: [outside] }), [2]);
+  // The measure correction of the same piece has no staff boxes to correct.
+  assert.deepEqual(
+    wrongSteps({ steps: [3], pages: [page("b", { zones: 1 })] }),
+    [],
+  );
 });
 
 test("a staff naming waits for the other systems and the transcription", () => {

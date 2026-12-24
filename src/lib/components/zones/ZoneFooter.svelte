@@ -3,7 +3,7 @@
   not available yet, the transcription's state in the instruments step, the
   claim or the draft state and give back, then the next step, the other
   systems after the first system's instruments, or the submission; in the
-  segmentation the submission of the division; in the repeats and endings the
+  segmentation its submission; in the repeats and endings the
   next segment not opened yet or with a page not shown, then the submission,
   below the error of the endings, which is shown at once.
 -->
@@ -141,7 +141,7 @@
       disabled={busy || !canEdit || submitBlock !== null}
       title={submitBlock ??
         (segmentation
-          ? `Submit the division${forReview}. When it is ${reviewed ? "approved" : "accepted"}, each segment gets its tasks.`
+          ? `Submit the movements and sections${forReview}. When this is ${reviewed ? "approved" : "accepted"}, the tasks for encoding the segments follow.`
           : repeats
             ? `Submit the barlines, repeats, endings and signs${forReview}`
             : `Submit the corrected ${corrected}${forReview}`)}

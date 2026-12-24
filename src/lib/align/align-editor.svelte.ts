@@ -13,6 +13,7 @@ import {
   pinPlaced,
   pinsOf,
   pinTo,
+  readMeasures,
   shiftPins,
   withoutAddedMeasure,
   type FileEdits,
@@ -53,6 +54,7 @@ import {
   type MeasureChoices,
 } from "./measure-edits.ts";
 import { movementNames, numberingText, sharedLabels } from "./labels.ts";
+import { alignedPreview } from "./preview.ts";
 import { alignmentProblems, emptyTexts } from "./problems.ts";
 
 /** What is aligned: the campaign's score and the uploaded file. */
@@ -229,6 +231,8 @@ export class AlignEditor {
   aligned = $derived.by((): AlignedEncoding | null =>
     this.input ? alignEncoding(this.input) : null,
   );
+  /** The score to show beside the pages (alignedPreview). */
+  preview = $derived(this.aligned ? alignedPreview(this.aligned) : null);
 
   selectedBox = $derived.by(() => {
     const aligned = this.aligned;
@@ -299,27 +303,39 @@ export class AlignEditor {
   #movements = $derived.by(() =>
     this.aligned ? movementNames(this.aligned.upload, this.aligned.file) : null,
   );
-  #sharedLabels = $derived.by(() =>
-    sharedLabels(this.aligned?.file ?? [], this.#movements),
-  );
-  /** A file measure's label; where others carry it too, with its movement or,
-      in one movement, with its place in the file before the edits; that place
-      alone without a label. */
-  #placedLabel = (id: string, label: string) => {
+  // The measures of the file before the edits, by xml:id: the movement of each,
+  // none with one movement, and what tells those with the same label apart.
+  #names = $derived.by(() => {
+    const upload = addXmlIds(this.#host.source()?.upload ?? "", "u-");
+    const file = readMeasures(upload);
+    const movements = movementNames(upload, file);
+    return {
+      movement: new Map(movements?.map((name, i) => [file[i].id, name])),
+      shared: sharedLabels(file, movements),
+    };
+  });
+  /** A file measure's label; where others carry it too, or in a `row` of a list
+      of all, with its movement, and where that does not tell it apart with its
+      place in the file before the edits; that place alone without a label. */
+  #placedLabel = (id: string, label: string, row: boolean) => {
     const place = (this.aligned?.fileIds.indexOf(id) ?? 0) + 1;
-    if (!label) return String(place);
-    return this.aligned?.file.some((m) => m.label === label && m.id !== id)
-      ? `${label} (${this.#sharedLabels.get(id) ?? `no. ${place}`})`
-      : label;
+    const { movement, shared } = this.#names;
+    const other = label ? shared.get(id) : undefined;
+    const more = [
+      row ? movement.get(id) : other,
+      other === null ? `no. ${place}` : "",
+    ].filter(Boolean);
+    return `${label || place}${more.length ? ` (${more.join(", ")})` : ""}`;
   };
   /** The same, for a divided or merged measure as measureName words it. */
-  ownLabel = (id: string, label: string) => {
+  ownLabel = (id: string, label: string, row = false) => {
     const { changed } = this.fileEdits;
-    if (!changed) return this.#placedLabel(id, label);
+    if (!changed) return this.#placedLabel(id, label, row);
     return measureName(id, changed, (m) =>
       this.#placedLabel(
         m,
         this.aligned?.fileLabels[this.aligned.fileIds.indexOf(m)] ?? "",
+        row,
       ),
     );
   };
