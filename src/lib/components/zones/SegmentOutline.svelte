@@ -27,19 +27,16 @@
   import { byKeyboard, keepFocus } from "$lib/keep-focus.ts";
   import { pieceColour } from "$lib/pieces.ts";
   import { markNames } from "$lib/zones/measures.ts";
-  import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import {
     extentTitle,
     pageRange,
     taskCount,
     type Segment,
   } from "$lib/zones/segments.ts";
-  import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
 
   let {
-    model,
-    sel,
-    canEdit,
+    corrector: c,
     summary,
     line = false,
     below = false,
@@ -49,9 +46,7 @@
     nested = false,
     tasks = null,
   }: {
-    model: ZonePages;
-    sel: BoxSelection;
-    canEdit: boolean;
+    corrector: Corrector;
     /** One line in place of the list (a closed sheet). */
     summary: boolean;
     /** The one line above the selected measure's controls. */
@@ -69,6 +64,8 @@
     /** How many tasks the segments get; null when that is not known. */
     tasks?: number | null;
   } = $props();
+
+  const { model, sel, canEdit } = $derived(c);
 
   let list = $state<HTMLDivElement>();
   /** Scroll the list into view; the keyboard goes to the segment of the selected measure,

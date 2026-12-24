@@ -13,11 +13,10 @@ import { auth, forge } from "./auth.svelte.ts";
 import type { ForgeClient } from "./forge/types.ts";
 import { RateLimitError } from "./forge/github-rest.ts";
 import { campaignLoadFailure } from "./campaign-resolve.ts";
-import { commands, invoke, commentInput } from "./commands.ts";
+import { commands, invoke } from "./commands.ts";
 import type {
   CampaignTables,
   CommandContext,
-  CommentAnchorInput,
   DraftInput,
   FacsimileTaskData,
   FailComment,
@@ -40,6 +39,7 @@ import { CampaignResolution } from "./campaign-resolution.svelte.ts";
 import { CommandRunner, viewerId } from "./command-runner.svelte.ts";
 import { pendingVerdicts } from "./pending-verdicts.svelte.ts";
 import { startAutoRefresh } from "./auto-refresh.ts";
+import { TaskCommands } from "./task-commands.ts";
 import { workMode } from "./work-mode.ts";
 
 export interface PreTaskHooks {
@@ -58,6 +58,8 @@ const DRAFT_RETRY_MS = 15_000;
 export class PreTaskSession {
   readonly campaign: CampaignResolution;
   readonly runner = new CommandRunner();
+  /** Submissions, verdicts and comments. */
+  readonly commands: TaskCommands;
 
   loading = $state(false);
   loadError = $state<string | null>(null);
@@ -95,7 +97,6 @@ export class PreTaskSession {
   // stays on its error banner instead of retrying.
   #attempted = $state(false);
   #autoClaimedFor = $state<string | null>(null);
-  #name: () => string;
   #taskId: () => string;
   #hooks: PreTaskHooks;
 
@@ -250,10 +251,25 @@ export class PreTaskSession {
   }
 
   constructor(name: () => string, taskId: () => string, hooks: PreTaskHooks) {
-    this.#name = name;
     this.#taskId = taskId;
     this.#hooks = hooks;
     this.campaign = new CampaignResolution(name);
+    this.commands = new TaskCommands(this.runner, {
+      campaign: name,
+      task: taskId,
+      ctx: (f) => this.ctx(f),
+      reload: async () => {
+        this.runner.log.step("Reloading…");
+        this.data = null;
+        await this.load();
+      },
+      reloadComments: async () => {
+        this.runner.log.step("Refreshing comments…");
+        await this.refreshTables();
+      },
+      // The submission carried the editor's state; no draft is due.
+      leaving: () => this.#cancelDraft(),
+    });
 
     $effect(() => {
       const timer = setInterval(() => (this.now = Date.now()), 60_000);
@@ -541,48 +557,11 @@ export class PreTaskSession {
     }
   }
 
-  /**
-   * Run a command behind the overlay, then reload. `overviewOnSuccess`
-   * returns to the campaign once the command is through instead. `quiet`
-   * leaves no notice when it worked: the panel's first line says so.
-   */
-  async run(
-    command: (c: CommandContext) => Promise<Result>,
-    opts: { overviewOnSuccess?: boolean; quiet?: boolean } = {},
-  ) {
-    const f = forge();
-    if (!f) return null;
-    return this.runner.run(
-      () => command(this.ctx(f)),
-      async (result) => {
-        // A rejected command changed nothing worth reloading for — and a
-        // reload would discard the work the volunteer may retry from.
-        if (result.error) return;
-        if (opts.overviewOnSuccess) {
-          if (result.ok && result.outcome !== "pending") {
-            // The submission carried the editor's state; no draft is due.
-            this.#cancelDraft();
-            await goto(`/${this.#name()}`);
-          }
-          // Still processing: keep the editor and its work as they are.
-          return;
-        }
-        // A background command changed nothing yet — the settle listener
-        // reloads when its verdict lands.
-        if (result.background) return;
-        this.runner.log.step("Reloading…");
-        this.data = null;
-        await this.load();
-        if (opts.quiet) this.runner.clearSuccess();
-      },
-    );
-  }
-
   /** Claim what can be claimed: the task, or a review of it. */
   claimOpen = () => {
     const sub = this.claimable;
     if (sub === "") void this.claim();
-    else if (sub !== null) void this.claimValidation(sub);
+    else if (sub !== null) void this.commands.claimReview(sub);
   };
 
   async claim() {
@@ -606,53 +585,12 @@ export class PreTaskSession {
   }
 
   /**
-   * Abandon the viewer's claim: the task's encoding ('' subtask), which
-   * returns to the campaign, or its review slot, which reloads in place.
-   */
-  abandon(subtask_id: string) {
-    return this.run(
-      (c) =>
-        invoke(commands.abandon, { task_id: this.#taskId(), subtask_id }, c),
-      { overviewOnSuccess: subtask_id === "" },
-    );
-  }
-
-  claimValidation(subtask_id: string) {
-    return this.run(
-      (c) =>
-        invoke(
-          commands.claimValidation,
-          { task_id: this.#taskId(), subtask_id },
-          c,
-        ),
-      { quiet: true },
-    );
-  }
-
-  validate(subtask_id: string, verdict: string, comments?: FailComment[]) {
-    return this.run(
-      (c) =>
-        invoke(
-          commands.submitValidation,
-          {
-            task_id: this.#taskId(),
-            subtask_id,
-            verdict,
-            ...(comments ? { comments } : {}),
-          },
-          c,
-        ),
-      { overviewOnSuccess: true },
-    );
-  }
-
-  /**
    * Switch the viewer's review to editing: a fail with the note and a
    * send-back in one step, after which the viewer holds the task and the
    * reload makes the editor editable.
    */
   reviewEdit(subtask_id: string, comment: FailComment) {
-    return this.run(
+    return this.commands.run(
       (c) =>
         invoke(
           commands.reviewEdit,
@@ -673,40 +611,5 @@ export class PreTaskSession {
     } catch {
       /* the next full load refreshes the tables */
     }
-  }
-
-  #afterComment = async (result: Result) => {
-    if (result.error || result.background) return;
-    this.runner.log.step("Refreshing comments…");
-    await this.refreshTables();
-  };
-
-  async postComment(
-    task_id: string,
-    kind: string,
-    body: string,
-    parent_id: string,
-    at?: CommentAnchorInput,
-  ) {
-    const f = forge();
-    if (!f) return null;
-    return this.runner.run(
-      () =>
-        invoke(
-          commands.submitComment,
-          commentInput(task_id, kind, body, parent_id, at),
-          this.ctx(f),
-        ),
-      this.#afterComment,
-    );
-  }
-
-  async resolveComment(comment_id: string) {
-    const f = forge();
-    if (!f) return;
-    await this.runner.run(
-      () => invoke(commands.resolveComment, { comment_id }, this.ctx(f)),
-      this.#afterComment,
-    );
   }
 }

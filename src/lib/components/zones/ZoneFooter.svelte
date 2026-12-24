@@ -9,40 +9,25 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
-  import type { StaffTranscription } from "$lib/zones/staff-transcription.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
   let {
+    corrector: c,
     status,
-    transcriber,
-    steps,
-    layoutStep,
-    step4,
-    canEdit,
     reviewed,
     busy,
     submitBlock,
     refused = false,
-    stepBlock = null,
-    onstep,
     onsubmit,
-    systems = null,
-    segmentation = false,
     repeats = false,
     nextSegment = null,
     onshow,
   }: {
+    corrector: Corrector;
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
-    transcriber: StaffTranscription;
-    /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
-    steps: LayoutStep[];
-    layoutStep: LayoutStep;
-    /** The instruments step is in view. */
-    step4: boolean;
-    canEdit: boolean;
     /** The submission is reviewed. */
     reviewed: boolean;
     busy: boolean;
@@ -50,27 +35,20 @@
     submitBlock: string | null;
     /** `submitBlock` names an error, not what is still to be looked at. */
     refused?: boolean;
-    /** Why the next step cannot be opened yet; null when it can. */
-    stepBlock?: string | null;
-    onstep: (step: LayoutStep) => void;
     onsubmit: () => void;
-    /** The instruments step's parts, for an editor: whether the other systems are open, why they cannot be opened yet (null when they can), and the switch between them. */
-    systems?: {
-      fixed: boolean;
-      block: string | null;
-      onfix: (fixed: boolean) => void;
-    } | null;
-    /** The task is a segmentation. */
-    segmentation?: boolean;
     /** The task sets the repeats and endings. */
     repeats?: boolean;
     /** In the repeats and endings, the next segment not opened yet; null
         after the last. */
     nextSegment?: { label: string; go: () => void } | null;
-    /** Leads to what `submitBlock` or `stepBlock` is about; absent where it is
-        shown. */
+    /** Leads to what `submitBlock` or the corrector's `stepBlock` is about;
+        absent where it is shown. */
     onshow?: () => void;
   } = $props();
+
+  const { transcriber, canEdit, segmentation, stepBlock, systems } =
+    $derived(c);
+  const { steps, layoutStep, step4 } = $derived(c.steps);
 
   const transcription = $derived(transcriber.transcription);
   // The staff boxes are open: the grand staves are the next step.
@@ -113,7 +91,7 @@
     <button
       type="button"
       class="btn"
-      onclick={() => onstep(2)}
+      onclick={() => c.setLayoutStep(2)}
       disabled={canEdit && stepBlock !== null}
       title={(canEdit && stepBlock) ||
         `Go on to step 2: the grand staves, one box around the staves one performer plays together.${canEdit ? " Submission is in step 2." : ""}`}

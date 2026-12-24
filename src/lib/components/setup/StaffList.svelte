@@ -345,8 +345,7 @@
     gap: 6px;
     min-width: 0;
   }
-  .staffline > :global(.ctl),
-  .staffline > :global(.gsel) {
+  .staffline > :global(.ctl) {
     flex: 1 1 0;
     min-width: 0;
   }

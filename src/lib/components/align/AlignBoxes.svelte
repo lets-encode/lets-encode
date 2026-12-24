@@ -23,36 +23,10 @@
 <svelte:window onpointerdown={c.closeViewOutside} onkeydown={c.keydown} />
 
 <div class="boxes">
-  <ZoneToolbar
-    view={c.view}
-    bar={toolbar}
-    step4={false}
-    canEdit
-    coarse={c.coarse}
-    boxName={c.boxName}
-    omr={false}
-    bind:helpOpen={c.helpOpen}
-    bind:viewOpen={c.viewOpen}
-  />
-  <ZoneDesk
-    editor={c.ed}
-    model={c.model}
-    view={c.view}
-    sel={c.sel}
-    instruments={c.instruments}
-    tool={c.steps.tool}
-    step4={false}
-    canEdit
-    coarse={c.coarse}
-    marks={false}
-  />
+  <ZoneToolbar corrector={c} bar={toolbar} />
+  <ZoneDesk corrector={c} />
 </div>
-<ZoneLoupe
-  editor={c.ed}
-  model={c.model}
-  canvasW={c.view.canvasW}
-  tool={c.steps.tool}
-/>
+<ZoneLoupe corrector={c} />
 
 <style>
   /* The tool column of the measure correction: the toolbar measures it. */

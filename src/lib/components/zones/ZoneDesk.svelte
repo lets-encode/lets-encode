@@ -9,63 +9,32 @@
   import Notice from "$lib/components/Notice.svelte";
   import InstrumentNaming from "$lib/components/InstrumentNaming.svelte";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
-  import type { Layer } from "$lib/zones/edit-pages.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
-  import {
-    ZOOM_MAX,
-    ZOOM_MIN,
-    type PageView,
-  } from "$lib/zones/page-view.svelte.ts";
-  import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
-  import type { InstrumentStep } from "$lib/zones/instrument-step.svelte.ts";
+  import { ZOOM_MAX, ZOOM_MIN } from "$lib/zones/page-view.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import ZonePageCanvas from "./ZonePageCanvas.svelte";
 
   let {
-    editor: ed,
-    model,
-    view,
-    sel,
-    instruments,
-    tool,
-    step4,
-    canEdit,
-    coarse,
-    locked = false,
-    segmentation = false,
-    marks = true,
+    corrector: c,
+    marks = false,
     changeText = null,
-    measuresBehind = false,
     picked = null,
     onpick,
   }: {
-    editor: ZoneEditor;
-    model: ZonePages;
-    view: PageView;
-    sel: BoxSelection;
-    instruments: InstrumentStep;
-    /** The layer the pointer edits. */
-    tool: Layer;
-    /** The instruments step is in view. */
-    step4: boolean;
-    canEdit: boolean;
-    /** A touch screen. */
-    coarse: boolean;
-    /** Measures are selected, not edited (ZonePageCanvas). */
-    locked?: boolean;
-    /** The segmentation. */
-    segmentation?: boolean;
+    corrector: Corrector;
     /** The repeats, endings and signs are drawn. */
     marks?: boolean;
     /** The changes of key or time signature drawn (ZonePageCanvas). */
     changeText?: ComponentProps<typeof ZonePageCanvas>["changeText"];
-    /** The measure boxes are drawn behind the staff and grand-staff boxes. */
-    measuresBehind?: boolean;
     /** The staff picked beside the names, and its choice (InstrumentNaming). */
     picked?: ComponentProps<typeof InstrumentNaming>["picked"];
     onpick?: ComponentProps<typeof InstrumentNaming>["onpick"];
   } = $props();
 
-  const pages = $derived(model.pages);
+  const { ed, view, instruments } = $derived(c);
+  // The instruments step is in view.
+  const step4 = $derived(c.steps.step4);
+
+  const pages = $derived(c.model.pages);
 </script>
 
 <div
@@ -95,7 +64,7 @@
       pages={instruments.namingModels}
       urls={pages.map((pg) => (pg.failed ? "" : pg.url))}
       named={instruments.shownNamed}
-      {canEdit}
+      canEdit={c.canEdit}
       {picked}
       {onpick}
       ondefine={instruments.naming4.define}
@@ -126,22 +95,7 @@
                 detail="The zones are shown without their reference image."
               />
             {/if}
-            <ZonePageCanvas
-              {p}
-              {pg}
-              editor={ed}
-              {model}
-              {view}
-              {sel}
-              {tool}
-              {canEdit}
-              {coarse}
-              {locked}
-              {segmentation}
-              {marks}
-              {changeText}
-              {measuresBehind}
-            />
+            <ZonePageCanvas corrector={c} {p} {pg} {marks} {changeText} />
           </div>
         {/each}
         {#if sp.lonelySide === "left"}<div class="page-spacer"></div>{/if}

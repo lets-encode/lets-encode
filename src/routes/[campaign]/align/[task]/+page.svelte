@@ -18,7 +18,6 @@
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
   import { commands, invoke, type CommentAnchorInput } from "$lib/commands.ts";
-  import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import {
     commentAnchor,
     marksComment,
@@ -26,7 +25,7 @@
   } from "$lib/campaign-tables.ts";
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
-  import { PANEL_MIN_TOOLS, readSidePanel } from "$lib/side-panels.ts";
+  import { readSidePanel } from "$lib/side-panels.ts";
   import { AlignEditor } from "$lib/align/align-editor.svelte.ts";
   import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { omr as omrModels } from "$lib/forge/config.ts";
@@ -43,16 +42,12 @@
   import { isReviewed } from "$lib/campaign-graph.ts";
   import AlignFooter from "$lib/components/align/AlignFooter.svelte";
   import AlignSelection from "$lib/components/align/AlignSelection.svelte";
-  import PageState from "$lib/components/PageState.svelte";
-  import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
-  import PreTaskBox from "$lib/components/PreTaskBox.svelte";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
-  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
-  import RunnerBanner from "$lib/components/RunnerBanner.svelte";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
-  import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
+  import PreTaskPage from "$lib/components/PreTaskPage.svelte";
+  import PreTaskPanel from "$lib/components/PreTaskPanel.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
   import DraftBubble from "$lib/components/DraftBubble.svelte";
 
@@ -72,10 +67,6 @@
   );
   const runner = session.runner;
   const data = $derived(session.data);
-  const tables = $derived(session.tables);
-  $effect(() => {
-    if (tables) recordCampaignTitle(campaign, tables.title);
-  });
   const canEdit = $derived(session.canEdit);
 
   const editor = new AlignEditor({
@@ -211,7 +202,7 @@
   });
 
   const submit = () =>
-    session.run(
+    session.commands.run(
       (c) =>
         invoke(
           commands.submitEncodingAlignment,
@@ -289,242 +280,151 @@
   >
 </svelte:head>
 
-{#if runner.busy && runner.overlay}
-  <LoadingOverlay
-    log={runner.log}
-    finished={runner.held}
-    error={runner.result?.error}
-    outcome={runner.result?.outcome}
-    message={runner.result?.message}
-    onContinue={() => runner.dismiss()}
-  />
-{/if}
+<PreTaskPage {session} {campaign} loading="the score">
+  {#snippet children(data)}
+    {#if aligned}
+      <div class="workmain scorecol" bind:clientWidth={scoreW}>
+        <h1 class="vh">Encoding alignment · {session.pieceName || campaign}</h1>
+        <!-- In the panel's task box; a closed sheet hides that. -->
+        {#if c.view.docked}
+          <div class="runrow">
+            <TaskRunState task={taskId} repoId={session.campaign.repoId} />
+          </div>
+        {/if}
+        {#if boxing}
+          <AlignBoxes corrector={c} {toolbar} />
+        {:else if scoreW > 0}
+          <RepoScorePreview
+            bind:this={preview}
+            owner={session.campaign.owner}
+            repo={session.campaign.repo}
+            fragment={data.fragment}
+            mei={editor.preview}
+            {anchor}
+            selectMarked
+            anchored={editor.fixedBoxes}
+            initialPane={session.canEdit && scoreW - 32 < 560 ? "facs" : "both"}
+            onmeasureselect={(label, index) => {
+              editor.selectedMeasure = label;
+              editor.selectedAt = index;
+            }}
+            onunmark={() => (anchor = null)}
+            onpagesshown={(pages) => (inView = pages)}
+            onfailed={(failed) => (previewFailed = failed)}
+            history={canEdit ? editor : null}
+            help={alignHelp({ canEdit, coarse: c.coarse })}
+          />
+        {/if}
+        <DraftBubble {session} />
+      </div>
 
-<div class="workshell sidehost" data-stage={session.mode?.stage ?? "pre"}>
-  {#if session.campaign.error}
-    <PageState
-      error={session.campaign.error}
-      onretry={() => session.campaign.retry()}
-    />
-  {:else if session.campaign.notFound}
-    <PageState missingCampaign={campaign} />
-  {:else if auth.status === "loading" || !session.campaign.resolved}
-    <PageState loading="the campaign" />
-  {:else if !auth.user}
-    <PageState loggedOut />
-  {:else if session.loading}
-    <PageState loading="the score" />
-  {:else if session.loadError}
-    <PageState error={session.loadError} onretry={() => session.load()} />
-  {:else if data && aligned}
-    <div class="workmain scorecol" bind:clientWidth={scoreW}>
-      <h1 class="vh">Encoding alignment · {session.pieceName || campaign}</h1>
-      <!-- In the panel's task box; a closed sheet hides that. -->
-      {#if c.view.docked}
-        <div class="runrow">
-          <TaskRunState task={taskId} repoId={session.campaign.repoId} />
-        </div>
-      {/if}
-      {#if boxing}
-        <AlignBoxes corrector={c} {toolbar} />
-      {:else if scoreW > 0}
-        <RepoScorePreview
-          bind:this={preview}
-          owner={session.campaign.owner}
-          repo={session.campaign.repo}
-          fragment={data.fragment}
-          mei={editor.preview}
-          {anchor}
-          selectMarked
-          anchored={editor.fixedBoxes}
-          initialPane={session.canEdit && scoreW - 32 < 560 ? "facs" : "both"}
-          onmeasureselect={(label, index) => {
-            editor.selectedMeasure = label;
-            editor.selectedAt = index;
-          }}
-          onunmark={() => (anchor = null)}
-          onpagesshown={(pages) => (inView = pages)}
-          onfailed={(failed) => (previewFailed = failed)}
-          history={canEdit ? editor : null}
-          help={alignHelp({ canEdit, coarse: c.coarse })}
-        />
-      {/if}
-      <DraftBubble {session} />
-    </div>
-
-    {#snippet toolbar(narrow: boolean)}
-      <ZoneViewerToolbar
-        {narrow}
-        editor={c.ed}
-        view={c.view}
-        total={c.model.pages.length}
-        canEdit
-        coarse={c.coarse}
-        boxName={c.boxName}
-        step4={false}
-        bind:helpOpen={c.helpOpen}
-        bind:viewOpen={c.viewOpen}
-      />
-    {/snippet}
-
-    {#snippet sheetBar()}
-      <div class="sheetbar">{@render toolbar(true)}</div>
-    {/snippet}
-
-    {#snippet tools()}
-      <ZoneSteps
-        model={c.model}
-        steps={[]}
-        layoutStep={1}
-        onstep={() => {}}
-        systems={null}
-      />
-    {/snippet}
-
-    {#snippet boxFooter()}
-      {#snippet cancel()}
-        <button
-          bind:this={cancelBoxes}
-          type="button"
-          class="btn"
-          onclick={closeBoxes}
-          title="Back to the score, with the boxes as they were">Cancel</button
-        >
+      {#snippet toolbar(narrow: boolean)}
+        <ZoneViewerToolbar corrector={c} {narrow} />
       {/snippet}
-      <WorkspaceFooter problem={boxBlock} status={cancel}>
-        <button
-          type="button"
-          class="btn btn-primary btn-pre"
-          disabled={boxBlock !== null}
-          onclick={useBoxes}
-          title="Back to the score: the encoding's measures are placed in these boxes"
-          >Use these boxes</button
-        >
-      </WorkspaceFooter>
-    {/snippet}
 
-    {#snippet selection()}
-      {#if boxing}
-        <ZoneSelection
-          editor={c.ed}
-          model={c.model}
-          sel={c.sel}
-          tool={c.steps.tool}
-          step4={false}
-          canEdit
-          coarse={c.coarse}
-          docked={c.view.docked}
-          labelMax={MAX_ANCHOR_LENGTH}
-        />
-      {:else}<AlignSelection
-          bind:this={alignSelection}
-          {editor}
-          {canEdit}
-          {preview}
-          oncomment={auth.user ? () => compose++ : undefined}
-          {shown}
-          onshow={showMeasures}
-          oncorrectboxes={openBoxes}
-        />{/if}
-    {/snippet}
+      {#snippet sheetBar()}
+        <div class="sheetbar">{@render toolbar(true)}</div>
+      {/snippet}
 
-    {#snippet status()}
-      <AbandonButton
-        disabled={session.busy}
-        onabandon={() => session.abandon("")}
-      />
-    {/snippet}
+      {#snippet tools()}
+        <ZoneSteps corrector={c} />
+      {/snippet}
 
-    {#snippet footer()}
-      <AlignFooter
-        {aligned}
-        {canEdit}
-        reviewed={!session.card || isReviewed(session.card)}
-        busy={session.busy}
-        {unseen}
-        failed={previewFailed}
-        onshowpage={(p) => preview?.showPage(p)}
-        {status}
-        onsubmit={submit}
-      />
-    {/snippet}
+      {#snippet boxFooter()}
+        {#snippet cancel()}
+          <button
+            bind:this={cancelBoxes}
+            type="button"
+            class="btn"
+            onclick={closeBoxes}
+            title="Back to the score, with the boxes as they were"
+            >Cancel</button
+          >
+        {/snippet}
+        <WorkspaceFooter problem={boxBlock} status={cancel}>
+          <button
+            type="button"
+            class="btn btn-primary btn-pre"
+            disabled={boxBlock !== null}
+            onclick={useBoxes}
+            title="Back to the score: the encoding's measures are placed in these boxes"
+            >Use these boxes</button
+          >
+        </WorkspaceFooter>
+      {/snippet}
 
-    <!-- Before a claim. -->
-    {#snippet claimFooter()}
-      {#if session.card}
-        <ClaimFooter
-          card={session.card}
-          review={session.claimable !== ""}
+      {#snippet selection()}
+        {#if boxing}
+          <ZoneSelection corrector={c} labelMax={MAX_ANCHOR_LENGTH} />
+        {:else}<AlignSelection
+            bind:this={alignSelection}
+            {editor}
+            {canEdit}
+            {preview}
+            oncomment={auth.user ? () => compose++ : undefined}
+            {shown}
+            onshow={showMeasures}
+            oncorrectboxes={openBoxes}
+          />{/if}
+      {/snippet}
+
+      {#snippet status()}
+        <AbandonButton
           disabled={session.busy}
-          onclaim={session.claimOpen}
+          onabandon={() => session.commands.abandon("")}
         />
-      {/if}
-    {/snippet}
+      {/snippet}
 
-    <!-- Approve's place until every page was shown. -->
-    {#snippet reviewNext()}
-      <SegmentNext
-        segment={{
-          label: `page ${unseen[0] + 1}`,
-          go: () => preview?.showPage(unseen[0]),
-        }}
-        action="Approve"
-      />
-    {/snippet}
-
-    {#snippet reviewFooter()}
-      {#if session.card && session.reviewSub !== undefined}
-        <ReviewActions
-          repoId={session.campaign.repoId}
-          task={session.card.task}
-          sub={session.reviewSub}
-          runner={session.runner}
-          prefill={() => measurePick ?? { page: "", m1: "", m2: "" }}
-          {measurePick}
-          bind:asking={reviewAsking}
-          approveBlock={unseen.length && !previewFailed
-            ? "Look at every page before approving."
-            : null}
-          instead={reviewNext}
-          onvalidate={(sub, verdict, comments) =>
-            session.validate(sub, verdict, comments)}
-          onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
-          onabandon={(sub) => session.abandon(sub)}
+      {#snippet footer()}
+        <AlignFooter
+          {aligned}
+          {canEdit}
+          reviewed={!session.card || isReviewed(session.card)}
+          busy={session.busy}
+          {unseen}
+          failed={previewFailed}
+          onshowpage={(p) => preview?.showPage(p)}
+          {status}
+          onsubmit={submit}
         />
-      {/if}
-    {/snippet}
+      {/snippet}
 
-    {#snippet resultNote()}
-      <RunnerBanner {runner} surface="inline" />
-    {/snippet}
-
-    {#snippet taskBox(headAction: import("svelte").Snippet | undefined)}
-      {#if session.card}
-        <PreTaskBox
-          {session}
-          card={session.card}
-          tools={resultNote}
-          {headAction}
-          instruction={boxing
-            ? "Give every measure one box; the encoding is then placed in the boxes again."
-            : null}
+      <!-- Approve's place until every page was shown. -->
+      {#snippet reviewNext()}
+        <SegmentNext
+          segment={{
+            label: `page ${unseen[0] + 1}`,
+            go: () => preview?.showPage(unseen[0]),
+          }}
+          action="Approve"
         />
-      {/if}
-    {/snippet}
+      {/snippet}
 
-    {#if tables}
-      <TaskPageSidePanel
-        repoId={session.campaign.repoId}
-        {tables}
+      {#snippet reviewFooter()}
+        {#if session.card && session.reviewSub !== undefined}
+          <ReviewActions
+            repoId={session.campaign.repoId}
+            task={session.card.task}
+            sub={session.reviewSub}
+            runner={session.runner}
+            prefill={() => measurePick ?? { page: "", m1: "", m2: "" }}
+            {measurePick}
+            bind:asking={reviewAsking}
+            approveBlock={unseen.length && !previewFailed
+              ? "Look at every page before approving."
+              : null}
+            instead={reviewNext}
+            onvalidate={session.commands.validate}
+            onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
+            onabandon={session.commands.abandon}
+          />
+        {/if}
+      {/snippet}
+
+      <PreTaskPanel
+        {session}
         {taskId}
-        mode={session.mode}
-        review={data.status === "validation_required"}
-        done={data.status === "completed"}
-        viewer={session.viewer}
-        {runner}
         bind:panel={sidePanel}
-        minWidth={PANEL_MIN_TOOLS}
-        {taskBox}
         tools={boxing ? tools : undefined}
         {selection}
         selectionLabel="Alignment"
@@ -537,33 +437,21 @@
         bind:tab={panelTab}
         {compose}
         bind:open={sheetOpen}
-        footer={session.footerMode === "edit"
-          ? boxing
-            ? boxFooter
-            : footer
-          : session.footerMode === "review"
-            ? reviewFooter
-            : session.footerMode === "claim"
-              ? claimFooter
-              : undefined}
         composerHint={selectedAnchor()
           ? `Comment on measure ${editor.selectedMeasure}…`
           : ""}
         {anchorShown}
         onanchor={showAnchorFor}
-        oncomment={(task, kind, body, parent_id) =>
-          session.postComment(
-            task,
-            kind,
-            body,
-            parent_id,
-            kind === "comment" ? selectedAnchor() : undefined,
-          )}
-        onresolve={(id) => session.resolveComment(id)}
+        footer={boxing ? boxFooter : footer}
+        {reviewFooter}
+        commentAnchor={selectedAnchor}
+        instruction={boxing
+          ? "Give every measure one box; the encoding is then placed in the boxes again."
+          : null}
       />
     {/if}
-  {/if}
-</div>
+  {/snippet}
+</PreTaskPage>
 
 <style>
   /* The score column: the viewer's toolbar and the side panel share their
@@ -572,17 +460,6 @@
     position: relative;
     padding: 12px 16px 0;
     box-sizing: border-box;
-  }
-  /* The box editor's toolbar at the top of the phone sheet, 32px high in the
-     layout with its buttons' press areas in the padding. */
-  .sheetbar :global(.vtoolbar.narrow) {
-    min-height: 32px;
-    padding: 6px 3px;
-    margin: -6px -3px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
   }
   /* The run state's pill above the viewer; takes room only while shown. */
   .runrow {

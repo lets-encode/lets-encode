@@ -216,24 +216,7 @@
 {/snippet}
 
 {#snippet toolbar(narrow: boolean)}
-  {@const { ed, view, coarse, boxName } = changes.pages}
-  <ZoneViewerToolbar
-    {narrow}
-    editor={ed}
-    {view}
-    total={data?.model.pages.length ?? 0}
-    canEdit={!review}
-    {coarse}
-    {boxName}
-    step4={false}
-    locked
-    onundo={history.undo}
-    onredo={history.redo}
-    canUndo={history.canUndo}
-    canRedo={history.canRedo}
-    bind:helpOpen={changes.pages.helpOpen}
-    bind:viewOpen={changes.pages.viewOpen}
-  />
+  <ZoneViewerToolbar corrector={changes.pages} {narrow} {history} />
 {/snippet}
 {#snippet pageBar()}<div class="sheetbar">
     {@render toolbar(true)}
@@ -246,7 +229,6 @@
         <ChangesDesk
           {changes}
           {editor}
-          canEdit={!review}
           {docked}
           lit={marking.lit}
           empty={encoding.empty}
@@ -488,15 +470,6 @@
     padding: 8px 16px 12px;
     box-sizing: border-box;
     overflow: hidden;
-  }
-  .sheetbar :global(.vtoolbar.narrow) {
-    min-height: 32px;
-    padding: 6px 3px;
-    margin: -6px -3px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
   }
   .submitted {
     max-height: 200px;

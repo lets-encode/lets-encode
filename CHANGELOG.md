@@ -22,6 +22,8 @@ parentheses.
 - Reviews show more of the work, a comment's measure is selected in the score, and texts on the campaign page and in the wizard are true for every kind of piece.
 - Submitting a measure correction, a staff layout or a staff naming of a piece prepared by OMR takes about half the time.
 - The campaign list keeps its pictures and no longer downloads the scores again on every visit.
+- After logging out an open campaign or review stays in view without the owner's controls, and giving back a review always leads to the campaign page.
+- The score definition counts the encoding's staff changes it leaves out, and a long press in the alignment opens no menu.
 
 ## 2026-12-23
 

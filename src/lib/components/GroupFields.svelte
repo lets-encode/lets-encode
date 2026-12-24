@@ -68,6 +68,7 @@
     <div class="gfield">
       <span>Symbol</span>
       <GlyphSelect
+        class="ctl"
         options={[
           {
             value: "brace",

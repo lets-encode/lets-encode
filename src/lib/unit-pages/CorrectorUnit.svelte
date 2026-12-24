@@ -37,7 +37,6 @@
     services: () => null,
     layoutModel: { name: "fixture", version: "0" } as unknown as OmrPipeline,
   });
-  const { steps, model, ed, view, sel, instruments, transcriber } = c;
 
   onMount(async () => {
     const input = {
@@ -57,83 +56,31 @@
 {#if data}
   <div class="unit">
     <div class="main">
-      <ZoneToolbar
-        {view}
-        bar={toolbar}
-        step4={steps.step4}
-        canEdit
-        coarse={c.coarse}
-        boxName={c.boxName}
-        omr={false}
-        bind:helpOpen={c.helpOpen}
-        bind:viewOpen={c.viewOpen}
-      />
-      <ZoneDesk
-        editor={ed}
-        {model}
-        {view}
-        {sel}
-        {instruments}
-        tool={steps.tool}
-        step4={steps.step4}
-        canEdit
-        coarse={c.coarse}
-        marks={false}
-      />
+      <ZoneToolbar corrector={c} bar={toolbar} />
+      <ZoneDesk corrector={c} />
     </div>
 
     {#snippet toolbar(narrow: boolean)}
-      <ZoneViewerToolbar
-        {narrow}
-        editor={ed}
-        {view}
-        total={model.pages.length}
-        canEdit
-        coarse={c.coarse}
-        boxName={c.boxName}
-        step4={steps.step4}
-        bind:helpOpen={c.helpOpen}
-        bind:viewOpen={c.viewOpen}
-      />
+      <ZoneViewerToolbar corrector={c} {narrow} />
     {/snippet}
 
     <aside class="panel">
-      <ZoneSteps
-        {model}
-        steps={[]}
-        layoutStep={steps.layoutStep}
-        onstep={c.setLayoutStep}
-      />
-      <EncodingBoxes editor={ed} {model} {view} />
-      <ZoneSelection
-        editor={ed}
-        {model}
-        {sel}
-        tool={steps.tool}
-        step4={steps.step4}
-        canEdit
-        coarse={c.coarse}
-        docked={view.docked}
-        labelMax={20}
-      />
+      <ZoneSteps corrector={c} />
+      <EncodingBoxes corrector={c} />
+      <ZoneSelection corrector={c} labelMax={20} />
       {#snippet status()}{/snippet}
       <ZoneFooter
+        corrector={c}
         reviewed
         {status}
-        {transcriber}
-        steps={[]}
-        layoutStep={steps.layoutStep}
-        step4={steps.step4}
-        canEdit
         busy={false}
         submitBlock={c.submitBlock}
-        onstep={c.setLayoutStep}
         onsubmit={() => (submitted = JSON.stringify(c.pageModels(), null, 2))}
       />
       {#if submitted}<pre class="submitted">{submitted}</pre>{/if}
     </aside>
 
-    <ZoneLoupe editor={ed} {model} canvasW={view.canvasW} tool={steps.tool} />
+    <ZoneLoupe corrector={c} />
   </div>
 {/if}
 

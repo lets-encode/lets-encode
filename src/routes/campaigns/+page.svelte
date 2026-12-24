@@ -247,16 +247,7 @@
   <title>Campaigns · Let's Encode!</title>
 </svelte:head>
 
-{#if runner.busy && runner.overlay}
-  <LoadingOverlay
-    log={runner.log}
-    finished={runner.held}
-    error={runner.result?.error}
-    outcome={runner.result?.outcome}
-    message={runner.result?.message}
-    onContinue={() => runner.dismiss()}
-  />
-{/if}
+<LoadingOverlay {runner} />
 
 <div class="screen">
   <h1 class="vh">Campaigns</h1>

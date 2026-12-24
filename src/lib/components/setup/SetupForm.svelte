@@ -172,11 +172,6 @@
     gap: 12px;
     container-type: inline-size;
   }
-  /* Docked, the glyph selects are 32px high and the 32px buttons take a
-     44px press (.presses-docked). */
-  .setup.docked :global(.gsel) {
-    min-height: 32px;
-  }
   /* The step's sections share the panel's paper, a hairline between them
      running to its edges. */
   .setup fieldset {
@@ -201,23 +196,5 @@
      and end at the panel's lower edge. */
   .encoding {
     margin-bottom: -12px;
-  }
-  /* The glyph select takes the look of the shared compact control (.ctl). */
-  .setup :global(.gsel) {
-    font: inherit;
-    font-size: 13px;
-    box-sizing: border-box;
-    height: 32px;
-    padding: 4px 8px;
-    border: 1px solid var(--line-input);
-    border-radius: 8px;
-    background: var(--card);
-    color: var(--ink);
-    text-overflow: ellipsis;
-  }
-  .setup :global(.gsel:disabled) {
-    color: var(--ink-faint);
-    background: var(--bg-tint);
-    cursor: not-allowed;
   }
 </style>

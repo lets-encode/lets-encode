@@ -17,7 +17,6 @@
 <script lang="ts">
   import BoxHandles from "$lib/components/BoxHandles.svelte";
   import { drawnBox } from "$lib/box-geometry.ts";
-  import type { MeasureBox } from "$lib/mei-facsimile.ts";
   import { pieceColour } from "$lib/pieces.ts";
   import {
     itemName,
@@ -26,7 +25,6 @@
     type EditPage,
     type EditStaff,
     type EditZone,
-    type Layer,
   } from "$lib/zones/edit-pages.ts";
   import {
     endingRuns,
@@ -34,53 +32,35 @@
     sbActive,
     zoneTitle,
   } from "$lib/zones/measures.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
-  import type { PageView } from "$lib/zones/page-view.svelte.ts";
-  import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { labelFont, zoneLabelFont } from "$lib/zones/measure-label.ts";
   import { divisionLabel } from "$lib/zones/segments.ts";
   import MeasureMarks from "./MeasureMarks.svelte";
 
   let {
+    corrector: c,
     p,
     pg,
-    editor: ed,
-    model,
-    view,
-    sel,
-    tool,
-    canEdit,
-    coarse,
-    locked = false,
-    segmentation = false,
-    marks = true,
-    changeText = null,
-    measuresBehind = false,
+    marks,
+    changeText,
   }: {
+    corrector: Corrector;
     /** The page's index. */
     p: number;
     pg: EditPage;
-    editor: ZoneEditor;
-    model: ZonePages;
-    view: PageView;
-    sel: BoxSelection;
-    /** The layer the pointer edits. */
-    tool: Layer;
-    canEdit: boolean;
-    /** A touch screen. */
-    coarse: boolean;
-    /** Measures are selected, not edited: no box is drawn or changed. */
-    locked?: boolean;
-    /** The segmentation: the segments' colours and divisions are drawn. */
-    segmentation?: boolean;
     /** The barlines, repeats, endings and signs are drawn. */
-    marks?: boolean;
+    marks: boolean;
     /** The score definition: what the change of key or time signature at a
         measure changes, null for none. */
-    changeText?: ((p: number, z: number) => string | null) | null;
-    /** The measure boxes are drawn behind the staff and grand-staff boxes. */
-    measuresBehind?: boolean;
+    changeText: ((p: number, z: number) => string | null) | null;
   } = $props();
+
+  const { ed, model, view, sel, canEdit, coarse, locked, segmentation } =
+    $derived(c);
+  // The layer the pointer edits.
+  const tool = $derived(c.steps.tool);
+  // The measure boxes are drawn behind the staff and grand-staff boxes.
+  const measuresBehind = $derived(!c.steps.steps.includes(3));
 
   const pages = $derived(model.pages);
   const outline = $derived(model.outline);
@@ -185,6 +165,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <svg
       bind:this={view.svgEls[p]}
+      class="sheet"
       viewBox={`0 0 ${pg.width} ${pg.height}`}
       class:staves={tool === "staves"}
       class:grandstaves={tool === "grandstaves"}
@@ -507,7 +488,7 @@
     border: 0;
     box-shadow: none;
   }
-  /* Each page renders as a sheet floating on the desk. */
+  /* Each page is a sheet (.sheet, ui.css) floating on the desk. */
   svg {
     display: block;
     /* border-box so the 1px border stays within 100% and the page doesn't
@@ -516,8 +497,6 @@
     width: 100%;
     max-width: none;
     height: auto;
-    background: var(--facsimile-paper);
-    border: 1px solid var(--line-input);
     box-shadow: var(--shadow-paper);
     touch-action: none;
     user-select: none;

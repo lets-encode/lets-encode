@@ -15,6 +15,8 @@ const RATE_LIMIT_FALLBACK_MS = 60_000;
 export interface AutoRefreshOptions {
   /** Milliseconds between polls while the tab is visible; null polls only when the tab becomes visible. */
   interval: () => number | null;
+  /** The first poll comes at once, in place of after an interval. */
+  atOnce?: boolean;
   /** One poll; `resumed` is true when it runs because the tab became visible. */
   poll: (resumed: boolean) => Promise<void>;
   /** While true, a due poll waits. */
@@ -179,7 +181,7 @@ export function startAutoRefresh(
     if (env.hidden()) clear();
     else void tick(true);
   });
-  schedule();
+  schedule(opts.atOnce ? 0 : undefined);
   return () => {
     stopped = true;
     clear();

@@ -13,74 +13,44 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import SelectionPanel from "$lib/components/SelectionPanel.svelte";
-  import {
-    boxNameOf,
-    boxNamesOf,
-    itemName,
-    type Layer,
-  } from "$lib/zones/edit-pages.ts";
+  import { boxNamesOf, itemName } from "$lib/zones/edit-pages.ts";
   import { keepFocus } from "$lib/keep-focus.ts";
   import { MOD } from "$lib/zones/editor-help.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
-  import type { BoxSelection } from "$lib/zones/box-selection.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import MeasureDetails from "./MeasureDetails.svelte";
   import SegmentDetails from "./SegmentDetails.svelte";
 
   let {
-    editor: ed,
-    model,
-    sel,
-    tool,
-    step4,
-    naming = null,
-    canEdit,
-    coarse,
-    docked,
+    corrector: c,
     labelMax,
     oncompose,
-    segmentation = false,
     repeats = false,
     several = false,
   }: {
-    editor: ZoneEditor;
-    model: ZonePages;
-    sel: BoxSelection;
-    /** The layer the pointer edits. */
-    tool: Layer;
-    /** The instruments step is in view. */
-    step4: boolean;
-    /** In the instruments step: whether the other systems are open, how many
-        names carry a warning, and saying that all of them are right. */
-    naming?: { fixed: boolean; marked: number; confirmAll: () => void } | null;
-    canEdit: boolean;
-    /** A touch screen. */
-    coarse: boolean;
-    /** The side panel is docked as a sheet below the pages. */
-    docked: boolean;
+    corrector: Corrector;
     /** The longest measure number that may be typed. */
     labelMax: number;
     /** Opens the panel's comment field; absent when no comment can be made. */
     oncompose?: () => void;
-    /** The segmentation: measures are selected, not edited. */
-    segmentation?: boolean;
-    /** One segment's repeats and endings: measures are selected, not
-        edited. */
+    /** One segment's repeats and endings. */
     repeats?: boolean;
     /** The piece has several segments. */
     several?: boolean;
   } = $props();
 
+  const { ed, model, sel, canEdit, coarse, segmentation, locked, boxName } =
+    $derived(c);
+  // The layer the pointer edits.
+  const tool = $derived(c.steps.tool);
+
   const pages = $derived(model.pages);
-  // The boxes are selected, not edited.
-  const locked = $derived(segmentation || repeats);
   const selectedItem = $derived(sel.selectedItem);
   const groupZs = $derived(sel.groupZs);
   const selectedLabel = $derived(sel.selectedLabel);
-  const boxName = $derived(boxNameOf(tool));
   const boxNames = $derived(boxNamesOf(tool));
   // On a phone's sheet the editing controls take the room of its button.
   const ondeselect = $derived(
-    docked && canEdit ? undefined : () => ed.select(0, null),
+    c.view.docked && canEdit ? undefined : () => ed.select(0, null),
   );
   // The keyboard goes on at a box of the pages, else at Undo.
   const remove = (action: () => void) =>
@@ -212,14 +182,7 @@
     {/snippet}
     {#snippet details()}
       {#if segmentation}
-        <SegmentDetails
-          {model}
-          {p}
-          {z}
-          {canEdit}
-          {docked}
-          oncommit={() => ed.commit()}
-        />
+        <SegmentDetails corrector={c} {p} {z} />
       {:else if tool === "measures"}
         <MeasureDetails
           {model}
@@ -232,12 +195,13 @@
       {/if}
     {/snippet}
   </SelectionPanel>
-{:else if step4}
+{:else if c.steps.step4}
+  {@const { shownNamed, marked, naming4 } = c.instruments}
   <!-- The instruments step selects no boxes: what to do in one sentence; the
        help (?) has the rules. -->
   <div class="namehelp">
     <p>
-      {#if canEdit && naming && !naming.fixed}
+      {#if canEdit && !shownNamed.fixed}
         Enter the instrument of each staff of the first system as it is printed.
       {:else if canEdit}
         Check the instrument and the parts of each staff in the other systems.
@@ -245,11 +209,11 @@
         The help (?) explains the warnings and the rules for names.
       {/if}
     </p>
-    {#if canEdit && naming?.fixed && naming.marked}
+    {#if canEdit && shownNamed.fixed && marked}
       <div class="marked">
         <span
-          >{naming.marked}
-          {naming.marked === 1
+          >{marked}
+          {marked === 1
             ? "name with a warning was"
             : "names with a warning were"} not read from the page</span
         >
@@ -257,7 +221,7 @@
           type="button"
           class="btn btn-small"
           onclick={() =>
-            keepFocus(naming!.confirmAll, () =>
+            keepFocus(naming4.confirmAll, () =>
               document.querySelector<HTMLElement>(".naming .field-row .name"),
             )}
           title="Take the warnings away once every name marked with one was checked. Undo brings them back."

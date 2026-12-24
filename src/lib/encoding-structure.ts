@@ -174,6 +174,24 @@ const patches = (staff: StaffModel, patch: Partial<StaffModel>): boolean =>
       : staff[field] !== patch[field],
   );
 
+/**
+ * Whether a `<staffDef>` an encoding keeps before a measure
+ * (DefinitionState.kept) says something else of its staff than `before`, the
+ * definition in force until then. A key is also kept where it is only restated.
+ */
+export function changesStaff(
+  before: ScoreDefModel,
+  { tag, inner }: { tag: string; inner: string },
+): boolean {
+  const staff = before.staves[Number(tagAttribute(tag, "n")) - 1];
+  if (!staff) return true;
+  const key = keyOf(tag, inner);
+  return (
+    (key !== null && key !== staffKeysig(before.keysig, staff)) ||
+    patches(staff, staffPatch(tag, inner))
+  );
+}
+
 /** The value most of `values` have, the first of equals; null for none. */
 function mostOf(values: string[]): string | null {
   const count = new Map<string, number>();

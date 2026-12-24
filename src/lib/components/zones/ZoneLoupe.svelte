@@ -5,22 +5,11 @@
   magnified square.
 -->
 <script lang="ts">
-  import type { Layer } from "$lib/zones/edit-pages.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
 
-  let {
-    editor: ed,
-    model,
-    canvasW,
-    tool,
-  }: {
-    editor: ZoneEditor;
-    model: ZonePages;
-    /** Each page's rendered canvas width in screen pixels. */
-    canvasW: number[];
-    /** The layer the pointer edits. */
-    tool: Layer;
-  } = $props();
+  let { corrector: c }: { corrector: Corrector } = $props();
+  const { ed, model, view } = $derived(c);
+  const tool = $derived(c.steps.tool);
 
   const LOUPE_PX = 120;
   const LOUPE_ZOOM = 2;
@@ -29,7 +18,7 @@
 {#if ed.loupe && model.pages[ed.loupe.p]}
   {@const loupe = ed.loupe}
   {@const pg = model.pages[loupe.p]}
-  {@const scale = canvasW[loupe.p] ? canvasW[loupe.p] / pg.width : 1}
+  {@const scale = view.canvasW[loupe.p] ? view.canvasW[loupe.p] / pg.width : 1}
   {@const span = LOUPE_PX / (LOUPE_ZOOM * scale)}
   {@const lx =
     loupe.cx - LOUPE_PX - 24 < 8 ? loupe.cx + 24 : loupe.cx - LOUPE_PX - 24}

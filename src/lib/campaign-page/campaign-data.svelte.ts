@@ -1,7 +1,7 @@
-// The campaign page's tracking tables: the read of the tables with its
-// sequence guard (CampaignData), and keeping them current — the first read,
-// the polling refresh, the read again for a new viewer and after a
-// background verdict (TableSync).
+// The tracking tables of the campaign page and the review page: the read of
+// the tables with its sequence guard (CampaignData), and keeping them current
+// — the first read, the polling refresh, the read again for a new viewer and
+// after a background verdict (TableSync).
 //
 // Both are constructed during a component's initialisation: their effects
 // run for the component's lifetime.
@@ -41,7 +41,7 @@ export class CampaignData {
   notInitialised = $state(false);
   isPrivate = $state(false);
   canPush = $state(false);
-  // The login the tables were last read as; null when read logged out.
+  // The login the shown tables were read as; null when read logged out.
   readAs: string | null = null;
   taskDefs = $state<TaskRow[]>([]);
   rows = $state<StateRow[]>([]);
@@ -84,7 +84,7 @@ export class CampaignData {
     });
   }
 
-  // Read the tracking tables (and privacy/config) for the campaign page. Only the
+  // Read the tracking tables (and privacy/config). Only the
   // first read shows the loading state; refreshes update the tables in place.
   // A background poll's failed read keeps the shown tables and throws. Of
   // reads that overlap, only the latest one started is shown.
@@ -93,12 +93,13 @@ export class CampaignData {
     // The title is recorded under the name it was read for.
     const name = this.#campaign();
     const seq = ++this.#loadSeq;
-    this.readAs = auth.user?.login ?? null;
+    const login = auth.user?.login ?? null;
     if (!this.loaded) this.loading = true;
     if (!background) this.loadError = null;
     try {
       const tables = await invoke(commands.readTables, {}, this.#ctx(f));
       if (seq !== this.#loadSeq) return;
+      this.readAs = login;
       this.headSha = tables.headSha;
       this.notInitialised = tables.notInitialised;
       this.isPrivate = tables.isPrivate;
@@ -130,6 +131,21 @@ export class CampaignData {
       if (seq === this.#loadSeq) this.loading = false;
     }
   }
+
+  /** Whether the shown tables were read as another viewer than the present
+      one. */
+  readAsOther(): boolean {
+    return this.loaded && (auth.user?.login ?? null) !== this.readAs;
+  }
+
+  // The push permission belongs to the viewer the tables were read as, so it
+  // goes with them, as does a read still under way. The tables stay, except
+  // those of a private campaign.
+  dropViewer() {
+    this.#loadSeq++;
+    this.canPush = false;
+    if (this.isPrivate) this.loaded = false;
+  }
 }
 
 export interface TableSyncHooks {
@@ -137,7 +153,7 @@ export interface TableSyncHooks {
   repo: () => string;
   repoId: () => number;
   /** A background verdict on any campaign settled, before the refresh. */
-  settled: (entry: PendingVerdict) => void;
+  settled?: (entry: PendingVerdict) => void;
 }
 
 export class TableSync {
@@ -147,15 +163,20 @@ export class TableSync {
     // Other people's claims, submissions, verdicts and comments: the tables are
     // read again whenever the default branch has moved since the last read.
     // Logged out, every request counts against the shared per-address limit.
+    // After a logout or an expired session they are read at once as the new
+    // viewer, and by every poll until that has worked.
     $effect(() => {
+      const viewerChanged = data.readAsOther();
+      if (viewerChanged) data.dropViewer();
       this.refreshStatus = REFRESH_OK;
       if (!h.owner() || !h.repo()) return;
       return startAutoRefresh({
         interval: () => (auth.user ? 10_000 : 300_000),
+        atOnce: viewerChanged,
         held: () => !data.loaded || data.loading || runner.busy,
         poll: async () => {
           const { sha } = await readForge().getRepoHead(h.owner(), h.repo());
-          if (sha !== data.headSha) await data.load(true);
+          if (sha !== data.headSha || data.readAsOther()) await data.load(true);
         },
         onStatus: (status) => (this.refreshStatus = status),
       });
@@ -168,22 +189,12 @@ export class TableSync {
 
     $effect(() => runner.settle(data.history));
 
-    // The push permission belongs to the viewer the tables were read as. When
-    // the viewer changes (a logout or an expired session), it is dropped at
-    // once and the tables are read again as the new viewer.
-    $effect(() => {
-      if (data.loaded && (auth.user?.login ?? null) !== data.readAs) {
-        data.canPush = false;
-        data.loaded = false;
-      }
-    });
-
     // Background verdicts on this campaign refresh the tables when they land —
     // unless a command overlay is up, whose own after-refresh will catch the
     // change, or the campaign isn't resolved (nothing to refresh).
     $effect(() =>
       pendingVerdicts.onSettled((entry) => {
-        h.settled(entry);
+        h.settled?.(entry);
         if (
           entry.repoId === h.repoId() &&
           !runner.busy &&

@@ -11,53 +11,36 @@
   import Icon from "$lib/components/Icon.svelte";
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
   import { helpGroups, overlapTitle } from "$lib/zones/editor-help.ts";
-  import type { PageView } from "$lib/zones/page-view.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { atViewButton } from "$lib/view-menu.ts";
 
   let {
-    view,
+    corrector: c,
     bar,
-    step4,
-    canEdit,
-    coarse,
-    boxName,
-    omr,
-    segmentation = false,
     repeats = false,
     changes = false,
-    helpOpen = $bindable(),
-    viewOpen = $bindable(),
   }: {
-    view: PageView;
+    corrector: Corrector;
     /** The toolbar, given whether it is one row at touch size. */
     bar: Snippet<[boolean]>;
-    /** The instruments step is in view. */
-    step4: boolean;
-    canEdit: boolean;
-    /** A touch screen. */
-    coarse: boolean;
-    /** What one box of the active layer is called. */
-    boxName: string;
-    /** The task corrects an OMR layout. */
-    omr: boolean;
-    /** The task is a segmentation. */
-    segmentation?: boolean;
     /** The task sets the repeats and endings. */
     repeats?: boolean;
     /** The task sets the changes of key and time signature. */
     changes?: boolean;
-    helpOpen: boolean;
-    viewOpen: boolean;
   } = $props();
+
+  const { view, boxName, segmentation } = $derived(c);
+  // The instruments step is in view.
+  const step4 = $derived(c.steps.step4);
 
   // The editing hints and outline legend, shown by the toolbar's help icon.
   const groups = $derived(
     helpGroups({
       step4,
-      canEdit,
-      coarse,
+      canEdit: c.canEdit,
+      coarse: c.coarse,
       boxName,
-      omr,
+      omr: c.steps.steps.includes(1),
       segmentation,
       repeats,
       changes,
@@ -74,10 +57,10 @@
   {#if !view.inSheet}
     {@render bar(view.narrow)}
   {/if}
-  {#if helpOpen}
-    <EditorHelp id="zone-help" {groups} onclose={() => (helpOpen = false)} />
+  {#if c.helpOpen}
+    <EditorHelp id="zone-help" {groups} onclose={() => (c.helpOpen = false)} />
   {/if}
-  {#if viewOpen && view.viewMenu}
+  {#if c.viewOpen && view.viewMenu}
     <div
       id="zone-view"
       class="popover viewmenu presses-docked"
@@ -133,8 +116,8 @@
           class="btn"
           aria-controls="zone-help"
           onclick={() => {
-            helpOpen = true;
-            viewOpen = false;
+            c.helpOpen = true;
+            c.viewOpen = false;
           }}><Icon name="help" size={16} /> Help</button
         >
       {/if}

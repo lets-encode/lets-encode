@@ -171,7 +171,7 @@ export class EncodingStaves {
     const merged = this.#merged;
     if (!merged || !this.movement) return [];
     const top = this.#model.staves.findIndex((staff) => staff.source);
-    const { droppedEvents: dropped } = merged;
+    const { droppedEvents: dropped, droppedDefinitions: definitions } = merged;
     return [
       ...(dropped.length
         ? [
@@ -180,6 +180,16 @@ export class EncodingStaves {
               title:
                 "They belong to a staff that is not used, or lead to a note of another movement.",
               measures: merged.changedAt.dropped,
+            },
+          ]
+        : []),
+      ...(definitions
+        ? [
+            {
+              text: `${definitions} staff ${definitions === 1 ? "change" : "changes"} left out`,
+              title:
+                "Changes of clef, key, transposition, number of lines or name in the course of the movement, on staves of the encoding that are not used.",
+              measures: [],
             },
           ]
         : []),

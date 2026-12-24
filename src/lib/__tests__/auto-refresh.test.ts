@@ -87,6 +87,21 @@ test("polls once per interval while visible", async () => {
   assert.deepEqual(polls, [false, false]);
 });
 
+test("the first poll can come at once, the next ones after the interval", async () => {
+  const clock = fakeEnv();
+  let polls = 0;
+  startAutoRefresh(
+    { interval: () => 10_000, atOnce: true, poll: async () => void polls++ },
+    clock.surface,
+  );
+  await clock.advance(0);
+  assert.equal(polls, 1);
+  await clock.advance(9_999);
+  assert.equal(polls, 1);
+  await clock.advance(1);
+  assert.equal(polls, 2);
+});
+
 test("a slow poll delays the next one instead of overlapping it", async () => {
   const clock = fakeEnv();
   let active = 0;

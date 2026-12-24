@@ -18,7 +18,6 @@
   let {
     changes,
     editor,
-    canEdit,
     docked,
     lit,
     empty,
@@ -29,7 +28,6 @@
   }: {
     changes: ChangesView;
     editor: SetupEditor;
-    canEdit: boolean;
     /** The panel is docked as a sheet below the pages. */
     docked: boolean;
     /** The coloured staves (SetupPreviewPane). */
@@ -47,7 +45,6 @@
 
   const { preview } = $derived(editor);
   const pages = $derived(changes.pages);
-  const { sel, view } = $derived(pages);
   let desk = $state<HTMLDivElement>();
   // The first click of a double click selects a measure and enlarges the page;
   // the second would land on what lies there then.
@@ -72,18 +69,7 @@
 </script>
 
 <div class="area">
-  <ZoneToolbar
-    {view}
-    bar={toolbar}
-    step4={false}
-    {canEdit}
-    coarse={pages.coarse}
-    boxName={pages.boxName}
-    omr={false}
-    changes
-    bind:helpOpen={pages.helpOpen}
-    bind:viewOpen={pages.viewOpen}
-  />
+  <ZoneToolbar corrector={pages} bar={toolbar} changes />
   <div class="desk" bind:this={desk}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <section
@@ -98,20 +84,7 @@
       bind:clientWidth={preview.facsW}
       bind:clientHeight={preview.facsH}
     >
-      <ZoneDesk
-        editor={pages.ed}
-        model={pages.model}
-        {view}
-        {sel}
-        instruments={pages.instruments}
-        tool={pages.steps.tool}
-        step4={false}
-        {canEdit}
-        coarse={pages.coarse}
-        locked
-        marks={false}
-        changeText={changes.text}
-      />
+      <ZoneDesk corrector={pages} changeText={changes.text} />
     </section>
     {#if changes.beside}
       {#if !docked}
@@ -143,7 +116,7 @@
         label={changes.at ? `Preview · measure ${changes.at.label}` : "Preview"}
         {empty}
         {onshowall}
-        pages={view.desk}
+        pages={pages.view.desk}
         zoom={changes.gesture}
       />
     {/if}

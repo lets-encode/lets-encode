@@ -9,15 +9,11 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import { keepFocus } from "$lib/keep-focus.ts";
-  import type { PageView } from "$lib/zones/page-view.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { pagesWord } from "$lib/zones/submission.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
 
-  let {
-    editor,
-    model,
-    view,
-  }: { editor: ZoneEditor; model: ZonePages; view: PageView } = $props();
+  let { corrector: c }: { corrector: Corrector } = $props();
+  const { ed, model, view } = $derived(c);
 
   const placed = $derived(model.encodingPlaced);
   const open = $derived(model.encodingOpen);
@@ -39,7 +35,7 @@
   const take = (list: number[]) =>
     keepFocus(
       () => {
-        editor.clear();
+        ed.clear();
         model.takeEncodingBoxes(list);
       },
       () =>

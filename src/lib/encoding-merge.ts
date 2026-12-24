@@ -42,6 +42,7 @@ import {
   type Passage,
 } from "./encoding-passages.ts";
 import {
+  changesStaff,
   definitionStates,
   dividingBars,
   fileSignOf,
@@ -55,6 +56,7 @@ import {
   children,
   elementsNamed,
   escapeRegex,
+  firstElementNamed,
   startTags,
   tagAttribute,
   tagsIn,
@@ -87,7 +89,7 @@ export interface MergeResult {
   droppedEvents: string[];
   /**
    * Score-definition changes between measures that could not be carried,
-   * staff definitions of staves without a place among them.
+   * staff definitions that change a staff without a place among them.
    */
   droppedDefinitions: number;
   /**
@@ -459,20 +461,24 @@ export function mergeEncoding(
   /**
    * A score-definition change with its staff definitions renumbered, those
    * without a place and staff groups left empty removed; null when it is
-   * left without attributes and content.
+   * left without attributes and content. `before` is the definition in force
+   * until then.
    */
-  const scoreDefChange = (definition: string): string | null => {
+  const scoreDefChange = (
+    definition: string,
+    before: ScoreDefModel,
+  ): string | null => {
     let out = "";
     let last = 0;
     for (const def of elementsNamed(definition, "staffDef", true)) {
       const t = mapStaff(Number(tagAttribute(def.tag, "n")));
-      const before = definition.slice(last, def.start);
+      const between = definition.slice(last, def.start);
       if (t === null) {
-        out += before.replace(/\s*$/, "");
-        droppedDefinitions++;
+        out += between.replace(/\s*$/, "");
+        if (changesStaff(before, def)) droppedDefinitions++;
       } else
         out +=
-          before +
+          between +
           withAttr(definition.slice(def.start, def.end), "n", String(t));
       last = def.end;
     }
@@ -496,8 +502,9 @@ export function mergeEncoding(
       ? []
       : measure.leading.flatMap((definition) => {
           const name = /^<(\w+)/.exec(definition)![1];
+          const before = states[index - 1].def;
           if (name === "scoreDef") {
-            const kept = scoreDefChange(definition);
+            const kept = scoreDefChange(definition, before);
             return kept === null ? [] : [kept];
           }
           const t =
@@ -505,7 +512,14 @@ export function mergeEncoding(
               ? mapStaff(Number(tagAttribute(definition, "n")))
               : null;
           if (t !== null) return [withAttr(definition, "n", String(t))];
-          droppedDefinitions++;
+          if (
+            name !== "staffDef" ||
+            changesStaff(
+              before,
+              firstElementNamed(definition, "staffDef", true)!,
+            )
+          )
+            droppedDefinitions++;
           return [];
         });
   /** An `<ossia>` with its staves renumbered; null when one has no place. */

@@ -2,25 +2,15 @@
   import { anchorCell } from "$lib/campaign-submit.ts";
   import { isReviewed } from "$lib/campaign-graph.ts";
   import { commentAnchor } from "$lib/campaign-tables.ts";
-  import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
-  import type { Snippet } from "svelte";
-  import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
-  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import type { CommentRow } from "$lib/campaign-tables.ts";
-  import {
-    DOCKED_QUERY,
-    PANEL_MIN_TOOLS,
-    readSidePanel,
-  } from "$lib/side-panels.ts";
+  import { DOCKED_QUERY, readSidePanel } from "$lib/side-panels.ts";
   import { MediaQuery } from "svelte/reactivity";
-  import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
-  import RunnerBanner from "$lib/components/RunnerBanner.svelte";
-  import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
+  import PreTaskPage from "$lib/components/PreTaskPage.svelte";
+  import PreTaskPanel from "$lib/components/PreTaskPanel.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
-  import PreTaskBox from "$lib/components/PreTaskBox.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import DraftBubble from "$lib/components/DraftBubble.svelte";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
@@ -209,11 +199,6 @@
   const canEdit = $derived(session.canEdit);
   const busy = $derived(session.busy);
   const repoId = $derived(session.campaign.repoId);
-  const tables = $derived(session.tables);
-  $effect(() => {
-    if (tables) recordCampaignTitle(campaign, tables.title);
-  });
-  const viewer = $derived(session.viewer);
 
   // ------------------------------------------------------------- comments
   // The side panel beside the tool. Posting and resolving refresh the tables
@@ -284,7 +269,7 @@
   async function submitDefinitions() {
     submittingDefs = true;
     try {
-      await session.run(
+      await session.commands.run(
         (c) =>
           invoke(
             commands.submitScoreDefinition,
@@ -319,49 +304,8 @@
   <title>Score definition · {scope} · Let's Encode!</title>
 </svelte:head>
 
-{#if runner.busy && runner.overlay}
-  <LoadingOverlay
-    log={runner.log}
-    finished={runner.held}
-    error={runner.result?.error}
-    outcome={runner.result?.outcome}
-    message={runner.result?.message}
-    onContinue={() => runner.dismiss()}
-  />
-{/if}
-
-<!-- On touch screens a long press opens no context menu (Android's save
-     image menu) outside text fields and comment text. -->
-<div
-  class="workshell corrector sidehost"
-  data-stage={session.mode?.stage ?? "pre"}
-  role="presentation"
-  oncontextmenu={(e) => {
-    if (
-      coarseQuery.current &&
-      !(e.target as Element).closest(
-        "input, textarea, [contenteditable], .cbody",
-      )
-    )
-      e.preventDefault();
-  }}
->
-  {#if session.campaign.error}
-    <PageState
-      error={session.campaign.error}
-      onretry={() => session.campaign.retry()}
-    />
-  {:else if session.campaign.notFound}
-    <PageState missingCampaign={campaign} />
-  {:else if auth.status === "loading" || !session.campaign.resolved}
-    <PageState loading="the campaign" />
-  {:else if !auth.user}
-    <PageState loggedOut />
-  {:else if session.loading}
-    <PageState loading="the score" />
-  {:else if session.loadError}
-    <PageState error={session.loadError} onretry={() => session.load()} />
-  {:else if data}
+<PreTaskPage {session} {campaign} loading="the score">
+  {#snippet children(data)}
     <!-- The work area: the source's first measure beside the preview of
          the setup, split by a divider that moves the boundary. A piece
          without page images has the preview alone. -->
@@ -375,7 +319,6 @@
         <ChangesDesk
           {changes}
           {editor}
-          {canEdit}
           {docked}
           lit={marking.lit}
           empty={staves.empty}
@@ -478,24 +421,7 @@
     <!-- The page toolbar of the part "Changes": above the pages, or on a phone
          at the top of the sheet. -->
     {#snippet toolbar(narrow: boolean)}
-      {@const { ed, view, coarse, boxName } = changes.pages}
-      <ZoneViewerToolbar
-        {narrow}
-        editor={ed}
-        {view}
-        total={data?.model.pages.length ?? 0}
-        {canEdit}
-        {coarse}
-        {boxName}
-        step4={false}
-        locked
-        onundo={history.undo}
-        onredo={history.redo}
-        canUndo={history.canUndo}
-        canRedo={history.canRedo}
-        bind:helpOpen={changes.pages.helpOpen}
-        bind:viewOpen={changes.pages.viewOpen}
-      />
+      <ZoneViewerToolbar corrector={changes.pages} {narrow} {history} />
     {/snippet}
 
     {#snippet pageBar()}
@@ -601,7 +527,7 @@
     {#snippet status()}
       <AbandonButton
         disabled={session.busy}
-        onabandon={() => session.abandon("")}
+        onabandon={() => session.commands.abandon("")}
       />
     {/snippet}
 
@@ -643,18 +569,6 @@
       {/if}
     {/snippet}
 
-    <!-- Before a claim. -->
-    {#snippet claimFooter()}
-      {#if session.card}
-        <ClaimFooter
-          card={session.card}
-          review={session.claimable !== ""}
-          disabled={session.busy}
-          onclaim={session.claimOpen}
-        />
-      {/if}
-    {/snippet}
-
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
     {#snippet reviewFooter()}
       {#if session.card && session.reviewSub !== undefined}
@@ -676,81 +590,40 @@
             ? "Look at every page before approving."
             : null}
           instead={reviewNext}
-          onvalidate={(sub, verdict, comments) =>
-            session.validate(sub, verdict, comments)}
+          onvalidate={session.commands.validate}
           onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
-          onabandon={(sub) => session.abandon(sub)}
+          onabandon={session.commands.abandon}
         />
       {/if}
     {/snippet}
 
-    <!-- The last command's result, in the task box. -->
-    {#snippet resultNote()}
-      <RunnerBanner {runner} surface="inline" />
-    {/snippet}
-
-    {#snippet taskBox(headAction: Snippet | undefined)}
-      {#if session.card}
-        <PreTaskBox
-          {session}
-          card={session.card}
-          tools={resultNote}
-          {headAction}
-        />
-      {/if}
-    {/snippet}
-
-    {#if tables}
-      <TaskPageSidePanel
-        {repoId}
-        {tables}
-        {taskId}
-        mode={session.mode}
-        review={data?.status === "validation_required"}
-        done={data?.status === "completed"}
-        {viewer}
-        {runner}
-        bind:panel={sidePanel}
-        minWidth={PANEL_MIN_TOOLS}
-        {taskBox}
-        tools={docked && changes.change ? undefined : tools}
-        requestHere={nested
-          ? (r) => walk.segmentFor(r)?.id === openId
-          : undefined}
-        selection={setupForm}
-        selectionLabel="Setup"
-        selectionActive={canEdit || inChanges || (docked && encoded)}
-        selected={changes.pages.sel.selected}
-        {compose}
-        composerHint={changes.selected
-          ? `Comment on measure ${changes.selected.label}…`
-          : ""}
-        bar={inChanges ? pageBar : setupSheetBar}
-        bind:tab={panelTab}
-        bind:open={sheetOpen}
-        footer={session.footerMode === "edit"
-          ? footer
-          : session.footerMode === "review"
-            ? reviewFooter
-            : session.footerMode === "claim"
-              ? claimFooter
-              : undefined}
-        onanchor={showAnchorFor}
-        oncomment={(task, kind, body, parent_id) =>
-          session.postComment(
-            task,
-            kind,
-            body,
-            parent_id,
-            kind === "comment" && changes.selected
-              ? changes.pages.sel.commentAnchor()
-              : undefined,
-          )}
-        onresolve={(id) => session.resolveComment(id)}
-      />
-    {/if}
-  {/if}
-</div>
+    <PreTaskPanel
+      {session}
+      {taskId}
+      bind:panel={sidePanel}
+      tools={docked && changes.change ? undefined : tools}
+      requestHere={nested
+        ? (r) => walk.segmentFor(r)?.id === openId
+        : undefined}
+      selection={setupForm}
+      selectionLabel="Setup"
+      selectionActive={canEdit || inChanges || (docked && encoded)}
+      selected={changes.pages.sel.selected}
+      {compose}
+      composerHint={changes.selected
+        ? `Comment on measure ${changes.selected.label}…`
+        : ""}
+      bar={inChanges ? pageBar : setupSheetBar}
+      bind:tab={panelTab}
+      bind:open={sheetOpen}
+      onanchor={showAnchorFor}
+      {footer}
+      {reviewFooter}
+      commentAnchor={() =>
+        changes.selected ? changes.pages.sel.commentAnchor() : undefined}
+    />
+  {/snippet}
+</PreTaskPage>
 
 <style>
   /* The whole tool (.workshell, ui.css): the form and its preview on the
@@ -777,17 +650,6 @@
   .barbox {
     position: relative;
     z-index: 2;
-  }
-  /* The page toolbar at the top of the sheet, as in the measure correction:
-     its padding holds the buttons' 44px press areas. */
-  .sheetbar :global(.vtoolbar.narrow) {
-    min-height: 32px;
-    padding: 6px 3px;
-    margin: -6px -3px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
   }
   /* The source's first measure on the left, the preview of the setup
      beside it, both at the work area's full height, the divider (.pane-grip

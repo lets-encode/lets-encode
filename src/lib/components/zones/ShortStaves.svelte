@@ -6,20 +6,10 @@
 <script lang="ts">
   import Notice from "$lib/components/Notice.svelte";
   import { shortStaves } from "$lib/omr-layout.ts";
-  import type { PageView } from "$lib/zones/page-view.svelte.ts";
-  import type { ZoneEditor, ZonePages } from "$lib/zones/zone-pages.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
 
-  let {
-    editor,
-    model,
-    view,
-    canEdit,
-  }: {
-    editor: ZoneEditor;
-    model: ZonePages;
-    view: PageView;
-    canEdit: boolean;
-  } = $props();
+  let { corrector: c }: { corrector: Corrector } = $props();
+  const { ed, model, view } = $derived(c);
 
   const short = $derived(
     model.pages.flatMap((pg, p) => {
@@ -41,7 +31,7 @@
 
   function show(p: number, k: number) {
     const item = model.pages[p].staves[k];
-    editor.select(p, item);
+    ed.select(p, item);
     view.revealBox(p, item.box);
   }
 </script>
@@ -54,7 +44,7 @@
       title={short.length === 1
         ? "1 staff box covers only a part of its system"
         : `${short.length} staff boxes cover only a part of their systems`}
-      detail={canEdit
+      detail={c.canEdit
         ? "Where the staff goes on, draw the box over the whole system. Measures outside the box are not transcribed."
         : "Measures outside the box are not transcribed."}
     >

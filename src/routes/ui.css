@@ -1488,6 +1488,18 @@ select.ctl:disabled {
   display: flex;
   flex-direction: column;
 }
+/* The page toolbar at the top of the side panel's phone sheet: 32px high in the
+   layout, its padding holds the buttons' 44px press areas. Markup: <div
+   class="sheetbar"><ViewerToolbar /></div> in the panel's bar. */
+.spbar > .sheetbar .vtoolbar.narrow {
+  min-height: 32px;
+  padding: 6px 3px;
+  margin: -6px -3px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
 /* A line of its own above the buttons of a task's footer
    (WorkspaceFooter): why the step's button is not available yet, in red
    where the submission is refused. Markup: <p class="blockline"> or <p

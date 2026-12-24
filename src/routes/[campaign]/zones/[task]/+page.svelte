@@ -1,17 +1,13 @@
 <script lang="ts">
-  import PageState from "$lib/components/PageState.svelte";
-  import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { page } from "$app/state";
-  import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth, forge } from "$lib/auth.svelte.ts";
   import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { correctorServices } from "$lib/corrector-services.ts";
   import type { ForgeClient } from "$lib/forge/types.ts";
   import type { FacsimileTaskData } from "$lib/commands.ts";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
-  import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
-  import type { CommandContext, Result } from "$lib/commands.ts";
   import {
     isReviewed,
     isSegmentTask,
@@ -19,11 +15,9 @@
   } from "$lib/campaign-graph.ts";
   import { planSegmentTasks } from "$lib/campaign-plan.ts";
   import { PANEL_MIN_TOOLS, readSidePanel } from "$lib/side-panels.ts";
-  import LoadingOverlay from "$lib/components/LoadingOverlay.svelte";
-  import RunnerBanner from "$lib/components/RunnerBanner.svelte";
-  import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
+  import PreTaskPage from "$lib/components/PreTaskPage.svelte";
+  import PreTaskPanel from "$lib/components/PreTaskPanel.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
-  import PreTaskBox from "$lib/components/PreTaskBox.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import DraftBubble from "$lib/components/DraftBubble.svelte";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
@@ -115,15 +109,11 @@
     return f && data ? servicesFor(f, data) : null;
   };
   const tables = $derived(session.tables);
-  $effect(() => {
-    if (tables) recordCampaignTitle(campaign, tables.title);
-  });
   const canEdit: boolean = $derived(session.canEdit);
   const busy = $derived(session.busy);
   const owner = $derived(session.campaign.owner);
   const repo = $derived(session.campaign.repo);
   const repoId = $derived(session.campaign.repoId);
-  const viewer = $derived(session.viewer);
   // The task's kind: measure correction, for an OMR-prepared piece the staff
   // layout and the staff naming, the segmentation, which sets the movements and
   // sections on the measures, or the repeats and endings, whose steps are the
@@ -143,9 +133,6 @@
   const omr = $derived(layoutSteps.length > 0);
   const segmentation = $derived(data?.locator === "segmentation");
   const repeats = $derived(data?.locator === "repeats");
-  // Measures are selected, not edited: no box is drawn or changed.
-  const locked = $derived(segmentation || repeats);
-  const marks = $derived(repeats);
   // Docked as a sheet, whether the side panel is open: closed, the outline
   // is one line.
   let sheetOpen = $state(false);
@@ -166,9 +153,7 @@
     services,
     layoutModel: omrModels.layoutModel,
   });
-  const { steps, model, ed, view, sel, instruments, transcriber, detection } =
-    c;
-  const coarse = $derived(c.coarse);
+  const { steps, model, ed, view, sel, instruments, detection } = c;
   // The pages of the open segment in view; and those not shown yet, 0-based.
   $effect(() => {
     void segSteps.current;
@@ -177,17 +162,6 @@
   });
   const unseen = $derived(segSteps.missing(segSteps.open).map(partPage));
   const submitBlock = $derived(c.submitBlock ?? lookAt(unseen));
-  // The instruments step's two parts, switched in the side panel and from
-  // the footer by an editor.
-  const systems = $derived(
-    canEdit
-      ? {
-          fixed: instruments.shownNamed.fixed,
-          block: instruments.firstBlock,
-          onfix: instruments.naming4.fix,
-        }
-      : null,
-  );
   // How many tasks the segments get once the segmentation is accepted, from
   // the plan the coordinator makes then; null without the tables or a plan.
   const segmentTasks = $derived.by(() => {
@@ -325,8 +299,6 @@
     const m = anchorCell(sel.selectedLabel);
     return { page: String(sel.selected.p + 1), m1: m, m2: m };
   });
-  const boxName = $derived(c.boxName);
-  const setLayoutStep = c.setLayoutStep;
   // The side panel's tab; selecting a box shows its controls.
   let panelTab = $state<"selection" | "comments">("selection");
   // A comment button counts up to open the panel's comment field.
@@ -341,7 +313,7 @@
   });
 
   const submit = () =>
-    run(
+    session.commands.run(
       (ctx) =>
         omr
           ? invoke(
@@ -360,11 +332,6 @@
             ),
       { overviewOnSuccess: true },
     );
-
-  const run = (
-    command: (c: CommandContext) => Promise<Result>,
-    opts?: { overviewOnSuccess?: boolean },
-  ) => session.run(command, opts);
 
   // ------------------------------------------------------------- comments
   // The side panel beside the tool. Posting and resolving refresh the tables
@@ -390,83 +357,19 @@
 
 <svelte:window onpointerdown={c.closeViewOutside} onkeydown={c.keydown} />
 
-{#if runner.busy && runner.overlay}
-  <LoadingOverlay
-    log={runner.log}
-    finished={runner.held}
-    error={runner.result?.error}
-    outcome={runner.result?.outcome}
-    message={runner.result?.message}
-    onContinue={() => runner.dismiss()}
-  />
-{/if}
-
-<!-- On touch screens a long press opens no context menu (Android's save
-     image menu) outside text fields and comment text. -->
-<div
-  class="workshell corrector sidehost"
-  data-stage={session.mode?.stage ?? "pre"}
-  role="presentation"
-  oncontextmenu={(e) => {
-    if (
-      coarse &&
-      !(e.target as Element).closest(
-        "input, textarea, [contenteditable], .cbody",
-      )
-    )
-      e.preventDefault();
-  }}
->
-  {#if session.campaign.error}
-    <PageState
-      error={session.campaign.error}
-      onretry={() => session.campaign.retry()}
-    />
-  {:else if session.campaign.notFound}
-    <PageState missingCampaign={campaign} />
-  {:else if auth.status === "loading" || !session.campaign.resolved}
-    <PageState loading="the campaign" />
-  {:else if !auth.user}
-    <PageState loggedOut />
-  {:else if session.loading}
-    <PageState loading="the facsimile" />
-  {:else if session.loadError}
-    <PageState error={session.loadError} onretry={() => session.load()} />
-  {:else if data}
+<PreTaskPage {session} {campaign} class="zones" loading="the facsimile">
+  {#snippet children(data)}
     <div class="workmain main">
       <h1 class="vh">{taskTitle} · {session.pieceName || campaign}</h1>
-      <ZoneToolbar
-        {view}
-        bar={toolbar}
-        step4={steps.step4}
-        {canEdit}
-        {coarse}
-        {boxName}
-        omr={layoutSteps.includes(1)}
-        {segmentation}
-        {repeats}
-        bind:helpOpen={c.helpOpen}
-        bind:viewOpen={c.viewOpen}
-      />
+      <ZoneToolbar corrector={c} bar={toolbar} {repeats} />
       <!-- In the panel's task box; a closed sheet hides that. -->
       {#if view.docked}
         <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
       {/if}
 
       <ZoneDesk
-        editor={ed}
-        {model}
-        {view}
-        {sel}
-        {instruments}
-        tool={steps.tool}
-        step4={steps.step4}
-        {canEdit}
-        {coarse}
-        {locked}
-        {segmentation}
-        {marks}
-        measuresBehind={!layoutSteps.includes(3)}
+        corrector={c}
+        marks={repeats}
         picked={pickedUnit}
         onpick={session.footerMode === "review"
           ? (unit) => (pickedUnit = unit)
@@ -478,21 +381,7 @@
     <!-- The page toolbar: above or below the pages, or at the top of the
          side panel docked as a sheet on a phone (inSheet). -->
     {#snippet toolbar(narrow: boolean)}
-      <ZoneViewerToolbar
-        {narrow}
-        editor={ed}
-        {view}
-        total={model.pages.length}
-        {canEdit}
-        {coarse}
-        {boxName}
-        step4={steps.step4}
-        {locked}
-        onundo={sel.undo}
-        onredo={sel.redo}
-        bind:helpOpen={c.helpOpen}
-        bind:viewOpen={c.viewOpen}
-      />
+      <ZoneViewerToolbar corrector={c} {narrow} />
     {/snippet}
 
     {#snippet sheetBar()}
@@ -506,9 +395,7 @@
          segment's step. -->
     {#snippet marksList()}
       <SegmentOutline
-        {model}
-        {sel}
-        {canEdit}
+        corrector={c}
         summary={view.docked && !sheetOpen}
         onlist={() => (sheetOpen = true)}
         repeats
@@ -520,9 +407,9 @@
     <!-- What the pages of the measure correction and the staff layout offer or
          warn of; it comes and goes with the boxes. -->
     {#snippet boxNotes()}
-      {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}
+      {#if canEdit}<EncodingBoxes corrector={c} />{/if}
       {#if layoutSteps.includes(1) && steps.layoutStep === 1}
-        <ShortStaves editor={ed} {model} {view} {canEdit} />
+        <ShortStaves corrector={c} />
       {/if}
     {/snippet}
 
@@ -547,45 +434,22 @@
         />
       {:else if segmentation}
         <SegmentOutline
-          {model}
-          {sel}
-          {canEdit}
+          corrector={c}
           line={!view.docked}
           summary={!sheetOpen}
           onlist={() =>
             view.docked ? (sheetOpen = true) : segmentList?.show()}
           tasks={segmentTasks}
         />
-      {:else}<ZoneSteps
-          {model}
-          steps={layoutSteps}
-          layoutStep={steps.layoutStep}
-          shown={c.shownSteps}
-          wrong={c.wrongSteps}
-          onstep={setLayoutStep}
-          {systems}
-        />
+      {:else}<ZoneSteps corrector={c} />
         {#if view.docked}{@render boxNotes()}{/if}{/if}
     {/snippet}
 
     {#snippet selection()}
       <ZoneSelection
-        editor={ed}
-        {model}
-        {sel}
-        tool={steps.tool}
-        step4={steps.step4}
-        {canEdit}
-        naming={{
-          fixed: instruments.shownNamed.fixed,
-          marked: instruments.marked,
-          confirmAll: instruments.naming4.confirmAll,
-        }}
-        {coarse}
-        docked={view.docked}
+        corrector={c}
         labelMax={MAX_ANCHOR_LENGTH}
         oncompose={auth.user ? () => compose++ : undefined}
-        {segmentation}
         {repeats}
         several={segSteps.steps.length > 1}
       />
@@ -595,9 +459,7 @@
           {:else if segmentation}
             <SegmentOutline
               bind:this={segmentList}
-              {model}
-              {sel}
-              {canEdit}
+              corrector={c}
               summary={false}
               below
             />
@@ -609,7 +471,7 @@
     {#snippet status()}
       <AbandonButton
         disabled={session.busy}
-        onabandon={() => session.abandon("")}
+        onabandon={() => session.commands.abandon("")}
       />
     {/snippet}
 
@@ -617,20 +479,12 @@
          state and give back, then the next step or the submission. -->
     {#snippet footer()}
       <ZoneFooter
+        corrector={c}
         {status}
-        {transcriber}
-        steps={layoutSteps}
-        layoutStep={steps.layoutStep}
-        step4={steps.step4}
-        {canEdit}
         reviewed={!session.card || isReviewed(session.card)}
         {busy}
         {submitBlock}
-        stepBlock={c.stepBlock}
-        onstep={setLayoutStep}
         onsubmit={submit}
-        {systems}
-        {segmentation}
         {repeats}
         nextSegment={canEdit ? nextSegment : null}
         refused={!!c.segmentProblem}
@@ -647,18 +501,6 @@
     {#snippet reviewNext()}
       {#if reviewStep}
         <SegmentNext segment={reviewStep} action="Approve" />
-      {/if}
-    {/snippet}
-
-    <!-- Before a claim. -->
-    {#snippet claimFooter()}
-      {#if session.card}
-        <ClaimFooter
-          card={session.card}
-          review={session.claimable !== ""}
-          disabled={session.busy}
-          onclaim={session.claimOpen}
-        />
       {/if}
     {/snippet}
 
@@ -685,98 +527,53 @@
           places={segSteps.steps}
           place={segment?.id}
           bind:noted={writing}
-          onvalidate={(sub, verdict, comments) =>
-            session.validate(sub, verdict, comments)}
+          onvalidate={session.commands.validate}
           onreviewedit={async (sub, comment) => {
             steps.editFrom = steps.layoutStep;
             const result = await session.reviewEdit(sub, comment);
             if (!result || result.error) steps.editFrom = null;
             return result;
           }}
-          onabandon={(sub) => session.abandon(sub)}
+          onabandon={session.commands.abandon}
         />
       {/if}
     {/snippet}
 
-    <!-- The last command's result, in the task box. A failed detection is
-         offered again only while the score has no boxes, which it would
-         replace. -->
-    {#snippet resultNote()}
-      <RunnerBanner
-        {runner}
-        surface="inline"
-        retryable={detection.needsDetection()}
-      />
-    {/snippet}
+    <PreTaskPanel
+      {session}
+      {taskId}
+      bind:panel={sidePanel}
+      {tools}
+      {selection}
+      selectionLabel="Selection"
+      selectionActive={!!sel.selectedItem}
+      selected={sel.selected}
+      bind:tab={panelTab}
+      {compose}
+      requestHere={segment
+        ? (r) => segmentFor(r)?.id === segment.id
+        : undefined}
+      bar={view.inSheet ? sheetBar : undefined}
+      bind:open={sheetOpen}
+      composerHint={sel.selectedLabel
+        ? `Comment on measure ${sel.selectedLabel}…`
+        : ""}
+      onanchor={async (comment) => {
+        const id = segmentFor(comment)?.id;
+        const i = segSteps.steps.findIndex((s) => s.id === id);
+        if (i >= 0) openSegment(i);
+        await tick();
+        sel.showAnchorFor(comment);
+      }}
+      {footer}
+      {reviewFooter}
+      commentAnchor={sel.commentAnchor}
+      retryable={detection.needsDetection()}
+    />
 
-    {#snippet taskBox(headAction: Snippet | undefined)}
-      {#if session.card}
-        <PreTaskBox
-          {session}
-          card={session.card}
-          tools={resultNote}
-          {headAction}
-        />
-      {/if}
-    {/snippet}
-
-    {#if tables}
-      <TaskPageSidePanel
-        {repoId}
-        {tables}
-        {taskId}
-        mode={session.mode}
-        review={data?.status === "validation_required"}
-        done={data?.status === "completed"}
-        {viewer}
-        {runner}
-        bind:panel={sidePanel}
-        minWidth={PANEL_MIN_TOOLS}
-        {taskBox}
-        {tools}
-        {selection}
-        selectionLabel="Selection"
-        selectionActive={!!sel.selectedItem}
-        selected={sel.selected}
-        bind:tab={panelTab}
-        {compose}
-        requestHere={segment
-          ? (r) => segmentFor(r)?.id === segment.id
-          : undefined}
-        footer={session.footerMode === "edit"
-          ? footer
-          : session.footerMode === "review"
-            ? reviewFooter
-            : session.footerMode === "claim"
-              ? claimFooter
-              : undefined}
-        bar={view.inSheet ? sheetBar : undefined}
-        bind:open={sheetOpen}
-        composerHint={sel.selectedLabel
-          ? `Comment on measure ${sel.selectedLabel}…`
-          : ""}
-        onanchor={async (comment) => {
-          const id = segmentFor(comment)?.id;
-          const i = segSteps.steps.findIndex((s) => s.id === id);
-          if (i >= 0) openSegment(i);
-          await tick();
-          sel.showAnchorFor(comment);
-        }}
-        oncomment={(task, kind, body, parent_id) =>
-          session.postComment(
-            task,
-            kind,
-            body,
-            parent_id,
-            kind === "comment" ? sel.commentAnchor() : undefined,
-          )}
-        onresolve={(id) => session.resolveComment(id)}
-      />
-    {/if}
-
-    <ZoneLoupe editor={ed} {model} canvasW={view.canvasW} tool={steps.tool} />
-  {/if}
-</div>
+    <ZoneLoupe corrector={c} />
+  {/snippet}
+</PreTaskPage>
 
 <style>
   /* The whole tool (.workshell, ui.css): the desk the page sheets float on
@@ -785,15 +582,15 @@
      layout, as on every other page. */
   /* A phone sheet: less space around the steps and the selection's heading. */
   @media (orientation: portrait) and (max-width: 559px) {
-    .corrector :global(.sptools) {
+    :global(.corrector.zones .sptools) {
       padding-block: 6px;
     }
-    .corrector :global(.spsel) {
+    :global(.corrector.zones .spsel) {
       padding-block: 8px 10px;
     }
   }
   /* Nothing is listed. */
-  .corrector :global(.sellists:not(:has(> *))) {
+  :global(.corrector .sellists:not(:has(> *))) {
     display: none;
   }
   /* Banner styles are shared app-wide in ui.css. */
@@ -812,17 +609,6 @@
   }
   .runrow:has(:global(.runstate)) {
     padding: 8px 0 0;
-  }
-  /* Its padding holds the buttons' 44px press areas; the negative margin
-     keeps the row 32px in the layout. */
-  .sheetbar :global(.vtoolbar.narrow) {
-    min-height: 32px;
-    padding: 6px 3px;
-    margin: -6px -3px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
   }
   .sheetbar :global(.vtoolbar.narrow.drawing) {
     background: var(--st-wash);

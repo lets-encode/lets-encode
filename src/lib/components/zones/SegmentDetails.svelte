@@ -6,29 +6,23 @@
 -->
 <script lang="ts">
   import type { Division } from "$lib/mei-facsimile.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { divisionAt, sectionLocked } from "$lib/zones/measures.ts";
   import { divisionLabel, pageRange } from "$lib/zones/segments.ts";
-  import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
 
   let {
-    model,
+    corrector: c,
     p,
     z,
-    canEdit,
-    docked,
-    oncommit,
   }: {
-    model: ZonePages;
+    corrector: Corrector;
     /** The measure's page. */
     p: number;
     /** The measure's index on its page. */
     z: number;
-    canEdit: boolean;
-    /** The side panel is docked as a sheet below the pages. */
-    docked: boolean;
-    /** Record a name's change as one undoable step. */
-    oncommit: () => void;
   } = $props();
+
+  const { ed, model, canEdit } = $derived(c);
 
   const OPTIONS: {
     value: Division | undefined;
@@ -86,7 +80,7 @@
     oninput={(e) => model.setName(at.p, at.z, level, e.currentTarget.value)}
     onchange={(e) => {
       model.setName(at.p, at.z, level, e.currentTarget.value.trim());
-      oncommit();
+      ed.commit();
     }}
   />
 {/snippet}
@@ -132,7 +126,7 @@
       {@render movementName()}
       {#if movement.divided}{@render sectionName()}{/if}
     {/if}
-    {#if docked}
+    {#if c.view.docked}
       <p class="selflagtext">{segmentLine}</p>
     {/if}
   </div>

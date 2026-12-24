@@ -6,35 +6,12 @@
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import StepGlyph from "$lib/components/StepGlyph.svelte";
-  import type { ZonePages } from "$lib/zones/zone-pages.svelte.ts";
-  import type { LayoutStep } from "$lib/zones/layout-steps.svelte.ts";
 
-  let {
-    model,
-    steps,
-    layoutStep,
-    shown = [],
-    wrong = [],
-    onstep,
-    systems = null,
-  }: {
-    model: ZonePages;
-    /** The task's layout steps (LAYOUT_TASK_STEPS); empty for none. */
-    steps: LayoutStep[];
-    layoutStep: LayoutStep;
-    /** The steps that were shown, with all their pages. */
-    shown?: number[];
-    /** The steps the submission is refused for. */
-    wrong?: number[];
-    onstep: (step: LayoutStep) => void;
-    /** The instruments step's parts, for an editor: whether the other systems are open, why they cannot be opened yet (null when they can), and the switch between them. */
-    systems?: {
-      fixed: boolean;
-      block: string | null;
-      onfix: (fixed: boolean) => void;
-    } | null;
-  } = $props();
+  let { corrector: c }: { corrector: Corrector } = $props();
+  const { model, systems } = $derived(c);
+  const { steps, layoutStep } = $derived(c.steps);
 
   const naming = $derived(steps.includes(4));
   const subs = $derived(naming && layoutStep === 4 ? systems : null);
@@ -69,15 +46,15 @@
       title="The steps of this task. Each step edits only its own boxes."
     >
       {#each staffSteps as s (s.step)}
-        {@const bad = wrong.includes(s.step)}
-        {@const seen = shown.includes(s.step)}
+        {@const bad = c.wrongSteps.includes(s.step)}
+        {@const seen = c.shownSteps.includes(s.step)}
         {@const open = layoutStep === s.step}
         <button
           type="button"
           class="step"
           class:on={open}
           aria-pressed={open}
-          onclick={() => onstep(s.step)}
+          onclick={() => c.setLayoutStep(s.step)}
           aria-label={`${s.step} · ${s.long}, ${s.count}${bad ? ", to correct" : seen ? "" : ", not seen yet"}`}
           ><span
             class="stepno"

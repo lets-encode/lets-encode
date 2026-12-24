@@ -95,10 +95,6 @@ export class Corrector {
   // in draw mode.
   #coarseQuery = new MediaQuery("(pointer: coarse)", false);
   #host: CorrectorHost;
-  #segmentation = () => this.#host.segmentation?.() ?? false;
-  // No box is drawn, moved, resized or deleted: in the segmentation and in
-  // the repeats and endings.
-  #locked = () => this.#segmentation() || !!this.segment;
 
   constructor(host: CorrectorHost) {
     this.#host = host;
@@ -118,7 +114,7 @@ export class Corrector {
       surface: (p) => this.view.svgEls[p],
       screenWidth: (p) => this.view.canvasW[p] || model.pages[p]?.width || 0,
       canEdit,
-      canDraw: () => canEdit() && this.view.showBoxes && !this.#locked(),
+      canDraw: () => canEdit() && this.view.showBoxes && !this.locked,
       shown: () => this.view.showBoxes,
       touch: () => this.coarse,
       scope: () => steps.tool,
@@ -152,7 +148,7 @@ export class Corrector {
       view,
       tool: () => steps.tool,
       canEdit,
-      locked: this.#locked,
+      locked: () => this.locked,
       scope: () => this.segment,
       settle: this.settle,
     });
@@ -247,6 +243,34 @@ export class Corrector {
     });
   }
 
+  get canEdit(): boolean {
+    return this.#host.canEdit();
+  }
+
+  /** The task is a segmentation. */
+  get segmentation(): boolean {
+    return this.#host.segmentation?.() ?? false;
+  }
+
+  /** Measures are selected, and no box is drawn, moved, resized or deleted: in
+      the segmentation, the repeats and endings and the score definition. */
+  get locked(): boolean {
+    return this.segmentation || !!this.segment;
+  }
+
+  /** The instruments step's two parts, for an editor: whether the other systems
+      are open, why they cannot be opened yet (null when they can), and the
+      switch between them. */
+  systems = $derived.by(() =>
+    this.canEdit
+      ? {
+          fixed: this.instruments.shownNamed.fixed,
+          block: this.instruments.firstBlock,
+          onfix: this.instruments.naming4.fix,
+        }
+      : null,
+  );
+
   /** The segment open in the repeats and endings; null in other tasks. */
   get segment(): SegmentScope | null {
     return this.#host.segment?.() ?? null;
@@ -302,7 +326,7 @@ export class Corrector {
   // waits only for its pages to be shown, and needs no division; repeats and
   // endings are blocked by a segment's problem.
   submitBlock = $derived.by(() => {
-    if (this.#segmentation()) return lookAt(unseenPages(this.work, "measures"));
+    if (this.segmentation) return lookAt(unseenPages(this.work, "measures"));
     return this.segment
       ? (this.segmentProblem?.text ?? null)
       : submitBlockOf(this.work);
@@ -418,9 +442,7 @@ export class Corrector {
   // the arrows edit no box, undo and redo keep the selected measure, and in
   // the segmentation A and D go from division to division.
   keydown = (e: KeyboardEvent) => {
-    const { ed, sel, view } = this;
-    const segmentation = this.#segmentation();
-    const locked = this.#locked();
+    const { ed, sel, view, segmentation, locked } = this;
     if (e.defaultPrevented) return;
     const target = e.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
@@ -468,7 +490,7 @@ export class Corrector {
       sel.newBox();
     } else if (
       e.key.startsWith("Arrow") &&
-      this.#host.canEdit() &&
+      this.canEdit &&
       !locked &&
       sel.selectedItem
     ) {

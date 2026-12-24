@@ -175,16 +175,7 @@
   }}
 />
 
-{#if runner.busy && runner.overlay}
-  <LoadingOverlay
-    log={runner.log}
-    finished={runner.held}
-    error={runner.result?.error}
-    outcome={runner.result?.outcome}
-    message={runner.result?.message}
-    onContinue={() => runner.dismiss()}
-  />
-{/if}
+<LoadingOverlay {runner} />
 
 <!-- The last command's result: in the task box of a selected task, else at
      the top of the side panel. -->

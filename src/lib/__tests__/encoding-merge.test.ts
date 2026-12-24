@@ -465,6 +465,39 @@ test("rule 5: staff definitions in a score definition change are renumbered or d
   assert.equal(result.droppedDefinitions, 2);
 });
 
+test("a definition of a left-out staff counts as dropped only where it changes the staff", () => {
+  const defs = (first: string, third: string) =>
+    `<staffGrp><staffDef n="1" ${first}/><staffDef n="2" ${first}/><staffDef n="3" ${third}/></staffGrp>`;
+  const clef = 'lines="5" clef.shape="G" clef.line="2"';
+  // Staff 3 is written in a key of its own.
+  const opening = `<scoreDef keysig="1s">${defs(clef, `${clef} keysig="0"`)}</scoreDef>`;
+  const dropped = (change: string, scoreDef = opening) =>
+    mergeWith(
+      skeleton([2], 2),
+      upload(measure(1, 3) + change + measure(2, 3), scoreDef),
+      [1, 2, null],
+      2,
+    ).droppedDefinitions;
+  const restated = (third: string, scoreDef = opening) =>
+    dropped(`<scoreDef>${defs('keysig="2s"', third)}</scoreDef>`, scoreDef);
+  assert.equal(restated('keysig="0"'), 0);
+  assert.equal(
+    restated(
+      'keysig="0"',
+      `<scoreDef>${defs(`${clef} keysig="1s"`, `${clef} keysig="0"`)}</scoreDef>`,
+    ),
+    0,
+  );
+  assert.equal(restated(`${clef} keysig="0"`), 0);
+  assert.equal(dropped('<staffDef n="3" keysig="0"/>'), 0);
+  assert.equal(restated('keysig="1f"'), 1);
+  assert.equal(restated('keysig="0" lines="1"'), 1);
+  assert.equal(restated('keysig="0" clef.shape="F" clef.line="4"'), 1);
+  assert.equal(dropped('<staffDef n="3" keysig="1f"/>'), 1);
+  // The staff takes the score's key.
+  assert.equal(dropped('<scoreDef keysig="2s"/>'), 1);
+});
+
 test("rule 6: file groups that survive are carried, renumbered; the others are dropped", () => {
   // A bracket over all four staves, a brace over staves 2 and 3.
   const fileMei = upload(

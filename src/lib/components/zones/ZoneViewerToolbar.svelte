@@ -16,53 +16,32 @@
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
   import ViewerToolbar from "$lib/components/ViewerToolbar.svelte";
   import ZoomLevel from "$lib/components/ZoomLevel.svelte";
-  import type { ZoneEditor } from "$lib/zones/zone-pages.svelte.ts";
   import { overlapTitle } from "$lib/zones/editor-help.ts";
-  import type { PageView } from "$lib/zones/page-view.svelte.ts";
+  import type { Corrector } from "$lib/zones/corrector.svelte.ts";
 
   let {
+    corrector: c,
     narrow,
-    editor: ed,
-    view,
-    total,
-    canEdit,
-    coarse,
-    boxName,
-    step4,
-    locked = false,
-    onundo = () => ed.undo(),
-    onredo = () => ed.redo(),
-    canUndo = ed.canUndo,
-    canRedo = ed.canRedo,
-    helpOpen = $bindable(),
-    viewOpen = $bindable(),
+    history,
   }: {
+    corrector: Corrector;
     /** The toolbar is one row at touch size (ViewerToolbar). */
     narrow: boolean;
-    editor: ZoneEditor;
-    view: PageView;
-    /** How many pages the task has. */
-    total: number;
-    canEdit: boolean;
-    /** A touch screen. */
-    coarse: boolean;
-    /** What one box of the active layer is called. */
-    boxName: string;
-    /** The instruments step is in view. */
-    step4: boolean;
-    /** The boxes are selected, not edited. */
-    locked?: boolean;
-    /** Undo and redo; the editor's own by default. */
-    onundo?: () => void;
-    onredo?: () => void;
-    canUndo?: boolean;
-    canRedo?: boolean;
-    helpOpen: boolean;
-    viewOpen: boolean;
+    /** The undo history, where it is not that of the boxes. */
+    history?: {
+      undo: () => void;
+      redo: () => void;
+      canUndo: boolean;
+      canRedo: boolean;
+    };
   } = $props();
 
+  const { ed, view, sel, coarse, boxName, locked } = $derived(c);
+  // The instruments step is in view.
+  const step4 = $derived(c.steps.step4);
+
   // Draw mode on a touch screen, which the toolbar shows.
-  const drawing = $derived(canEdit && coarse && ed.drawMode);
+  const drawing = $derived(c.canEdit && coarse && ed.drawMode);
 </script>
 
 <ViewerToolbar
@@ -97,20 +76,20 @@
       onfitpage={view.fitWholePage}
     />{/if}
   <span class="vline"></span>
-  {#if canEdit}
+  {#if c.canEdit}
     <button
       type="button"
       class="tbtn tbtn-icon"
-      onclick={onundo}
-      disabled={!canUndo}
+      onclick={history?.undo ?? sel.undo}
+      disabled={!(history ?? ed).canUndo}
       aria-label="Undo"
       title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
     >
     <button
       type="button"
       class="tbtn tbtn-icon"
-      onclick={onredo}
-      disabled={!canRedo}
+      onclick={history?.redo ?? sel.redo}
+      disabled={!(history ?? ed).canRedo}
       aria-label="Redo"
       title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
     >
@@ -135,13 +114,13 @@
     <button
       type="button"
       class="tbtn tbtn-icon viewbtn"
-      class:on={viewOpen}
+      class:on={c.viewOpen}
       aria-label={view.inSheet ? "View options and help" : "View options"}
-      aria-expanded={viewOpen}
+      aria-expanded={c.viewOpen}
       aria-controls="zone-view"
       onclick={() => {
-        viewOpen = !viewOpen;
-        helpOpen = false;
+        c.viewOpen = !c.viewOpen;
+        c.helpOpen = false;
       }}><Icon name="more" size={18} /></button
     >
   {:else if !step4}
@@ -171,7 +150,7 @@
 {#snippet toolbarEnd()}
   {#if !step4}<PageNav
       label={view.spreadLabel}
-      {total}
+      total={c.model.pages.length}
       compact
       title={view.pieceLabel}
       atStart={view.atTop}
@@ -183,13 +162,13 @@
     <button
       type="button"
       class="tbtn tbtn-icon"
-      class:on={helpOpen}
+      class:on={c.helpOpen}
       aria-label="Editor help"
-      aria-expanded={helpOpen}
+      aria-expanded={c.helpOpen}
       aria-controls="zone-help"
       onclick={() => {
-        helpOpen = !helpOpen;
-        viewOpen = false;
+        c.helpOpen = !c.helpOpen;
+        c.viewOpen = false;
       }}><Icon name="help" size={18} /></button
     >
   {/if}
