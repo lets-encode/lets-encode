@@ -6,7 +6,6 @@ import {
   type PageModel,
   type ScoreDefModel,
 } from "../mei-facsimile.ts";
-import type { OmrRecord } from "../omr-record.ts";
 import {
   clefsAt,
   openingClefs,
@@ -14,6 +13,7 @@ import {
   scoreMeasures,
   stavesBetween,
 } from "../omr-timeline.ts";
+import { omrRecord } from "./omr-record-fixture.ts";
 
 const G = "<clef><sign>G</sign><line>2</line></clef>";
 const F = "<clef><sign>F</sign><line>4</line></clef>";
@@ -40,24 +40,9 @@ function piece(clefs: string[]) {
     ],
     staves: [box],
   }));
-  const record: OmrRecord = {
-    cropMargin: 0.9,
-    staffPipeline: { name: "mzk-staff", version: "1" },
-    staffModel: null,
-    transcribed: "",
-    pages: clefs.map((clef, p) => ({
-      n: p + 1,
-      image: `img/${p + 1}.jpg`,
-      staves: [
-        {
-          zone: `staff-zone-${p + 1}-1`,
-          box,
-          musicxml: staffXml(clef, e4),
-          error: "",
-        },
-      ],
-    })),
-  };
+  const record = omrRecord(
+    clefs.map((clef) => [{ box, musicxml: staffXml(clef, e4) }]),
+  );
   return { pages, record };
 }
 const PLACED = Array.from({ length: 4 }, () => new Map([[0, 1]]));

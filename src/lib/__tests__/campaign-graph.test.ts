@@ -25,75 +25,38 @@ import {
   workStage,
 } from "../campaign-graph.ts";
 import type { GraphData } from "../campaign-graph.ts";
-import type { StateRow, TaskRow } from "../campaign-tables.ts";
-
-const task = (task_id: string, locator = "", depends_on = ""): TaskRow => ({
-  task_id,
-  subtask_id: "",
-  fragment: "sources/score.mei",
-  locator,
-  allowlist: "",
-  blocklist: "",
-  depends_on,
-});
-const subDef = (task_id: string): TaskRow => ({
-  ...task(task_id),
-  subtask_id: "S0001",
-});
-
-const state = (
-  task_id: string,
-  subtask_id: string,
-  status: string,
-  encoder = "",
-  vals: string[] = [],
-): StateRow => ({
-  task_id,
-  subtask_id,
-  status,
-  encoder,
-  encoded_at: encoder ? "2026-07-14T08:12:00Z" : "",
-  validate_status_1: vals[0] ?? "",
-  validate_status_2: vals[1] ?? "",
-});
+import {
+  lockTable,
+  stateTable,
+  stateTable2,
+  taskTable,
+} from "./tables-fixture.ts";
 
 // A facsimile campaign: a measure-correction pre-task P0001 (with a validation
 // subtask), a subtask-less task P0002 depending on it, and one encoding task
 // with one validation subtask, two validation slots.
-function facsimileData(): GraphData {
-  return {
-    taskDefs: [
-      task("P0001", "measure-zones"),
-      subDef("P0001"),
-      task("P0002", "", "P0001"),
-      task("T0001", "", "P0002"),
-      subDef("T0001"),
-    ],
-    rows: [
-      state("P0001", "", "completed", "alice"),
-      state("P0001", "S0001", "completed", "", [
-        "pass|carol|2026-07-14T06:44:00Z",
-      ]),
-      state("P0002", "", "completed", "alice"),
-      state("T0001", "", "validation_required", "bob", []),
-      state("T0001", "S0001", "validation_required", "", [
-        "pass|carol|2026-07-14T09:00:00Z",
-      ]),
-    ],
-    validationColumns: ["validate_status_1", "validate_status_2"],
-    locks: [
-      {
-        task_id: "T0001",
-        subtask_id: "S0001",
-        user_id: "dan",
-        timestamp: "2026-07-14T09:30:00Z",
-        kind: "validation",
-        expires: "",
-      },
-    ],
-    passThreshold: 2,
-  };
-}
+const facsimileData = (): GraphData => ({
+  taskDefs: taskTable(
+    "P0001,,sources/score.mei,measure-zones",
+    "P0001,S0001,sources/score.mei",
+    "P0002,,sources/score.mei,,,,P0001",
+    "T0001,,sources/score.mei,,,,P0002",
+    "T0001,S0001,sources/score.mei",
+  ),
+  ...stateTable2(
+    "P0001,,completed,alice,2026-07-14T08:12:00Z",
+    "P0001,S0001,completed,,,pass|carol|2026-07-14T06:44:00Z",
+    "P0002,,completed,alice,2026-07-14T08:12:00Z",
+    "T0001,,validation_required,bob,2026-07-14T08:12:00Z",
+    "T0001,S0001,validation_required,,,pass|carol|2026-07-14T09:00:00Z",
+  ),
+  locks: lockTable("T0001,S0001,dan,2026-07-14T09:30:00Z,validation"),
+  passThreshold: 2,
+});
+/** A row of the state table with two review columns. */
+const stateRow = (row: string) => stateTable2(row).rows[0];
+const nodeOf = (d: GraphData, task: string, viewer?: string) =>
+  buildGraph(d, viewer).find((n) => n.task === task)!;
 
 test("buildGraph: one node per task in task.csv order, slots inside", () => {
   const nodes = buildGraph(facsimileData());
@@ -120,27 +83,13 @@ test("buildGraph: slot states — final verdict, active review lock, open", () =
 
 test("buildGraph assigns concurrent validation locks to separate slots", () => {
   const d = facsimileData();
-  d.rows[4] = state("T0001", "S0001", "validation_required");
-  d.locks = [
-    {
-      task_id: "T0001",
-      subtask_id: "S0001",
-      user_id: "carol",
-      timestamp: "t1",
-      kind: "validation",
-      expires: "",
-    },
-    {
-      task_id: "T0001",
-      subtask_id: "S0001",
-      user_id: "dan",
-      timestamp: "t2",
-      kind: "validation",
-      expires: "",
-    },
-  ];
+  d.rows[4] = stateRow("T0001,S0001,validation_required");
+  d.locks = lockTable(
+    "T0001,S0001,carol,t1,validation",
+    "T0001,S0001,dan,t2,validation",
+  );
 
-  const slots = buildGraph(d, "carol").find((n) => n.task === "T0001")!.slots;
+  const slots = nodeOf(d, "T0001", "carol").slots;
   assert.deepEqual(
     slots.map((slot) => [slot.key, slot.who]),
     [
@@ -153,7 +102,7 @@ test("buildGraph assigns concurrent validation locks to separate slots", () => {
   // reviews of a task run one at a time. Parsed tables are replaced, never
   // mutated — lookups are indexed per array identity.
   d.locks = d.locks.slice(0, -1);
-  const available = buildGraph(d, "you").find((n) => n.task === "T0001")!;
+  const available = nodeOf(d, "T0001", "you");
   assert.deepEqual(
     available.slots.map((slot) => slot.key),
     ["review", "open"],
@@ -162,9 +111,7 @@ test("buildGraph assigns concurrent validation locks to separate slots", () => {
   assert.equal(available.nextUp, false);
   // carol, holding the first slot, is not offered the second.
   assert.equal(
-    buildGraph(d, "carol")
-      .find((n) => n.task === "T0001")!
-      .slots.some((slot) => slot.claimable),
+    nodeOf(d, "T0001", "carol").slots.some((slot) => slot.claimable),
     false,
   );
 });
@@ -172,7 +119,7 @@ test("buildGraph assigns concurrent validation locks to separate slots", () => {
 test("buildGraph: a blocked task is marked as such", () => {
   const d = facsimileData();
   // P0002 not completed → T0001 blocked.
-  d.rows[2] = state("P0002", "", "encoding_required");
+  d.rows[2] = stateRow("P0002,,encoding_required");
   assert.equal(blockedBy(d, "T0001"), "P0002");
   const nodes = buildGraph(d);
   assert.equal(nodes.find((n) => n.task === "T0001")?.statusKey, "blocked");
@@ -197,16 +144,7 @@ test("buildGraph: nextUp marks the first task the viewer can act on", () => {
     [false, false, false],
   );
   // Held work wins: a lock of yours is always your next step.
-  d.locks = [
-    {
-      task_id: "T0001",
-      subtask_id: "S0001",
-      user_id: "you",
-      timestamp: "",
-      kind: "validation",
-      expires: "",
-    },
-  ];
+  d.locks = lockTable("T0001,S0001,you,,validation");
   assert.deepEqual(
     buildGraph(d, "you").map((n) => n.nextUp),
     [false, false, true],
@@ -218,7 +156,7 @@ test("buildGraph: passes count against the threshold, malformed cells excluded",
   // A pass-like but malformed cell must not count in the UI when campaign
   // decisions would still treat it as an open validation slot.
   d.rows[4].validate_status_2 = "pass||2026-07-14T09:30:00Z";
-  const node = buildGraph(d).find((n) => n.task === "T0001")!;
+  const node = nodeOf(d, "T0001");
   assert.equal(node.passes, 1);
   assert.equal(node.threshold, 2);
   assert.equal(node.slots[1].key, "pending");
@@ -241,25 +179,24 @@ test("buildGraph: a validator with a recorded verdict is not offered the next sl
   d.locks = [];
   // carol recorded the slot-1 pass on T0001/S0001; the open slot needs
   // someone else.
-  const asCarol = buildGraph(d, "carol").find((n) => n.task === "T0001")!.slots;
+  const asCarol = nodeOf(d, "T0001", "carol").slots;
   assert.equal(asCarol[1].claimable, false);
   assert.equal(asCarol[1].who, "open — needs another volunteer");
   assert.equal(asCarol[1].needsAnother, true);
-  const asOther = buildGraph(d, "you").find((n) => n.task === "T0001")!.slots;
+  const asOther = nodeOf(d, "T0001", "you").slots;
   assert.equal(asOther[1].claimable, true);
   // The self-validation flag lifts the rule.
   d.allowSelfValidation = true;
-  const allowed = buildGraph(d, "carol").find((n) => n.task === "T0001")!.slots;
+  const allowed = nodeOf(d, "T0001", "carol").slots;
   assert.equal(allowed[1].claimable, true);
 });
 
 test("buildGraph: the encoder sees an open slot needs another volunteer, not a claim", () => {
   const d = facsimileData();
   // Alice encoded P0001; her open validation slot is not hers to claim.
-  d.rows[0] = state("P0001", "", "validation_required", "alice");
-  d.rows[1] = state("P0001", "S0001", "validation_required", "");
-  const slotFor = (viewer: string) =>
-    buildGraph(d, viewer).find((n) => n.task === "P0001")!.slots[0];
+  d.rows[0] = stateRow("P0001,,validation_required,alice,t");
+  d.rows[1] = stateRow("P0001,S0001,validation_required");
+  const slotFor = (viewer: string) => nodeOf(d, "P0001", viewer).slots[0];
   const asEncoder = slotFor("alice");
   assert.equal(asEncoder.claimable, false);
   assert.equal(asEncoder.who, "open — needs another volunteer");
@@ -273,14 +210,11 @@ test("buildGraph: the encoder sees an open slot needs another volunteer, not a c
 // when one is supplied, and falls back to the raw id when it isn't resolved.
 test("buildGraph: numeric user ids render as logins via the map", () => {
   const data: GraphData = {
-    taskDefs: [task("T0001"), subDef("T0001")],
-    rows: [
-      state("T0001", "", "validation_required", "bob"),
-      state("T0001", "S0001", "validation_required", "", [
-        "pass|12345|2026-07-14T09:00:00Z",
-      ]),
-    ],
-    validationColumns: ["validate_status_1"],
+    taskDefs: taskTable("T0001,,sources/a.mei", "T0001,S0001,sources/a.mei"),
+    ...stateTable(
+      "T0001,,validation_required,bob,t",
+      "T0001,S0001,validation_required,,,pass|12345|2026-07-14T09:00:00Z",
+    ),
     locks: [],
     passThreshold: 1,
   };
@@ -291,8 +225,8 @@ test("buildGraph: numeric user ids render as logins via the map", () => {
   );
   assert.equal(withLogin?.slots[0].who, "@octocat · approved");
   // No map entry → the id stands in for the login, never a blank.
-  const withoutLogin = buildGraph(data, "").find((n) => n.task === "T0001");
-  assert.equal(withoutLogin?.slots[0].who, "@12345 · approved");
+  const withoutLogin = nodeOf(data, "T0001", "");
+  assert.equal(withoutLogin.slots[0].who, "@12345 · approved");
 });
 
 test("claimLabel names mei-friend for an encoding only", () => {
@@ -303,14 +237,17 @@ test("claimLabel names mei-friend for an encoding only", () => {
 
 test("canClaim offers only the claims the campaign automation grants", () => {
   const d: GraphData = {
-    taskDefs: [task("T0001"), subDef("T0001"), task("T0002")],
-    rows: [
-      state("T0001", "", "validation_required", "7"),
-      state("T0001", "S0001", "validation_required", "7", ["pass|8|t"]),
+    taskDefs: taskTable(
+      "T0001,,sources/a.mei",
+      "T0001,S0001,sources/a.mei",
+      "T0002,,sources/a.mei",
+    ),
+    ...stateTable2(
+      "T0001,,validation_required,7,t",
+      "T0001,S0001,validation_required,7,t,pass|8|t",
       // A status the app does not know is shown as pending, never as open.
-      state("T0002", "", "archived"),
-    ],
-    validationColumns: ["validate_status_1", "validate_status_2"],
+      "T0002,,archived",
+    ),
     locks: [],
     passThreshold: 1,
   };

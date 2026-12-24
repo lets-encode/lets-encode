@@ -2,9 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  parseTaskCsv,
   parseStateCsv,
-  parseLockCsv,
   serializeStateCsv,
   serializeLockCsv,
   findRow,
@@ -27,6 +25,14 @@ import type {
   CheckReviewEditArgs,
   CheckValidationArgs,
 } from "../campaign-submit.ts";
+import {
+  lockCsv,
+  lockTable,
+  stateCsv,
+  stateTable,
+  stateTable2,
+  taskTable,
+} from "./tables-fixture.ts";
 
 // A relaxed view of the submit result for assertions, where the accepted-branch
 // fields are read directly without narrowing each result.
@@ -38,13 +44,25 @@ type SubmitView = {
 };
 
 const enc = (args: CheckEncodingArgs): SubmitView => checkEncoding(args);
-const val = (
-  args: Omit<CheckValidationArgs, "failComments"> & {
-    failComments?: CommentRow[];
-  },
-): SubmitView => checkValidation({ failComments: [], ...args });
-const commentReason = (args: Parameters<typeof checkComment>[0]) =>
-  (checkComment(args) as SubmitView).reason;
+const val = (over: Partial<CheckValidationArgs>): SubmitView =>
+  checkValidation({ ...valBase, ...over });
+// carol adds a comment to a campaign without one; its id is c1.
+const commentVerdict = (
+  added: CommentRow | null,
+  over: Partial<Parameters<typeof checkComment>[0]> = {},
+) =>
+  checkComment({
+    state: validationState(),
+    comments: [],
+    added,
+    author: "carol",
+    changedPaths: ["tracking/comment.csv"],
+    now: NOW,
+    newId: "c1",
+    ...over,
+  });
+const commentReason = (...args: Parameters<typeof commentVerdict>) =>
+  (commentVerdict(...args) as SubmitView).reason;
 const resolveReason = (args: Parameters<typeof checkResolveComment>[0]) =>
   (checkResolveComment(args) as SubmitView).reason;
 
@@ -69,83 +87,26 @@ const discussion = (over: Partial<CommentRow>): CommentRow =>
   comment({ subtask_id: "", ...over });
 
 const NOW = "2026-06-25T10:00:00Z";
-const LOCK_HEADER = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
-const STATE_HEADER =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
 
-const TASKS = parseTaskCsv(
-  "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-    "T0001,,sources/score.mei,,,,\n" +
-    "T0001,S0001,sources/score.mei,,,,\n",
+const TASKS = taskTable(
+  "T0001,,sources/score.mei",
+  "T0001,S0001,sources/score.mei",
 );
 
 const encodingState = () =>
-  parseStateCsv(
-    STATE_HEADER + "T0001,,encoding_required,,,\n" + "T0001,S0001,pending,,,\n",
-  );
+  stateTable("T0001,,encoding_required", "T0001,S0001,pending");
 
-test("a task without validation subtasks completes on its accepted submission", () => {
-  const tasks = parseTaskCsv(
-    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-      "P0002,,sources/score.mei,,,,P0001\n",
-  );
-  const state = parseStateCsv(STATE_HEADER + "P0002,,encoding_required,,,\n");
-  const locks = parseLockCsv(
-    LOCK_HEADER + "P0002,,bob,2026-06-25T09:00:00Z,encoding\n",
-  );
-  const v = checkEncoding({
-    tasks,
-    state,
-    locks,
-    intent: { task_id: "P0002" },
-    author: "bob",
-    changedPaths: ["sources/score.mei"],
-    meiValid: true,
-    now: NOW,
-  });
-  assert.equal(v.ok, true);
-  if (v.ok) {
-    const row = v.state.rows[0];
-    assert.equal(row.status, "completed");
-    assert.equal(row.encoder, "bob");
-    assert.equal(v.locks.length, 0);
-  }
-});
 const validationState = () =>
-  parseStateCsv(
-    STATE_HEADER +
-      "T0001,,validation_required,bob,2026-06-25T09:00:00Z,\n" +
-      "T0001,S0001,validation_required,,,\n",
+  stateTable(
+    "T0001,,validation_required,bob,2026-06-25T09:00:00Z",
+    "T0001,S0001,validation_required",
   );
-const encodingLock = parseLockCsv(
-  LOCK_HEADER + "T0001,,bob,2026-06-25T08:00:00Z,encoding\n",
-);
-const validationLock = parseLockCsv(
-  LOCK_HEADER + "T0001,S0001,carol,2026-06-25T09:30:00Z,validation\n",
+const encodingLock = lockTable("T0001,,bob,2026-06-25T08:00:00Z,encoding");
+const validationLock = lockTable(
+  "T0001,S0001,carol,2026-06-25T09:30:00Z,validation",
 );
 
 // --- Encoding submission ---------------------------------------------------
-
-test("encoding: accepted submission advances the task and its subtasks, clears the lock", () => {
-  const v = enc({
-    tasks: TASKS,
-    state: encodingState(),
-    locks: encodingLock,
-    intent: { task_id: "T0001" },
-    author: "bob",
-    changedPaths: ["sources/score.mei"],
-    meiValid: true,
-    now: NOW,
-  });
-  assert.equal(v.ok, true);
-  assert.equal(
-    serializeStateCsv(v.state!),
-    STATE_HEADER +
-      `T0001,,validation_required,bob,${NOW},\n` +
-      "T0001,S0001,validation_required,,,\n",
-  );
-  assert.equal(serializeLockCsv(v.locks!), LOCK_HEADER);
-});
 
 const encBase: CheckEncodingArgs = {
   tasks: TASKS,
@@ -158,12 +119,42 @@ const encBase: CheckEncodingArgs = {
   now: NOW,
 };
 
+test("a task without validation subtasks completes on its accepted submission", () => {
+  const tasks = taskTable("P0002,,sources/score.mei,,,,P0001");
+  const state = stateTable("P0002,,encoding_required");
+  const locks = lockTable("P0002,,bob,2026-06-25T09:00:00Z,encoding");
+  const v = enc({
+    ...encBase,
+    tasks,
+    state,
+    locks,
+    intent: { task_id: "P0002" },
+  });
+  assert.equal(v.ok, true);
+  const row = v.state!.rows[0];
+  assert.equal(row.status, "completed");
+  assert.equal(row.encoder, "bob");
+  assert.equal(v.locks!.length, 0);
+});
+
+test("encoding: accepted submission advances the task and its subtasks, clears the lock", () => {
+  const v = enc(encBase);
+  assert.equal(v.ok, true);
+  assert.equal(
+    serializeStateCsv(v.state!),
+    stateCsv(
+      `T0001,,validation_required,bob,${NOW},`,
+      "T0001,S0001,validation_required,,,",
+    ),
+  );
+  assert.equal(serializeLockCsv(v.locks!), lockCsv());
+});
+
 test("encoding: side files are accepted only for the locator that owns them", () => {
   const tasksWithLocator = (locator: string) =>
-    parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        `T0001,,sources/score.mei,${locator},,,\n` +
-        "T0001,S0001,sources/score.mei,,,,\n",
+    taskTable(
+      `T0001,,sources/score.mei,${locator}`,
+      "T0001,S0001,sources/score.mei",
     );
   // [locator, changed paths, expected reason or undefined for accepted]
   const cases: [string, string[], string | undefined][] = [
@@ -224,7 +215,7 @@ test("encoding: rejects out-of-bounds changes, non-lock-holders, invalid MEI, th
     ],
     [
       "validation lock instead of an encoding lock",
-      { locks: parseLockCsv(LOCK_HEADER + "T0001,S0001,bob,t,validation\n") },
+      { locks: lockTable("T0001,S0001,bob,t,validation") },
       "not_lock_holder",
     ],
     [
@@ -250,42 +241,48 @@ test("encoding: rejects out-of-bounds changes, non-lock-holders, invalid MEI, th
 
 // --- Validation outcome ----------------------------------------------------
 
+// carol passes T0001/S0001 in a campaign that asks for one review.
+const PASS = { task_id: "T0001", subtask_id: "S0001", verdict: "pass" };
+const valBase: CheckValidationArgs = {
+  state: validationState(),
+  locks: validationLock,
+  intent: PASS,
+  author: "carol",
+  changedPaths: ["tracking/state.csv"],
+  passThreshold: 1,
+  failComments: [],
+  now: NOW,
+};
+
 test("validation: a pass meeting the threshold completes the subtask AND the task", () => {
-  const v = val({
-    state: validationState(),
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
-    passThreshold: 1,
-    now: NOW,
-  });
+  const v = val({});
   assert.equal(v.ok, true);
   assert.equal(
     serializeStateCsv(v.state!),
-    STATE_HEADER +
-      "T0001,,completed,bob,2026-06-25T09:00:00Z,\n" +
-      `T0001,S0001,completed,,,pass|carol|${NOW}\n`,
+    stateCsv(
+      "T0001,,completed,bob,2026-06-25T09:00:00Z,",
+      `T0001,S0001,completed,,,pass|carol|${NOW}`,
+    ),
   );
-  assert.equal(serializeLockCsv(v.locks!), LOCK_HEADER);
+  assert.equal(serializeLockCsv(v.locks!), lockCsv());
+});
+
+test("validation: a review submitted in time is accepted although its claim has run out since", () => {
+  // Expired when the run decides, but in `locks`: it was in force when the
+  // pull request was opened (locksAtOpening).
+  const locks = lockTable(
+    "T0001,S0001,carol,2026-06-25T08:00:00Z,validation,2026-06-25T09:20:00Z",
+  );
+  assert.equal(val({ locks }).ok, true);
 });
 
 test("validation: the task stays open while another subtask is unfinished", () => {
-  const state = parseStateCsv(
-    STATE_HEADER +
-      "T0001,,validation_required,bob,t,\n" +
-      "T0001,S0001,validation_required,,,\n" +
-      "T0001,S0002,validation_required,,,\n",
+  const state = stateTable(
+    "T0001,,validation_required,bob,t",
+    "T0001,S0001,validation_required",
+    "T0001,S0002,validation_required",
   );
-  const v = val({
-    state,
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
-    passThreshold: 1,
-    now: NOW,
-  });
+  const v = val({ state });
   assert.equal(findRow(v.state!.rows, "T0001", "S0001")!.status, "completed");
   assert.equal(
     findRow(v.state!.rows, "T0001", "S0002")!.status,
@@ -298,26 +295,22 @@ test("validation: the task stays open while another subtask is unfinished", () =
 });
 
 test("validation: a fail with its comment sends the task back for encoding", () => {
-  const state = parseStateCsv(
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n" +
-      "T0001,,validation_required,bob,t,,pass|erin|t\n" +
-      "T0001,S0001,validation_required,,,,pass|erin|t\n",
+  const state = stateTable2(
+    "T0001,,validation_required,bob,t,,pass|erin|t",
+    "T0001,S0001,validation_required,,,,pass|erin|t",
   );
-  const locks = parseLockCsv(
-    LOCK_HEADER +
-      "T0001,S0001,carol,2026-06-25T09:30:00Z,validation\n" +
-      "T0001,S0001,dave,2026-06-25T09:35:00Z,validation\n" +
-      "T0002,,frank,2026-06-25T09:40:00Z,encoding\n",
+  const locks = lockTable(
+    "T0001,S0001,carol,2026-06-25T09:30:00Z,validation",
+    "T0001,S0001,dave,2026-06-25T09:35:00Z,validation",
+    "T0002,,frank,2026-06-25T09:40:00Z,encoding",
   );
   const v = val({
     state,
     locks,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "fail" },
-    author: "carol",
+    intent: { ...PASS, verdict: "fail" },
     changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
     passThreshold: 2,
     failComments: [comment({}), comment({ page: "5" })],
-    now: NOW,
   });
   assert.equal(v.ok, true);
   const row = findRow(v.state!.rows, "T0001", "S0001")!;
@@ -341,61 +334,31 @@ test("validation: a fail with its comment sends the task back for encoding", () 
 
 test("validation: a fail without its comment row is rejected", () => {
   const base = {
-    state: validationState(),
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "fail" },
-    author: "carol",
-    passThreshold: 1,
-    now: NOW,
+    intent: { ...PASS, verdict: "fail" },
+    changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
   };
-  // No comment.csv change at all.
-  assert.equal(
-    val({ ...base, changedPaths: ["tracking/state.csv"] }).reason,
-    "fail_without_comment",
-  );
-  // comment.csv changed, but no rows appended.
-  assert.equal(
-    val({
-      ...base,
-      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComments: [],
-    }).reason,
-    "fail_without_comment",
-  );
-  // An empty body does not count as saying why.
-  assert.equal(
-    val({
-      ...base,
-      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComments: [comment({ body: "   " })],
-    }).reason,
-    "fail_without_comment",
-  );
-  // The comment must address the failed subtask.
-  assert.equal(
-    val({
-      ...base,
-      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComments: [comment({ subtask_id: "S0002" })],
-    }).reason,
-    "fail_without_comment",
-  );
-  // One such row among several refuses them all.
-  assert.equal(
-    val({
-      ...base,
-      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComments: [comment({}), comment({ body: " " })],
-    }).reason,
-    "fail_without_comment",
-  );
+  const cases: [string, Partial<CheckValidationArgs>][] = [
+    ["comment.csv unchanged", { changedPaths: ["tracking/state.csv"] }],
+    ["comment.csv changed without a row", { failComments: [] }],
+    ["empty body", { failComments: [comment({ body: "   " })] }],
+    [
+      "comment on another subtask",
+      { failComments: [comment({ subtask_id: "S0002" })] },
+    ],
+    [
+      "one empty body among several",
+      { failComments: [comment({}), comment({ body: " " })] },
+    ],
+  ];
+  for (const [label, over] of cases)
+    assert.equal(
+      val({ ...base, ...over }).reason,
+      "fail_without_comment",
+      label,
+    );
   // The comment row's cells are bounded like a discussion comment's.
   const failWith = (over: Partial<CommentRow>) =>
-    val({
-      ...base,
-      changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-      failComments: [comment({}), comment(over)],
-    }).reason;
+    val({ ...base, failComments: [comment({}), comment(over)] }).reason;
   assert.equal(failWith({ body: "x".repeat(MAX_COMMENT_LENGTH) }), undefined);
   assert.equal(
     failWith({ body: "x".repeat(MAX_COMMENT_LENGTH + 1) }),
@@ -409,13 +372,7 @@ test("validation: a fail without its comment row is rejected", () => {
 
 test("validation: a pass may not carry a comment.csv change", () => {
   const v = val({
-    state: validationState(),
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
     changedPaths: ["tracking/state.csv", "tracking/comment.csv"],
-    passThreshold: 1,
-    now: NOW,
   });
   assert.equal(v.reason, "out_of_bounds");
 });
@@ -429,15 +386,7 @@ test("comments: a discussion comment is re-authored by the automation", () => {
     author_id: "forged",
     timestamp: "forged",
   });
-  const v = checkComment({
-    state: validationState(),
-    comments: [],
-    added,
-    author: "mallory-proof",
-    changedPaths: ["tracking/comment.csv"],
-    now: NOW,
-    newId: "c1",
-  });
+  const v = commentVerdict(added, { author: "mallory-proof" });
   assert.equal(v.ok, true);
   if (v.ok) {
     assert.equal(v.row.comment_id, "c1");
@@ -448,18 +397,11 @@ test("comments: a discussion comment is re-authored by the automation", () => {
 });
 
 test("comments: rejects bad kinds, empty bodies, unknown tasks and replies to anything but a top-level discussion comment", () => {
-  const base = {
-    state: validationState(),
-    comments: [
-      comment({ comment_id: "c1", kind: "comment" }),
-      comment({ comment_id: "c2", kind: "reply", parent_id: "c1" }),
-      comment({ comment_id: "c3", kind: "fail" }),
-    ],
-    author: "carol",
-    changedPaths: ["tracking/comment.csv"],
-    now: NOW,
-    newId: "c4",
-  };
+  const comments = [
+    comment({ comment_id: "c1", kind: "comment" }),
+    comment({ comment_id: "c2", kind: "reply", parent_id: "c1" }),
+    comment({ comment_id: "c3", kind: "fail" }),
+  ];
   const cases: [string, CommentRow | null, string][] = [
     ["no row", null, "malformed_comment"],
     ["fail kind", comment({ kind: "fail" }), "invalid_kind"],
@@ -513,28 +455,18 @@ test("comments: rejects bad kinds, empty bodies, unknown tasks and replies to an
     ],
   ];
   for (const [label, added, reason] of cases) {
-    assert.equal(commentReason({ ...base, added }), reason, label);
+    assert.equal(commentReason(added, { comments }), reason, label);
   }
   assert.equal(
-    checkComment({
-      ...base,
-      added: discussion({ kind: "reply", parent_id: "c1" }),
-    }).ok,
+    commentVerdict(discussion({ kind: "reply", parent_id: "c1" }), { comments })
+      .ok,
     true,
   );
 });
 
 test("comments: rejects bodies past the limit and anchors of the wrong shape", () => {
   const reasonFor = (over: Partial<CommentRow>) =>
-    commentReason({
-      state: validationState(),
-      comments: [],
-      added: discussion({ kind: "comment", ...over }),
-      author: "carol",
-      changedPaths: ["tracking/comment.csv"],
-      now: NOW,
-      newId: "c1",
-    });
+    commentReason(discussion({ kind: "comment", ...over }));
   assert.equal(reasonFor({ body: "x".repeat(MAX_COMMENT_LENGTH) }), undefined);
   assert.equal(
     reasonFor({ body: "x".repeat(MAX_COMMENT_LENGTH + 1) }),
@@ -577,15 +509,7 @@ test("comments: a campaign comment has no task and keeps its measure anchor", ()
     fragment: "scores/piece2.mei",
     body: "Old clefs here; encode them as written.",
   });
-  const v = checkComment({
-    state: validationState(),
-    comments: [],
-    added,
-    author: "carol",
-    changedPaths: ["tracking/comment.csv"],
-    now: NOW,
-    newId: "c1",
-  });
+  const v = commentVerdict(added);
   assert.equal(v.ok, true);
   if (v.ok) {
     assert.equal(v.row.task_id, "");
@@ -593,20 +517,10 @@ test("comments: a campaign comment has no task and keeps its measure anchor", ()
     assert.equal(v.row.measure_start, "34");
   }
   assert.equal(
-    checkComment({
-      state: validationState(),
-      comments: [{ ...added, comment_id: "c1" }],
-      added: discussion({
-        kind: "reply",
-        task_id: "",
-        subtask_id: "",
-        parent_id: "c1",
-      }),
-      author: "dave",
-      changedPaths: ["tracking/comment.csv"],
-      now: NOW,
-      newId: "c2",
-    }).ok,
+    commentVerdict(
+      discussion({ kind: "reply", task_id: "", parent_id: "c1" }),
+      { comments: [{ ...added, comment_id: "c1" }], author: "dave" },
+    ).ok,
     true,
   );
 });
@@ -704,19 +618,13 @@ test("comments: resolving is author- or push-access-only", () => {
 });
 
 test("validation: below threshold stays validation_required, writing the next open slot", () => {
-  const state = parseStateCsv(
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n" +
-      "T0001,,validation_required,bob,t,,\n" +
-      "T0001,S0001,validation_required,,,,\n",
+  const state = stateTable2(
+    "T0001,,validation_required,bob,t",
+    "T0001,S0001,validation_required",
   );
   const v = val({
     state,
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
     passThreshold: 2,
-    now: NOW,
   });
   const row = findRow(v.state!.rows, "T0001", "S0001")!;
   assert.equal(row.validate_status_1, `pass|carol|${NOW}`);
@@ -725,19 +633,13 @@ test("validation: below threshold stays validation_required, writing the next op
 });
 
 test("validation: malformed pass-like cells do not satisfy the threshold", () => {
-  const state = parseStateCsv(
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n" +
-      "T0001,,validation_required,bob,t,,\n" +
-      "T0001,S0001,validation_required,,,pass||t,\n",
+  const state = stateTable2(
+    "T0001,,validation_required,bob,t",
+    "T0001,S0001,validation_required,,,pass||t",
   );
   const v = val({
     state,
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
     passThreshold: 2,
-    now: NOW,
   });
   assert.equal(v.ok, true);
   assert.equal(
@@ -750,89 +652,46 @@ test("validation: malformed pass-like cells do not satisfy the threshold", () =>
   );
 });
 
-test("validation: rejects invalid verdicts, out-of-bounds changes, wrong states, and non-lock-holders", () => {
-  const base = {
-    locks: validationLock,
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
-    passThreshold: 1,
-    now: NOW,
-  };
-  assert.equal(
-    val({
-      ...base,
-      state: validationState(),
-      intent: { task_id: "T0001", subtask_id: "S0001", verdict: "maybe" },
-    }).reason,
-    "invalid_verdict",
-  );
-  assert.equal(
-    val({
-      ...base,
-      state: encodingState(),
-      intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    }).reason,
-    "wrong_state",
-  );
-  assert.equal(
-    val({
-      ...base,
-      state: validationState(),
-      changedPaths: ["tracking/state.csv", "sources/score.mei"],
-      intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    }).reason,
-    "out_of_bounds",
-  );
-  assert.equal(
-    val({
-      ...base,
-      state: validationState(),
-      author: "eve",
-      intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    }).reason,
-    "not_lock_holder",
-  );
-  assert.equal(
-    val({
-      ...base,
-      state: validationState(),
-      locks: [],
-      expired: validationLock,
-      author: "carol",
-      intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    }).reason,
-    "claim_expired",
-  );
-});
-
-test("validation: rejects the task row as a target", () => {
-  const v = val({
-    state: validationState(),
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
-    passThreshold: 1,
-    now: NOW,
-  });
-  assert.equal(v.reason, "unknown_task");
+test("validation: rejects invalid verdicts, out-of-bounds changes, wrong states, non-lock-holders and the task row as a target", () => {
+  const cases: [string, Partial<CheckValidationArgs>, string][] = [
+    [
+      "unknown verdict",
+      { intent: { ...PASS, verdict: "maybe" } },
+      "invalid_verdict",
+    ],
+    ["task not in review", { state: encodingState() }, "wrong_state"],
+    [
+      "file outside the tables",
+      { changedPaths: ["tracking/state.csv", "sources/score.mei"] },
+      "out_of_bounds",
+    ],
+    ["author without the review lock", { author: "eve" }, "not_lock_holder"],
+    [
+      "review lock on another task",
+      { locks: lockTable("T0002,S0001,carol,t,validation") },
+      "not_lock_holder",
+    ],
+    [
+      "review lock that ran out",
+      { locks: [], expired: validationLock },
+      "claim_expired",
+    ],
+    [
+      "task row as the target",
+      { intent: { ...PASS, subtask_id: "" } },
+      "unknown_task",
+    ],
+  ];
+  for (const [label, over, reason] of cases)
+    assert.equal(val(over).reason, reason, label);
 });
 
 test("validation: rejects when no open slot remains", () => {
-  const state = parseStateCsv(
-    STATE_HEADER +
-      "T0001,,validation_required,bob,t,\n" +
-      "T0001,S0001,validation_required,,,pass|dave|t\n",
+  const state = stateTable(
+    "T0001,,validation_required,bob,t",
+    "T0001,S0001,validation_required,,,pass|dave|t",
   );
-  const v = val({
-    state,
-    locks: validationLock,
-    intent: { task_id: "T0001", subtask_id: "S0001", verdict: "pass" },
-    author: "carol",
-    changedPaths: ["tracking/state.csv"],
-    passThreshold: 1,
-    now: NOW,
-  });
+  const v = val({ state });
   assert.equal(v.reason, "no_open_validation_slot");
 });
 
@@ -911,10 +770,7 @@ test("a lowered pass threshold completes reviews that already reach it", () => {
       "T0003,S0001,validation_required,,,pass|8|t1,,\n",
   );
   // Someone reviews T0002: their verdict completes it.
-  const locks = parseLockCsv(
-    "task_id,subtask_id,user_id,timestamp,kind,expires\n" +
-      "T0002,S0001,10,t,validation,2099-01-01T00:00:00Z\n",
-  );
+  const locks = lockTable("T0002,S0001,10,t,validation,2099-01-01T00:00:00Z");
 
   const reached = completeReachedReviews(state, locks, 2);
 

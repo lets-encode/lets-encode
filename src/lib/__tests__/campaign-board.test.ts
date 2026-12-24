@@ -13,17 +13,26 @@ import {
   expiresIn,
   reviewWaitLabel,
 } from "../campaign-board.ts";
-import {
-  parseCommentCsv,
-  parseHistoryCsv,
-  parseLockCsv,
-  parseStateCsv,
-  parseTaskCsv,
-} from "../campaign-tables.ts";
 import { taskName, taskScope } from "../campaign-graph.ts";
+import {
+  commentTable,
+  historyTable,
+  lockTable,
+  stateTable,
+  taskTable,
+} from "./tables-fixture.ts";
 
-const COMMENT_HEADER =
-  "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body\n";
+/** The tables of a campaign with one review per task. */
+const tables = (tasks: string[], state: string[], locks: string[] = []) => ({
+  taskDefs: taskTable(...tasks),
+  rows: stateTable(...state).rows,
+  validationColumns: ["validate_status_1"],
+  locks: lockTable(...locks),
+  passThreshold: 1,
+});
+/** A task's card on a board. */
+const cardOf = (board: ReturnType<typeof buildBoard>, task: string) =>
+  board.columns.flatMap((c) => c.cards).find((c) => c.task === task)!;
 
 test("cardTitle is the task's name, then its piece: config name, else piece directory, else basename", () => {
   const names = { "sources/piece-1/score.mei": "Sonata in C" };
@@ -73,14 +82,13 @@ test("taskName and taskScope: the segment is the scope; pre-tasks cover the whol
 });
 
 test("buildThreads lists a task's comments and fail comments in log order, with replies", () => {
-  const comments = parseCommentCsv(
-    COMMENT_HEADER +
-      "c1,T0002,S0001,fail,1,1,2,111,2026-08-12T10:21:03.348Z,,,Not the correct notes\n" +
-      "c2,T0002,S0001,fail,3,,,222,2026-08-12T10:37:24.390Z,true,,resolved earlier\n" +
-      "c3,T0002,,comment,,,,333,2026-08-12T10:40:00.000Z,,,a comment\n" +
-      "c4,T0001,S0001,fail,1,1,1,111,2026-08-12T09:00:00.000Z,,,other task\n" +
-      "c5,T0002,S0001,fail,2,,,111,2026-08-12T11:00:00.000Z,,,later request\n" +
-      "c6,T0002,,reply,,,,111,2026-08-12T11:05:00.000Z,,c3,a reply\n",
+  const comments = commentTable(
+    "c1,T0002,S0001,fail,1,1,2,111,2026-08-12T10:21:03.348Z,,,Not the correct notes",
+    "c2,T0002,S0001,fail,3,,,222,2026-08-12T10:37:24.390Z,true,,resolved earlier",
+    "c3,T0002,,comment,,,,333,2026-08-12T10:40:00.000Z,,,a comment",
+    "c4,T0001,S0001,fail,1,1,1,111,2026-08-12T09:00:00.000Z,,,other task",
+    "c5,T0002,S0001,fail,2,,,111,2026-08-12T11:00:00.000Z,,,later request",
+    "c6,T0002,,reply,,,,111,2026-08-12T11:05:00.000Z,,c3,a reply",
   );
   assert.deepEqual(
     buildThreads(comments, "T0002").map((t) => [
@@ -97,25 +105,20 @@ test("buildThreads lists a task's comments and fail comments in log order, with 
 });
 
 test("the done column lists the tasks finished last first", () => {
-  const d = {
-    taskDefs: parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0001,,sources/a.mei,,,,\n" +
-        "T0001,S0001,sources/a.mei,,,,\n" +
-        "T0002,,sources/a.mei,,,,\n" +
-        "T0002,S0001,sources/a.mei,,,,\n",
-    ),
-    rows: parseStateCsv(
-      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-        "T0001,,completed,7,2026-08-01T00:00:00Z,\n" +
-        "T0001,S0001,completed,,,pass|9|2026-08-10T00:00:00Z\n" +
-        "T0002,,completed,7,2026-08-02T00:00:00Z,\n" +
-        "T0002,S0001,completed,,,pass|9|2026-08-12T00:00:00Z\n",
-    ).rows,
-    validationColumns: ["validate_status_1"],
-    locks: [],
-    passThreshold: 1,
-  };
+  const d = tables(
+    [
+      "T0001,,sources/a.mei",
+      "T0001,S0001,sources/a.mei",
+      "T0002,,sources/a.mei",
+      "T0002,S0001,sources/a.mei",
+    ],
+    [
+      "T0001,,completed,7,2026-08-01T00:00:00Z",
+      "T0001,S0001,completed,,,pass|9|2026-08-10T00:00:00Z",
+      "T0002,,completed,7,2026-08-02T00:00:00Z",
+      "T0002,S0001,completed,,,pass|9|2026-08-12T00:00:00Z",
+    ],
+  );
   const board = buildBoard(d, [], []);
   const done = board.columns.find((c) => c.key === "done")!;
   assert.deepEqual(
@@ -126,30 +129,18 @@ test("the done column lists the tasks finished last first", () => {
 });
 
 test("attention counts skip replies once their root comment is resolved", () => {
-  const d = {
-    taskDefs: parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0001,,sources/a.mei,,,,\n" +
-        "T0001,S0001,sources/a.mei,,,,\n",
-    ),
-    rows: parseStateCsv(
-      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-        "T0001,,validation_required,7,t,\n" +
-        "T0001,S0001,validation_required,,,\n",
-    ).rows,
-    validationColumns: ["validate_status_1"],
-    locks: [],
-    passThreshold: 1,
-  };
+  const d = tables(
+    ["T0001,,sources/a.mei", "T0001,S0001,sources/a.mei"],
+    ["T0001,,validation_required,7,t", "T0001,S0001,validation_required"],
+  );
   // c1 answered and resolved: its reply c2 stays unresolved (replies have no
   // resolve control) but needs no attention. c3 is a live comment with a
   // reply c4 — both still count.
-  const comments = parseCommentCsv(
-    COMMENT_HEADER +
-      "c1,T0001,,comment,,,,9,t1,true,,Answered?\n" +
-      "c2,T0001,,reply,,,,7,t2,,c1,Yes\n" +
-      "c3,T0001,,comment,,,,9,t3,,,Still open?\n" +
-      "c4,T0001,,reply,,,,7,t4,,c3,Looking into it\n",
+  const comments = commentTable(
+    "c1,T0001,,comment,,,,9,t1,true,,Answered?",
+    "c2,T0001,,reply,,,,7,t2,,c1,Yes",
+    "c3,T0001,,comment,,,,9,t3,,,Still open?",
+    "c4,T0001,,reply,,,,7,t4,,c3,Looking into it",
   );
   const board = buildBoard(d, comments, []);
   const card = board.columns.find((c) => c.key === "validation")!.cards[0];
@@ -158,61 +149,45 @@ test("attention counts skip replies once their root comment is resolved", () => 
 });
 
 test("the attention count counts tasks, not their comments and change requests", () => {
-  const d = {
-    taskDefs: parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0001,,sources/a.mei,,,,\n" +
-        "T0001,S0001,sources/a.mei,,,,\n" +
-        "T0002,,sources/a.mei,,,,\n" +
-        "T0002,S0001,sources/a.mei,,,,\n" +
-        "T0003,,sources/a.mei,,,,\n" +
-        "T0003,S0001,sources/a.mei,,,,\n",
-    ),
-    rows: parseStateCsv(
-      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-        "T0001,,validation_required,7,t,\n" +
-        "T0001,S0001,validation_required,,,\n" +
-        "T0002,,validation_required,7,t,\n" +
-        "T0002,S0001,validation_required,,,\n" +
-        "T0003,,completed,7,t,\n" +
-        "T0003,S0001,completed,,,pass|9|t\n",
-    ).rows,
-    validationColumns: ["validate_status_1"],
-    locks: [],
-    passThreshold: 1,
-  };
+  const d = tables(
+    [
+      "T0001,,sources/a.mei",
+      "T0001,S0001,sources/a.mei",
+      "T0002,,sources/a.mei",
+      "T0002,S0001,sources/a.mei",
+      "T0003,,sources/a.mei",
+      "T0003,S0001,sources/a.mei",
+    ],
+    [
+      "T0001,,validation_required,7,t",
+      "T0001,S0001,validation_required",
+      "T0002,,validation_required,7,t",
+      "T0002,S0001,validation_required",
+      "T0003,,completed,7,t",
+      "T0003,S0001,completed,,,pass|9|t",
+    ],
+  );
   // Three open comments on T0001, one on T0002, and one on the done T0003.
-  const comments = parseCommentCsv(
-    COMMENT_HEADER +
-      "c1,T0001,,comment,,,,9,t1,,,One\n" +
-      "c2,T0001,,comment,,,,9,t2,,,Two\n" +
-      "c3,T0001,,comment,,,,9,t3,,,Three\n" +
-      "c4,T0002,,comment,,,,9,t4,,,Four\n" +
-      "c5,T0003,,comment,,,,9,t5,,,Five\n",
+  const comments = commentTable(
+    "c1,T0001,,comment,,,,9,t1,,,One",
+    "c2,T0001,,comment,,,,9,t2,,,Two",
+    "c3,T0001,,comment,,,,9,t3,,,Three",
+    "c4,T0002,,comment,,,,9,t4,,,Four",
+    "c5,T0003,,comment,,,,9,t5,,,Five",
   );
   assert.equal(buildBoard(d, comments, []).attention, 2);
 });
 
 test("a card in review knows whether the viewer submitted it", () => {
-  const d = {
-    taskDefs: parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0001,,sources/a.mei,,,,\n" +
-        "T0001,S0001,sources/a.mei,,,,\n",
-    ),
-    rows: parseStateCsv(
-      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-        "T0001,,validation_required,7,2026-08-01T00:00:00Z,\n" +
-        "T0001,S0001,validation_required,,,\n",
-    ).rows,
-    validationColumns: ["validate_status_1"],
-    locks: [],
-    passThreshold: 1,
-  };
+  const d = tables(
+    ["T0001,,sources/a.mei", "T0001,S0001,sources/a.mei"],
+    [
+      "T0001,,validation_required,7,2026-08-01T00:00:00Z",
+      "T0001,S0001,validation_required",
+    ],
+  );
   const card = (viewer: string) =>
-    buildBoard(d, [], [], viewer)
-      .columns.flatMap((c) => c.cards)
-      .find((c) => c.task === "T0001")!;
+    cardOf(buildBoard(d, [], [], viewer), "T0001");
   assert.equal(card("7").column, "validation");
   assert.equal(card("7").submittedByViewer, true);
   assert.equal(
@@ -227,57 +202,47 @@ test("a card in review knows whether the viewer submitted it", () => {
 });
 
 test("a task in review is titled as its review, with the action the viewer has", () => {
-  const board = (status: string, locks = "") =>
+  const board = (status: string, ...locks: string[]) =>
     buildBoard(
-      {
-        taskDefs: parseTaskCsv(
-          "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-            "P0001,,sources/a.mei,measure-zones,,,\n" +
-            "P0001,S0001,sources/a.mei,measure-zones,,,\n" +
-            "P0002,,sources/a.mei,segmentation,,,P0001\n",
-        ),
-        rows: parseStateCsv(
-          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-            `P0001,,${status},7,2026-08-01T00:00:00Z,\n` +
-            "P0001,S0001,validation_required,,,\n" +
-            "P0002,,encoding_required,,,\n",
-        ).rows,
-        validationColumns: ["validate_status_1"],
-        locks: parseLockCsv(
-          `task_id,subtask_id,user_id,timestamp,kind,expires\n${locks}`,
-        ),
-        passThreshold: 1,
-      },
+      tables(
+        [
+          "P0001,,sources/a.mei,measure-zones",
+          "P0001,S0001,sources/a.mei,measure-zones",
+          "P0002,,sources/a.mei,segmentation,,,P0001",
+        ],
+        [
+          `P0001,,${status},7,2026-08-01T00:00:00Z`,
+          "P0001,S0001,validation_required",
+          "P0002,,encoding_required",
+        ],
+        locks,
+      ),
       [],
       [],
       "9",
     );
-  const card = (b: ReturnType<typeof board>) =>
-    b.columns.flatMap((c) => c.cards).find((c) => c.task === "P0001")!;
+  const card = (...args: Parameters<typeof board>) =>
+    cardOf(board(...args), "P0001");
 
-  const open = card(board("encoding_required"));
+  const open = card("encoding_required");
   assert.equal(open.title, "Measure correction · a");
   assert.equal(cardAction(open, "9"), "claim");
   const held = card(
-    board(
-      "encoding_required",
-      "P0001,,9,2026-08-01T00:00:00Z,encoding,2126-08-02T00:00:00Z\n",
-    ),
+    "encoding_required",
+    "P0001,,9,2026-08-01T00:00:00Z,encoding,2126-08-02T00:00:00Z",
   );
   assert.match(cardPill(held, "9"), /^in progress · you · expires in/);
   assert.equal(cardAction(held, "9"), "continue");
   assert.equal(cardAction({ ...held, worker: null }, "9"), null);
 
-  const review = card(board("validation_required"));
+  const review = card("validation_required");
   assert.equal(review.title, "Review · Measure correction · a");
   assert.equal(cardAction(review, "9"), "claim-review");
   assert.equal(
     cardAction(
       card(
-        board(
-          "validation_required",
-          "P0001,S0001,9,2026-08-01T00:00:00Z,validation,2126-08-02T00:00:00Z\n",
-        ),
+        "validation_required",
+        "P0001,S0001,9,2026-08-01T00:00:00Z,validation,2126-08-02T00:00:00Z",
       ),
       "9",
     ),
@@ -288,39 +253,20 @@ test("a task in review is titled as its review, with the action the viewer has",
 });
 
 test("a card carries the viewer's rejected submission under the claim they hold", () => {
-  const d = {
-    taskDefs: parseTaskCsv(
-      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-        "T0002,,sources/a.mei,segment-mdiv-2,,,\n" +
-        "T0002,S0001,sources/a.mei,segment-mdiv-2,,,\n",
-    ),
-    rows: parseStateCsv(
-      "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-        "T0002,,encoding_required,,,\n" +
-        "T0002,S0001,pending,,,\n",
-    ).rows,
-    validationColumns: ["validate_status_1"],
-    locks: [
-      {
-        task_id: "T0002",
-        subtask_id: "",
-        user_id: "7",
-        timestamp: "2026-10-28T13:26:05Z",
-        kind: "encoding",
-        expires: "2099-01-01T00:00:00Z",
-      },
+  const d = tables(
+    [
+      "T0002,,sources/a.mei,segment-mdiv-2",
+      "T0002,S0001,sources/a.mei,segment-mdiv-2",
     ],
-    passThreshold: 1,
-  };
-  const history = parseHistoryCsv(
-    "timestamp,task_id,subtask_id,user_id,action,outcome,detail,command,version,input,pr\n" +
-      "2026-10-28T13:26:05Z,T0002,,7,claim_encoding,accepted,,,,,10\n" +
-      "2026-10-28T13:27:24Z,T0002,,7,submit_encoding,rejected,mei_invalid,,,,12\n",
+    ["T0002,,encoding_required", "T0002,S0001,pending"],
+    ["T0002,,7,2026-10-28T13:26:05Z,encoding,2099-01-01T00:00:00Z"],
+  );
+  const history = historyTable(
+    "2026-10-28T13:26:05Z,T0002,,7,claim_encoding,accepted,,,,,10",
+    "2026-10-28T13:27:24Z,T0002,,7,submit_encoding,rejected,mei_invalid,,,,12",
   );
   const card = (viewer: string) =>
-    buildBoard(d, [], history, viewer)
-      .columns.flatMap((c) => c.cards)
-      .find((c) => c.task === "T0002")!;
+    cardOf(buildBoard(d, [], history, viewer), "T0002");
   assert.deepEqual(card("7").rejected, {
     pr: "12",
     at: "2026-10-28T13:27:24Z",
@@ -368,35 +314,26 @@ test("cardSummary describes the task by kind and stage", () => {
 });
 
 test("a segment has notes before the work with an uploaded encoding or an earlier submission", () => {
-  const board = (setup: string, history: string) =>
-    buildBoard(
-      {
-        taskDefs: parseTaskCsv(
-          "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-            `P0001,,sources/a.mei,${setup},,,\n` +
-            "T0001,,sources/a.mei,segment-mdiv-1,,,\n",
-        ),
-        rows: parseStateCsv(
-          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-            "P0001,,completed,,,\nT0001,,encoding_required,,,\n",
-        ).rows,
-        validationColumns: ["validate_status_1"],
-        locks: [],
-        passThreshold: 1,
-        allowSelfValidation: false,
-      },
-      [],
-      parseHistoryCsv(
-        "timestamp,task_id,subtask_id,user_id,action,outcome,detail,pr\n" +
-          history,
+  const of = (task: string, setup: string, ...history: string[]) =>
+    cardOf(
+      buildBoard(
+        {
+          ...tables(
+            [
+              `P0001,,sources/a.mei,${setup}`,
+              "T0001,,sources/a.mei,segment-mdiv-1",
+            ],
+            ["P0001,,completed", "T0001,,encoding_required"],
+          ),
+          allowSelfValidation: false,
+        },
+        [],
+        historyTable(...history),
       ),
-    )
-      .columns.flatMap((c) => c.cards)
-      .map((c) => [c.task, c.hasNotes]);
+      task,
+    ).hasNotes;
   const submitted = (outcome: string) =>
-    `2026-12-01T00:00:00Z,T0001,,1,submit_encoding,${outcome},,7\n`;
-  const of = (task: string, setup: string, history = "") =>
-    board(setup, history).find(([id]) => id === task)?.[1];
+    `2026-12-01T00:00:00Z,T0001,,1,submit_encoding,${outcome},,,,,7`;
   assert.equal(of("T0001", "measure-zones"), false);
   assert.equal(of("T0001", "measure-zones", submitted("rejected")), false);
   assert.equal(of("T0001", "measure-zones", submitted("accepted")), true);
@@ -461,45 +398,39 @@ test("timeAgo says how long ago, and nothing for an unreadable time", () => {
 });
 
 test("blocked card waitsFor lists all unmet dependencies and drops completed ones", () => {
-  const taskDefs = parseTaskCsv(
-    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-      "P0003,,sources/a.mei,repeats,,,\n" +
-      "P0003,S0001,sources/a.mei,repeats,,,\n" +
-      "P0006,,sources/a.mei,scoredef,,,\n" +
-      "P0006,S0001,sources/a.mei,scoredef,,,\n" +
-      "T0002,,sources/a.mei,segment-section-1-2,,,P0003 P0006\n" +
-      "T0002,S0001,sources/a.mei,segment-section-1-2,,,\n",
-  );
-  const boardWith = (p3: string, p6: string) =>
-    buildBoard(
-      {
-        taskDefs,
-        rows: parseStateCsv(
-          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-            `P0003,,${p3},,,\n` +
-            "P0003,S0001,pending,,,\n" +
-            `P0006,,${p6},,,\n` +
-            "P0006,S0001,pending,,,\n" +
-            "T0002,,encoding_required,,,\n" +
-            "T0002,S0001,pending,,,\n",
-        ).rows,
-        validationColumns: ["validate_status_1"],
-        locks: [],
-        passThreshold: 1,
-      },
-      [],
-      [],
-      "7",
-    );
-  const both = boardWith("encoding_required", "validation_required")
-    .columns.flatMap((c) => c.cards)
-    .find((c) => c.task === "T0002")!;
+  const waitsFor = (p3: string, p6: string) =>
+    cardOf(
+      buildBoard(
+        tables(
+          [
+            "P0003,,sources/a.mei,repeats",
+            "P0003,S0001,sources/a.mei,repeats",
+            "P0006,,sources/a.mei,scoredef",
+            "P0006,S0001,sources/a.mei,scoredef",
+            "T0002,,sources/a.mei,segment-section-1-2,,,P0003 P0006",
+            "T0002,S0001,sources/a.mei,segment-section-1-2",
+          ],
+          [
+            `P0003,,${p3}`,
+            "P0003,S0001,pending",
+            `P0006,,${p6}`,
+            "P0006,S0001,pending",
+            "T0002,,encoding_required",
+            "T0002,S0001,pending",
+          ],
+        ),
+        [],
+        [],
+        "7",
+      ),
+      "T0002",
+    ).waitsFor;
   assert.equal(
-    both.waitsFor,
+    waitsFor("encoding_required", "validation_required"),
     `${taskName("repeats")}, ${taskName("scoredef")}`,
   );
-  const one = boardWith("completed", "validation_required")
-    .columns.flatMap((c) => c.cards)
-    .find((c) => c.task === "T0002")!;
-  assert.equal(one.waitsFor, taskName("scoredef"));
+  assert.equal(
+    waitsFor("completed", "validation_required"),
+    taskName("scoredef"),
+  );
 });

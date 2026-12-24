@@ -10,17 +10,11 @@ import assert from "node:assert/strict";
 
 import {
   buildFacsimileMei,
-  initialFacsimileModel,
   parseFacsimileMei,
   withoutIds,
-  type ParsedFacsimile,
   type ZoneModel,
 } from "../mei-facsimile.ts";
-import { spliceSegment } from "../mei-page-splice.ts";
-import { divisionContents, scoreSegments } from "../mei-segments.ts";
 import { tidyMei } from "../mei-format.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
-import { assembleSubmission } from "../submission-assembly.ts";
 import type { TaskRow } from "../campaign-tables.ts";
 import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
@@ -31,21 +25,18 @@ import {
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 import { plainStaff } from "../setup/score-def.ts";
+import { loadMeiValidator } from "../../../scripts/mei-validate.ts";
+import { liedModel, scoreOf } from "./score-fixture.ts";
 import {
-  loadMeiValidator,
-  validateMei,
-} from "../../../scripts/mei-validate.ts";
+  accepted,
+  assertValid,
+  encoded,
+  FRAGMENT,
+  staffCounts,
+  zonesOf,
+} from "./segment-fixture.ts";
 
 await loadMeiValidator();
-
-const FRAGMENT = "sources/score.mei";
-const HEAD = buildPieceHead(
-  { title: "Workflow", composer: "" },
-  emptySourceMetadata(),
-);
-
-const zonesOf = (model: ParsedFacsimile): ZoneModel[] =>
-  model.pages.flatMap((page) => page.zones);
 
 /** A file built from `mei`'s model as changed by `edit`, as the zone editor submits it. */
 function forkOf(mei: string, edit: (zones: ZoneModel[]) => void): string {
@@ -53,33 +44,6 @@ function forkOf(mei: string, edit: (zones: ZoneModel[]) => void): string {
   edit(zonesOf(model));
   return tidyMei(buildFacsimileMei(model, { withBreaks: true }));
 }
-
-/** Throws unless `mei` passes the MEI schema check and holds each xml:id once. */
-async function assertValid(mei: string, label: string): Promise<void> {
-  const check = await validateMei(mei);
-  assert.ok(check.ok, `${label}: ${check.error}`);
-  const ids = [...mei.matchAll(/\bxml:id="([^"]*)"/g)].map((m) => m[1]);
-  const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
-  assert.deepEqual(twice, [], `${label}: xml:ids held twice`);
-}
-
-/** The campaign score after the coordinator accepts `forkMei` for the task at `locator`. */
-const accepted = (baseMei: string, forkMei: string, locator: string) =>
-  assembleSubmission({
-    task: {
-      task_id: "P1",
-      subtask_id: "",
-      fragment: FRAGMENT,
-      locator,
-      allowlist: "",
-      blocklist: "",
-      depends_on: "",
-    },
-    tasks: [],
-    baseMei,
-    forkMei,
-    contributions: [],
-  });
 
 /**
  * The score definition editor's submission on `current`, its definitions set
@@ -170,27 +134,7 @@ const repeats = (zones: ZoneModel[]) => {
 };
 
 // Two pages of six measures, as the measure correction commits them.
-const corrected = tidyMei(
-  buildFacsimileMei(
-    {
-      ...initialFacsimileModel(
-        [1, 2].map((p) => ({
-          image: `img/0${p}.jpg`,
-          width: 800,
-          height: 200,
-          measures: Array.from({ length: 6 }, (_, i) => ({
-            ulx: 10 + 120 * i,
-            uly: 10,
-            lrx: 120 + 120 * i,
-            lry: 90,
-          })),
-        })),
-      ),
-      headXml: HEAD,
-    },
-    { withBreaks: true },
-  ),
-);
+const corrected = tidyMei(scoreOf(liedModel(6, 6)));
 
 // Movement 1 with sections A (measures 0–2) and B (3–5); movement 2 (6–11).
 const segmented = tidyMei(
@@ -207,27 +151,6 @@ const segmented = tidyMei(
     "segmentation",
   ),
 );
-
-/** How many staves each measure of `mei` has, in order. */
-const staffCounts = (mei: string) =>
-  [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(
-    ([m]) => (m.match(/<staff\b/g) ?? []).length,
-  );
-
-/** `mei` with every seed rest of segment `id` replaced by a note, spliced as an encoding. */
-function encoded(mei: string, id: string): string {
-  const read = scoreSegments(mei);
-  assert.ok(read.ok);
-  const content = read.segments.find((s) => s.id === id)!.content;
-  const [found] = divisionContents(mei).get(content) ?? [];
-  const fork =
-    mei.slice(0, found.from) +
-    mei
-      .slice(found.from, found.to)
-      .replace(/<mRest\b[^>]*\/>/g, '<note dur="1" oct="3" pname="c"/>') +
-    mei.slice(found.to);
-  return tidyMei(spliceSegment(mei, fork, id));
-}
 
 test("a score definition whose added staff has no id is valid", async () => {
   // The parsed staff keeps its id, the added staff gets one from the builder.

@@ -6,7 +6,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { movementStavesOf, withMovementStaves } from "../encoding-align.ts";
-import { alignEncoding } from "../encoding-merge.ts";
 import {
   encodingMovement,
   lostGroups,
@@ -42,7 +41,7 @@ import {
   loadMeiValidator,
   validateMei,
 } from "../../../scripts/mei-validate.ts";
-import { HEAD, skeleton, upload } from "./encoding-fixture.ts";
+import { HEAD, alignTo, skeleton, upload } from "./encoding-fixture.ts";
 
 await loadMeiValidator();
 
@@ -105,11 +104,7 @@ function piece(
       { withBreaks: true },
     ),
   );
-  const { record } = alignEncoding({
-    current: score,
-    upload: file,
-    pins: [],
-  });
+  const { record } = alignTo(score, file);
   return { score, record };
 }
 

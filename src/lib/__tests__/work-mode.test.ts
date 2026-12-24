@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildBoard } from "../campaign-board.ts";
-import { parseStateCsv, parseTaskCsv } from "../campaign-tables.ts";
 import type { LockRow } from "../campaign-tables.ts";
 import { workMode } from "../work-mode.ts";
+import { stateTable, taskTable } from "./tables-fixture.ts";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const lock = (user_id: string, kind: "encoding" | "validation"): LockRow => ({
@@ -28,17 +28,15 @@ function cardOf(
 ) {
   const encoder = status === "encoding_required" ? "" : "1";
   const at = encoder && "2026-12-23T10:00:00Z";
-  const { rows, validationColumns } = parseStateCsv(
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
-      `P1,,${status},${encoder},${at},\n` +
-      `P1,S1,${status},,,${pass}\n`,
+  const { rows, validationColumns } = stateTable(
+    `P1,,${status},${encoder},${at}`,
+    `P1,S1,${status},,,${pass}`,
   );
   const board = buildBoard(
     {
-      taskDefs: parseTaskCsv(
-        "task_id,subtask_id,fragment,locator,assignee,difficulty,depends_on\n" +
-          `P1,,sources/piece-1/score.mei,${locator},,,\n` +
-          `P1,S1,sources/piece-1/score.mei,${locator},,,\n`,
+      taskDefs: taskTable(
+        `P1,,sources/piece-1/score.mei,${locator}`,
+        `P1,S1,sources/piece-1/score.mei,${locator}`,
       ),
       rows,
       validationColumns,

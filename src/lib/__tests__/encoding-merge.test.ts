@@ -22,7 +22,13 @@ import {
 import { parseScoreDef } from "../mei-facsimile.ts";
 import { addXmlIds } from "../mei-ids.ts";
 import { elementsNamed } from "../mei-xml.ts";
-import { measure, skeleton, staff, upload } from "./encoding-fixture.ts";
+import {
+  alignTo,
+  measure,
+  skeleton,
+  staff,
+  upload,
+} from "./encoding-fixture.ts";
 
 const RESP = 'resp="#app-uploaded-encoding"';
 
@@ -224,8 +230,7 @@ test("a score that holds the merged notation merges into the same score", () => 
       `<scoreDef meter.count="2" meter.unit="4"/>` +
       measure(3),
   );
-  const align = (current: string) =>
-    alignEncoding({ current, upload: fileMei, pins: [] }).merged.mei;
+  const align = (current: string) => alignTo(current, fileMei).merged.mei;
   const first = align(skeleton([2, 2], 1, { 1: { rptEnd: true } }));
   assert.match(first, /<note\b/);
   assert.equal(align(first), first);
@@ -252,9 +257,7 @@ test("alignmentMessage names the filled and empty measures and the dropped ones"
 
 test("alignEncoding merges along the fixed links and records them", () => {
   const fileMei = upload(measure(1) + measure(2));
-  const aligned = alignEncoding({
-    current: skeleton([3]),
-    upload: fileMei,
+  const aligned = alignTo(skeleton([3]), fileMei, {
     pins: [{ box: 2, slot: { measure: 1, part: 0 } }],
   });
   assert.deepEqual(aligned.merged.filled, [0, 2]);
@@ -564,12 +567,11 @@ test("addXmlIds gives the same upload the same file measure ids", () => {
 
 test("a removed file measure is left out; the following ones move into place and none is unplaced", () => {
   const fileEdits = { removed: ["u-measure-3"], added: [] };
-  const aligned = alignEncoding({
-    current: skeleton([3]),
-    upload: upload(measure(1) + measure(2) + measure(9) + measure(3)),
-    pins: [],
-    fileEdits,
-  });
+  const aligned = alignTo(
+    skeleton([3]),
+    upload(measure(1) + measure(2) + measure(9) + measure(3)),
+    { fileEdits },
+  );
   assert.deepEqual(
     aligned.file.map((m) => m.label),
     ["1", "2", "3"],
@@ -597,12 +599,7 @@ test("an added file measure is empty; the layout measure holding it stays empty 
     measure(1, 2) + measure(3, 2),
     scoreDefXml(["G2", "F4"]),
   );
-  const aligned = alignEncoding({
-    current: skeleton([3], 2),
-    upload: fileMei,
-    pins: [],
-    fileEdits,
-  });
+  const aligned = alignTo(skeleton([3], 2), fileMei, { fileEdits });
   assert.deepEqual(
     aligned.file.map((m) => [m.id, m.label, [...m.events.keys()]]),
     [
@@ -691,20 +688,15 @@ test("the record keeps the file measure edits and the pins on the edited file", 
     added: [{ after: "u-measure-2", id: "added-measure-1" }],
   };
   const pins = [{ box: 2, slot: { measure: 1, part: 0 } }];
-  const aligned = alignEncoding({
-    current: skeleton([3]),
-    upload: upload(measure(1) + measure(2) + measure(3)),
-    pins,
-    fileEdits,
-  });
+  const aligned = alignTo(
+    skeleton([3]),
+    upload(measure(1) + measure(2) + measure(3)),
+    { pins, fileEdits },
+  );
   assert.deepEqual(JSON.parse(aligned.record).fileMeasures, fileEdits);
   assert.deepEqual(fileEditsOf(aligned.record), fileEdits);
   assert.deepEqual(pinsOf(aligned.record), pins);
-  const plain = alignEncoding({
-    current: skeleton([1]),
-    upload: upload(measure(1)),
-    pins: [],
-  });
+  const plain = alignTo(skeleton([1]), upload(measure(1)));
   assert.equal(JSON.parse(plain.record).fileMeasures, undefined);
   assert.deepEqual(fileEditsOf(plain.record), { removed: [], added: [] });
   assert.deepEqual(fileEditsOf(null), { removed: [], added: [] });

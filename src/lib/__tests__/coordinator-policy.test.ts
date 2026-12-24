@@ -1,9 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { type TaskRow } from "../campaign-tables.ts";
-import { buildFacsimileMei, initialFacsimileModel } from "../mei-facsimile.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import { applicationsIn, recordApplications } from "../mei-provenance.ts";
 import {
   addedRowFromPatch,
@@ -38,7 +35,9 @@ import {
 } from "../coordinator-policy.ts";
 import { assembleSubmission } from "../submission-assembly.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { checkValidation } from "../campaign-submit.ts";
+import { lock } from "./coordinator-fixture.ts";
+import { liedModel, scoreOf } from "./score-fixture.ts";
+import { taskTable } from "./tables-fixture.ts";
 
 const STATE_HEADER = [
   "task_id",
@@ -256,19 +255,10 @@ test("rejected encoding branches are retained for correction", () => {
 });
 
 test("an encoding submission resolves by its envelope, else its task branch", () => {
-  const task = (task_id: string, locator = ""): TaskRow => ({
-    task_id,
-    subtask_id: "",
-    fragment: "sources/score.mei",
-    locator,
-    allowlist: "",
-    blocklist: "",
-    depends_on: "",
-  });
-  const tasks = [
-    task("P0001", "measure-zones"),
-    task("T0001", "segment-mdiv-1"),
-  ];
+  const tasks = taskTable(
+    "P0001,,sources/score.mei,measure-zones",
+    "T0001,,sources/score.mei,segment-mdiv-1",
+  );
   const envelope = (task_id: string) => ({
     command: "campaign.submitZones",
     version: 2,
@@ -566,14 +556,7 @@ test("isLeftoverOperationBranch takes old operation branches without an open pul
 });
 
 test("an expired lock stays while its holder's submission opened in time is open", () => {
-  const lock = {
-    task_id: "T0001",
-    subtask_id: "",
-    user_id: "7",
-    timestamp: "2026-11-02T12:00:00Z",
-    kind: "encoding",
-    expires: "2026-11-03T12:00:00Z",
-  };
+  const expired = lock({ user_id: "7", expires: "2026-11-03T12:00:00Z" });
   const envelope = (command: string, task_id: string) =>
     appendEnvelopeToPrBody("", {
       command,
@@ -594,7 +577,7 @@ test("an expired lock stays while its holder's submission opened in time is open
   const now = Date.parse("2026-11-03T12:00:30Z");
   const week = 7 * 24 * 60 * 60_000;
   const held = (prs: object[]) =>
-    heldByOpenOperation(lock, prs as never, now, week);
+    heldByOpenOperation(expired, prs as never, now, week);
 
   assert.equal(held([pr({})]), true);
   // The head branch names the task when there is no envelope.
@@ -611,7 +594,7 @@ test("an expired lock stays while its holder's submission opened in time is open
   );
   assert.equal(held([pr({ draft: true })]), false);
   assert.equal(
-    heldByOpenOperation(lock, [pr({})] as never, now + week, week),
+    heldByOpenOperation(expired, [pr({})] as never, now + week, week),
     false,
   );
 });
@@ -619,110 +602,35 @@ test("an expired lock stays while its holder's submission opened in time is open
 test("a pull request is decided against the locks in force when it was opened", () => {
   // A review lock that ran out at 10:00, kept in lock.csv for the holder's
   // pull request opened at 09:59 (heldByOpenOperation).
-  const lock = {
-    task_id: "T0001",
-    subtask_id: "a",
-    user_id: "7",
-    timestamp: "2026-11-03T09:00:00Z",
+  const own = lock({
+    subtask_id: "S0001",
     kind: "validation",
     expires: "2026-11-03T10:00:00Z",
-  };
-  const other = { ...lock, task_id: "T0002", user_id: "8" };
-  const kept = [lock, other];
-  const state = {
-    header: STATE_HEADER,
-    validationColumns: ["validate_status_1"],
-    rows: [
-      {
-        task_id: "T0001",
-        subtask_id: "",
-        status: "validation_required",
-        encoder: "9",
-        encoded_at: "2026-11-02T12:00:00Z",
-        validate_status_1: "",
-      },
-      {
-        task_id: "T0001",
-        subtask_id: "a",
-        status: "validation_required",
-        encoder: "",
-        encoded_at: "",
-        validate_status_1: "",
-      },
-    ],
-  };
-  const decide = (openedAt: string) => {
-    const opening = locksAtOpening(kept, "7", openedAt);
-    return {
-      opening,
-      verdict: checkValidation({
-        state,
-        locks: opening.decide,
-        intent: { task_id: "T0001", subtask_id: "a", verdict: "pass" },
-        author: "7",
-        changedPaths: ["tracking/state.csv"],
-        passThreshold: 1,
-        failComments: [],
-        now: "2026-11-03T10:40:00Z",
-        expired: opening.expired,
-      }),
-    };
-  };
-
-  // Opened at 09:59, decided by a run at 10:40: accepted.
-  const early = decide("2026-11-03T09:59:00Z");
-  assert.deepEqual(early.opening, { decide: kept, expired: [] });
-  assert.equal(early.verdict.ok, true);
-
+  });
+  const other = { ...own, task_id: "T0002", user_id: "8" };
+  const kept = [own, other];
+  // Opened at 09:59, whenever it is decided: the lock counts.
+  assert.deepEqual(locksAtOpening(kept, "42", "2026-11-03T09:59:00Z"), {
+    decide: kept,
+    expired: [],
+  });
   // Opened at 10:30 while the older pull request keeps the lock: the lock
   // counts as expired for it. Another person's lock stays in the decision.
-  const late = decide("2026-11-03T10:30:00Z");
-  assert.deepEqual(late.opening, { decide: [other], expired: [lock] });
-  assert.equal(late.verdict.ok, false);
-  assert.equal(!late.verdict.ok && late.verdict.reason, "claim_expired");
+  assert.deepEqual(locksAtOpening(kept, "42", "2026-11-03T10:30:00Z"), {
+    decide: [other],
+    expired: [own],
+  });
 });
 
 /** A score of two movements, two measures and one, each on its own page. */
 const twoMovements = () => {
-  const box = (i: number) => ({
-    ulx: 100 * i,
-    uly: 10,
-    lrx: 100 * i + 90,
-    lry: 90,
-  });
-  const model = initialFacsimileModel([
-    {
-      image: "img/01.jpg",
-      width: 400,
-      height: 200,
-      measures: [box(0), box(1)],
-    },
-    { image: "img/02.jpg", width: 400, height: 200, measures: [box(0)] },
-  ]);
+  const model = liedModel(2, 1);
   model.pages[1].zones[0].division = "mdiv";
-  return buildFacsimileMei(
-    {
-      ...model,
-      headXml: buildPieceHead(
-        { title: "Lied", composer: "" },
-        emptySourceMetadata(),
-        { date: "2026-11-06" },
-      ),
-    },
-    { withBreaks: true },
-  );
+  return scoreOf(model);
 };
 const encodedEverywhere = (mei: string) =>
   mei.replace(/<mRest\b[^>]*\/>/g, '<note dur="4" oct="4" pname="c"/>');
-const T0001: TaskRow = {
-  task_id: "T0001",
-  subtask_id: "",
-  fragment: "sources/piece-01/score.mei",
-  locator: "segment-mdiv-1",
-  allowlist: "",
-  blocklist: "",
-  depends_on: "",
-};
+const [T0001] = taskTable("T0001,,sources/piece-01/score.mei,segment-mdiv-1");
 const contributions = [
   { name: "volunteer", message: "Encoding of T0001", isodate: "2026-11-06" },
 ];

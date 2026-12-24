@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
-  initialFacsimileModel,
   parseFacsimileMei,
   type DefChangeModel,
   type ParsedFacsimile,
@@ -12,7 +11,7 @@ import {
   type ZoneModel,
 } from "../mei-facsimile.ts";
 import { BaseScoreError, spliceSegment } from "../mei-page-splice.ts";
-import { divisionContents, scoreSegments } from "../mei-segments.ts";
+import { scoreSegments } from "../mei-segments.ts";
 import { tidyMei } from "../mei-format.ts";
 import { editPagesFrom } from "../zones/edit-pages.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
@@ -40,6 +39,16 @@ import {
   type HistoryRow,
   type TaskRow,
 } from "../campaign-tables.ts";
+import { fileOf, historyRow, pathsOf, PR } from "./coordinator-fixture.ts";
+import { liedModel } from "./score-fixture.ts";
+import {
+  encoded,
+  FRAGMENT,
+  segmentContent,
+  staffCounts,
+  zonesOf,
+} from "./segment-fixture.ts";
+import { stateTable, taskTable } from "./tables-fixture.ts";
 
 const HEAD = buildPieceHead(
   { title: "Segments", composer: "" },
@@ -49,18 +58,8 @@ const OTHER_HEAD = buildPieceHead(
   { title: "Other", composer: "" },
   emptySourceMetadata(),
 );
-const box = (i: number) => ({
-  ulx: 10 + 100 * i,
-  uly: 10,
-  lrx: 100 + 100 * i,
-  lry: 90,
-});
 const staff = DEFAULT_SCORE_DEF.staves[0];
 const clarinet = { ...staff, label: "Clarinet", transDiat: -1, transSemi: -2 };
-
-/** The measures of a model in score order. */
-const zonesOf = (model: ParsedFacsimile): ZoneModel[] =>
-  model.pages.flatMap((page) => page.zones);
 
 /** A file built from `mei`'s model as changed by `edit`, as an editor submits it. */
 function forkOf(
@@ -96,17 +95,7 @@ const changesOf = (mei: string) => {
 // Four pages of three measures, as the measure correction commits them.
 const corrected = tidyMei(
   buildFacsimileMei(
-    {
-      ...initialFacsimileModel(
-        [1, 2, 3, 4].map((p) => ({
-          image: `img/0${p}.jpg`,
-          width: 400,
-          height: 200,
-          measures: [box(0), box(1), box(2)],
-        })),
-      ),
-      headXml: HEAD,
-    },
+    { ...liedModel(3, 3, 3, 3), headXml: HEAD },
     { withBreaks: true },
   ),
 );
@@ -126,33 +115,6 @@ const segmented = tidyMei(
 /** Whether `mei` carries HEAD, not OTHER_HEAD. */
 const ownHead = (mei: string) =>
   mei.includes(">Segments<") && !mei.includes(">Other<");
-/** The content of the element `id` in `mei`. */
-const contentOf = (mei: string, id: string) => {
-  const [found] = divisionContents(mei).get(id) ?? [];
-  return mei.slice(found.from, found.to);
-};
-/** The content of segment `id` of `mei`. */
-const segmentContent = (mei: string, id: string) => {
-  const read = scoreSegments(mei);
-  assert.ok(read.ok);
-  return contentOf(mei, read.segments.find((s) => s.id === id)!.content);
-};
-/** How many staves each measure of `mei` has, in order. */
-const staffCounts = (mei: string) =>
-  [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(
-    ([m]) => (m.match(/<staff\b/g) ?? []).length,
-  );
-/** `mei` with the seed rests of segment `id` replaced by notes. */
-const encoded = (mei: string, id: string) => {
-  const fork = mei.replace(
-    segmentContent(mei, id),
-    segmentContent(mei, id).replace(
-      /<mRest\b[^>]*\/>/g,
-      '<note dur="1" oct="4" pname="c"/>',
-    ),
-  );
-  return tidyMei(spliceSegment(mei, fork, id));
-};
 const defOf = (
   staves: ScoreDefModel["staves"],
   keysig = "0",
@@ -394,7 +356,7 @@ test("a repeats and endings task takes the marks of every segment and nothing el
     segmentContent(merged, "section-1-3"),
     segmentContent(segmented, "section-1-3"),
   );
-  assert.equal(zones[4].box.lrx, 200);
+  assert.equal(zones[4].box.lrx, 190);
   assert.equal(zones[9].mdivName, "Finale");
   assert.ok(ownHead(merged));
   assert.equal(parseFacsimileMei(merged).scoreDef.staves.length, 1);
@@ -444,7 +406,7 @@ test("a score definition task takes every definition and nothing else", () => {
   assert.deepEqual(Object.keys(model.movementDefs ?? {}), ["9"]);
   assert.deepEqual(staffCounts(merged), [...Array(9).fill(2), 3, 3, 3]);
   assert.equal(zonesOf(model)[4].rptEnd, undefined);
-  assert.equal(zonesOf(model)[2].box.lrx, 300);
+  assert.equal(zonesOf(model)[2].box.lrx, 290);
   assert.ok(ownHead(merged));
   const ids = [...merged.matchAll(/xml:id="([^"]*)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length);
@@ -828,16 +790,8 @@ test("stableIds numbers the builder's ids within their measure or definition", (
 
 // --- Assembly and acceptance -------------------------------------------------
 
-const FRAGMENT = "sources/score.mei";
-const row = (task_id: string, locator: string, depends_on = ""): TaskRow => ({
-  task_id,
-  subtask_id: "",
-  fragment: FRAGMENT,
-  locator,
-  allowlist: "",
-  blocklist: "",
-  depends_on,
-});
+const row = (task_id: string, locator: string) =>
+  taskTable(`${task_id},,${FRAGMENT},${locator}`)[0];
 
 test("assembleSubmission joins each kind of task by its locator", () => {
   const assemble = (locator: string, baseMei: string, forkMei: string) =>
@@ -908,25 +862,18 @@ test("assembleSubmission joins each kind of task by its locator", () => {
   );
 });
 
-const TASK_HEADER =
-  "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n";
-const STATE_HEADER =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
-const PR = { number: 7, author: "42", authorLogin: "bob" };
-const segmentTasks = parseTaskCsv(
-  TASK_HEADER +
-    `P0001,,${FRAGMENT},measure-zones,,,\n` +
-    `P0001,S0001,${FRAGMENT},measure-zones,,,\n` +
-    `P0002,,${FRAGMENT},segmentation,,,P0001\n` +
-    `P0002,S0001,${FRAGMENT},segmentation,,,\n`,
+const segmentTasks = taskTable(
+  `P0001,,${FRAGMENT},measure-zones`,
+  `P0001,S0001,${FRAGMENT},measure-zones`,
+  `P0002,,${FRAGMENT},segmentation,,,P0001`,
+  `P0002,S0001,${FRAGMENT},segmentation`,
 );
 const acceptedState = () =>
-  parseStateCsv(
-    STATE_HEADER +
-      "P0001,,completed,9,2026-06-24T10:00:00Z,\n" +
-      "P0001,S0001,completed,,,pass|8|2026-06-24T11:00:00Z\n" +
-      "P0002,,validation_required,42,2026-06-25T10:00:00Z,\n" +
-      "P0002,S0001,validation_required,,,\n",
+  stateTable(
+    "P0001,,completed,9,2026-06-24T10:00:00Z",
+    "P0001,S0001,completed,,,pass|8|2026-06-24T11:00:00Z",
+    "P0002,,validation_required,42,2026-06-25T10:00:00Z",
+    "P0002,S0001,validation_required",
   );
 const accept = (
   task: TaskRow,
@@ -943,15 +890,9 @@ const accept = (
     accepted: {
       state: acceptedState(),
       locks: [],
-      history: {
-        timestamp: "2026-06-25T10:00:00Z",
+      history: historyRow("submit_encoding", "accepted", "", {
         task_id: task.task_id,
-        subtask_id: "",
-        user_id: "42",
-        action: "submit_encoding",
-        outcome: "accepted",
-        detail: "",
-      },
+      }),
     },
     held: [],
     pastHistory,
@@ -961,8 +902,8 @@ test("an accepted segmentation plans the tasks of the piece's segments in the sa
   const decision = accept(segmentTasks[2], segmentTasks, segmented);
   assert.equal(decision.ok, true);
   const files = decision.files!;
-  assert.equal(files.find((f) => f.path === FRAGMENT)?.content, segmented);
-  const tasks = parseTaskCsv(files.find((f) => f.path === TASK_PATH)!.content)
+  assert.equal(fileOf(files, FRAGMENT), segmented);
+  const tasks = parseTaskCsv(fileOf(files, TASK_PATH)!)
     .filter((t) => t.subtask_id === "")
     .map((t) => [t.task_id, t.locator, t.depends_on]);
   assert.deepEqual(tasks, [
@@ -975,9 +916,7 @@ test("an accepted segmentation plans the tasks of the piece's segments in the sa
     ["T0003", "segment-section-1-3", "P0003 P0004"],
     ["T0004", "segment-mdiv-2", "P0003 P0004"],
   ]);
-  const state = parseStateCsv(
-    files.find((f) => f.path === STATE_PATH)!.content,
-  );
+  const state = parseStateCsv(fileOf(files, STATE_PATH)!);
   assert.equal(state.rows.length, 16);
   assert.deepEqual(
     state.rows.find((r) => r.task_id === "T0004" && r.subtask_id === "")
@@ -989,24 +928,13 @@ test("an accepted segmentation plans the tasks of the piece's segments in the sa
 test("a segmentation whose plan is refused is rejected with the reason in words", () => {
   // The first segmentation planned a task for segment section-1-3, which a
   // volunteer has claimed; the new segmentation removes the segment.
-  const planned = parseTaskCsv(
-    TASK_HEADER +
-      segmentTasks
-        .map((t) =>
-          [
-            t.task_id,
-            t.subtask_id,
-            t.fragment,
-            t.locator,
-            "",
-            "",
-            t.depends_on,
-          ].join(","),
-        )
-        .join("\n") +
-      `\nT0003,,${FRAGMENT},segment-section-1-3,,,P0002\n` +
-      `T0003,S0001,${FRAGMENT},segment-section-1-3,,,\n`,
-  );
+  const planned = [
+    ...segmentTasks,
+    ...taskTable(
+      `T0003,,${FRAGMENT},segment-section-1-3,,,P0002`,
+      `T0003,S0001,${FRAGMENT},segment-section-1-3`,
+    ),
+  ];
   const merged = tidyMei(
     mergeSegmentation(
       segmented,
@@ -1014,15 +942,10 @@ test("a segmentation whose plan is refused is rejected with the reason in words"
     ),
   );
   const decision = accept(planned[2], planned, merged, [
-    {
-      timestamp: "2026-06-25T09:00:00Z",
+    historyRow("submit_encoding", "accepted", "", {
       task_id: "T0003",
-      subtask_id: "",
       user_id: "7",
-      action: "submit_encoding",
-      outcome: "accepted",
-      detail: "",
-    },
+    }),
   ]);
   assert.equal(decision.ok, false);
   assert.equal(decision.reason, "segments_unplanned");
@@ -1037,10 +960,7 @@ test("a segmentation whose plan is refused is rejected with the reason in words"
 test("an accepted measure correction of a piece keeps the task table", () => {
   const decision = accept(segmentTasks[0], segmentTasks, corrected);
   assert.equal(decision.ok, true);
-  assert.equal(
-    decision.files!.some((f) => f.path === TASK_PATH),
-    false,
-  );
+  assert.ok(!pathsOf(decision.files!).includes(TASK_PATH));
 });
 
 test("the tasks of a segment are named, joined and credited by their kind", () => {

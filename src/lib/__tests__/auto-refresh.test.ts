@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   REFRESH_OK,
   startAutoRefresh,
+  type AutoRefreshOptions,
   type RefreshEnv,
   type RefreshStatus,
 } from "../auto-refresh.ts";
@@ -73,13 +74,38 @@ const rateLimit = (resetAt: number | null, anonymous = false) =>
     retryAfterSeconds: null,
   });
 
-test("polls once per interval while visible", async () => {
+// Refresh every 10 s on a manual clock. `polls` collects the `resumed` flag of
+// each poll, and `statuses` each reported status.
+function refresh(options: Partial<AutoRefreshOptions> = {}) {
   const clock = fakeEnv();
   const polls: boolean[] = [];
-  startAutoRefresh(
-    { interval: () => 10_000, poll: async (r) => void polls.push(r) },
+  const statuses: RefreshStatus[] = [];
+  const stop = startAutoRefresh(
+    {
+      interval: () => 10_000,
+      onStatus: (status) => statuses.push(status),
+      ...options,
+      poll: async (resumed) => {
+        polls.push(resumed);
+        await options.poll?.(resumed);
+      },
+    },
     clock.surface,
   );
+  return {
+    clock,
+    polls,
+    statuses,
+    stop,
+    async hideAndShow() {
+      await clock.setHidden(true);
+      await clock.setHidden(false);
+    },
+  };
+}
+
+test("polls once per interval while visible", async () => {
+  const { clock, polls } = refresh();
   await clock.advance(9_999);
   assert.equal(polls.length, 0);
   await clock.advance(1);
@@ -88,40 +114,29 @@ test("polls once per interval while visible", async () => {
 });
 
 test("the first poll can come at once, the next ones after the interval", async () => {
-  const clock = fakeEnv();
-  let polls = 0;
-  startAutoRefresh(
-    { interval: () => 10_000, atOnce: true, poll: async () => void polls++ },
-    clock.surface,
-  );
+  const { clock, polls } = refresh({ atOnce: true });
   await clock.advance(0);
-  assert.equal(polls, 1);
+  assert.equal(polls.length, 1);
   await clock.advance(9_999);
-  assert.equal(polls, 1);
+  assert.equal(polls.length, 1);
   await clock.advance(1);
-  assert.equal(polls, 2);
+  assert.equal(polls.length, 2);
 });
 
 test("a slow poll delays the next one instead of overlapping it", async () => {
-  const clock = fakeEnv();
   let active = 0;
   let maxActive = 0;
   let release: () => void = () => {};
-  startAutoRefresh(
-    {
-      interval: () => 10_000,
-      poll: () => {
-        maxActive = Math.max(maxActive, ++active);
-        return new Promise<void>((r) => (release = r)).then(() => {
-          active--;
-        });
-      },
+  const { clock, hideAndShow } = refresh({
+    poll: () => {
+      maxActive = Math.max(maxActive, ++active);
+      return new Promise<void>((r) => (release = r)).then(() => {
+        active--;
+      });
     },
-    clock.surface,
-  );
+  });
   await clock.advance(10_000);
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  await hideAndShow();
   await clock.advance(30_000);
   release();
   await clock.advance(0);
@@ -129,12 +144,7 @@ test("a slow poll delays the next one instead of overlapping it", async () => {
 });
 
 test("stops while hidden and polls once on becoming visible", async () => {
-  const clock = fakeEnv();
-  const polls: boolean[] = [];
-  startAutoRefresh(
-    { interval: () => 10_000, poll: async (r) => void polls.push(r) },
-    clock.surface,
-  );
+  const { clock, polls } = refresh();
   await clock.setHidden(true);
   await clock.advance(60_000);
   assert.deepEqual(polls, []);
@@ -145,34 +155,21 @@ test("stops while hidden and polls once on becoming visible", async () => {
 });
 
 test("a null interval polls only on becoming visible", async () => {
-  const clock = fakeEnv();
-  const polls: boolean[] = [];
-  startAutoRefresh(
-    { interval: () => null, poll: async (r) => void polls.push(r) },
-    clock.surface,
-  );
+  const { clock, polls, hideAndShow } = refresh({ interval: () => null });
   await clock.advance(3_600_000);
   assert.deepEqual(polls, []);
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  await hideAndShow();
   assert.deepEqual(polls, [true]);
   assert.equal(clock.pending(), 0);
 });
 
 test("a held poll waits and keeps its resumed flag", async () => {
-  const clock = fakeEnv();
-  const polls: boolean[] = [];
   let held = true;
-  startAutoRefresh(
-    {
-      interval: () => null,
-      held: () => held,
-      poll: async (r) => void polls.push(r),
-    },
-    clock.surface,
-  );
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  const { clock, polls, hideAndShow } = refresh({
+    interval: () => null,
+    held: () => held,
+  });
+  await hideAndShow();
   await clock.advance(5_000);
   assert.deepEqual(polls, []);
   held = false;
@@ -181,71 +178,46 @@ test("a held poll waits and keeps its resumed flag", async () => {
 });
 
 test("a held pointer delays the poll until it is released", async () => {
-  const clock = fakeEnv();
-  let polls = 0;
-  startAutoRefresh(
-    { interval: () => 10_000, poll: async () => void polls++ },
-    clock.surface,
-  );
+  const { clock, polls } = refresh();
   clock.env.pointer = true;
   await clock.advance(15_000);
-  assert.equal(polls, 0);
+  assert.equal(polls.length, 0);
   clock.env.pointer = false;
   await clock.advance(1_000);
-  assert.equal(polls, 1);
+  assert.equal(polls.length, 1);
 });
 
 test("a rate-limit error pauses polling until the reset time", async () => {
-  const clock = fakeEnv();
-  let polls = 0;
-  startAutoRefresh(
-    {
-      interval: () => 10_000,
-      poll: async () => {
-        if (++polls === 1) throw rateLimit(120);
-      },
+  const { clock, polls, hideAndShow } = refresh({
+    poll: async () => {
+      if (polls.length === 1) throw rateLimit(120);
     },
-    clock.surface,
-  );
+    onStatus: undefined,
+  });
   await clock.advance(10_000);
-  assert.equal(polls, 1);
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  assert.equal(polls.length, 1);
+  await hideAndShow();
   await clock.advance(100_000);
-  assert.equal(polls, 1);
+  assert.equal(polls.length, 1);
   await clock.advance(10_000);
-  assert.equal(polls, 2);
+  assert.equal(polls.length, 2);
 });
 
 test("the returned function stops polling", async () => {
-  const clock = fakeEnv();
-  let polls = 0;
-  const stop = startAutoRefresh(
-    { interval: () => 10_000, poll: async () => void polls++ },
-    clock.surface,
-  );
+  const { clock, polls, stop, hideAndShow } = refresh();
   stop();
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  await hideAndShow();
   await clock.advance(60_000);
-  assert.equal(polls, 0);
+  assert.equal(polls.length, 0);
   assert.equal(clock.pending(), 0);
 });
 
 test("reports a rate limit's pause and whose limit it was until a poll succeeds", async () => {
-  const clock = fakeEnv();
-  const statuses: RefreshStatus[] = [];
-  let polls = 0;
-  startAutoRefresh(
-    {
-      interval: () => 10_000,
-      poll: async () => {
-        if (++polls === 1) throw rateLimit(120, true);
-      },
-      onStatus: (status) => statuses.push(status),
+  const { clock, polls, statuses } = refresh({
+    poll: async () => {
+      if (polls.length === 1) throw rateLimit(120, true);
     },
-    clock.surface,
-  );
+  });
   await clock.advance(10_000);
   assert.deepEqual(statuses, [
     {
@@ -259,27 +231,14 @@ test("reports a rate limit's pause and whose limit it was until a poll succeeds"
   assert.deepEqual(statuses.at(-1), REFRESH_OK);
 });
 
-test("reports failed polls in a row from the time of the first", async () => {
-  const clock = fakeEnv();
-  const statuses: RefreshStatus[] = [];
-  let polls = 0;
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    startAutoRefresh(
-      {
-        interval: () => 10_000,
-        poll: async () => {
-          if (++polls <= 3) throw new Error("offline");
-        },
-        onStatus: (status) => statuses.push(status),
-      },
-      clock.surface,
-    );
-    await clock.advance(40_000);
-  } finally {
-    console.warn = warn;
-  }
+test("reports failed polls in a row from the time of the first", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { clock, polls, statuses } = refresh({
+    poll: async () => {
+      if (polls.length <= 3) throw new Error("offline");
+    },
+  });
+  await clock.advance(40_000);
   assert.deepEqual(
     statuses.map((s) => [s.failures, s.failingSince]),
     [
@@ -292,21 +251,14 @@ test("reports failed polls in a row from the time of the first", async () => {
 });
 
 test("ends a reported pause on time while polls are held", async () => {
-  const clock = fakeEnv();
-  const statuses: RefreshStatus[] = [];
   let held = false;
-  startAutoRefresh(
-    {
-      interval: () => 10_000,
-      held: () => held,
-      poll: async () => {
-        held = true;
-        throw rateLimit(60);
-      },
-      onStatus: (status) => statuses.push(status),
+  const { clock, statuses } = refresh({
+    held: () => held,
+    poll: async () => {
+      held = true;
+      throw rateLimit(60);
     },
-    clock.surface,
-  );
+  });
   await clock.advance(10_000);
   assert.equal(statuses.at(-1)?.pausedUntil, 60_000);
   await clock.advance(50_000);
@@ -314,24 +266,15 @@ test("ends a reported pause on time while polls are held", async () => {
 });
 
 test("a tab shown again while a poll runs gets one resumed poll after it", async () => {
-  const clock = fakeEnv();
-  const polls: boolean[] = [];
   let finish: () => void = () => {};
-  startAutoRefresh(
-    {
-      interval: () => 10_000,
-      poll: (r) => {
-        polls.push(r);
-        return polls.length === 1
-          ? new Promise<void>((resolve) => (finish = resolve))
-          : Promise.resolve();
-      },
-    },
-    clock.surface,
-  );
+  const { clock, polls, hideAndShow } = refresh({
+    poll: () =>
+      polls.length === 1
+        ? new Promise<void>((resolve) => (finish = resolve))
+        : Promise.resolve(),
+  });
   await clock.advance(10_000);
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  await hideAndShow();
   finish();
   await new Promise((r) => setImmediate(r));
   await clock.advance(0);
@@ -339,22 +282,14 @@ test("a tab shown again while a poll runs gets one resumed poll after it", async
 });
 
 test("a resumed poll during a rate-limit pause runs when the pause ends, also without an interval", async () => {
-  const clock = fakeEnv();
-  const polls: boolean[] = [];
-  startAutoRefresh(
-    {
-      interval: () => null,
-      poll: async (r) => {
-        polls.push(r);
-        if (polls.length === 1) throw rateLimit(30);
-      },
+  const { clock, polls, hideAndShow } = refresh({
+    interval: () => null,
+    poll: async () => {
+      if (polls.length === 1) throw rateLimit(30);
     },
-    clock.surface,
-  );
-  await clock.setHidden(true);
-  await clock.setHidden(false);
-  await clock.setHidden(true);
-  await clock.setHidden(false);
+  });
+  await hideAndShow();
+  await hideAndShow();
   assert.deepEqual(polls, [true]);
   await clock.advance(30_000);
   assert.deepEqual(polls, [true, true]);

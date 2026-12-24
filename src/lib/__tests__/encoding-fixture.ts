@@ -1,6 +1,7 @@
 // Shared fixtures for the encoding alignment and merge tests: a layout
 // skeleton as a layout correction leaves it, and small uploaded files.
 
+import { alignEncoding, type EncodingInput } from "../encoding-merge.ts";
 import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
@@ -77,3 +78,10 @@ export function upload(
     `<music><body><mdiv><score>${scoreDef}<section>${section}</section></score></mdiv></body></music></mei>`
   );
 }
+
+/** The uploaded `file` aligned with the pages of `current`. */
+export const alignTo = (
+  current: string,
+  file: string,
+  more: Partial<EncodingInput> = {},
+) => alignEncoding({ current, upload: file, pins: [], ...more });

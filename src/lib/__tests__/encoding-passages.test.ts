@@ -8,8 +8,7 @@ import {
   type Passage,
 } from "../encoding-passages.ts";
 import { encodingProposal } from "../encoding-proposal.ts";
-import { buildFacsimileMei, initialFacsimileModel } from "../mei-facsimile.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
+import { liedModel, scoreOf } from "./score-fixture.ts";
 
 // A file as a string of pitches, one measure each: "abc" is three measures.
 // An upper-case letter is the same pitch with lyrics of its own.
@@ -23,38 +22,12 @@ const upload = (music: string, events: Record<number, string> = {}): string =>
     .join("") +
   `</section></score></mdiv></body></music></mei>`;
 
-/** The corrected score of a piece with `boxes` measures. */
-const pages = (boxes: number): string =>
-  buildFacsimileMei(
-    {
-      ...initialFacsimileModel([
-        {
-          image: "img/01.jpg",
-          width: boxes * 100,
-          height: 200,
-          measures: Array.from({ length: boxes }, (_, k) => ({
-            ulx: k * 100,
-            uly: 10,
-            lrx: k * 100 + 90,
-            lry: 90,
-          })),
-        },
-      ]),
-      headXml: buildPieceHead(
-        { title: "Lied", composer: "" },
-        emptySourceMetadata(),
-        { date: "2026-12-22" },
-      ),
-    },
-    { withBreaks: true },
-  );
-
 const input = (
   music: string,
   boxes: number,
   more: Partial<EncodingInput> = {},
 ): EncodingInput => ({
-  current: pages(boxes),
+  current: scoreOf(liedModel(boxes)),
   upload: upload(music),
   pins: [],
   ...more,

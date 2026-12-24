@@ -35,12 +35,12 @@ const score = (body: string) =>
 // as buildFacsimileMei writes it. The second has three sections; "B" starts
 // in the middle of page 2 and ends in the middle of page 3.
 const FIRST =
-  `<mdiv xml:id="mv1" n="1" label="Allegro"><score><scoreDef xml:id="sd1"/>` +
+  `<mdiv xml:id="mv1" n="1" label="Allegro &amp; &lt;Presto&gt;"><score><scoreDef xml:id="sd1"/>` +
   `<section xml:id="mv1-all">${pb(1)}${measure(1)}${measure(2)}${measure(3)}${pb(2)}${measure(4)}</section>` +
   `</score></mdiv>`;
 const SECOND =
   `<mdiv xml:id="mv2" n="2"><score><scoreDef xml:id="sd2"/>` +
-  `<section xml:id="A" n="1" label="Menuetto">${measure(5)}</section>` +
+  `<section xml:id="A" n="1" label="Menuetto &amp; &lt;Trio&gt;">${measure(5)}</section>` +
   `<section xml:id="B" n="2" label="Trio">${measure(6)}${measure(7)}${pb(3)}${measure(8)}${measure(9)}</section>` +
   `<section xml:id="C" n="3">${measure(10)}${measure(11)}</section>` +
   `</score></mdiv>`;
@@ -68,7 +68,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       id: "mv1",
       kind: "mdiv",
       mdiv: "mv1",
-      label: "Allegro",
+      label: "Allegro & <Presto>",
       movement: "",
       n: "1",
       measures: 4,
@@ -80,7 +80,7 @@ test("scoreSegments: an mdiv with one section is one segment, an mdiv with three
       id: "A",
       kind: "section",
       mdiv: "mv2",
-      label: "Menuetto",
+      label: "Menuetto & <Trio>",
       movement: "",
       n: "1",
       measures: 1,
@@ -266,7 +266,7 @@ test("spliceSegment takes the segment from the fork and everything else from the
   // The fork encodes a measure in every segment and renames the first
   // movement; only segment B's change reaches the score.
   const fork = encoded(base, [2, 5, 6, 8, 10]).replace(
-    'label="Allegro"',
+    'label="Allegro &amp; &lt;Presto&gt;"',
     'label="Presto"',
   );
   assert.equal(spliceSegment(base, fork, "B"), encoded(base, [6, 8]));
@@ -387,7 +387,7 @@ test("spliceSegment: sections may be added inside a section, not inside an mdiv 
   );
   assert.throws(
     () => spliceSegment(base, divided, "mv1"),
-    /The submission changes the sections of Allegro: /,
+    /The submission changes the sections of Allegro & <Presto>: /,
   );
   const halves = base
     .replace(pb(1), `<section xml:id="one">${pb(1)}`)
@@ -513,7 +513,9 @@ test("spliceSegment: a fault the base score has in the segment itself is a BaseS
   const shared = base.replace('xml:id="mv1-all"', 'xml:id="mv1"');
   assert.throws(
     () => spliceSegment(shared, shared, "mv1"),
-    isBaseFault(/^The score holds Allegro more than once \(mv1\)\.$/),
+    isBaseFault(
+      /^The score holds Allegro & <Presto> more than once \(mv1\)\.$/,
+    ),
   );
 });
 

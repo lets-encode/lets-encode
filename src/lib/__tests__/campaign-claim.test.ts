@@ -1,11 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
-import {
-  parseTaskCsv,
-  parseStateCsv,
-  parseLockCsv,
-} from "../campaign-tables.ts";
 import type { LockRow } from "../campaign-tables.ts";
 import {
   boundaryCheck,
@@ -15,46 +9,42 @@ import {
   waitsForAll,
 } from "../campaign-claim.ts";
 import type { CheckClaimArgs } from "../campaign-claim.ts";
+import {
+  lockTable,
+  stateTable,
+  stateTable2,
+  taskTable,
+} from "./tables-fixture.ts";
 
 // A relaxed view of the claim result for assertions, where the branch-specific
 // fields are read directly without narrowing each result.
 type ClaimView = { ok: boolean; reason?: string; lock?: LockRow };
 
 const NOW = "2026-06-25T10:00:00Z";
-const LOCK_HEADER = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
-const STATE_HEADER =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
-const STATE_HEADER_2 =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n";
-const TASK_HEADER =
-  "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n";
 
-const TASKS = parseTaskCsv(
-  TASK_HEADER +
-    "T0001,,sources/score.mei,,,,\n" +
-    "T0001,S0001,sources/score.mei,,,,\n",
+const TASKS = taskTable(
+  "T0001,,sources/score.mei",
+  "T0001,S0001,sources/score.mei",
 );
 
 // State builders for the scenarios under test. Encoding targets the task row
 // (empty subtask_id); validation targets the S0001 subtask row.
-const encodingRequired = parseStateCsv(
-  STATE_HEADER + "T0001,,encoding_required,,,\n" + "T0001,S0001,pending,,,\n",
+const encodingRequired = stateTable(
+  "T0001,,encoding_required",
+  "T0001,S0001,pending",
 );
-const validationRequired = parseStateCsv(
-  STATE_HEADER +
-    "T0001,,validation_required,bob,2026-06-25T09:00:00Z,\n" +
-    "T0001,S0001,validation_required,,,\n",
+const validationRequired = stateTable(
+  "T0001,,validation_required,bob,2026-06-25T09:00:00Z",
+  "T0001,S0001,validation_required",
 );
-const validationTwoSlots = parseStateCsv(
-  STATE_HEADER_2 +
-    "T0001,,validation_required,bob,2026-06-25T09:00:00Z,,\n" +
-    "T0001,S0001,validation_required,,,,\n",
+const validationTwoSlots = stateTable2(
+  "T0001,,validation_required,bob,2026-06-25T09:00:00Z",
+  "T0001,S0001,validation_required",
 );
 // Two slots, carol's pass recorded in the first.
-const validationOnePass = parseStateCsv(
-  STATE_HEADER_2 +
-    "T0001,,validation_required,bob,t,,\n" +
-    "T0001,S0001,validation_required,,,pass|carol|t,\n",
+const validationOnePass = stateTable2(
+  "T0001,,validation_required,bob,t",
+  "T0001,S0001,validation_required,,,pass|carol|t",
 );
 
 const claim = (over: Partial<CheckClaimArgs> = {}): ClaimView =>
@@ -77,25 +67,22 @@ const validationIntent = {
 };
 
 test("dependency gate: a claim is rejected until the depended-on task is completed", () => {
-  const tasks = parseTaskCsv(
-    TASK_HEADER +
-      "P0001,,sources/score.mei,measure-zones,,,\n" +
-      "P0002,,sources/score.mei,,,,P0001\n",
+  const tasks = taskTable(
+    "P0001,,sources/score.mei,measure-zones",
+    "P0002,,sources/score.mei,,,,P0001",
   );
   const intent = { task_id: "P0002", subtask_id: "", kind: "encoding" };
-  const pending = parseStateCsv(
-    STATE_HEADER +
-      "P0001,,encoding_required,,,\n" +
-      "P0002,,encoding_required,,,\n",
+  const pending = stateTable(
+    "P0001,,encoding_required",
+    "P0002,,encoding_required",
   );
   assert.deepEqual(claim({ tasks, state: pending, intent }), {
     ok: false,
     reason: "dependency_incomplete",
   });
-  const completed = parseStateCsv(
-    STATE_HEADER +
-      "P0001,,completed,alice,2026-06-25T09:00:00Z,\n" +
-      "P0002,,encoding_required,,,\n",
+  const completed = stateTable(
+    "P0001,,completed,alice,2026-06-25T09:00:00Z",
+    "P0002,,encoding_required",
   );
   assert.equal(claim({ tasks, state: completed, intent }).ok, true);
 });
@@ -169,19 +156,16 @@ test("rejects a claim whose key does not match its kind", () => {
 });
 
 test("encoding claim is rejected when already locked", () => {
-  const locks = parseLockCsv(
-    LOCK_HEADER + "T0001,,bob,2026-06-25T09:30:00Z,encoding\n",
-  );
+  const locks = lockTable("T0001,,bob,2026-06-25T09:30:00Z,encoding");
   assert.equal(claim({ locks }).reason, "already_locked");
 });
 
 test("a claim is rejected once the person holds the campaign's most claims at once", () => {
   // carol holds two claims on other tasks; bob's does not count against her.
-  const locks = parseLockCsv(
-    LOCK_HEADER +
-      "T0002,,carol,2026-06-25T09:30:00Z,encoding\n" +
-      "T0003,S0001,carol,2026-06-25T09:30:00Z,validation\n" +
-      "T0004,,bob,2026-06-25T09:30:00Z,encoding\n",
+  const locks = lockTable(
+    "T0002,,carol,2026-06-25T09:30:00Z,encoding",
+    "T0003,S0001,carol,2026-06-25T09:30:00Z,validation",
+    "T0004,,bob,2026-06-25T09:30:00Z,encoding",
   );
   assert.equal(claim({ locks, maxClaims: 2 }).reason, "too_many_claims");
   assert.equal(claim({ locks, maxClaims: 3 }).ok, true);
@@ -233,17 +217,16 @@ test("validation claim by the task's encoder is accepted when the campaign allow
 });
 
 test("validation claim is rejected when the only slot is already a final outcome", () => {
-  const state = parseStateCsv(
-    STATE_HEADER +
-      "T0001,,validation_required,bob,t,\n" +
-      "T0001,S0001,validation_required,,,pass|carol|t\n",
+  const state = stateTable(
+    "T0001,,validation_required,bob,t",
+    "T0001,S0001,validation_required,,,pass|carol|t",
   );
   const v = claim({ state, intent: validationIntent, author: "dave" });
   assert.equal(v.reason, "no_open_validation_slot");
 });
 
 test("two-slot subtask: a held review claim holds back every other review claim on the task", () => {
-  const locks = parseLockCsv(LOCK_HEADER + "T0001,S0001,carol,t,validation\n");
+  const locks = lockTable("T0001,S0001,carol,t,validation");
   const base = { state: validationTwoSlots, locks, intent: validationIntent };
   assert.equal(claim({ ...base, author: "carol" }).reason, "already_locked");
   assert.equal(claim({ ...base, author: "dave" }).reason, "review_in_progress");
@@ -277,7 +260,7 @@ test("pass threshold below the slot count closes claiming once it is reachable",
 test("pass threshold below the slot count counts active locks as prospective passes", () => {
   // Two slots, threshold 1: carol's in-flight validation already covers the
   // one needed pass, so a second claim is rejected.
-  const locks = parseLockCsv(LOCK_HEADER + "T0001,S0001,carol,t,validation\n");
+  const locks = lockTable("T0001,S0001,carol,t,validation");
   const base = {
     state: validationTwoSlots,
     locks,
@@ -299,15 +282,14 @@ test("pass threshold below the slot count counts active locks as prospective pas
 test("locks on other subtasks do not block a claim", () => {
   // A validation lock on S0001 is irrelevant to an encoding claim on the task
   // row, and vice versa — the composite key separates them.
-  const locks = parseLockCsv(LOCK_HEADER + "T0001,S0001,carol,t,validation\n");
+  const locks = lockTable("T0001,S0001,carol,t,validation");
   assert.equal(claim({ locks }).ok, true);
 });
 
 test("release: the holder gives back their own lock", () => {
-  const locks = parseLockCsv(
-    LOCK_HEADER +
-      "T0001,,carol,2026-06-25T09:00:00Z,encoding\n" +
-      "T0001,S0001,dave,2026-06-25T09:00:00Z,validation\n",
+  const locks = lockTable(
+    "T0001,,carol,2026-06-25T09:00:00Z,encoding",
+    "T0001,S0001,dave,2026-06-25T09:00:00Z,validation",
   );
   const release = (over: Partial<Parameters<typeof checkRelease>[0]> = {}) =>
     checkRelease({

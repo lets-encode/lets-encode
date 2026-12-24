@@ -42,60 +42,66 @@ const file = (index: number) => ({
   status: "modified",
 });
 
-type RecordedCall = {
-  url: string;
-  method: string;
-  body: unknown;
-  headers: Headers;
-};
+type Call = { url: string; method: string; body: any; headers: Headers };
 
-// Mock fetch with the Git Data API routes a commit goes through: the base
-// commit lookup, blob, tree and commit creation, and the ref update. `extra`
-// answers a request before those routes; every request is pushed to `record`.
-function gitDataMock(
+// Answer every fetch with `answer`; returns the requests made so far.
+function mockFetch(
   t: TestContext,
-  {
-    record,
-    extra,
-  }: {
-    record?: RecordedCall[];
-    extra?: (url: string, method: string) => Response | undefined;
-  } = {},
-): void {
+  answer: (call: Call) => Response | Promise<Response>,
+): Call[] {
+  const calls: Call[] = [];
   t.mock.method(
     globalThis,
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      record?.push({
-        url,
-        method,
+      const call: Call = {
+        url: String(input),
+        method: init?.method ?? "GET",
         body: init?.body ? JSON.parse(String(init.body)) : null,
         headers: new Headers(init?.headers),
-      });
-      const answered = extra?.(url, method);
-      if (answered) return answered;
-      if (url.endsWith("/git/commits/base-sha"))
-        return Response.json({ tree: { sha: "base-tree" } });
-      if (url.endsWith("/git/blobs"))
-        return Response.json({ sha: "binary-blob" });
-      if (url.endsWith("/git/trees")) return Response.json({ sha: "new-tree" });
-      if (url.endsWith("/git/commits"))
-        return Response.json({ sha: "new-commit" });
-      if (url.includes("/git/refs/heads/") && method === "PATCH")
-        return Response.json({});
-      throw new Error(`Unexpected request: ${method} ${url}`);
+      };
+      calls.push(call);
+      return answer(call);
     },
   );
+  return calls;
 }
 
-test("getPullRequestFiles reads every page before returning the PR boundary", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    urls.push(String(input));
-    return Response.json([file(100)]);
+// Mock fetch with the Git Data API routes a commit goes through: the base
+// commit lookup, blob, tree and commit creation, and the ref update. `extra`
+// answers a request before those routes.
+const gitDataMock = (
+  t: TestContext,
+  extra?: (url: string, method: string) => Response | undefined,
+): Call[] =>
+  mockFetch(t, ({ url, method }) => {
+    const answered = extra?.(url, method);
+    if (answered) return answered;
+    if (url.endsWith("/git/commits/base-sha"))
+      return Response.json({ tree: { sha: "base-tree" } });
+    if (url.endsWith("/git/blobs"))
+      return Response.json({ sha: "binary-blob" });
+    if (url.endsWith("/git/trees")) return Response.json({ sha: "new-tree" });
+    if (url.endsWith("/git/commits"))
+      return Response.json({ sha: "new-commit" });
+    if (url.includes("/git/refs/heads/") && method === "PATCH")
+      return Response.json({});
+    throw new Error(`Unexpected request: ${method} ${url}`);
   });
+
+const urlsOf = (calls: Call[]) => calls.map((c) => c.url);
+// The requests of a commit as "METHOD path", the API root left out.
+const writesOf = (calls: Call[]) =>
+  calls.map(
+    (c) =>
+      `${c.method} ${new URL(c.url).pathname.replace(/^\/repos\/owner\/repo/, "")}`,
+  );
+/** The page each request asked for; null for none. */
+const pagesOf = (calls: Call[]) =>
+  calls.map((c) => new URL(c.url).searchParams.get("page"));
+
+test("getPullRequestFiles reads every page before returning the PR boundary", async (t) => {
+  const calls = mockFetch(t, () => Response.json([file(100)]));
 
   const files = await getPullRequestFiles(
     "token",
@@ -106,14 +112,11 @@ test("getPullRequestFiles reads every page before returning the PR boundary", as
     Array.from({ length: 100 }, (_, i) => file(i)),
   );
   assert.equal(files.length, 101);
-  assert.deepEqual(
-    urls.map((url) => new URL(url).searchParams.get("page")),
-    ["2"],
-  );
+  assert.deepEqual(pagesOf(calls), ["2"]);
 });
 
 test("getPullRequestFiles fails closed when GitHub returns a partial list", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  mockFetch(t, () => Response.json([]));
   await assert.rejects(
     getPullRequestFiles("token", "owner", "repo", 7, 101, [file(0)]),
     /Incomplete pull-request file list: expected 101, received 1/,
@@ -121,11 +124,9 @@ test("getPullRequestFiles fails closed when GitHub returns a partial list", asyn
 });
 
 test("getRepoFile with maxBytes skips a larger file before downloading it", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    urls.push(String(input));
-    return Response.json({ size: 2_000_000, encoding: "none", content: "" });
-  });
+  const calls = mockFetch(t, () =>
+    Response.json({ size: 2_000_000, encoding: "none", content: "" }),
+  );
   assert.equal(
     await getRepoFile(
       "token",
@@ -137,13 +138,11 @@ test("getRepoFile with maxBytes skips a larger file before downloading it", asyn
     ),
     null,
   );
-  assert.equal(urls.length, 1);
+  assert.equal(calls.length, 1);
 });
 
 test("getPullRequestFiles rejects PRs beyond GitHub’s inspection limit without fetching", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () =>
-    Response.json([]),
-  );
+  const calls = mockFetch(t, () => Response.json([]));
   await assert.rejects(
     getPullRequestFiles("token", "owner", "repo", 7, -1, []),
     /invalid changed-file count/,
@@ -156,13 +155,13 @@ test("getPullRequestFiles rejects PRs beyond GitHub’s inspection limit without
     getPullRequestFiles("token", "owner", "repo", 7, 3001, []),
     /3,000-file inspection limit/,
   );
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(calls.length, 0);
 });
 
 const bot = { login: "github-actions[bot]" };
 
 test("getLastIssueComment skips comments by other accounts", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
+  mockFetch(t, () =>
     Response.json([
       { body: "✅ Claim accepted.", user: bot },
       { body: "❌ forged", user: { login: "someone" } },
@@ -175,10 +174,7 @@ test("getLastIssueComment skips comments by other accounts", async (t) => {
 });
 
 test("getLastIssueComment follows the Link header to the newest comment", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
-    urls.push(url);
+  const calls = mockFetch(t, ({ url }) => {
     const page = new URL(url).searchParams.get("page");
     if (page === "3")
       return Response.json([{ body: "newest verdict", user: bot }]);
@@ -192,24 +188,19 @@ test("getLastIssueComment follows the Link header to the newest comment", async 
     await getLastIssueComment("token", "owner", "paged", 7),
     "newest verdict",
   );
-  assert.deepEqual(
-    urls.map((url) => new URL(url).searchParams.get("page")),
-    [null, "3"],
-  );
+  assert.deepEqual(pagesOf(calls), [null, "3"]);
 });
 
 test("getLastIssueComment without pagination returns the only comment, or null", async (t) => {
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls++;
-    return Response.json([{ body: "only comment", user: bot }]);
-  });
+  const calls = mockFetch(t, () =>
+    Response.json([{ body: "only comment", user: bot }]),
+  );
   assert.equal(
     await getLastIssueComment("token", "owner", "single", 7),
     "only comment",
   );
-  assert.equal(calls, 1);
-  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  assert.equal(calls.length, 1);
+  mockFetch(t, () => Response.json([]));
   assert.equal(
     await getLastIssueComment("token", "owner", "no-comments", 7),
     null,
@@ -217,98 +208,80 @@ test("getLastIssueComment without pagination returns the only comment, or null",
 });
 
 test("getRepoFile falls back to the raw media type when inline content is unavailable", async (t) => {
-  const accepts: Array<string | null> = [];
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const accept = new Headers(init?.headers).get("Accept");
-      accepts.push(accept);
-      if (accept === "application/vnd.github.raw")
-        return new Response("large file text");
-      return Response.json({ content: "", encoding: "none", sha: "blob-sha" });
-    },
+  const calls = mockFetch(t, ({ headers }) =>
+    headers.get("Accept") === "application/vnd.github.raw"
+      ? new Response("large file text")
+      : Response.json({ content: "", encoding: "none", sha: "blob-sha" }),
   );
   assert.equal(
     await getRepoFile("token", "owner", "large", "big.mei"),
     "large file text",
   );
-  assert.equal(accepts.at(-1), "application/vnd.github.raw");
+  assert.equal(
+    calls.at(-1)?.headers.get("Accept"),
+    "application/vnd.github.raw",
+  );
 });
 
-/** A large file's two answers; `raw` is the version the second one carries. */
-const largeFileFetch =
-  (
-    downloads: string[],
-    file: () => { sha: string; raw?: string },
-  ): typeof fetch =>
-  async (input, init) => {
+/** Answers for a large file; `raw` is the version its download carries. */
+function mockLargeFile(
+  t: TestContext,
+  file: () => { sha: string; raw?: string },
+) {
+  const calls = mockFetch(t, ({ headers }) => {
     const { sha, raw = sha } = file();
-    if (
-      new Headers(init?.headers).get("Accept") !== "application/vnd.github.raw"
-    )
-      return Response.json({ content: "", encoding: "none", sha });
-    downloads.push(String(input));
-    return new Response(`text of ${raw}`, { headers: { ETag: `"${raw}"` } });
-  };
+    return isDownload(headers)
+      ? new Response(`text of ${raw}`, { headers: { ETag: `"${raw}"` } })
+      : Response.json({ content: "", encoding: "none", sha });
+  });
+  return { downloads: () => calls.filter((c) => isDownload(c.headers)).length };
+}
+const isDownload = (headers: Headers) =>
+  headers.get("Accept") === "application/vnd.github.raw";
 
 test("getRepoFile downloads a large file again only when its content changed", async (t) => {
   clearRequestCaches();
-  const downloads: string[] = [];
   let sha = "v1";
-  t.mock.method(
-    globalThis,
-    "fetch",
-    largeFileFetch(downloads, () => ({ sha })),
-  );
+  const { downloads } = mockLargeFile(t, () => ({ sha }));
   const read = (ref: string) =>
     getRepoFile("token", "owner", "kept", "big.mei", ref);
   assert.equal(await read("main"), "text of v1");
   assert.equal(await read("main"), "text of v1");
   // The same content on another branch.
   assert.equal(await read("task"), "text of v1");
-  assert.equal(downloads.length, 1);
+  assert.equal(downloads(), 1);
   sha = "v2";
   assert.equal(await read("main"), "text of v2");
-  assert.equal(downloads.length, 2);
+  assert.equal(downloads(), 2);
   clearRequestCaches();
   assert.equal(await read("main"), "text of v2");
-  assert.equal(downloads.length, 3);
+  assert.equal(downloads(), 3);
 });
 
 test("getRepoFile does not keep a large file that changed between its two requests", async (t) => {
   clearRequestCaches();
-  const downloads: string[] = [];
   let file: { sha: string; raw?: string } = { sha: "v1", raw: "v2" };
-  t.mock.method(
-    globalThis,
-    "fetch",
-    largeFileFetch(downloads, () => file),
-  );
+  const { downloads } = mockLargeFile(t, () => file);
   const read = () => getRepoFile("token", "owner", "raced", "big.mei");
   assert.equal(await read(), "text of v2");
   file = { sha: "v1" };
   assert.equal(await read(), "text of v1");
-  assert.equal(downloads.length, 2);
+  assert.equal(downloads(), 2);
 });
 
 test("getRepoFile encodes each path segment and keeps the separators", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    urls.push(String(input));
-    return Response.json({ content: btoa("text"), encoding: "base64" });
-  });
+  const calls = mockFetch(t, () =>
+    Response.json({ content: btoa("text"), encoding: "base64" }),
+  );
   await getRepoFile("token", "owner", "repo", "sources/a%b?c#d e.mei", "main");
   assert.equal(
-    urls[0],
+    calls[0].url,
     "https://api.github.com/repos/owner/repo/contents/sources/a%25b%3Fc%23d%20e.mei?ref=main",
   );
 });
 
 test("getRepoFile rejects a directory path instead of returning empty content", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json([{ name: "a.mei" }]),
-  );
+  mockFetch(t, () => Response.json([{ name: "a.mei" }]));
   await assert.rejects(
     getRepoFile("token", "owner", "dir", "sources"),
     /sources: the path is a directory/,
@@ -316,7 +289,6 @@ test("getRepoFile rejects a directory path instead of returning empty content", 
 });
 
 test("searchReposByTopic reads every search page", async (t) => {
-  const urls: string[] = [];
   const item = (i: number) => ({
     id: i,
     full_name: `owner/repo-${i}`,
@@ -328,9 +300,7 @@ test("searchReposByTopic reads every search page", async (t) => {
     updated_at: "2026-08-14T00:00:00Z",
     created_at: "2026-08-01T00:00:00Z",
   });
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
-    urls.push(url);
+  const calls = mockFetch(t, ({ url }) => {
     const page = new URL(url).searchParams.get("page");
     return Response.json({
       items:
@@ -347,110 +317,85 @@ test("searchReposByTopic reads every search page", async (t) => {
   assert.equal(repos.length, 101);
   // A page GitHub stopped searching for marks the whole listing.
   assert.equal(incomplete, true);
-  assert.deepEqual(
-    urls.map((url) => new URL(url).searchParams.get("page")),
-    ["1", "2"],
-  );
+  assert.deepEqual(pagesOf(calls), ["1", "2"]);
 });
 
 test("SESSION routes through the broker without exposing an Authorization header", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      assert.equal(
-        String(input),
-        "/auth/proxy/api.github.com/repos/owner/repo",
-      );
-      assert.equal(new Headers(init?.headers).get("Authorization"), null);
-      return Response.json({ private: true, permissions: { push: true } });
-    },
+  const calls = mockFetch(t, () =>
+    Response.json({ private: true, permissions: { push: true } }),
   );
   assert.deepEqual(await getRepoAccess(SESSION, "owner", "repo"), {
     isPrivate: true,
     canPush: true,
   });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/auth/proxy/api.github.com/repos/owner/repo");
+  assert.equal(calls[0].headers.get("Authorization"), null);
 });
 
 test("JSON reads reuse a cached ETag body after a 304 response", async (t) => {
-  let call = 0;
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const etag = new Headers(init?.headers).get("If-None-Match");
-      if (call++ === 0) {
-        assert.equal(etag, null);
-        return Response.json(
+  const calls = mockFetch(t, ({ headers }) =>
+    headers.get("If-None-Match") === null
+      ? Response.json(
           { private: false, permissions: { push: true } },
           { headers: { ETag: '"repo-v1"' } },
-        );
-      }
-      assert.equal(etag, '"repo-v1"');
-      return new Response(null, { status: 304 });
-    },
+        )
+      : new Response(null, { status: 304 }),
   );
   const first = await getRepoAccess("token", "etag-owner", "etag-repo");
   const second = await getRepoAccess("token", "etag-owner", "etag-repo");
   assert.deepEqual(second, first);
+  assert.deepEqual(
+    calls.map((c) => c.headers.get("If-None-Match")),
+    [null, '"repo-v1"'],
+  );
 });
 
 test("concurrent reads of one URL share a single request", async (t) => {
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls++;
-    return Response.json({ content: btoa("text"), encoding: "base64" });
-  });
+  const calls = mockFetch(t, () =>
+    Response.json({ content: btoa("text"), encoding: "base64" }),
+  );
   const reads = await Promise.all([
     getRepoFile("token", "shared-owner", "repo", "a.csv"),
     getRepoFile("token", "shared-owner", "repo", "a.csv"),
     getRepoFile("token", "shared-owner", "repo", "b.csv"),
   ]);
   assert.deepEqual(reads, ["text", "text", "text"]);
-  assert.equal(calls, 2);
+  assert.equal(calls.length, 2);
   await getRepoFile("token", "shared-owner", "repo", "a.csv");
-  assert.equal(calls, 3);
+  assert.equal(calls.length, 3);
 });
 
 test("getRepoFilesBatch reads every repo's files in one GraphQL query", async (t) => {
-  const bodies: Array<{ query: string; variables: Record<string, string> }> =
-    [];
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      assert.equal(String(input), "https://api.github.com/graphql");
-      assert.equal(init?.method, "POST");
-      bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({
-        data: {
-          r0: {
-            isPrivate: true,
-            viewerPermission: "WRITE",
-            defaultBranchRef: {
-              name: "main",
-              target: {
-                oid: "sha0",
-                tree: { oid: "tree0" },
-                f0: { object: { text: "tasks", isTruncated: false } },
-                f1: null,
-              },
+  const calls = mockFetch(t, () =>
+    Response.json({
+      data: {
+        r0: {
+          isPrivate: true,
+          viewerPermission: "WRITE",
+          defaultBranchRef: {
+            name: "main",
+            target: {
+              oid: "sha0",
+              tree: { oid: "tree0" },
+              f0: { object: { text: "tasks", isTruncated: false } },
+              f1: null,
             },
           },
-          r1: null,
-          r2: {
-            isPrivate: false,
-            viewerPermission: "READ",
-            defaultBranchRef: null,
-          },
         },
-        errors: [
-          { type: "NOT_FOUND", message: "Could not resolve", path: ["r1"] },
-          // An organisation's access restriction hides that repository only.
-          { type: "FORBIDDEN", message: "Restricted", path: ["r1"] },
-        ],
-      });
-    },
+        r1: null,
+        r2: {
+          isPrivate: false,
+          viewerPermission: "READ",
+          defaultBranchRef: null,
+        },
+      },
+      errors: [
+        { type: "NOT_FOUND", message: "Could not resolve", path: ["r1"] },
+        // An organisation's access restriction hides that repository only.
+        { type: "FORBIDDEN", message: "Restricted", path: ["r1"] },
+      ],
+    }),
   );
   const read = await getRepoFilesBatch(
     "token",
@@ -480,15 +425,19 @@ test("getRepoFilesBatch reads every repo's files in one GraphQL query", async (t
       files: { "tracking/task.csv": null, "tracking/lock.csv": null },
     },
   ]);
-  assert.equal(bodies.length, 1);
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.url]),
+    [["POST", "https://api.github.com/graphql"]],
+  );
+  const { query, variables } = calls[0].body;
   // Names and paths travel as variables, not inside the document.
-  assert.equal(bodies[0].variables.n1, "gone");
-  assert.equal(bodies[0].variables.p0, "tracking/task.csv");
-  assert.doesNotMatch(bodies[0].query, /gone|tracking/);
+  assert.equal(variables.n1, "gone");
+  assert.equal(variables.p0, "tracking/task.csv");
+  assert.doesNotMatch(query, /gone|tracking/);
 });
 
 test("getRepoFilesBatch fails on a field error instead of reading a missing file", async (t) => {
-  t.mock.method(globalThis, "fetch", async () =>
+  mockFetch(t, () =>
     Response.json({
       data: {
         r0: {
@@ -516,14 +465,12 @@ test("getRepoFilesBatch fails on a field error instead of reading a missing file
 });
 
 test("getRepoFilesBatch returns null without a token", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () =>
-    Response.json({}),
-  );
+  const calls = mockFetch(t, () => Response.json({}));
   assert.equal(
     await getRepoFilesBatch("", [{ owner: "o", repo: "a" }], []),
     null,
   );
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(calls.length, 0);
 });
 
 // One GraphQL answer for getRepoHeadFiles: head sha0 on main, tree tree0, and
@@ -547,16 +494,11 @@ const headFilesAnswer = (
   });
 
 test("getRepoHeadFiles reads the head and the files in one GraphQL query", async (t) => {
-  const fetch = t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL) => {
-      assert.equal(String(input), "https://api.github.com/graphql");
-      return headFilesAnswer({
-        f0: { object: { text: "locks", isTruncated: false } },
-        f1: { object: { text: "", isTruncated: false } },
-      });
-    },
+  const calls = mockFetch(t, () =>
+    headFilesAnswer({
+      f0: { object: { text: "locks", isTruncated: false } },
+      f1: { object: { text: "", isTruncated: false } },
+    }),
   );
   assert.deepEqual(
     await getRepoHeadFiles("token", "o", "head-files-one", [
@@ -570,14 +512,11 @@ test("getRepoHeadFiles reads the head and the files in one GraphQL query", async
       files: { "tracking/lock.csv": "locks", "tracking/comment.csv": "" },
     },
   );
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(urlsOf(calls), ["https://api.github.com/graphql"]);
 });
 
 test("getRepoHeadFiles reads a binary or truncated file through REST at the head it read", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
-    urls.push(url);
+  const calls = mockFetch(t, ({ url }) => {
     if (url.endsWith("/graphql"))
       return headFilesAnswer({
         f0: { object: { text: null, isTruncated: false } },
@@ -598,7 +537,7 @@ test("getRepoHeadFiles reads a binary or truncated file through REST at the head
     "big.csv": "rest big.csv",
     "tracking/task.csv": "tasks",
   });
-  assert.deepEqual(urls.slice(1).sort(), [
+  assert.deepEqual(urlsOf(calls).slice(1).sort(), [
     "https://api.github.com/repos/o/head-files-large/contents/a.bin?ref=sha0",
     "https://api.github.com/repos/o/head-files-large/contents/big.csv?ref=sha0",
   ]);
@@ -622,8 +561,7 @@ function restHeadFiles(url: string): Response {
 
 test("getRepoHeadFiles reads through REST when GraphQL reports an error, and a missing file stays missing", async (t) => {
   const graphql: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
+  mockFetch(t, ({ url }) => {
     if (!url.endsWith("/graphql")) return restHeadFiles(url);
     graphql.push(url);
     // GitHub reports a missing file as an error on its field, with status 200.
@@ -661,8 +599,7 @@ test("getRepoHeadFiles reads through REST when GraphQL reports an error, and a m
 });
 
 test("getRepoHeadFiles fails when a file cannot be read, rather than report it missing", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
+  mockFetch(t, ({ url }) => {
     if (url.endsWith("/graphql"))
       return Response.json({ data: null, errors: [{ message: "Timeout" }] });
     if (url.includes("/contents/tracking/comment.csv"))
@@ -680,8 +617,7 @@ test("getRepoHeadFiles fails when a file cannot be read, rather than report it m
 });
 
 test("commitFiles builds one tree and advances the requested branch from the supplied base", async (t) => {
-  const calls: RecordedCall[] = [];
-  gitDataMock(t, { record: calls });
+  const calls = gitDataMock(t);
 
   const sha = await commitFiles(
     "token",
@@ -729,19 +665,16 @@ test("commitFiles builds one tree and advances the requested branch from the sup
 
 test("commitFiles with replaceBranch moves an existing branch, or creates a missing one, after the commit", async (t) => {
   for (const exists of [true, false]) {
-    const calls: RecordedCall[] = [];
-    gitDataMock(t, {
-      record: calls,
-      extra: (url, method) =>
-        !exists && method === "PATCH"
-          ? Response.json(
-              { message: "Reference does not exist" },
-              { status: 422 },
-            )
-          : url.endsWith("/git/refs") && method === "POST"
-            ? Response.json({})
-            : undefined,
-    });
+    const calls = gitDataMock(t, (url, method) =>
+      !exists && method === "PATCH"
+        ? Response.json(
+            { message: "Reference does not exist" },
+            { status: 422 },
+          )
+        : url.endsWith("/git/refs") && method === "POST"
+          ? Response.json({})
+          : undefined,
+    );
     await commitFiles(
       "token",
       "owner",
@@ -750,14 +683,8 @@ test("commitFiles with replaceBranch moves an existing branch, or creates a miss
       "Keep work",
       { baseSha: "base-sha", newBranch: "wip-T0001", replaceBranch: true },
     );
-    const writes = calls
-      .filter((c) => c.method !== "GET")
-      .map(
-        (c) =>
-          `${c.method} ${new URL(c.url).pathname.replace(/^.*\/repos\/owner\/repo/, "")}`,
-      );
     assert.deepEqual(
-      writes,
+      writesOf(calls.filter((c) => c.method !== "GET")),
       [
         "POST /git/trees",
         "POST /git/commits",
@@ -775,8 +702,7 @@ test("commitFiles with replaceBranch moves an existing branch, or creates a miss
 });
 
 test("commitFiles removes the paths it is told to delete in the same commit", async (t) => {
-  const calls: RecordedCall[] = [];
-  gitDataMock(t, { record: calls });
+  const calls = gitDataMock(t);
 
   await commitFiles(
     "token",
@@ -834,9 +760,7 @@ test("commitFiles reports each binary upload against the number of them", async 
 });
 
 test("commitFiles rejects ambiguous file content before making a request", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () =>
-    Response.json({}),
-  );
+  const calls = mockFetch(t, () => Response.json({}));
   const commit = (file: {
     path: string;
     content?: string;
@@ -858,7 +782,7 @@ test("commitFiles rejects ambiguous file content before making a request", async
     }),
     /exactly one of content or contentBase64/,
   );
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(calls.length, 0);
 });
 
 const branchCommit = {
@@ -867,24 +791,26 @@ const branchCommit = {
   branch: "main",
 };
 
-// The requests of a commit as "METHOD path", the API root left out.
-const writesOf = (calls: RecordedCall[]) =>
-  calls.map(
-    (c) =>
-      `${c.method} ${new URL(c.url).pathname.replace(/^\/repos\/owner\/repo/, "")}`,
+// Mock the Git Data API and answer the one-request commit with `answer`.
+const mutationMock = (t: TestContext, answer: () => Response): Call[] =>
+  gitDataMock(t, (url) => (url.endsWith("/graphql") ? answer() : undefined));
+
+const commitOneFile = () =>
+  commitToBranch(
+    "token",
+    "owner",
+    "repo",
+    [{ path: "a.csv", content: "a" }],
+    "Update",
+    branchCommit,
   );
 
 test("commitToBranch commits in one mutation on the expected head, every value a variable", async (t) => {
-  const calls: RecordedCall[] = [];
-  gitDataMock(t, {
-    record: calls,
-    extra: (url) =>
-      url.endsWith("/graphql")
-        ? Response.json({
-            data: { createCommitOnBranch: { commit: { oid: "one-commit" } } },
-          })
-        : undefined,
-  });
+  const calls = mutationMock(t, () =>
+    Response.json({
+      data: { createCommitOnBranch: { commit: { oid: "one-commit" } } },
+    }),
+  );
   const sha = await commitToBranch(
     "token",
     "owner",
@@ -926,33 +852,21 @@ test("commitToBranch commits in one mutation on the expected head, every value a
 });
 
 test("commitToBranch reports a moved branch as BranchMovedError without another request", async (t) => {
-  const calls: RecordedCall[] = [];
-  gitDataMock(t, {
-    record: calls,
-    extra: (url) =>
-      url.endsWith("/graphql")
-        ? Response.json({
-            data: { createCommitOnBranch: null },
-            errors: [
-              {
-                type: "STALE_DATA",
-                path: ["createCommitOnBranch"],
-                message:
-                  'Expected branch to point to "base-sha" but it did not.  Pull and try again.',
-              },
-            ],
-          })
-        : undefined,
-  });
+  const calls = mutationMock(t, () =>
+    Response.json({
+      data: { createCommitOnBranch: null },
+      errors: [
+        {
+          type: "STALE_DATA",
+          path: ["createCommitOnBranch"],
+          message:
+            'Expected branch to point to "base-sha" but it did not.  Pull and try again.',
+        },
+      ],
+    }),
+  );
   await assert.rejects(
-    commitToBranch(
-      "token",
-      "owner",
-      "repo",
-      [{ path: "a.csv", content: "a" }],
-      "Update",
-      branchCommit,
-    ),
+    commitOneFile(),
     (e) =>
       e instanceof BranchMovedError &&
       /Expected branch to point to "base-sha"/.test(e.message),
@@ -985,20 +899,9 @@ test("commitToBranch commits through the Git Data API on the same parent when Gi
       ),
   ];
   for (const refusal of refusals) {
-    const calls: RecordedCall[] = [];
-    gitDataMock(t, {
-      record: calls,
-      extra: (url) => (url.endsWith("/graphql") ? refusal() : undefined),
-    });
+    const calls = mutationMock(t, refusal);
     const warn = t.mock.method(console, "warn", () => {});
-    const sha = await commitToBranch(
-      "token",
-      "owner",
-      "repo",
-      [{ path: "a.csv", content: "a" }],
-      "Update",
-      branchCommit,
-    );
+    const sha = await commitOneFile();
     assert.equal(sha, "new-commit");
     assert.deepEqual(writesOf(calls), [
       "POST /graphql",
@@ -1055,39 +958,20 @@ test("commitToBranch throws when the mutation's outcome is unknown, without comm
       TypeError,
     ],
   ] as const) {
-    const calls: RecordedCall[] = [];
-    gitDataMock(t, {
-      record: calls,
-      extra: (url) => (url.endsWith("/graphql") ? lost() : undefined),
-    });
-    await assert.rejects(
-      commitToBranch(
-        "token",
-        "owner",
-        "repo",
-        [{ path: "a.csv", content: "a" }],
-        "Update",
-        branchCommit,
-      ),
-      expected,
-    );
+    const calls = mutationMock(t, lost);
+    await assert.rejects(commitOneFile(), expected);
     assert.deepEqual(writesOf(calls), ["POST /graphql"]);
     t.mock.restoreAll();
   }
 });
 
 test("commitToBranch returns the commit oid also beside errors, and sends exactly MAX_ONE_REQUEST_COMMIT_BYTES", async (t) => {
-  const calls: RecordedCall[] = [];
-  gitDataMock(t, {
-    record: calls,
-    extra: (url) =>
-      url.endsWith("/graphql")
-        ? Response.json({
-            data: { createCommitOnBranch: { commit: { oid: "one-commit" } } },
-            errors: [{ message: "Something went wrong" }],
-          })
-        : undefined,
-  });
+  const calls = mutationMock(t, () =>
+    Response.json({
+      data: { createCommitOnBranch: { commit: { oid: "one-commit" } } },
+      errors: [{ message: "Something went wrong" }],
+    }),
+  );
   const sha = await commitToBranch(
     "token",
     "owner",
@@ -1127,8 +1011,7 @@ test("commitToBranch commits through the Git Data API what the mutation cannot c
     ["empty rest", [{ path: "a.csv", content: "a" }], "Update\n\n", "token"],
   ];
   for (const [name, files, message, token] of cases) {
-    const calls: RecordedCall[] = [];
-    gitDataMock(t, { record: calls });
+    const calls = gitDataMock(t);
     await commitToBranch(token, "owner", "repo", files, message, branchCommit);
     assert.ok(
       !calls.some((c) => c.url.endsWith("/graphql")),
@@ -1143,44 +1026,38 @@ test("commitToBranch commits through the Git Data API what the mutation cannot c
 });
 
 test("ensureFork waits for readiness and syncs its default branch with upstream", async (t) => {
-  const calls: Array<{ url: string; method: string; body: unknown }> = [];
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
-      calls.push({ url, method, body });
-      if (url.endsWith("/repos/upstream-owner/score/forks")) {
-        return Response.json(
-          { full_name: "volunteer/score", default_branch: "main" },
-          { status: 202 },
-        );
-      }
-      if (url.endsWith("/repos/volunteer/score/git/ref/heads/main"))
-        return Response.json({ object: { sha: "fork-sha" } });
-      if (url.endsWith("/repos/volunteer/score/merge-upstream"))
-        return Response.json({ merge_type: "fast-forward" });
-      throw new Error(`Unexpected request: ${method} ${url}`);
-    },
-  );
+  const calls = mockFetch(t, ({ url, method }) => {
+    if (url.endsWith("/repos/upstream-owner/score/forks")) {
+      return Response.json(
+        { full_name: "volunteer/score", default_branch: "main" },
+        { status: 202 },
+      );
+    }
+    if (url.endsWith("/repos/volunteer/score/git/ref/heads/main"))
+      return Response.json({ object: { sha: "fork-sha" } });
+    if (url.endsWith("/repos/volunteer/score/merge-upstream"))
+      return Response.json({ merge_type: "fast-forward" });
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  });
 
   assert.deepEqual(await ensureFork("token", "upstream-owner", "score"), {
     owner: "volunteer",
     repo: "score",
   });
-  assert.deepEqual(calls.at(-1), {
-    url: "https://api.github.com/repos/volunteer/score/merge-upstream",
-    method: "POST",
-    body: { branch: "main" },
-  });
+  const { url, method, body } = calls.at(-1)!;
+  assert.deepEqual(
+    [method, url, body],
+    [
+      "POST",
+      "https://api.github.com/repos/volunteer/score/merge-upstream",
+      { branch: "main" },
+    ],
+  );
 });
 
 test("ensureFork names a fork whose default branch has commits of its own", async (t) => {
   t.mock.method(console, "info", () => {});
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
+  mockFetch(t, ({ url }) => {
     if (url.endsWith("/repos/upstream-owner/diverged/forks"))
       return Response.json(
         { full_name: "volunteer/diverged", default_branch: "main" },
@@ -1207,8 +1084,7 @@ test("ensureFork names a fork whose default branch has commits of its own", asyn
 
 test("isTransientError takes 5xx answers and failed fetches, not refusals", async (t) => {
   t.mock.method(console, "info", () => {});
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const url = String(input);
+  mockFetch(t, ({ url }) => {
     if (url.endsWith("/owner/unavailable"))
       return Response.json({ message: "Server Error" }, { status: 502 });
     if (url.endsWith("/owner/offline")) throw new TypeError("fetch failed");
@@ -1231,8 +1107,8 @@ test("isTransientError takes 5xx answers and failed fetches, not refusals", asyn
 });
 
 test("fastForwardBranch distinguishes non-fast-forward conflicts from API failures", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    if (String(input).includes("/conflict/")) {
+  mockFetch(t, ({ url }) => {
+    if (url.includes("/conflict/")) {
       return Response.json(
         { message: "Update is not a fast forward" },
         { status: 422 },
@@ -1255,8 +1131,8 @@ test("fastForwardBranch distinguishes non-fast-forward conflicts from API failur
 });
 
 test("deleteBranch does not hide arbitrary 422 responses", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    if (String(input).includes("/missing/")) {
+  mockFetch(t, ({ url }) => {
+    if (url.includes("/missing/")) {
       return Response.json(
         { message: "Reference does not exist" },
         { status: 422 },
@@ -1276,9 +1152,7 @@ test("deleteBranch does not hide arbitrary 422 responses", async (t) => {
 });
 
 test("deleteBranch keeps a crafted branch name inside the ref path", async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    urls.push(String(input));
+  const calls = mockFetch(t, () => {
     return new Response(null, { status: 204 });
   });
 
@@ -1289,7 +1163,7 @@ test("deleteBranch keeps a crafted branch name inside the ref path", async (t) =
     "encode-x/%2e%2e/%2e%2e/%2e%2e/%2e%2e/repos/org/proj/git/refs/tags/v1",
   );
   assert.equal(
-    urls[0],
+    calls[0].url,
     "/auth/proxy/api.github.com/repos/owner/repo/git/refs/heads/encode-x/%252e%252e/%252e%252e/%252e%252e/%252e%252e/repos/org/proj/git/refs/tags/v1",
   );
   await assert.rejects(
@@ -1300,7 +1174,7 @@ test("deleteBranch keeps a crafted branch name inside the ref path", async (t) =
     getPullRequestState(SESSION, "owner", "repo/.\t./.\n./x", 1),
     /dot segment/,
   );
-  assert.equal(urls.length, 1);
+  assert.equal(calls.length, 1);
 });
 
 // A change PR on lifecycle-owner/score whose creation request fails with
@@ -1311,30 +1185,28 @@ async function failedChangePr(
   open: unknown[],
 ) {
   let deleted = false;
-  gitDataMock(t, {
-    extra: (url, method) => {
-      if (url.endsWith("/repos/lifecycle-owner/score") && method === "GET") {
-        return Response.json({
-          default_branch: "main",
-          permissions: { push: true },
-        });
-      }
-      if (url.endsWith("/branches/main")) {
-        return Response.json({
-          commit: { sha: "base-sha", commit: { tree: { sha: "base-tree" } } },
-        });
-      }
-      if (url.endsWith("/git/refs") && method === "POST")
-        return Response.json({}, { status: 201 });
-      if (url.endsWith("/pulls") && method === "POST") return failure;
-      if (url.includes("/pulls?state=open&head=") && method === "GET")
-        return Response.json(open);
-      if (url.endsWith("/git/refs/heads/work") && method === "DELETE") {
-        deleted = true;
-        return new Response(null, { status: 204 });
-      }
-      return undefined;
-    },
+  gitDataMock(t, (url, method) => {
+    if (url.endsWith("/repos/lifecycle-owner/score") && method === "GET") {
+      return Response.json({
+        default_branch: "main",
+        permissions: { push: true },
+      });
+    }
+    if (url.endsWith("/branches/main")) {
+      return Response.json({
+        commit: { sha: "base-sha", commit: { tree: { sha: "base-tree" } } },
+      });
+    }
+    if (url.endsWith("/git/refs") && method === "POST")
+      return Response.json({}, { status: 201 });
+    if (url.endsWith("/pulls") && method === "POST") return failure;
+    if (url.includes("/pulls?state=open&head=") && method === "GET")
+      return Response.json(open);
+    if (url.endsWith("/git/refs/heads/work") && method === "DELETE") {
+      deleted = true;
+      return new Response(null, { status: 204 });
+    }
+    return undefined;
   });
   const result = openChangePr("token", "lifecycle-owner", "score", {
     branch: "work",
@@ -1375,21 +1247,17 @@ test("openChangePr returns the PR whose creation response was lost and keeps its
 });
 
 test("openChangePr given the base commit and its tree reads neither", async (t) => {
-  const record: RecordedCall[] = [];
-  gitDataMock(t, {
-    record,
-    extra: (url, method) => {
-      if (url.endsWith("/repos/given-base/score") && method === "GET")
-        return Response.json({
-          default_branch: "main",
-          permissions: { push: true },
-        });
-      if (url.endsWith("/git/refs") && method === "POST")
-        return Response.json({}, { status: 201 });
-      if (url.endsWith("/pulls") && method === "POST")
-        return Response.json({ number: 3, html_url: "u", head: { sha: "s" } });
-      return undefined;
-    },
+  const record = gitDataMock(t, (url, method) => {
+    if (url.endsWith("/repos/given-base/score") && method === "GET")
+      return Response.json({
+        default_branch: "main",
+        permissions: { push: true },
+      });
+    if (url.endsWith("/git/refs") && method === "POST")
+      return Response.json({}, { status: 201 });
+    if (url.endsWith("/pulls") && method === "POST")
+      return Response.json({ number: 3, html_url: "u", head: { sha: "s" } });
+    return undefined;
   });
   const pr = await openChangePr("token", "given-base", "score", {
     branch: "work",
@@ -1479,7 +1347,7 @@ test("403 and 429 responses are rate limits only when GitHub or the broker repor
   ];
   for (const row of cases) {
     resetGitHubRequestTelemetry();
-    t.mock.method(globalThis, "fetch", async () =>
+    mockFetch(t, () =>
       Response.json(row.body, { status: row.status, headers: row.headers }),
     );
     await assert.rejects(row.request, row.expect, row.label);
@@ -1499,7 +1367,7 @@ test("a rate-limit message suggests logging in only when the request was logged 
     hour: "2-digit",
     minute: "2-digit",
   });
-  t.mock.method(globalThis, "fetch", async () =>
+  mockFetch(t, () =>
     Response.json(
       { message: "API rate limit exceeded" },
       {
@@ -1533,7 +1401,7 @@ test("a rate-limit message suggests logging in only when the request was logged 
 test("request telemetry records rate headers without query strings", async (t) => {
   resetGitHubRequestTelemetry();
   t.mock.method(console, "info", () => {});
-  t.mock.method(globalThis, "fetch", async () =>
+  mockFetch(t, () =>
     Response.json(
       { private: false, permissions: { push: true } },
       {
@@ -1563,9 +1431,8 @@ test("request telemetry records rate headers without query strings", async (t) =
 });
 
 test("a GET failing with a 5xx is retried", async (t) => {
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () =>
-    ++calls === 1
+  const calls = mockFetch(t, () =>
+    calls.length === 1
       ? Response.json({ message: "Server Error" }, { status: 502 })
       : Response.json({
           body: "b",
@@ -1576,7 +1443,7 @@ test("a GET failing with a 5xx is retried", async (t) => {
   );
   const details = await getPullRequestDetails("token", "owner", "repo", 7);
   assert.equal(details.headSha, "h");
-  assert.equal(calls, 2);
+  assert.equal(calls.length, 2);
 });
 
 const unavailableDiff = () =>
@@ -1596,8 +1463,8 @@ const oneCommitPr = {
 };
 
 test("getPullRequest takes a one-commit PR’s files from its commit when the diff is unavailable", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const path = new URL(String(input)).pathname;
+  mockFetch(t, ({ url }) => {
+    const path = new URL(url).pathname;
     if (path.endsWith("/pulls/7/files")) return unavailableDiff();
     if (path.endsWith("/commits/head"))
       return Response.json({
@@ -1613,8 +1480,8 @@ test("getPullRequest takes a one-commit PR’s files from its commit when the di
 });
 
 test("getPullRequest keeps the diff error when the commit does not sit on the base", async (t) => {
-  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
-    const path = new URL(String(input)).pathname;
+  mockFetch(t, ({ url }) => {
+    const path = new URL(url).pathname;
     if (path.endsWith("/pulls/7/files")) return unavailableDiff();
     if (path.endsWith("/commits/head"))
       return Response.json({ parents: [{ sha: "older" }], files: [file(1)] });
@@ -1628,11 +1495,7 @@ test("getPullRequest keeps the diff error when the commit does not sit on the ba
 
 test("the login check is null only for a 401 and throws for any other failure", async (t) => {
   let status = 401;
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async () => new Response("{}", { status }),
-  );
+  mockFetch(t, () => new Response("{}", { status }));
   assert.equal(await getAuthenticatedUser(SESSION), null);
   status = 502;
   await assert.rejects(getAuthenticatedUser(SESSION), /answered 502/);
@@ -1641,13 +1504,10 @@ test("the login check is null only for a 401 and throws for any other failure", 
 test("a 401 from a broker endpoint reports the session as rejected", async (t) => {
   let rejected = 0;
   onSessionRejected(() => rejected++);
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL) =>
-      new Response("{}", {
-        status: String(input).endsWith("/claim") ? 401 : 200,
-      }),
+  mockFetch(
+    t,
+    ({ url }) =>
+      new Response("{}", { status: url.endsWith("/claim") ? 401 : 200 }),
   );
   await brokerFetch("/registry/api/slug/x");
   assert.equal(rejected, 0);
@@ -1658,10 +1518,9 @@ test("a 401 from a broker endpoint reports the session as rejected", async (t) =
 test("a 401 a relay passes on from a source does not end the session", async (t) => {
   let rejected = 0;
   onSessionRejected(() => rejected++);
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async () =>
+  mockFetch(
+    t,
+    () =>
       new Response("{}", {
         status: 401,
         headers: { "X-Lets-Encode-Upstream": "iiif" },

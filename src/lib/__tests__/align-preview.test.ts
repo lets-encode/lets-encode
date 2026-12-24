@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alignedPreview } from "../align/preview.ts";
 import { readMeasures } from "../encoding-align.ts";
-import { alignEncoding, type EncodingInput } from "../encoding-merge.ts";
+import type { EncodingInput } from "../encoding-merge.ts";
 import { parseFacsimileMei, scoreDefinitions } from "../mei-facsimile.ts";
-import { measure, skeleton, upload } from "./encoding-fixture.ts";
+import { alignTo, measure, skeleton, upload } from "./encoding-fixture.ts";
 
 const staffDef = (n: number, label: string, key = "") =>
   `<staffDef n="${n}" lines="5" clef.shape="G" clef.line="2"${key && ` keysig="${key}"`}><label>${label}</label></staffDef>`;
@@ -20,12 +20,7 @@ const two = upload(measure(1)).replace(
     `<section>${measure(1, 3)}${measure(2, 3)}</section></score></mdiv>`,
 );
 const previewOf = (measures: number, edits: Partial<EncodingInput> = {}) => {
-  const aligned = alignEncoding({
-    current: skeleton([measures]),
-    upload: two,
-    pins: [],
-    ...edits,
-  });
+  const aligned = alignTo(skeleton([measures]), two, edits);
   return { aligned, mei: alignedPreview(aligned) };
 };
 

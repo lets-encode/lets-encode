@@ -6,7 +6,6 @@ import "./svelte-modules.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { alignEncoding } from "../encoding-merge.ts";
 import {
   divideMeasure,
   divisionPoints,
@@ -61,7 +60,7 @@ import {
   loadMeiValidator,
   validateMei,
 } from "../../../scripts/mei-validate.ts";
-import { upload } from "./encoding-fixture.ts";
+import { alignTo, upload } from "./encoding-fixture.ts";
 
 const { SetupModel } = await import("../setup/setup-model.svelte.ts");
 const { StaffListEditor } = await import("../setup/staff-list.svelte.ts");
@@ -529,7 +528,7 @@ function open(file: string, count: number, signs = false) {
       signs ? { 1: { signs: ["daCapo"] } } : {},
     ),
   );
-  const { record } = alignEncoding({ current: score, upload: file, pins: [] });
+  const { record } = alignTo(score, file);
   const model = parseFacsimileMei(score);
   const input = { model, imageUrls: [""], hasNotation: true };
   const form = new SetupModel({ canEdit: () => true, taskId: () => "T" });

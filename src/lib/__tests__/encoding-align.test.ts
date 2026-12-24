@@ -20,21 +20,25 @@ import { measure, skeleton, staff, upload } from "./encoding-fixture.ts";
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
+/** File measures numbered `from` to `to`. */
+const numbered = (from: number, to: number) =>
+  range(from, to)
+    .map((n) => measure(n))
+    .join("");
+const fileOf = (section: string) => readMeasures(upload(section));
 /** Per layout measure, the matched file measure index (null for none). */
+const placed = ({ matches }: ReturnType<typeof alignMeasures>) =>
+  matches.map((slot) => slot?.measure ?? null);
 const matched = (layoutMei: string, fileMei: string) =>
-  alignMeasures(readMeasures(layoutMei), readMeasures(fileMei)).matches.map(
-    (slot) => slot?.measure ?? null,
-  );
+  placed(alignMeasures(readMeasures(layoutMei), readMeasures(fileMei)));
 
 test("readMeasures reads breaks, endings, pickups, rests and events", () => {
-  const measures = readMeasures(
-    upload(
-      `<measure n="0" metcon="false">${staff(1)}</measure>` +
-        `<measure n="1" right="rptboth">${staff(1)}${staff(2, true)}</measure>` +
-        `<sb/><scoreDef meter.count="2" meter.unit="4"/>` +
-        `<ending n="1"><measure n="2">${staff(1)}</measure></ending>` +
-        `<pb/><measure n="3"><staff n="1"><layer n="1"><multiRest num="4"/></layer></staff></measure>`,
-    ),
+  const measures = fileOf(
+    `<measure n="0" metcon="false">${staff(1)}</measure>` +
+      `<measure n="1" right="rptboth">${staff(1)}${staff(2, true)}</measure>` +
+      `<sb/><scoreDef meter.count="2" meter.unit="4"/>` +
+      `<ending n="1"><measure n="2">${staff(1)}</measure></ending>` +
+      `<pb/><measure n="3"><staff n="1"><layer n="1"><multiRest num="4"/></layer></staff></measure>`,
   );
   assert.deepEqual(
     measures.map((m) => [
@@ -86,18 +90,9 @@ test("readMeasures reads a layout skeleton's systems and empty measures", () => 
 });
 
 test("a file with every measure is aligned one to one and complete", () => {
-  const file = readMeasures(
-    upload(
-      range(1, 6)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 6));
   const alignment = alignMeasures(readMeasures(skeleton([3, 3])), file);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure),
-    range(0, 5),
-  );
+  assert.deepEqual(placed(alignment), range(0, 5));
   assert.deepEqual(alignment.ambiguous, []);
   assert.deepEqual(summariseAlignment(file, alignment), {
     kind: "complete",
@@ -109,18 +104,9 @@ test("a file with every measure is aligned one to one and complete", () => {
 });
 
 test("a file that stops early fills the first measures, and the placement is ambiguous", () => {
-  const file = readMeasures(
-    upload(
-      range(1, 3)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 3));
   const alignment = alignMeasures(readMeasures(skeleton([5])), file);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure ?? null),
-    [0, 1, 2, null, null],
-  );
+  assert.deepEqual(placed(alignment), [0, 1, 2, null, null]);
   assert.deepEqual(alignment.ambiguous, range(0, 4));
   assert.equal(summariseAlignment(file, alignment).kind, "partial");
 });
@@ -140,14 +126,7 @@ test("the file's system breaks place the missing measures", () => {
   assert.deepEqual(
     matched(
       skeleton([3, 3]),
-      upload(
-        measure(1) +
-          measure(2) +
-          "<sb/>" +
-          range(4, 6)
-            .map((n) => measure(n))
-            .join(""),
-      ),
+      upload(measure(1) + measure(2) + "<sb/>" + numbered(4, 6)),
     ),
     [0, 1, null, 2, 3, 4],
   );
@@ -157,23 +136,18 @@ test("an engraver's system breaks neither move a complete file nor count as conf
   // Layout systems of 4 measures; the file breaks every 5 measures.
   const layout = readMeasures(skeleton(Array(16).fill(4)));
   const withBreaks = (every: number, extra?: number) =>
-    readMeasures(
-      upload(
-        range(1, 64)
-          .map(
-            (n, i) =>
-              (i > 0 && (i % every === 0 || i === extra) ? "<sb/>" : "") +
-              measure(n),
-          )
-          .join(""),
-      ),
+    fileOf(
+      range(1, 64)
+        .map(
+          (n, i) =>
+            (i > 0 && (i % every === 0 || i === extra) ? "<sb/>" : "") +
+            measure(n),
+        )
+        .join(""),
     );
   const engraved = withBreaks(5);
   const alignment = alignMeasures(layout, engraved);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure),
-    range(0, 63),
-  );
+  assert.deepEqual(placed(alignment), range(0, 63));
   assert.deepEqual(summariseAlignment(engraved, alignment), {
     kind: "complete",
     filled: 64,
@@ -191,12 +165,10 @@ test("an engraver's system breaks neither move a complete file nor count as conf
 });
 
 test("a multi-measure rest takes as many layout measures as it stands for", () => {
-  const file = readMeasures(
-    upload(
-      measure(1) +
-        `<measure n="2"><staff n="1"><layer n="1"><multiRest num="3"/></layer></staff></measure>` +
-        measure(5),
-    ),
+  const file = fileOf(
+    measure(1) +
+      `<measure n="2"><staff n="1"><layer n="1"><multiRest num="3"/></layer></staff></measure>` +
+      measure(5),
   );
   const alignment = alignMeasures(readMeasures(skeleton([5])), file);
   assert.deepEqual(alignment.matches, [
@@ -210,13 +182,7 @@ test("a multi-measure rest takes as many layout measures as it stands for", () =
 });
 
 test("a file with many more measures than the layout is a different version", () => {
-  const file = readMeasures(
-    upload(
-      range(1, 12)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 12));
   const alignment = alignMeasures(readMeasures(skeleton([4, 4])), file);
   assert.equal(alignment.unplaced.length, 4);
   assert.equal(summariseAlignment(file, alignment).kind, "different");
@@ -224,24 +190,15 @@ test("a file with many more measures than the layout is a different version", ()
 
 test("a short piece's file with one measure too many still fits", () => {
   // The file writes the pickup as a measure of its own.
-  const file = readMeasures(
-    upload(
-      measure(0, 1, ' metcon="false"') +
-        range(1, 8)
-          .map((n) => measure(n))
-          .join(""),
-    ),
-  );
+  const file = fileOf(measure(0, 1, ' metcon="false"') + numbered(1, 8));
   const alignment = alignMeasures(readMeasures(skeleton([4, 4])), file);
   assert.equal(alignment.unplaced.length, 1);
   assert.equal(summariseAlignment(file, alignment).kind, "partial");
 });
 
 test("empty file measures count as empty", () => {
-  const file = readMeasures(
-    upload(
-      measure(1) + `<measure n="2">${staff(1, true)}</measure>` + measure(3),
-    ),
+  const file = fileOf(
+    measure(1) + `<measure n="2">${staff(1, true)}</measure>` + measure(3),
   );
   const summary = summariseAlignment(
     file,
@@ -261,63 +218,36 @@ test("labelRanges joins neighbouring measures", () => {
 
 test("a pinned link holds, and the measures on either side align around it", () => {
   const layout = readMeasures(skeleton([5]));
-  const file = readMeasures(
-    upload(
-      range(1, 3)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 3));
   // Unpinned, the gap goes to the end; the pin puts file measure 3 last.
   const alignment = alignMeasures(layout, file, [
     { box: 4, slot: { measure: 2, part: 0 } },
   ]);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure ?? null),
-    [0, 1, null, null, 2],
-  );
+  assert.deepEqual(placed(alignment), [0, 1, null, null, 2]);
   assert.deepEqual(alignment.ambiguous, [0, 1, 2, 3]);
 });
 
 test("a box pinned empty takes no file measure", () => {
   const layout = readMeasures(skeleton([3]));
-  const file = readMeasures(
-    upload(
-      range(1, 3)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 3));
   const alignment = alignMeasures(layout, file, [{ box: 0, slot: null }]);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure ?? null),
-    [null, 0, 1],
-  );
+  assert.deepEqual(placed(alignment), [null, 0, 1]);
   assert.equal(alignment.unplaced.length, 1);
 });
 
 test("a pin out of order with an earlier one is ignored", () => {
   const layout = readMeasures(skeleton([3]));
-  const file = readMeasures(
-    upload(
-      range(1, 3)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 3));
   const alignment = alignMeasures(layout, file, [
     { box: 0, slot: { measure: 2, part: 0 } },
     { box: 2, slot: { measure: 0, part: 0 } },
   ]);
-  assert.deepEqual(
-    alignment.matches.map((slot) => slot?.measure ?? null),
-    [2, null, null],
-  );
+  assert.deepEqual(placed(alignment), [2, null, null]);
 });
 
 test("the alignment record keeps the pins", () => {
   const layout = readMeasures(skeleton([2]));
-  const file = readMeasures(upload(measure(1) + measure(2)));
+  const file = fileOf(measure(1) + measure(2));
   const pins = [
     { box: 0, slot: null },
     { box: 1, slot: { measure: 1, part: 0 } },
@@ -395,13 +325,7 @@ test("withoutAddedMeasure takes an added measure out and keeps those added after
 test("placements fixed as they stand hold when the measures after them are placed anew", () => {
   // Four boxes, three file measures: the gap goes to the end.
   const layout = readMeasures(skeleton([4]));
-  const file = readMeasures(
-    upload(
-      range(1, 3)
-        .map((n) => measure(n))
-        .join(""),
-    ),
-  );
+  const file = fileOf(numbered(1, 3));
   const { matches } = alignMeasures(layout, file);
   const at = (pins: ReturnType<typeof pinPlaced>) =>
     alignMeasures(layout, file, pins).matches.map((s) => s?.measure ?? null);

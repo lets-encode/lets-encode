@@ -7,9 +7,9 @@ import {
   type ScoreDefModel,
 } from "../mei-facsimile.ts";
 import type { LayoutInstruments } from "../omr-layout.ts";
-import type { OmrRecord } from "../omr-record.ts";
 import { namedPieceStaves, pageChecks } from "../omr-page-checks.ts";
 import { staffPlan } from "../instrument-naming.ts";
+import { omrRecord } from "./omr-record-fixture.ts";
 
 const G = "<clef><sign>G</sign><line>2</line></clef>";
 const F = "<clef><sign>F</sign><line>4</line></clef>";
@@ -85,22 +85,11 @@ function piece(systems: { staff?: string; xml: string }[][]) {
     ],
     staves: staves.map((s, i) => ({ ...box(i), staff: s.staff })),
   }));
-  const record: OmrRecord = {
-    cropMargin: 0.9,
-    staffPipeline: { name: "mzk-staff", version: "1" },
-    staffModel: null,
-    transcribed: "",
-    pages: systems.map((staves, p) => ({
-      n: p + 1,
-      image: `img/${p + 1}.jpg`,
-      staves: staves.map((s, i) => ({
-        zone: `staff-zone-${p + 1}-${i + 1}`,
-        box: box(i),
-        musicxml: s.xml,
-        error: "",
-      })),
-    })),
-  };
+  const record = omrRecord(
+    systems.map((staves) =>
+      staves.map((s, i) => ({ box: box(i), musicxml: s.xml })),
+    ),
+  );
   return { pages, record };
 }
 

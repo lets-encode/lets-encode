@@ -119,42 +119,52 @@ const stubs = {
 const canvasNumber = (input: RequestInfo | URL) =>
   Number(String(input).match(/img%2F(\d+)/)?.[1] ?? 0);
 
-/** A failure carrying the broker's marker for whose answer the status is. */
-const marked = (status: number, upstream: string | null) =>
-  ({
-    ok: false,
+/** A failed answer with the broker's markers: whose answer the status is, and
+    which limit it names. */
+const failed = (status: number, upstream?: string, limit?: string) =>
+  Response.json(null, {
     status,
     headers: {
-      get: (name: string) =>
-        name === "x-lets-encode-upstream" ? upstream : null,
+      ...(upstream && { "x-lets-encode-upstream": upstream }),
+      ...(limit && { "x-lets-encode-limit": limit }),
     },
-  }) as unknown as Response;
-
+  });
 /** A status the relay passed through from the source server. */
-const relayed = (status: number) => marked(status, "iiif");
+const relayed = (status: number) => failed(status, "iiif");
 /** The relay's rate-limit refusal, which it marks as its own answer. */
-const refused = (status: number) => marked(status, "broker");
-/** A relay error raised before reaching out, which carries no marker at all. */
-const unmarked = (status: number) => marked(status, null);
+const refused = (status: number) => failed(status, "broker");
 /** The relay's refusal once the account has used the day's allowance. */
-const dailyLimited = () =>
-  ({
-    ok: false,
-    status: 429,
-    headers: {
-      get: (name: string) =>
-        ({
-          "x-lets-encode-upstream": "broker",
-          "x-lets-encode-limit": "daily",
-        })[name] ?? null,
-    },
-  }) as unknown as Response;
+const dailyLimited = () => failed(429, "broker", "daily");
+/** A delivered image, told apart by `marker`. */
+const delivered = (marker: string) =>
+  ({ ok: true, blob: async () => blob(marker) }) as unknown as Response;
+
+const MANIFEST = "https://iiif.example/manifest";
+/** The canvases img/1 to img/`count` of a manifest. */
+const canvasList = (count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    service(`https://iiif.example/img/${i + 1}`),
+  );
+/** Prepare the previews of `canvases` through the relay. */
+const previews = (
+  canvases: IiifCanvas[],
+  fetchFn: (input: RequestInfo | URL) => Promise<Response>,
+  options: { wait?: (ms: number) => Promise<void> } = {},
+) =>
+  prepareCandidates([], canvases, undefined, {
+    ...stubs,
+    fetchFn,
+    brokerUrl: "/auth",
+    ...options,
+  });
+const markersOf = (candidates: PageCandidate[]) =>
+  candidates.map((c) => (c.preview as unknown as { marker: string }).marker);
 
 const okFetch = (marker = "iiif") => {
   const requested: string[] = [];
   const fetchFn = async (input: RequestInfo | URL) => {
     requested.push(String(input));
-    return { ok: true, blob: async () => blob(marker) } as unknown as Response;
+    return delivered(marker);
   };
   return { requested, fetchFn };
 };
@@ -218,6 +228,8 @@ const v3Manifest = (id: string) => ({
   items: [{ items: [{ items: [{ body: { service: [{ id }] } }] }] }],
 });
 
+const v2Canvas = (resource: object) => ({ images: [{ resource }] });
+
 test("parses canvases from v2 and v3 manifests, and nothing from anything else", () => {
   const cases: Array<[string, unknown, IiifCanvas[]]> = [
     [
@@ -226,24 +238,8 @@ test("parses canvases from v2 and v3 manifests, and nothing from anything else",
         sequences: [
           {
             canvases: [
-              {
-                images: [
-                  {
-                    resource: {
-                      service: { "@id": "https://iiif.example/img/1" },
-                    },
-                  },
-                ],
-              },
-              {
-                images: [
-                  {
-                    resource: {
-                      service: { "@id": "https://iiif.example/img/2" },
-                    },
-                  },
-                ],
-              },
+              v2Canvas({ service: { "@id": "https://iiif.example/img/1" } }),
+              v2Canvas({ service: { "@id": "https://iiif.example/img/2" } }),
             ],
           },
         ],
@@ -264,9 +260,7 @@ test("parses canvases from v2 and v3 manifests, and nothing from anything else",
       {
         sequences: [
           {
-            canvases: [
-              { images: [{ resource: { "@id": "https://ex/plain.jpg" } }] },
-            ],
+            canvases: [v2Canvas({ "@id": "https://ex/plain.jpg" })],
           },
         ],
       },
@@ -559,9 +553,7 @@ test("rejects when there is nothing to prepare", async () => {
 });
 
 test("fetches canvas previews a few at a time, keeping the manifest order", async () => {
-  const canvases = Array.from({ length: 10 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(10);
   let inFlight = 0;
   let peak = 0;
   const fetchFn = async (input: RequestInfo | URL) => {
@@ -570,45 +562,30 @@ test("fetches canvas previews a few at a time, keeping the manifest order", asyn
     const nth = canvasNumber(input);
     await new Promise((resolve) => setTimeout(resolve, (11 - nth) * 2));
     inFlight--;
-    return {
-      ok: true,
-      blob: async () => blob(`canvas-${nth}`),
-    } as unknown as Response;
+    return delivered(`canvas-${nth}`);
   };
-  const { candidates } = await prepareCandidates([], canvases, undefined, {
-    ...stubs,
-    fetchFn,
-    brokerUrl: "/auth",
-  });
+  const { candidates } = await previews(canvases, fetchFn);
   assert.ok(peak > 1, "previews are fetched in parallel");
   assert.ok(
     peak <= IIIF_PREVIEW_REQUESTS,
     `expected at most ${IIIF_PREVIEW_REQUESTS} requests in flight, saw ${peak}`,
   );
   assert.deepEqual(
-    candidates.map((c) => (c.preview as unknown as { marker: string }).marker),
+    markersOf(candidates),
     canvases.map((_, i) => `canvas-${i + 1}`),
   );
 });
 
 test("spaces relay requests inside the broker's per-second budget", async () => {
-  const canvases = Array.from({ length: 30 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(30);
   // A virtual clock: waiting advances it rather than spending the time asked for.
   let now = 0;
   const starts: number[] = [];
   const fetchFn = async () => {
     starts.push(now);
-    return {
-      ok: true,
-      blob: async () => blob("canvas"),
-    } as unknown as Response;
+    return delivered("canvas");
   };
-  await prepareCandidates([], canvases, undefined, {
-    ...stubs,
-    fetchFn,
-    brokerUrl: "/auth",
+  await previews(canvases, fetchFn, {
     wait: async (ms: number) => {
       now += ms;
     },
@@ -626,9 +603,7 @@ test("spaces relay requests inside the broker's per-second budget", async () => 
 });
 
 test("waits longer and re-attempts a refused canvas, keeping the ones already fetched", async () => {
-  const canvases = Array.from({ length: 12 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(12);
   const waits: number[] = [];
   let refusedOnce = false;
   const fetchFn = async (input: RequestInfo | URL) => {
@@ -637,21 +612,15 @@ test("waits longer and re-attempts a refused canvas, keeping the ones already fe
       refusedOnce = true;
       return refused(429);
     }
-    return {
-      ok: true,
-      blob: async () => blob(`canvas-${nth}`),
-    } as unknown as Response;
+    return delivered(`canvas-${nth}`);
   };
-  const { candidates } = await prepareCandidates([], canvases, undefined, {
-    ...stubs,
-    fetchFn,
-    brokerUrl: "/auth",
+  const { candidates } = await previews(canvases, fetchFn, {
     wait: async (ms: number) => {
       waits.push(ms);
     },
   });
   assert.deepEqual(
-    candidates.map((c) => (c.preview as unknown as { marker: string }).marker),
+    markersOf(candidates),
     canvases.map((_, i) => `canvas-${i + 1}`),
   );
   const pacingInterval = 1000 / IIIF_REQUESTS_PER_SECOND;
@@ -675,7 +644,7 @@ test("names the server that refused a canvas, and re-attempts the relay’s own 
       true,
     ],
     ["relayed 429", relayed(429), /source server returned 429/, false],
-    ["unmarked 502", unmarked(502), /the image relay answered 502/, false],
+    ["unmarked 502", failed(502), /the image relay answered 502/, false],
     [
       "relayed 404",
       relayed(404),
@@ -687,13 +656,9 @@ test("names the server that refused a canvas, and re-attempts the relay’s own 
     let requests = 0;
     await assert.rejects(
       () =>
-        prepareCandidates([], [canvas], undefined, {
-          ...stubs,
-          fetchFn: async () => {
-            requests++;
-            return res;
-          },
-          brokerUrl: "/auth",
+        previews([canvas], async () => {
+          requests++;
+          return res.clone();
         }),
       pattern,
       label,
@@ -711,20 +676,14 @@ test("does not re-attempt a canvas or a manifest past the relay's daily limit", 
     return dailyLimited();
   };
   await assert.rejects(
-    () =>
-      prepareCandidates(
-        [],
-        [{ service: null, url: "https://iiif.example/p" }],
-        undefined,
-        { ...stubs, fetchFn, brokerUrl: "/auth" },
-      ),
+    () => previews([{ service: null, url: "https://iiif.example/p" }], fetchFn),
     /Could not fetch the IIIF image at https:\/\/iiif\.example\/p: this account has reached today's limit for IIIF downloads/,
   );
   assert.equal(requests, 1);
   requests = 0;
   await assert.rejects(
     () =>
-      fetchIiifCanvases("https://iiif.example/manifest", "/auth", {
+      fetchIiifCanvases(MANIFEST, "/auth", {
         fetchFn,
         wait: async () => {},
       }),
@@ -734,23 +693,13 @@ test("does not re-attempt a canvas or a manifest past the relay's daily limit", 
 });
 
 test("stops fetching previews when the source delivers no canvas", async () => {
-  const canvases = Array.from({ length: 40 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(40);
   let requests = 0;
   const fetchFn = async () => {
     requests++;
     return relayed(503);
   };
-  await assert.rejects(
-    () =>
-      prepareCandidates([], canvases, undefined, {
-        ...stubs,
-        fetchFn,
-        brokerUrl: "/auth",
-      }),
-    /returned 503/,
-  );
+  await assert.rejects(() => previews(canvases, fetchFn), /returned 503/);
   assert.ok(
     requests <= 2 * IIIF_PREVIEW_REQUESTS,
     `expected the pass to stop, but it made ${requests} requests`,
@@ -758,18 +707,12 @@ test("stops fetching previews when the source delivers no canvas", async () => {
 });
 
 test("offers a canvas the source did not deliver as a page without a preview", async () => {
-  const canvases = Array.from({ length: 6 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(6);
   const fetchFn = async (input: RequestInfo | URL) =>
     decodeURIComponent(String(input)).includes("/img/1/")
       ? relayed(504)
       : new Response(new Blob(["x"]));
-  const { candidates } = await prepareCandidates([], canvases, undefined, {
-    ...stubs,
-    fetchFn: fetchFn as typeof fetch,
-    brokerUrl: "/auth",
-  });
+  const { candidates } = await previews(canvases, fetchFn);
   assert.deepEqual(
     candidates.map((c) => c.preview !== null),
     [false, true, true, true, true, true],
@@ -780,20 +723,13 @@ test("offers a canvas the source did not deliver as a page without a preview", a
 });
 
 test("stops at a failure of the relay itself although other canvases loaded", async () => {
-  const canvases = Array.from({ length: 6 }, (_, i) =>
-    service(`https://iiif.example/img/${i + 1}`),
-  );
+  const canvases = canvasList(6);
   const fetchFn = async (input: RequestInfo | URL) =>
     decodeURIComponent(String(input)).includes("/img/6/")
       ? dailyLimited()
       : new Response(new Blob(["x"]));
   await assert.rejects(
-    () =>
-      prepareCandidates([], canvases, undefined, {
-        ...stubs,
-        fetchFn: fetchFn as typeof fetch,
-        brokerUrl: "/auth",
-      }),
+    () => previews(canvases, fetchFn),
     /today's limit for IIIF downloads/,
   );
 });
@@ -995,10 +931,9 @@ test("a serviceless canvas commits with the extension of the bytes fetched", asy
 
 test("fetches a manifest and returns its canvases", async () => {
   const manifest = v3Manifest("https://iiif.example/img/9");
-  const fetchFn = async () =>
-    ({ ok: true, json: async () => manifest }) as unknown as Response;
+  const fetchFn = async () => Response.json(manifest);
   assert.deepEqual(
-    await fetchIiifCanvases("https://iiif.example/manifest", "/auth", {
+    await fetchIiifCanvases(MANIFEST, "/auth", {
       fetchFn,
     }),
     [{ service: "https://iiif.example/img/9", url: "" }],
@@ -1010,11 +945,9 @@ test("re-attempts a manifest the relay refused", async () => {
   const waits: number[] = [];
   let requests = 0;
   const fetchFn = async () =>
-    ++requests === 1
-      ? refused(429)
-      : ({ ok: true, json: async () => manifest } as unknown as Response);
+    ++requests === 1 ? refused(429) : Response.json(manifest);
   assert.deepEqual(
-    await fetchIiifCanvases("https://iiif.example/manifest", "/auth", {
+    await fetchIiifCanvases(MANIFEST, "/auth", {
       fetchFn,
       wait: async (ms) => void waits.push(ms),
     }),
@@ -1027,7 +960,7 @@ test("re-attempts a manifest the relay refused", async () => {
 test("names the server that refused a manifest", async () => {
   await assert.rejects(
     () =>
-      fetchIiifCanvases("https://iiif.example/manifest", "/auth", {
+      fetchIiifCanvases(MANIFEST, "/auth", {
         fetchFn: async () => refused(429),
         wait: async () => {},
       }),
@@ -1035,7 +968,7 @@ test("names the server that refused a manifest", async () => {
   );
   await assert.rejects(
     () =>
-      fetchIiifCanvases("https://iiif.example/manifest", "/auth", {
+      fetchIiifCanvases(MANIFEST, "/auth", {
         fetchFn: async () => relayed(404),
       }),
     /the source server returned 404/,
@@ -1043,11 +976,9 @@ test("names the server that refused a manifest", async () => {
 });
 
 test("reports a manifest with no canvases rather than committing nothing", async () => {
-  const fetchFn = async () =>
-    ({ ok: true, json: async () => ({}) }) as unknown as Response;
+  const fetchFn = async () => Response.json({});
   await assert.rejects(
-    () =>
-      fetchIiifCanvases("https://iiif.example/manifest", "/auth", { fetchFn }),
+    () => fetchIiifCanvases(MANIFEST, "/auth", { fetchFn }),
     /contains no page images/,
   );
 });

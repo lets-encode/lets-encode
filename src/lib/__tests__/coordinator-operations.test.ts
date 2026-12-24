@@ -11,7 +11,7 @@ import {
   LOCK_PATH,
   STATE_PATH,
 } from "../campaign-tables.ts";
-import type { CommentRow, LockRow } from "../campaign-tables.ts";
+import type { LockRow } from "../campaign-tables.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import {
   authorLabelOf,
@@ -39,59 +39,37 @@ import {
   reviewEditIntent,
   tablesBusyComment,
 } from "../coordinator-operations.ts";
-import type { BoundPullRequest } from "../coordinator-operations.ts";
+import {
+  failComment,
+  fileOf,
+  lock,
+  NOW,
+  pathsOf,
+  PR,
+  TRAILER,
+} from "./coordinator-fixture.ts";
+import {
+  commentCsv,
+  historyCsv,
+  historyTable,
+  lockCsv,
+  stateCsv,
+  taskCsv,
+} from "./tables-fixture.ts";
 
-const NOW = "2026-06-25T10:00:00.000Z";
-const PR: BoundPullRequest = { number: 7, author: "42", authorLogin: "bob" };
-const TRAILER = "\n\nCo-authored-by: bob <42+bob@users.noreply.github.com>";
-const TASK_HEADER =
-  "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n";
-const STATE_HEADER =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
-const LOCK_HEADER = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
-const HISTORY_HEADER =
-  "timestamp,task_id,subtask_id,user_id,action,outcome,detail,command,version,input,pr\n";
-const COMMENT_HEADER =
-  "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body,fragment\n";
+const TASKS = taskCsv(
+  "T0001,,sources/score.mei",
+  "T0001,S0001,sources/score.mei",
+);
+const ENCODING_STATE = stateCsv(
+  "T0001,,encoding_required",
+  "T0001,S0001,pending",
+);
+const REVIEW_STATE = stateCsv(
+  "T0001,,validation_required,99,2026-06-25T09:00:00Z",
+  "T0001,S0001,validation_required",
+);
 
-const TASKS =
-  TASK_HEADER +
-  "T0001,,sources/score.mei,,,,\n" +
-  "T0001,S0001,sources/score.mei,,,,\n";
-const ENCODING_STATE =
-  STATE_HEADER + "T0001,,encoding_required,,,\n" + "T0001,S0001,pending,,,\n";
-const REVIEW_STATE =
-  STATE_HEADER +
-  "T0001,,validation_required,99,2026-06-25T09:00:00Z,\n" +
-  "T0001,S0001,validation_required,,,\n";
-
-const lock = (over: Partial<LockRow> = {}): LockRow => ({
-  task_id: "T0001",
-  subtask_id: "",
-  user_id: "42",
-  timestamp: "2026-06-25T08:00:00Z",
-  kind: "encoding",
-  expires: "2026-06-25T12:00:00Z",
-  ...over,
-});
-const comment = (over: Partial<CommentRow> = {}): CommentRow => ({
-  comment_id: "",
-  task_id: "T0001",
-  subtask_id: "S0001",
-  kind: "fail",
-  page: "",
-  measure_start: "",
-  measure_end: "",
-  author_id: "",
-  timestamp: "",
-  resolved: "",
-  parent_id: "",
-  body: "Slur missing.",
-  fragment: "",
-  ...over,
-});
-const fileOf = (files: { path: string; content: string }[], path: string) =>
-  files.find((f) => f.path === path)?.content;
 const historyOf = (files: { path: string; content: string }[]) =>
   parseHistoryCsv(fileOf(files, HISTORY_PATH) ?? "");
 
@@ -150,10 +128,10 @@ test("a rejection reason is explained when its code is mapped", () => {
 });
 
 test("a prior decision of the pull request is reported from history", () => {
-  const history =
-    HISTORY_HEADER +
-    "t1,T0001,,42,claim_encoding,accepted,,,,,7\n" +
-    "t2,T0002,,42,claim_encoding,rejected,already_locked,,,,8\n";
+  const history = historyCsv(
+    "t1,T0001,,42,claim_encoding,accepted,,,,,7",
+    "t2,T0002,,42,claim_encoding,rejected,already_locked,,,,8",
+  );
   assert.equal(priorVerdict(history, 9), null);
   assert.equal(priorVerdict(null, 7), null);
   const accepted = priorVerdict(history, 7)!;
@@ -166,65 +144,44 @@ test("a prior decision of the pull request is reported from history", () => {
 });
 
 test("the locks a pull request is decided against are judged at its opening", () => {
-  const lockCsv =
-    LOCK_HEADER +
+  const locks = lockCsv(
     // Expired, and no other open pull request needs it: dropped.
-    "T0002,,42,t,encoding,2026-06-25T09:00:00Z\n" +
+    "T0002,,42,t,encoding,2026-06-25T09:00:00Z",
     // Expired, but the author's open PR #8 on T0003 still needs it: kept in
     // lock.csv, expired for this pull request.
-    "T0003,,42,t,encoding,2026-06-25T09:30:00Z\n" +
-    "T0001,,42,t,encoding,2026-06-25T12:00:00Z\n";
+    "T0003,,42,t,encoding,2026-06-25T09:30:00Z",
+    "T0001,,42,t,encoding,2026-06-25T12:00:00Z",
+  );
+  const openPr = (number: number, ref: string) => ({
+    number,
+    created_at: "2026-06-25T09:00:00Z",
+    draft: false,
+    user: { id: 42 },
+    head: { ref },
+  });
   const open = [
-    {
-      number: 8,
-      created_at: "2026-06-25T09:00:00Z",
-      draft: false,
-      user: { id: 42 },
-      head: { ref: "encode-T0003" },
-    },
+    openPr(8, "encode-T0003"),
     // The pull request being decided does not hold a lock for itself.
-    {
-      number: 7,
-      created_at: "2026-06-25T09:00:00Z",
-      draft: false,
-      user: { id: 42 },
-      head: { ref: "encode-T0002" },
-    },
+    openPr(7, "encode-T0002"),
   ];
-  const historyCsv =
-    HISTORY_HEADER + "t,T0004,,42,reap,released,encoding,,,,\n";
   const result = locksForDecision({
-    lockCsv,
-    historyCsv,
+    lockCsv: locks,
+    historyCsv: historyCsv("t,T0004,,42,reap,released,encoding"),
     submittedAt: NOW,
     pr: PR,
     open,
   });
-  assert.deepEqual(
-    result.removed.map((l) => l.task_id),
-    ["T0002"],
-  );
-  assert.deepEqual(
-    result.locks.map((l) => l.task_id),
-    ["T0003", "T0001"],
-  );
-  assert.deepEqual(
-    result.opening.expired.map((l) => l.task_id),
-    ["T0003"],
-  );
-  assert.deepEqual(
-    result.opening.decide.map((l) => l.task_id),
-    ["T0001"],
-  );
-  assert.deepEqual(
-    result.expired.map((l) => l.task_id),
-    ["T0002", "T0003", "T0004"],
-  );
+  const ids = (rows: LockRow[]) => rows.map((l) => l.task_id);
+  assert.deepEqual(ids(result.removed), ["T0002"]);
+  assert.deepEqual(ids(result.locks), ["T0003", "T0001"]);
+  assert.deepEqual(ids(result.opening.expired), ["T0003"]);
+  assert.deepEqual(ids(result.opening.decide), ["T0001"]);
+  assert.deepEqual(ids(result.expired), ["T0002", "T0003", "T0004"]);
 });
 
 test("an accepted claim's history row gives back its lock", () => {
-  const [row] = parseHistoryCsv(
-    HISTORY_HEADER + "t1,T0001,S0001,42,claim_validation,accepted,,,,,7\n",
+  const [row] = historyTable(
+    "t1,T0001,S0001,42,claim_validation,accepted,,,,,7",
   );
   assert.deepEqual(claimedLockOf(row), {
     task_id: "T0001",
@@ -314,10 +271,7 @@ test("a rejected claim commits its history row, an audit-free one only expiries"
     ...base,
     verdict: { ok: false, reason: "already_locked" },
   })!;
-  assert.deepEqual(
-    rejected.files.map((f) => f.path),
-    [HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(rejected.files), [HISTORY_PATH]);
   assert.equal(historyOf(rejected.files)[0].detail, "already_locked");
   assert.equal(rejected.message, "Reject claim by bob (already_locked)");
 
@@ -393,10 +347,7 @@ test("an accepted release removes the lock; a rejected one records only history"
     ...base,
     verdict: { ok: false, reason: "not_lock_holder" },
   });
-  assert.deepEqual(
-    rejected.files.map((f) => f.path),
-    [HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(rejected.files), [HISTORY_PATH]);
   assert.equal(historyOf(rejected.files)[0].outcome, "rejected");
   assert.equal(rejected.message, "Reject release by bob (not_lock_holder)");
 
@@ -467,7 +418,7 @@ test("a review edit is decided with its one fail comment", () => {
     configText: null,
     locks: [lock({ subtask_id: "S0001", kind: "validation" })],
     intent: { task_id: "T0001", subtask_id: "S0001" },
-    added: [comment()],
+    added: [failComment()],
     author: "42",
     changedPaths: [LOCK_PATH, COMMENT_PATH],
     now: NOW,
@@ -484,7 +435,7 @@ test("a review edit is decided with its one fail comment", () => {
     reason: "fail_without_comment",
   });
   assert.deepEqual(
-    decideReviewEdit({ ...args, added: [comment(), comment()] }),
+    decideReviewEdit({ ...args, added: [failComment(), failComment()] }),
     { ok: false, reason: "fail_without_comment" },
   );
 });
@@ -497,13 +448,15 @@ test("an accepted review edit commits state, locks and the re-authored comment",
   const base = {
     pr: PR,
     intent,
-    added: [comment({ comment_id: "forged", author_id: "1", timestamp: "x" })],
+    added: [
+      failComment({ comment_id: "forged", author_id: "1", timestamp: "x" }),
+    ],
     locks: [lock({ subtask_id: "S0001", kind: "validation" })],
     removed: [],
     openingExpired: [heldExpired],
     keptWork: new Set<LockRow>(),
     historyCsv: "",
-    commentCsv: COMMENT_HEADER + "c1,T0001,,comment,,,,9,t,,,Earlier,\n",
+    commentCsv: commentCsv("c1,T0001,,comment,,,,9,t,,,Earlier"),
     now: NOW,
     envelope: null,
     newId: "abcd1234",
@@ -512,10 +465,12 @@ test("an accepted review edit commits state, locks and the re-authored comment",
     ...base,
     verdict: { ok: true, state, locks: [newLock] },
   });
-  assert.deepEqual(
-    accepted.files.map((f) => f.path),
-    [HISTORY_PATH, STATE_PATH, LOCK_PATH, COMMENT_PATH],
-  );
+  assert.deepEqual(pathsOf(accepted.files), [
+    HISTORY_PATH,
+    STATE_PATH,
+    LOCK_PATH,
+    COMMENT_PATH,
+  ]);
   assert.equal(historyOf(accepted.files)[0].action, "review_edit");
   assert.equal(historyOf(accepted.files)[0].detail, "");
   assert.deepEqual(parseLockCsv(fileOf(accepted.files, LOCK_PATH)!), [
@@ -525,7 +480,7 @@ test("an accepted review edit commits state, locks and the re-authored comment",
   const comments = parseCommentCsv(fileOf(accepted.files, COMMENT_PATH)!);
   assert.equal(comments.length, 2);
   assert.deepEqual(comments[1], {
-    ...comment(),
+    ...failComment(),
     comment_id: "abcd1234",
     author_id: "42",
     timestamp: NOW,
@@ -539,10 +494,7 @@ test("an accepted review edit commits state, locks and the re-authored comment",
     ...base,
     verdict: { ok: false, reason: "claim_expired" },
   });
-  assert.deepEqual(
-    rejected.files.map((f) => f.path),
-    [HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(rejected.files), [HISTORY_PATH]);
   assert.equal(historyOf(rejected.files)[0].detail, "claim_expired");
   assert.equal(rejected.message, "Reject review edit by bob (claim_expired)");
   const withExpiry = reviewEditCommit({
@@ -588,10 +540,9 @@ test("a comment PR's intent is the rows it appends or the comment it resolves", 
 });
 
 test("a comment PR is decided as an append, a resolve or malformed", () => {
-  const commentCsv = COMMENT_HEADER + "c1,T0001,,comment,,,,9,t,,,Earlier,\n";
   const base = {
     stateCsv: ENCODING_STATE,
-    commentCsv,
+    commentCsv: commentCsv("c1,T0001,,comment,,,,9,t,,,Earlier"),
     author: "42",
     changedPaths: [COMMENT_PATH],
     submittedAt: "2026-06-25T09:59:00Z",
@@ -644,21 +595,23 @@ test("a comment PR is decided as an append, a resolve or malformed", () => {
 });
 
 test("a comment PR's decision commits history and the comment table", () => {
-  const row = comment({
+  const row = failComment({
     comment_id: "abcd1234",
     subtask_id: "",
     kind: "comment",
   });
-  const accepted = commentCommit({
-    pr: PR,
-    decision: {
-      action: "submit_comment",
-      verdict: { ok: true, row },
-      nextComments: [row],
-    },
-    historyCsv: "",
-    now: NOW,
-    envelope: null,
+  const commit = (decision: Parameters<typeof commentCommit>[0]["decision"]) =>
+    commentCommit({
+      pr: PR,
+      decision,
+      historyCsv: "",
+      now: NOW,
+      envelope: null,
+    });
+  const accepted = commit({
+    action: "submit_comment",
+    verdict: { ok: true, row },
+    nextComments: [row],
   });
   assert.deepEqual(parseCommentCsv(fileOf(accepted.files, COMMENT_PATH)!), [
     row,
@@ -672,49 +625,28 @@ test("a comment PR's decision commits history and the comment table", () => {
     accepted.message,
     `Record comment comment on T0001 by bob${TRAILER}`,
   );
-  const campaign = commentCommit({
-    pr: PR,
-    decision: {
-      action: "submit_comment",
-      verdict: { ok: true, row: { ...row, task_id: "" } },
-      nextComments: [],
-    },
-    historyCsv: "",
-    now: NOW,
-    envelope: null,
+  const campaign = commit({
+    action: "submit_comment",
+    verdict: { ok: true, row: { ...row, task_id: "" } },
+    nextComments: [],
   });
   assert.equal(
     campaign.message,
     `Record comment comment on the campaign by bob${TRAILER}`,
   );
-  const resolved = commentCommit({
-    pr: PR,
-    decision: {
-      action: "resolve_comment",
-      verdict: { ok: true, row },
-      nextComments: [row],
-    },
-    historyCsv: "",
-    now: NOW,
-    envelope: null,
+  const resolved = commit({
+    action: "resolve_comment",
+    verdict: { ok: true, row },
+    nextComments: [row],
   });
   assert.equal(resolved.message, `Resolve comment abcd1234 (by bob)${TRAILER}`);
 
-  const rejected = commentCommit({
-    pr: PR,
-    decision: {
-      action: "submit_comment",
-      verdict: { ok: false, reason: "empty_comment" },
-      nextComments: [],
-    },
-    historyCsv: "",
-    now: NOW,
-    envelope: null,
+  const rejected = commit({
+    action: "submit_comment",
+    verdict: { ok: false, reason: "empty_comment" },
+    nextComments: [],
   });
-  assert.deepEqual(
-    rejected.files.map((f) => f.path),
-    [HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(rejected.files), [HISTORY_PATH]);
   const [rejectedRow] = historyOf(rejected.files);
   assert.deepEqual(
     [rejectedRow.task_id, rejectedRow.outcome, rejectedRow.detail],

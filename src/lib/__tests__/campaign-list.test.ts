@@ -20,11 +20,7 @@ import {
   workSummary,
 } from "../campaign-list/my-work.ts";
 import type { CampaignStats, MyTask } from "../campaign-stats.ts";
-import {
-  parseLockCsv,
-  parseStateCsv,
-  parseTaskCsv,
-} from "../campaign-tables.ts";
+import { lockTable, stateTable, taskTable } from "./tables-fixture.ts";
 
 const campaign = (over: Partial<CampaignStats>): CampaignStats =>
   ({
@@ -150,36 +146,32 @@ test("filterCampaigns filters, then sorts by the chosen order", () => {
 });
 
 test("filterCampaigns by activity puts held work, then claims, then tasks open to others first", () => {
-  const TASKS =
-    "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-    "T0001,,sources/a.mei,segment-mdiv-1,,,\n" +
-    "T0001,S0001,sources/a.mei,segment-mdiv-1,,,\n";
-  const STATE =
-    "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
-  const LOCKS = "task_id,subtask_id,user_id,timestamp,kind,expires\n";
-  const withTask = (name: string, state: string, locks = "") =>
-    campaign({
+  const withTask = (name: string, state: string[], ...locks: string[]) => {
+    const { rows, validationColumns } = stateTable(...state);
+    return campaign({
       name,
       lastActivity: "2026-01-01",
-      taskDefs: parseTaskCsv(TASKS),
-      ...((t) => ({ rows: t.rows, validationColumns: t.validationColumns }))(
-        parseStateCsv(STATE + state),
+      taskDefs: taskTable(
+        "T0001,,sources/a.mei,segment-mdiv-1",
+        "T0001,S0001,sources/a.mei,segment-mdiv-1",
       ),
-      locks: parseLockCsv(LOCKS + locks),
+      rows,
+      validationColumns,
+      locks: lockTable(...locks),
     });
-  const encoding = "T0001,,encoding_required,,,\nT0001,S0001,pending,,,\n";
+  };
+  const encoding = ["T0001,,encoding_required", "T0001,S0001,pending"];
   const none = campaign({ name: "none", lastActivity: "2026-05-01" });
   // 7 encoded the task; another volunteer has to review it.
-  const others = withTask(
-    "others",
-    "T0001,,validation_required,7,2026-01-01T00:00:00Z,\n" +
-      "T0001,S0001,validation_required,,,\n",
-  );
+  const others = withTask("others", [
+    "T0001,,validation_required,7,2026-01-01T00:00:00Z",
+    "T0001,S0001,validation_required",
+  ]);
   const claim = withTask("claim", encoding);
   const held = withTask(
     "held",
     encoding,
-    "T0001,,7,2026-01-01T00:00:00Z,encoding,2099-01-01T00:00:00.000Z\n",
+    "T0001,,7,2026-01-01T00:00:00Z,encoding,2099-01-01T00:00:00.000Z",
   );
   const me = { viewer: "7", user: { login: "me" } };
   const q = { search: "", filter: "all" as const };

@@ -14,8 +14,8 @@ import {
 import { transcribedDefinitions } from "../omr-definitions.ts";
 import type { LayoutInstruments } from "../omr-layout.ts";
 import { fifthsFor, keysigFor } from "../omr-musicxml.ts";
-import type { OmrRecord } from "../omr-record.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
+import { omrRecord } from "./omr-record-fixture.ts";
 
 const clef = (sign: string, line: number) =>
   `<clef><sign>${sign}</sign><line>${line}</line></clef>`;
@@ -82,28 +82,14 @@ function piece(
   );
   const parsed = parseFacsimileMei(mei);
   parsed.pages.forEach((pg, p) => (pg.staves = model[p].staves));
-  const record: OmrRecord = {
-    cropMargin: 0.9,
-    staffPipeline: { name: "mzk-staff", version: "1" },
-    staffModel: null,
-    transcribed: "",
-    pages: pages.map(({ violin, cello }, p) => ({
-      n: p + 1,
-      image: `img/${p + 1}.jpg`,
-      staves: [violin, cello].flatMap((xml, k) =>
-        xml === null
-          ? []
-          : [
-              {
-                zone: `staff-zone-${p + 1}-${k + 1}`,
-                box: staves(cello)[k],
-                musicxml: staffXml(xml),
-                error: "",
-              },
-            ],
-      ),
-    })),
-  };
+  const record = omrRecord(
+    pages.map(({ violin, cello }) =>
+      staves(cello).map((box, k) => ({
+        box,
+        musicxml: staffXml([violin, cello][k]!),
+      })),
+    ),
+  );
   const named: LayoutInstruments = {
     fixed: true,
     groups: [],

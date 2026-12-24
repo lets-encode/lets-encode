@@ -40,6 +40,7 @@ import {
   loadMeiValidator,
   validateMei,
 } from "../../../scripts/mei-validate.ts";
+import { assertValid } from "./segment-fixture.ts";
 
 await loadMeiValidator();
 
@@ -62,15 +63,19 @@ const PAGES: FacsimilePage[] = [
   },
 ];
 
+const sourceModel = () => ({
+  ...initialFacsimileModel(PAGES),
+  headXml: buildSourceHead(source()),
+});
+
 // Both stages of a score carrying the given header, as the campaign commits
 // them: stage A at initialisation, stage C on the correction submission.
 async function checkBothStages(headXml: string, label: string): Promise<void> {
   const model = { ...initialFacsimileModel(PAGES), headXml };
   for (const withBreaks of [false, true]) {
-    const check = await validateMei(buildFacsimileMei(model, { withBreaks }));
-    assert.ok(
-      check.ok,
-      `${label} at stage ${withBreaks ? "C" : "A"}: ${check.error}`,
+    await assertValid(
+      buildFacsimileMei(model, { withBreaks }),
+      `${label} at stage ${withBreaks ? "C" : "A"}`,
     );
   }
 }
@@ -84,10 +89,7 @@ test("a piece score validates when nothing about the source is known", async () 
 });
 
 test("repeats, endings and signs validate, an ending also across a page break", async () => {
-  const model = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
-  };
+  const model = sourceModel();
   const [a, b, c] = model.pages[0].zones;
   Object.assign(a, { rptStart: true, rptBoth: true, signs: ["segno"] });
   Object.assign(b, { ending: "1", rptEnd: true });
@@ -101,17 +103,14 @@ test("repeats, endings and signs validate, an ending also across a page break", 
     barline: "end",
     signs: ["coda", "daCapo", "dalSegno"],
   });
-  const check = await validateMei(
+  await assertValid(
     buildFacsimileMei(model, { withBreaks: true }),
+    "repeats and endings",
   );
-  assert.ok(check.ok, `repeats and endings: ${check.error}`);
 });
 
 test("movements with named sections and the marks of a score definition change validate", async () => {
-  const model = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
-  };
+  const model = sourceModel();
   const [a, b, c] = model.pages[0].zones;
   Object.assign(a, { mdivName: "Allegro & <Presto>", sectionName: "A" });
   Object.assign(b, { ending: "1", defChange: true });
@@ -131,15 +130,13 @@ test("movements with named sections and the marks of a score definition change v
     (mei.match(/<scoreDef xml:id="scoredef-change-/g) ?? []).length,
     2,
   );
-  const check = await validateMei(mei);
-  assert.ok(check.ok, `movements and sections: ${check.error}`);
+  await assertValid(mei, "movements and sections");
 });
 
 test("movements with staves of their own and changes of key and meter validate", async () => {
   const staff = DEFAULT_SCORE_DEF.staves[0];
   const model = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
+    ...sourceModel(),
     scoreDef: {
       ...DEFAULT_SCORE_DEF,
       keysig: "2s",
@@ -174,15 +171,13 @@ test("movements with staves of their own and changes of key and meter validate",
     /<scoreDef xml:id="scoredef-change-2" keysig="0" meter.sym="cut"\/>/,
   );
   assert.match(mei, /<staff [^>]*n="3">/);
-  const check = await validateMei(mei);
-  assert.ok(check.ok, `score definitions: ${check.error}`);
+  await assertValid(mei, "score definitions");
 });
 
 test("a change of key restating the key of a transposing staff validates", async () => {
   const staff = DEFAULT_SCORE_DEF.staves[0];
   const model = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
+    ...sourceModel(),
     scoreDef: {
       ...DEFAULT_SCORE_DEF,
       keysig: "2s",
@@ -203,8 +198,7 @@ test("a change of key restating the key of a transposing staff validates", async
     buildFacsimileMei(parseFacsimileMei(mei), { withBreaks: true }),
     mei,
   );
-  const check = await validateMei(mei);
-  assert.ok(check.ok, `key change with a transposing staff: ${check.error}`);
+  await assertValid(mei, "key change with a transposing staff");
 
   // A score definition task's score keeps every xml:id once.
   const merged = mergeScoreDefinition(
@@ -217,8 +211,7 @@ test("a change of key restating the key of a transposing staff validates", async
       { withBreaks: true },
     ),
   );
-  const mergedCheck = await validateMei(merged);
-  assert.ok(mergedCheck.ok, `score definition task: ${mergedCheck.error}`);
+  await assertValid(merged, "score definition task");
 });
 
 test("a score carrying the source header validates", async () => {
@@ -261,16 +254,11 @@ test("a score still validates after a contribution is recorded", async () => {
   );
   const model = { ...initialFacsimileModel(PAGES), headXml: pieceHead };
   const recorded = recordContribution(buildFacsimileMei(model), contribution);
-  const check = await validateMei(recorded);
-  assert.ok(check.ok, `piece score with contribution: ${check.error}`);
+  await assertValid(recorded, "piece score with contribution");
   // …and one whose header has neither, so both blocks are created.
-  const bareModel = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
-  };
+  const bareModel = sourceModel();
   const bare = recordContribution(buildFacsimileMei(bareModel), contribution);
-  const bareCheck = await validateMei(bare);
-  assert.ok(bareCheck.ok, `bare score with contribution: ${bareCheck.error}`);
+  await assertValid(bare, "bare score with contribution");
 });
 
 test("preserved markup keeps the header valid, wherever it belongs", async () => {
@@ -311,10 +299,9 @@ test("a score rebuilt around a submitted score definition validates", async () =
   );
   const model = { ...initialFacsimileModel(PAGES), headXml: head, scoreDef };
   for (const withBreaks of [false, true]) {
-    const check = await validateMei(buildFacsimileMei(model, { withBreaks }));
-    assert.ok(
-      check.ok,
-      `set-up facsimile score at stage ${withBreaks ? "C" : "A"}: ${check.error}`,
+    await assertValid(
+      buildFacsimileMei(model, { withBreaks }),
+      `set-up facsimile score at stage ${withBreaks ? "C" : "A"}`,
     );
   }
   const blank = await validateMei(buildBlankScoreMei(head, scoreDef));
@@ -326,8 +313,10 @@ test("a score rebuilt around a submitted score definition validates", async () =
     meterUnit: "2",
     meterSym: "cut",
   };
-  const check = await validateMei(buildBlankScoreMei(head, cut));
-  assert.ok(check.ok, `set-up blank score with cut time: ${check.error}`);
+  await assertValid(
+    buildBlankScoreMei(head, cut),
+    "set-up blank score with cut time",
+  );
   // Grouped, displaced, percussion and tablature staves validate.
   const rich: ScoreDefModel = {
     ...scoreDef,
@@ -395,10 +384,9 @@ test("a score rebuilt around a submitted score definition validates", async () =
       },
     ],
   };
-  const richCheck = await validateMei(buildBlankScoreMei(head, rich));
-  assert.ok(
-    richCheck.ok,
-    `set-up blank score with groups, unpitched and transposed staves: ${richCheck.error}`,
+  await assertValid(
+    buildBlankScoreMei(head, rich),
+    "set-up blank score with groups, unpitched and transposed staves",
   );
 });
 
@@ -461,8 +449,7 @@ test("an optimized score with a resting, unprinted staff validates", async () =>
     '$1<staff n="1"><layer n="1"><mRest/></layer></staff><staff n="2"><layer n="1"><mRest/></layer></staff>$2',
   );
   assert.notEqual(drafted, mei);
-  const check = await validateMei(drafted);
-  assert.ok(check.ok, `score with a reduced system: ${check.error}`);
+  await assertValid(drafted, "score with a reduced system");
 });
 
 test("a key change restating a transposing staff's own key validates", async () => {
@@ -505,8 +492,7 @@ test("a key change restating a transposing staff's own key validates", async () 
     mei.slice(0, at) +
     '<scoreDef><keySig sig="4s"/><staffGrp><staffDef n="2"><keySig sig="1s"/></staffDef></staffGrp></scoreDef>' +
     mei.slice(at);
-  const check = await validateMei(changed);
-  assert.ok(check.ok, `key change with a transposing staff: ${check.error}`);
+  await assertValid(changed, "key change with a transposing staff");
 });
 
 test("a document carrying a DOCTYPE declaration is rejected outright", async () => {
@@ -565,10 +551,7 @@ test("named instruments validate: parts, layers, a brace, harps without a bracke
   const plan = staffPlan(named, [page]);
   const change = systemScoreDef(plan, staffStates(plan), 1);
   assert.match(change, /visible="false"/);
-  const model = {
-    ...initialFacsimileModel(PAGES),
-    headXml: buildSourceHead(source()),
-  };
+  const model = sourceModel();
   const mei = buildFacsimileMei(
     {
       ...model,
@@ -578,10 +561,10 @@ test("named instruments validate: parts, layers, a brace, harps without a bracke
   );
   // The second system's changes, before the score's second measure.
   const second = mei.indexOf("<measure", mei.indexOf("</measure>"));
-  const check = await validateMei(
+  await assertValid(
     mei.slice(0, second) + change + mei.slice(second),
+    "named instruments",
   );
-  assert.ok(check.ok, `named instruments: ${check.error}`);
 });
 
 test("an uploaded encoding merged into a layout skeleton is valid MEI", async () => {
@@ -603,6 +586,5 @@ test("an uploaded encoding merged into a layout skeleton is valid MEI", async ()
     2,
   );
   assert.deepEqual(result.filled, [0, 1, 2, 3]);
-  const check = await validateMei(result.mei);
-  assert.ok(check.ok, `merged encoding: ${check.error}`);
+  await assertValid(result.mei, "merged encoding");
 });

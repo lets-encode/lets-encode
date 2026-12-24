@@ -35,33 +35,14 @@ import {
   encodingVerdict,
   type SubmitDecision,
 } from "../coordinator-submission.ts";
-import { buildFacsimileMei, initialFacsimileModel } from "../mei-facsimile.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import { tidyMei } from "../mei-format.ts";
+import { liedModel, scoreOf } from "./score-fixture.ts";
 
 const NOW = "2026-12-23T12:00:00Z";
 const ENCODER = "42";
 const FRAGMENT = piecePath("piece-01");
 
-const SCORE = tidyMei(
-  buildFacsimileMei(
-    {
-      ...initialFacsimileModel([
-        {
-          image: "img/01.jpg",
-          width: 400,
-          height: 200,
-          measures: [{ ulx: 10, uly: 10, lrx: 100, lry: 90 }],
-        },
-      ]),
-      headXml: buildPieceHead(
-        { title: "Piece", composer: "" },
-        emptySourceMetadata(),
-      ),
-    },
-    { withBreaks: true },
-  ),
-);
+const SCORE = tidyMei(scoreOf(liedModel(1)));
 
 const PIECES: Record<string, Partial<ConfigPiece>> = {
   "measure detection": { preparation: "measure-detection" },

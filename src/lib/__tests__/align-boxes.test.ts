@@ -7,9 +7,8 @@ import {
   numberedPages,
 } from "../align/boxes.ts";
 import { boxChangesOf } from "../encoding-align.ts";
-import { alignEncoding } from "../encoding-merge.ts";
 import { parseFacsimileMei, type ZoneModel } from "../mei-facsimile.ts";
-import { measure, skeleton, upload } from "./encoding-fixture.ts";
+import { alignTo, measure, skeleton, upload } from "./encoding-fixture.ts";
 
 const current = skeleton([4], 1);
 const own = parseFacsimileMei(current).pages;
@@ -69,10 +68,7 @@ test("fixed links stay on their measures when boxes are added and removed", () =
 test("the encoding is aligned with the corrected boxes, and the record names them", () => {
   const file = upload([1, 2, 3, 4, 5].map((n) => measure(n, 1)).join(""));
   const [first] = own[0].zones;
-  const aligned = alignEncoding({
-    current,
-    upload: file,
-    pins: [],
+  const aligned = alignTo(current, file, {
     pages: numberedPages(current, [
       {
         ...own[0],

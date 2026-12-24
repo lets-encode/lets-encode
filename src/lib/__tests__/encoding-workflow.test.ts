@@ -8,15 +8,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  acceptedRecord,
-  assembleSubmission,
-  type EncodingFiles,
-} from "../submission-assembly.ts";
+import { acceptedRecord } from "../submission-assembly.ts";
 import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
 import type { TaskRow } from "../campaign-tables.ts";
-import { alignEncoding } from "../encoding-merge.ts";
 import { movementStavesOf } from "../encoding-align.ts";
 import { placedEncoding } from "../encoding-movements.ts";
 import { encodingProposal, proposalOf } from "../encoding-proposal.ts";
@@ -36,42 +31,20 @@ import {
   withEncodingStaves,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import { editPagesFrom } from "../zones/edit-pages.ts";
 import { withProposal } from "../zones/proposal.ts";
+import { loadMeiValidator } from "../../../scripts/mei-validate.ts";
 import {
-  loadMeiValidator,
-  validateMei,
-} from "../../../scripts/mei-validate.ts";
-import { HEAD, measure, skeleton, upload } from "./encoding-fixture.ts";
+  HEAD,
+  alignTo,
+  measure,
+  skeleton,
+  upload,
+} from "./encoding-fixture.ts";
+import { LIED_HEAD } from "./score-fixture.ts";
+import { accepted, assertValid, FRAGMENT } from "./segment-fixture.ts";
 
 await loadMeiValidator();
-
-const FRAGMENT = "sources/score.mei";
-
-/** The campaign score after the coordinator accepts `forkMei` at `locator`. */
-const accepted = (
-  baseMei: string,
-  forkMei: string,
-  locator: string,
-  encoding: EncodingFiles | null = null,
-) =>
-  assembleSubmission({
-    task: {
-      task_id: "P1",
-      subtask_id: "",
-      fragment: FRAGMENT,
-      locator,
-      allowlist: "",
-      blocklist: "",
-      depends_on: "",
-    },
-    tasks: [],
-    baseMei,
-    forkMei,
-    contributions: [],
-    encoding,
-  });
 
 /** What the score definition editor submits for `score` with the values it
     opens with; `edit` changes the changes of key and meter. */
@@ -140,10 +113,10 @@ async function definitionsOf(
 }
 
 /** The piece's score of eight measures as the measure correction leaves it. */
-const correctedScore = (head = HEAD) =>
+const correctedScore = () =>
   tidyMei(
     buildFacsimileMei(
-      parseFacsimileMei(skeleton([4, 4], 1).replace(HEAD, () => head)),
+      parseFacsimileMei(skeleton([4, 4], 1).replace(HEAD, () => LIED_HEAD)),
       { withBreaks: true },
     ),
   );
@@ -160,10 +133,7 @@ const barlinesOf = (mei: string) =>
     .flatMap((zone, i) => (zone.barline ? [`${i}: ${zone.barline}`] : []));
 
 async function assertScore(mei: string, notes: string[], label: string) {
-  const check = await validateMei(mei);
-  assert.ok(check.ok, `${label}: ${check.error}`);
-  const ids = [...mei.matchAll(/\bxml:id="([^"]*)"/g)].map((m) => m[1]);
-  assert.equal(new Set(ids).size, ids.length, `${label}: xml:ids held twice`);
+  await assertValid(mei, label);
   assert.deepEqual(notesIn(mei), notes, `${label}: notation changed`);
 }
 
@@ -186,18 +156,10 @@ const FILE = upload(
 );
 
 test("an uploaded encoding goes through alignment, segmentation, score definition, repeats and encoding", async () => {
-  const head = buildPieceHead(
-    { title: "Workflow", composer: "" },
-    emptySourceMetadata(),
-  );
-  const corrected = correctedScore(head);
+  const corrected = correctedScore();
   const notes = notesIn(FILE);
 
-  const aligned = alignEncoding({
-    current: corrected,
-    upload: FILE,
-    pins: [],
-  });
+  const aligned = alignTo(corrected, FILE);
   assert.equal(aligned.summary.kind, "complete");
   assert.deepEqual(aligned.problems, []);
   let score = accepted(corrected, aligned.score, "encoding-align");
@@ -278,14 +240,8 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
 test("the encoding's barlines are kept unless the repeats and endings take them back, before or after the score definition", async () => {
   const file = FILE.replace('n="2"><staff', 'n="2" right="dbl"><staff');
   assert.notEqual(file, FILE);
-  const corrected = correctedScore(
-    buildPieceHead({ title: "Barlines", composer: "" }, emptySourceMetadata()),
-  );
-  const { score, record } = alignEncoding({
-    current: corrected,
-    upload: file,
-    pins: [],
-  });
+  const corrected = correctedScore();
+  const { score, record } = alignTo(corrected, file);
   const defined = async (mei: string) => {
     const built = await definitionsOf(mei, file, record);
     return accepted(mei, built.content, "scoredef", {
@@ -325,11 +281,7 @@ test("the encoding's barlines are kept unless the repeats and endings take them 
 
 test("the coordinator takes only the staves from a submitted alignment record", async () => {
   const score = correctedScore();
-  const { record } = alignEncoding({
-    current: score,
-    upload: FILE,
-    pins: [],
-  });
+  const { record } = alignTo(score, FILE);
   const built = await definitionsOf(score, FILE, record);
   const submitted = JSON.stringify({
     ...JSON.parse(built.record),
@@ -356,15 +308,7 @@ test("the approved keys of single staves take the place of the encoding's, its c
     () =>
       '<staffDef n="1" clef.shape="F" clef.line="4"><keySig sig="1f"/></staffDef><staffDef n="2"><keySig sig="3f"/></staffDef>',
   );
-  const head = buildPieceHead(
-    { title: "Workflow", composer: "" },
-    emptySourceMetadata(),
-  );
-  const aligned = alignEncoding({
-    current: correctedScore(head),
-    upload: file,
-    pins: [],
-  });
+  const aligned = alignTo(correctedScore(), file);
   const model = parseFacsimileMei(aligned.score);
   model.pages[0].zones[2].division = "section";
   const score = accepted(
@@ -405,13 +349,7 @@ test("a change of the encoding that is removed stays out of the score, with its 
   // The clarinet gets a key that is not the score's transposed.
   const file = FILE.replace('n="2"><keySig sig="1s"', 'n="2"><keySig sig="3f"');
   assert.notEqual(file, FILE);
-  const { score, record } = alignEncoding({
-    current: correctedScore(
-      buildPieceHead({ title: "Removed", composer: "" }, emptySourceMetadata()),
-    ),
-    upload: file,
-    pins: [],
-  });
+  const { score, record } = alignTo(correctedScore(), file);
   const defined = async (
     mei: string,
     own: string,
@@ -471,13 +409,7 @@ test("a key of a single staff is a change that reaches the score, and goes only 
         '<staffDef n="3" lines="5" clef.shape="F" clef.line="4"><keySig sig="0"/><meterSig count="2" unit="4"/></staffDef></staffGrp>',
     ),
   );
-  const { score, record } = alignEncoding({
-    current: correctedScore(
-      buildPieceHead({ title: "Staff", composer: "" }, emptySourceMetadata()),
-    ),
-    upload: file,
-    pins: [],
-  });
+  const { score, record } = alignTo(correctedScore(), file);
   const defined = async (edit?: Parameters<typeof definitionsOf>[3]) => {
     const built = await definitionsOf(score, file, record, edit);
     const mei = accepted(score, built.content, "scoredef", {

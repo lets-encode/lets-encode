@@ -33,12 +33,12 @@ import {
   type StaffPlan,
 } from "../instrument-naming.ts";
 import type { LayoutInstrument, LayoutInstruments } from "../omr-layout.ts";
-import type { OmrRecord } from "../omr-record.ts";
 import {
   buildFacsimileMei,
   DEFAULT_SCORE_DEF,
   parseScoreDef,
 } from "../mei-facsimile.ts";
+import { omrRecord } from "./omr-record-fixture.ts";
 
 const box = (uly: number, lry: number) => ({ ulx: 100, uly, lrx: 900, lry });
 const zone = (uly: number, lry: number, pb: boolean, sb: boolean) => ({
@@ -759,25 +759,13 @@ test("instrumentScoreDef with opening transcriptions: clefs where each staff fir
     xml("F", 4, -2),
   ];
   const staves = pages[0].staves!;
-  const record: OmrRecord = {
-    cropMargin: 0.9,
-    staffPipeline: { name: "mzk-staff", version: "1" },
-    staffModel: null,
-    transcribed: "",
-    pages: [
-      {
-        n: 1,
-        image: "p.jpg",
-        staves: staves.map((b, k) => ({
-          zone: `staff-zone-1-${k + 1}`,
-          // A record of other corners describes another box.
-          box: k === 7 ? { ...b, lry: b.lry + 5 } : b,
-          musicxml: transcribed[k],
-          error: "",
-        })),
-      },
-    ],
-  };
+  const record = omrRecord([
+    staves.map((b, k) => ({
+      // A record of other corners describes another box.
+      box: k === 7 ? { ...b, lry: b.lry + 5 } : b,
+      musicxml: transcribed[k],
+    })),
+  ]);
   const opening = openingTranscriptions(named, pages, record);
   assert.equal(opening.firstSystem.length, 4);
   assert.equal(opening.firstSystem[0], null);

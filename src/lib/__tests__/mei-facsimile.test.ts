@@ -20,7 +20,6 @@ import {
   replaceScoreDef,
   scoreDefinitions,
 } from "../mei-facsimile.ts";
-import { scoreSegments } from "../mei-segments.ts";
 
 // A minimal header for the generated scores; production headers come from
 // buildPieceHead (source-metadata.ts).
@@ -1237,75 +1236,6 @@ test("movements and sections: a file with one <section> per <mdiv> parses to mov
     [undefined, undefined, "mdiv"],
   );
   assert.ok(zones.every((z) => !z.sectionName && !z.defChange));
-});
-
-test("movements and sections: scoreSegments reads one segment per movement without sections and one per section", () => {
-  const result = scoreSegments(
-    buildFacsimileMei(dividedModel(), { withBreaks: true }),
-  );
-  assert.ok(result.ok, result.ok ? "" : result.message);
-  assert.deepEqual(
-    result.segments.map(({ id, kind, mdiv, label, n, measures, content }) => ({
-      id,
-      kind,
-      mdiv,
-      label,
-      n,
-      measures,
-      content,
-    })),
-    [
-      {
-        id: "mdiv-1",
-        kind: "mdiv",
-        mdiv: "mdiv-1",
-        label: "Allegro & <Presto>",
-        n: "1",
-        measures: 2,
-        content: "section-1",
-      },
-      {
-        id: "section-2-1",
-        kind: "section",
-        mdiv: "mdiv-2",
-        label: "Menuetto's A & B",
-        n: "1",
-        measures: 2,
-        content: "section-2-1",
-      },
-      {
-        id: "section-2-2",
-        kind: "section",
-        mdiv: "mdiv-2",
-        label: "Trio <1>",
-        n: "2",
-        measures: 2,
-        content: "section-2-2",
-      },
-      {
-        id: "section-2-3",
-        kind: "section",
-        mdiv: "mdiv-2",
-        label: "",
-        n: "3",
-        measures: 3,
-        content: "section-2-3",
-      },
-    ],
-  );
-  assert.deepEqual(result.segments[1].surfaces, ["surface-1", "surface-2"]);
-  // Without sections, every movement is one segment.
-  const plain = model();
-  plain.pages[1].zones[0].division = "mdiv";
-  const two = scoreSegments(buildFacsimileMei(plain, { withBreaks: true }));
-  assert.ok(two.ok);
-  assert.deepEqual(
-    two.segments.map((s) => [s.id, s.kind, s.content]),
-    [
-      ["mdiv-1", "mdiv", "section-1"],
-      ["mdiv-2", "mdiv", "section-2"],
-    ],
-  );
 });
 
 test("movements and sections: an ending closes at a section start", () => {

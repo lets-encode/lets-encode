@@ -15,10 +15,9 @@ import {
   type FileEdits,
 } from "../encoding-align.ts";
 import type { MeasureEdit } from "../encoding-measures.ts";
-import { alignEncoding, type EncodingInput } from "../encoding-merge.ts";
 import { encodingProposal } from "../encoding-proposal.ts";
 import { addXmlIds } from "../mei-ids.ts";
-import { skeleton, upload } from "./encoding-fixture.ts";
+import { alignTo, skeleton, upload } from "./encoding-fixture.ts";
 
 const DEF = `<scoreDef meter.count="4" meter.unit="4"><staffGrp><staffDef n="1"/></staffGrp></scoreDef>`;
 /** A measure of quarter notes, one per letter. */
@@ -28,16 +27,6 @@ const measure = (n: number, notes: string, attrs = "") =>
     .join("")}</layer></staff></measure>`;
 const file = (...notes: string[]) =>
   upload(notes.map((text, i) => measure(i + 1, text)).join(""), DEF);
-const input = (
-  boxes: number,
-  mei: string,
-  over: Partial<EncodingInput> = {},
-): EncodingInput => ({
-  current: skeleton([boxes]),
-  upload: mei,
-  pins: [],
-  ...over,
-});
 /** The notes each measure of a score holds. */
 const notes = (mei: string) =>
   [...mei.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map(([text]) =>
@@ -61,34 +50,33 @@ test("alignEncoding places divided and merged measures and records them", () => 
   const mei = file("cdef", "gabc", "de", "fg");
   const changed = [divide(m(1), 3, "divided-measure-1"), merge(m(3), m(4))];
   const pins = [{ box: 1, slot: { measure: 1, part: 0 } }];
-  const aligned = alignEncoding(
-    input(4, mei, { pins, fileEdits: { removed: [], added: [], changed } }),
-  );
+  const aligned = alignTo(skeleton([4]), mei, {
+    pins,
+    fileEdits: { removed: [], added: [], changed },
+  });
   assert.deepEqual(notes(aligned.merged.mei), ["cd", "ef", "gabc", "defg"]);
   assert.deepEqual(aligned.alignment.unplaced, []);
   assert.deepEqual(fileEditsOf(aligned.record).changed, changed);
   assert.deepEqual(pinsOf(aligned.record), pins);
   // The merge can be made again from the record and the uploaded file.
-  const again = alignEncoding(
-    input(4, mei, {
-      pins: pinsOf(aligned.record),
-      fileEdits: fileEditsOf(aligned.record),
-    }),
-  );
+  const again = alignTo(skeleton([4]), mei, {
+    pins: pinsOf(aligned.record),
+    fileEdits: fileEditsOf(aligned.record),
+  });
   assert.equal(again.merged.mei, aligned.merged.mei);
   assert.equal(again.record, aligned.record);
 });
 
 test("an edit that cannot be made stops the merge and the proposal", () => {
   const mei = file("cdef", "gabc");
-  const good = alignEncoding(input(2, mei));
+  const good = alignTo(skeleton([2]), mei);
   const fileEdits: FileEdits = {
     removed: [],
     added: [],
     changed: [merge(m(1), "gone")],
   };
   assert.throws(
-    () => alignEncoding(input(2, mei, { fileEdits })),
+    () => alignTo(skeleton([2]), mei, { fileEdits }),
     /cannot be changed as recorded \(The two measures cannot be merged/,
   );
   const record = JSON.stringify({
@@ -124,15 +112,13 @@ test("the proposal reads the measures after the record's edits", () => {
       measure(3, "defg"),
     DEF,
   );
-  const aligned = alignEncoding(
-    input(4, mei, {
-      fileEdits: {
-        removed: [],
-        added: [],
-        changed: [divide(m(1), 3, "divided-measure-1")],
-      },
-    }),
-  );
+  const aligned = alignTo(skeleton([4]), mei, {
+    fileEdits: {
+      removed: [],
+      added: [],
+      changed: [divide(m(1), 3, "divided-measure-1")],
+    },
+  });
   assert.deepEqual(
     encodingProposal(mei, aligned.record).map((marks) => marks.rptEnd ?? false),
     [false, false, true, false],

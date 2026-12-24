@@ -7,7 +7,6 @@ import {
   sectionNameOf,
   type ProposedMeasure,
 } from "../encoding-proposal.ts";
-import { alignEncoding } from "../encoding-merge.ts";
 import { parseFacsimileMei } from "../mei-facsimile.ts";
 import { placedEncoding } from "../encoding-movements.ts";
 import {
@@ -17,7 +16,7 @@ import {
 } from "../setup/segment-definitions.ts";
 import { clonePages, editPagesFrom } from "../zones/edit-pages.ts";
 import { proposalText, withProposal } from "../zones/proposal.ts";
-import { measure, skeleton, upload } from "./encoding-fixture.ts";
+import { alignTo, measure, skeleton, upload } from "./encoding-fixture.ts";
 
 const DEF =
   `<scoreDef><staffGrp>` +
@@ -45,11 +44,7 @@ const FILE = upload(
 
 const align = (file: string, measures: number, pins = []) => {
   const current = skeleton([measures], 1);
-  const aligned = alignEncoding({
-    current,
-    upload: file,
-    pins,
-  });
+  const aligned = alignTo(current, file, { pins });
   return {
     aligned,
     proposal: encodingProposal(file, aligned.record),

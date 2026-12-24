@@ -9,7 +9,6 @@ import {
   LOCK_PATH,
   STATE_PATH,
 } from "../campaign-tables.ts";
-import type { LockRow } from "../campaign-tables.ts";
 import {
   CATCHUP_MAX_AGE_MS,
   CATCHUP_MIN_AGE_MS,
@@ -21,55 +20,45 @@ import {
   undecidedPullRequests,
   UNDECIDED_COMMENT,
 } from "../coordinator-maintenance.ts";
+import {
+  fileOf,
+  historyRow,
+  lock,
+  NOW,
+  pathsOf,
+} from "./coordinator-fixture.ts";
+import { stateCsv2 } from "./tables-fixture.ts";
 
-const NOW = "2026-06-25T10:00:00.000Z";
-const STATE_HEADER_2 =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1,validate_status_2\n";
+/** A claim that ran out before NOW. */
+const expiredLock = (over: Parameters<typeof lock>[0] = {}) =>
+  lock({ expires: "2026-06-25T09:00:00Z", ...over });
 
-const lock = (over: Partial<LockRow> = {}): LockRow => ({
-  task_id: "T0001",
-  subtask_id: "",
-  user_id: "42",
-  timestamp: "2026-06-25T08:00:00Z",
-  kind: "encoding",
-  expires: "2026-06-25T09:00:00Z",
-  ...over,
-});
 test("an expired lock's history row says whether its work was kept", () => {
-  const a = lock();
-  const b = lock({ task_id: "T0002", subtask_id: "S0001", kind: "validation" });
+  const a = expiredLock();
+  const b = expiredLock({
+    task_id: "T0002",
+    subtask_id: "S0001",
+    kind: "validation",
+  });
   assert.deepEqual(expiryRows([a, b], NOW, new Set([a])), [
-    {
-      timestamp: NOW,
-      task_id: "T0001",
-      subtask_id: "",
-      user_id: "42",
-      action: "reap",
-      outcome: "released_with_work",
-      detail: "encoding",
-    },
-    {
-      timestamp: NOW,
+    historyRow("reap", "released_with_work", "encoding"),
+    historyRow("reap", "released", "validation", {
       task_id: "T0002",
       subtask_id: "S0001",
-      user_id: "42",
-      action: "reap",
-      outcome: "released",
-      detail: "validation",
-    },
+    }),
   ]);
   assert.deepEqual(expiryRows([], NOW, new Set()), []);
 });
 
 test("without a history table the expired locks are the dropped ones", () => {
-  const removed = [lock()];
+  const removed = [expiredLock()];
   assert.deepEqual(expiredLocks(removed, null), removed);
 });
 
-const LOWERED_STATE =
-  STATE_HEADER_2 +
-  "T0001,,validation_required,99,t,,\n" +
-  "T0001,S0001,validation_required,,,pass|77|t,\n";
+const LOWERED_STATE = stateCsv2(
+  "T0001,,validation_required,99,t",
+  "T0001,S0001,validation_required,,,pass|77|t",
+);
 
 test("reviews reaching a lowered pass threshold are completed", () => {
   assert.equal(reachedReviews(null, "pass_threshold: 1\n", []), null);
@@ -89,23 +78,19 @@ test("reviews reaching a lowered pass threshold are completed", () => {
 });
 
 test("the reaper commits expiries, the kept locks and completed reviews", () => {
-  const expired = lock();
-  const kept = lock({ task_id: "T0002", expires: "2026-06-25T12:00:00Z" });
+  const expired = expiredLock();
+  const kept = lock({ task_id: "T0002" });
   const reached = reachedReviews(LOWERED_STATE, "pass_threshold: 1\n", []);
+  const args = { keptWork: new Set<never>(), historyCsv: "", now: NOW };
   const both = reapCommit({
+    ...args,
     kept: [kept],
     removed: [expired],
     reached,
-    keptWork: new Set(),
-    historyCsv: "",
-    now: NOW,
   });
+  assert.deepEqual(pathsOf(both.files), [HISTORY_PATH, LOCK_PATH, STATE_PATH]);
   assert.deepEqual(
-    both.files.map((f) => f.path),
-    [HISTORY_PATH, LOCK_PATH, STATE_PATH],
-  );
-  assert.deepEqual(
-    parseHistoryCsv(both.files[0].content).map((r) => [
+    parseHistoryCsv(fileOf(both.files, HISTORY_PATH)!).map((r) => [
       r.task_id,
       r.subtask_id,
       r.user_id,
@@ -118,9 +103,9 @@ test("the reaper commits expiries, the kept locks and completed reviews", () => 
       ["T0001", "S0001", "", "complete_review", "accepted", "pass_threshold"],
     ],
   );
-  assert.deepEqual(parseLockCsv(both.files[1].content), [kept]);
+  assert.deepEqual(parseLockCsv(fileOf(both.files, LOCK_PATH)!), [kept]);
   assert.equal(
-    parseStateCsv(both.files[2].content).rows[1].status,
+    parseStateCsv(fileOf(both.files, STATE_PATH)!).rows[1].status,
     "completed",
   );
   assert.equal(
@@ -129,31 +114,21 @@ test("the reaper commits expiries, the kept locks and completed reviews", () => 
   );
 
   const locksOnly = reapCommit({
+    ...args,
     kept: [],
-    removed: [expired, lock({ task_id: "T0004" })],
+    removed: [expired, expiredLock({ task_id: "T0004" })],
     reached: null,
-    keptWork: new Set(),
-    historyCsv: "",
-    now: NOW,
   });
-  assert.deepEqual(
-    locksOnly.files.map((f) => f.path),
-    [HISTORY_PATH, LOCK_PATH],
-  );
+  assert.deepEqual(pathsOf(locksOnly.files), [HISTORY_PATH, LOCK_PATH]);
   assert.equal(locksOnly.message, "Release 2 stale lock(s): T0001, T0004");
 
   const reviewsOnly = reapCommit({
+    ...args,
     kept: [kept],
     removed: [],
     reached,
-    keptWork: new Set(),
-    historyCsv: "",
-    now: NOW,
   });
-  assert.deepEqual(
-    reviewsOnly.files.map((f) => f.path),
-    [HISTORY_PATH, STATE_PATH],
-  );
+  assert.deepEqual(pathsOf(reviewsOnly.files), [HISTORY_PATH, STATE_PATH]);
   assert.equal(
     reviewsOnly.message,
     "Complete 1 review(s) at the pass threshold: T0001/S0001",

@@ -5,8 +5,6 @@ import {
   parseCommentCsv,
   parseHistoryCsv,
   parseLockCsv,
-  parseStateCsv,
-  parseTaskCsv,
   serializeStateCsv,
   COMMENT_PATH,
   HISTORY_PATH,
@@ -14,9 +12,6 @@ import {
   STATE_PATH,
   TASK_PATH,
 } from "../campaign-tables.ts";
-import type { CommentRow, HistoryRow, LockRow } from "../campaign-tables.ts";
-import { buildFacsimileMei, initialFacsimileModel } from "../mei-facsimile.ts";
-import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import {
   acceptedEncoding,
   assembleEncoding,
@@ -32,76 +27,37 @@ import {
   validationIntent,
 } from "../coordinator-submission.ts";
 import type { ValidationIntent } from "../coordinator-submission.ts";
-import type { BoundPullRequest } from "../coordinator-operations.ts";
+import {
+  failComment,
+  fileOf,
+  historyRow,
+  lock,
+  NOW,
+  pathsOf,
+  PR,
+  TRAILER,
+} from "./coordinator-fixture.ts";
+import { liedModel, scoreOf } from "./score-fixture.ts";
+import { commentCsv, stateTable, taskTable } from "./tables-fixture.ts";
 
-const NOW = "2026-06-25T10:00:00.000Z";
-const PR: BoundPullRequest = { number: 7, author: "42", authorLogin: "bob" };
-const TRAILER = "\n\nCo-authored-by: bob <42+bob@users.noreply.github.com>";
-const TASK_HEADER =
-  "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n";
-const STATE_HEADER =
-  "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n";
-const COMMENT_HEADER =
-  "comment_id,task_id,subtask_id,kind,page,measure_start,measure_end,author_id,timestamp,resolved,parent_id,body,fragment\n";
-
-const TASKS = parseTaskCsv(
-  TASK_HEADER +
-    "T0001,,sources/score.mei,segment-mdiv-1,,,\n" +
-    "T0001,S0001,sources/score.mei,segment-mdiv-1,,,\n" +
-    "P0001,,sources/piece/score.mei,measure-zones,,,\n",
+const TASKS = taskTable(
+  "T0001,,sources/score.mei,segment-mdiv-1",
+  "T0001,S0001,sources/score.mei,segment-mdiv-1",
+  "P0001,,sources/piece/score.mei,measure-zones",
 );
 const encodingState = () =>
-  parseStateCsv(
-    STATE_HEADER +
-      "T0001,,encoding_required,,,\n" +
-      "T0001,S0001,pending,,,\n" +
-      "P0001,,encoding_required,,,\n",
+  stateTable(
+    "T0001,,encoding_required",
+    "T0001,S0001,pending",
+    "P0001,,encoding_required",
   );
 const reviewState = () =>
-  parseStateCsv(
-    STATE_HEADER +
-      "T0001,,validation_required,99,2026-06-25T09:00:00Z,\n" +
-      "T0001,S0001,validation_required,,,\n",
+  stateTable(
+    "T0001,,validation_required,99,2026-06-25T09:00:00Z",
+    "T0001,S0001,validation_required",
   );
 
-const lock = (over: Partial<LockRow> = {}): LockRow => ({
-  task_id: "T0001",
-  subtask_id: "",
-  user_id: "42",
-  timestamp: "2026-06-25T08:00:00Z",
-  kind: "encoding",
-  expires: "2026-06-25T12:00:00Z",
-  ...over,
-});
 const reviewLock = lock({ subtask_id: "S0001", kind: "validation" });
-const history = (over: Partial<HistoryRow>): HistoryRow => ({
-  timestamp: "2026-06-24T10:00:00Z",
-  task_id: "T0001",
-  subtask_id: "",
-  user_id: "42",
-  action: "claim_encoding",
-  outcome: "accepted",
-  detail: "",
-  ...over,
-});
-const failComment = (over: Partial<CommentRow> = {}): CommentRow => ({
-  comment_id: "",
-  task_id: "T0001",
-  subtask_id: "S0001",
-  kind: "fail",
-  page: "",
-  measure_start: "",
-  measure_end: "",
-  author_id: "",
-  timestamp: "",
-  resolved: "",
-  parent_id: "",
-  body: "Slur missing.",
-  fragment: "",
-  ...over,
-});
-const fileOf = (files: { path: string; content: string }[], path: string) =>
-  files.find((f) => f.path === path)?.content;
 const T0001 = TASKS[0];
 
 // --- Encoding --------------------------------------------------------------
@@ -137,15 +93,7 @@ test("an encoding precheck resolves the task and rejects before the file is read
       ok: false,
       reason: "not_lock_holder",
       detail: "",
-      history: {
-        timestamp: NOW,
-        task_id: "T0001",
-        subtask_id: "",
-        user_id: "42",
-        action: "submit_encoding",
-        outcome: "rejected",
-        detail: "not_lock_holder",
-      },
+      history: historyRow("submit_encoding", "rejected", "not_lock_holder"),
     },
   });
   const expired = encodingPrecheck({
@@ -192,20 +140,16 @@ test("an encoding cannot be assembled without the fork's file, the score or conf
 test("an encoding's contributions name the kept work, then the author's newest message", () => {
   const kept = [
     {
-      row: history({
+      row: historyRow("reap", "released_with_work", "encoding", {
         timestamp: "2026-06-20T10:00:00Z",
         user_id: "77",
-        action: "reap",
-        outcome: "released_with_work",
       }),
       login: "carol",
     },
     {
-      row: history({
+      row: historyRow("reap", "released_with_work", "encoding", {
         timestamp: "2026-06-21T10:00:00Z",
         user_id: "78",
-        action: "reap",
-        outcome: "released_with_work",
       }),
       login: null,
     },
@@ -219,7 +163,7 @@ test("an encoding's contributions name the kept work, then the author's newest m
       "Let's Encode: start from kept work",
     ],
     pr: PR,
-    pastHistory: [history({})],
+    pastHistory: [historyRow("claim_encoding", "accepted")],
     now: NOW,
   };
   assert.deepEqual(encodingContributions(args), [
@@ -250,7 +194,7 @@ test("an encoding's contributions name the kept work, then the author's newest m
     ...args,
     kept: [],
     commitMessages: [],
-    pastHistory: [history({ action: "review_edit" })],
+    pastHistory: [historyRow("review_edit", "accepted")],
   });
   assert.equal(
     own.message,
@@ -268,28 +212,8 @@ test("an encoding's contributions name the kept work, then the author's newest m
   );
 });
 
-const facsimileScore = () =>
-  buildFacsimileMei(
-    {
-      ...initialFacsimileModel([
-        {
-          image: "img/01.jpg",
-          width: 400,
-          height: 200,
-          measures: [{ ulx: 0, uly: 10, lrx: 90, lry: 90 }],
-        },
-      ]),
-      headXml: buildPieceHead(
-        { title: "Lied", composer: "" },
-        emptySourceMetadata(),
-        { date: "2026-11-06" },
-      ),
-    },
-    { withBreaks: true },
-  );
-
 test("an encoding is assembled, or its failure says whose side failed", () => {
-  const base = facsimileScore();
+  const base = scoreOf(liedModel(1));
   const fork = base.replace(
     /<mRest\b[^>]*\/>/g,
     '<note dur="4" oct="4" pname="c"/>',
@@ -297,25 +221,20 @@ test("an encoding is assembled, or its failure says whose side failed", () => {
   const contributions = [
     { name: "bob", message: "Encoding of T0001", isodate: "2026-06-25" },
   ];
-  const whole = assembleEncoding({
+  const args = {
     task: T0001,
     tasks: TASKS,
     baseMei: base,
     forkMei: fork,
     contributions,
-  });
+  };
+  const whole = assembleEncoding(args);
   assert.equal(whole.detail, "");
   assert.equal(whole.baseFailed, false);
   assert.match(whole.mei ?? "", /<note /);
   assert.match(whole.mei ?? "", /Encoding of T0001/);
 
-  const baseFault = assembleEncoding({
-    task: T0001,
-    tasks: TASKS,
-    baseMei: "<mei></mei>",
-    forkMei: fork,
-    contributions,
-  });
+  const baseFault = assembleEncoding({ ...args, baseMei: "<mei></mei>" });
   assert.deepEqual(baseFault, {
     mei: null,
     detail:
@@ -323,13 +242,7 @@ test("an encoding is assembled, or its failure says whose side failed", () => {
     baseFailed: true,
     spliceError: "The score has no Movement 1.",
   });
-  const forkFault = assembleEncoding({
-    task: T0001,
-    tasks: TASKS,
-    baseMei: base,
-    forkMei: "<mei></mei>",
-    contributions,
-  });
+  const forkFault = assembleEncoding({ ...args, forkMei: "<mei></mei>" });
   assert.equal(forkFault.mei, null);
   assert.equal(forkFault.baseFailed, false);
 });
@@ -364,15 +277,7 @@ test("an encoding's verdict names a join fault splice_invalid and keeps its deta
       ok: false,
       reason: "mei_invalid",
       detail: "sources/score.mei:bad",
-      history: {
-        timestamp: NOW,
-        task_id: "T0001",
-        subtask_id: "",
-        user_id: "42",
-        action: "submit_encoding",
-        outcome: "rejected",
-        detail: "mei_invalid",
-      },
+      history: historyRow("submit_encoding", "rejected", "mei_invalid"),
     },
   });
   const join = encodingVerdict({
@@ -417,7 +322,7 @@ test("an accepted encoding commits the score, side files, state and locks", () =
   const accepted = {
     state,
     locks: [lock({ task_id: "T0002" })],
-    history: history({ action: "submit_encoding" }),
+    history: historyRow("submit_encoding", "accepted"),
   };
   const decision = acceptedEncoding({
     pr: PR,
@@ -434,10 +339,12 @@ test("an accepted encoding commits the score, side files, state and locks", () =
   });
   assert.equal(decision.ok, true);
   assert.equal(decision.history, accepted.history);
-  assert.deepEqual(
-    decision.files!.map((f) => f.path),
-    ["sources/score.mei", "a.json", STATE_PATH, LOCK_PATH],
-  );
+  assert.deepEqual(pathsOf(decision.files!), [
+    "sources/score.mei",
+    "a.json",
+    STATE_PATH,
+    LOCK_PATH,
+  ]);
   assert.equal(fileOf(decision.files!, STATE_PATH), serializeStateCsv(state));
   assert.deepEqual(parseLockCsv(fileOf(decision.files!, LOCK_PATH)!), [
     ...accepted.locks,
@@ -450,7 +357,7 @@ test("an accepted encoding commits the score, side files, state and locks", () =
     pr: PR,
     task: TASKS[2],
     tasks: TASKS,
-    mei: facsimileScore(),
+    mei: scoreOf(liedModel(1)),
     sideFiles: [],
     accepted,
     held: [],
@@ -532,15 +439,12 @@ test("a review verdict's intent is one validation cell and the notes of a fail",
       rejected: {
         ok: false,
         reason: "invalid_verdict",
-        history: {
-          timestamp: NOW,
-          task_id: "T0001",
-          subtask_id: "S0001",
-          user_id: "42",
-          action: "submit_validation",
-          outcome: "rejected",
-          detail: "invalid_verdict",
-        },
+        history: historyRow(
+          "submit_validation",
+          "rejected",
+          "invalid_verdict",
+          { subtask_id: "S0001" },
+        ),
       },
     },
   );
@@ -555,20 +459,27 @@ const intent = (over: Partial<ValidationIntent> = {}): ValidationIntent => ({
   ...over,
 });
 
+/** What a review verdict on T0001/S0001 is decided against. */
+const reviewArgs = () => ({
+  pr: PR,
+  state: reviewState(),
+  locks: [reviewLock],
+  configText: null,
+  baseCommentCsv: null,
+  changedPaths: [STATE_PATH],
+  now: NOW,
+  expired: [],
+  held: [],
+  newId: () => "abcd1234",
+});
+
 test("an accepted pass records the verdict and resolves the change requests", () => {
   const held = lock({ task_id: "T0005" });
   const args = {
-    pr: PR,
+    ...reviewArgs(),
     intent: intent(),
-    state: reviewState(),
-    locks: [reviewLock],
-    configText: null,
-    baseCommentCsv: COMMENT_HEADER + "c1,T0001,S0001,fail,,,,99,t,,,Fix it,\n",
-    changedPaths: [STATE_PATH],
-    now: NOW,
-    expired: [],
+    baseCommentCsv: commentCsv("c1,T0001,S0001,fail,,,,99,t,,,Fix it"),
     held: [held],
-    newId: () => "abcd1234",
   };
   const pass = decideValidation(args);
   assert.equal(pass.ok, true);
@@ -582,16 +493,13 @@ test("an accepted pass records the verdict and resolves the change requests", ()
   assert.equal(pass.message, "Record pass validation of T0001/S0001 by bob");
   // No open change request: the comment table is not written.
   const clean = decideValidation({ ...args, baseCommentCsv: null });
-  assert.deepEqual(
-    clean.files!.map((f) => f.path),
-    [STATE_PATH, LOCK_PATH],
-  );
+  assert.deepEqual(pathsOf(clean.files!), [STATE_PATH, LOCK_PATH]);
 });
 
 let ids = 0;
 test("an accepted fail records the verdict with its re-authored notes", () => {
   const fail = decideValidation({
-    pr: PR,
+    ...reviewArgs(),
     intent: intent({
       status: "fail",
       failComments: [
@@ -599,14 +507,8 @@ test("an accepted fail records the verdict with its re-authored notes", () => {
         failComment({ page: "12", measure_start: "134" }),
       ],
     }),
-    state: reviewState(),
-    locks: [reviewLock],
-    configText: null,
-    baseCommentCsv: COMMENT_HEADER + "c1,T0001,,comment,,,,99,t,,,Hi,\n",
+    baseCommentCsv: commentCsv("c1,T0001,,comment,,,,99,t,,,Hi"),
     changedPaths: [STATE_PATH, COMMENT_PATH],
-    now: NOW,
-    expired: [],
-    held: [],
     newId: () => `id${++ids}`,
   });
   assert.equal(fail.ok, true);
@@ -630,30 +532,18 @@ test("an accepted fail records the verdict with its re-authored notes", () => {
 
 test("a rejected verdict carries only its history row", () => {
   const rejected = decideValidation({
-    pr: PR,
+    ...reviewArgs(),
     intent: intent({ status: "fail" }),
-    state: reviewState(),
-    locks: [reviewLock],
-    configText: null,
-    baseCommentCsv: null,
-    changedPaths: [STATE_PATH],
-    now: NOW,
-    expired: [],
-    held: [],
-    newId: () => "abcd1234",
   });
   assert.deepEqual(rejected, {
     ok: false,
     reason: "fail_without_comment",
-    history: {
-      timestamp: NOW,
-      task_id: "T0001",
-      subtask_id: "S0001",
-      user_id: "42",
-      action: "submit_validation",
-      outcome: "rejected",
-      detail: "fail_without_comment",
-    },
+    history: historyRow(
+      "submit_validation",
+      "rejected",
+      "fail_without_comment",
+      { subtask_id: "S0001" },
+    ),
   });
 });
 
@@ -676,7 +566,7 @@ test("a submission commits its files, history and the kept locks", () => {
     ...base,
     outcome: {
       ok: true,
-      history: history({ action: "submit_encoding", timestamp: NOW }),
+      history: historyRow("submit_encoding", "accepted"),
       files: [
         { path: "sources/score.mei", content: "<mei/>" },
         { path: LOCK_PATH, content: "own" },
@@ -684,10 +574,11 @@ test("a submission commits its files, history and the kept locks", () => {
       message: "Accept encoding of T0001 by bob",
     },
   });
-  assert.deepEqual(
-    accepted.files.map((f) => f.path),
-    ["sources/score.mei", LOCK_PATH, HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(accepted.files), [
+    "sources/score.mei",
+    LOCK_PATH,
+    HISTORY_PATH,
+  ]);
   assert.equal(fileOf(accepted.files, LOCK_PATH), "own");
   const rows = parseHistoryCsv(fileOf(accepted.files, HISTORY_PATH)!);
   assert.deepEqual(
@@ -707,13 +598,10 @@ test("a submission commits its files, history and the kept locks", () => {
     outcome: {
       ok: false,
       reason: "claim_expired",
-      history: history({ action: "submit_validation", outcome: "rejected" }),
+      history: historyRow("submit_validation", "rejected"),
     },
   });
-  assert.deepEqual(
-    rejected.files.map((f) => f.path),
-    [HISTORY_PATH, LOCK_PATH],
-  );
+  assert.deepEqual(pathsOf(rejected.files), [HISTORY_PATH, LOCK_PATH]);
   assert.deepEqual(parseLockCsv(fileOf(rejected.files, LOCK_PATH)!), [kept]);
   assert.equal(
     rejected.message,
@@ -722,12 +610,13 @@ test("a submission commits its files, history and the kept locks", () => {
   const noExpiry = submitCommit({
     ...base,
     removed: [],
-    outcome: { ok: false, reason: "mei_invalid", history: history({}) },
+    outcome: {
+      ok: false,
+      reason: "mei_invalid",
+      history: historyRow("submit_encoding", "rejected"),
+    },
   });
-  assert.deepEqual(
-    noExpiry.files.map((f) => f.path),
-    [HISTORY_PATH],
-  );
+  assert.deepEqual(pathsOf(noExpiry.files), [HISTORY_PATH]);
 });
 
 test("a submission's comment says what was accepted or why not, with its detail", () => {
