@@ -5,6 +5,7 @@ import {
   parseTaskCsv,
   parseLockCsv,
   findRow,
+  CONFIG_PATH,
   LOCK_PATH,
   TASK_PATH,
 } from "../campaign-tables.ts";
@@ -12,10 +13,13 @@ import { encodingClaimOf } from "../campaign-claim.ts";
 import { liveLocks } from "../campaign-reaper.ts";
 import { tidyMei } from "../mei-format.ts";
 import type { PageModel } from "../mei-facsimile.ts";
-import { correctedLayoutPath, layoutRecordPath } from "../omr-layout.ts";
 import type { LayoutInstruments, LayoutRecord } from "../omr-layout.ts";
-import { omrRecordPath } from "../omr-record.ts";
-import { alignmentPath } from "../encoding-align.ts";
+import {
+  alignmentPath,
+  correctedLayoutPath,
+  layoutRecordPath,
+  omrRecordPath,
+} from "../piece-files.ts";
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import type { DefinitionValue } from "../setup/segment-definitions.ts";
 import type { CommandDef, Result } from "./core.ts";
@@ -119,6 +123,7 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
         const built = await scoreDefinitionScore(
           ctx,
           task,
+          await f.getRepoFile(owner, repo, CONFIG_PATH),
           input.definitions,
           true,
         );
@@ -132,15 +137,22 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
           });
       } else if (input.pins) {
         // `pages` are the alignment's corrected boxes here.
-        const aligned = await alignmentScore(ctx, task, input.pins, input);
+        const aligned = await alignmentScore(
+          ctx,
+          task,
+          await f.getRepoFile(owner, repo, CONFIG_PATH),
+          input.pins,
+          input,
+        );
         files.push(
           { path: task.fragment, content: tidyMei(aligned.score) },
           { path: alignmentPath(task.fragment), content: aligned.record },
         );
       } else if (input.pages) {
-        const { content, corrected } = await facsimileScore(
-          ctx,
-          task,
+        const score = await f.getRepoFile(owner, repo, task.fragment);
+        if (score == null) throw new Error(`Could not read ${task.fragment}.`);
+        const { content, corrected } = facsimileScore(
+          score,
           input.pages,
           Boolean(input.layout),
           input.instruments,

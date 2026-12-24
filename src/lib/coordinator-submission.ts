@@ -40,7 +40,6 @@ import type { Contribution } from "./mei-provenance.ts";
 import { isPreTask } from "./campaign-graph.ts";
 import {
   appendedCommentsFromPatch,
-  assembleSubmission,
   isAutomaticCommit,
   isReviewEdit,
   ALREADY_SUBMITTED,
@@ -51,6 +50,7 @@ import {
   validationIntentFromPatch,
   validationVerdict,
 } from "./coordinator-policy.ts";
+import { assembleSubmission } from "./submission-assembly.ts";
 import {
   authorLabelOf,
   coAuthored,

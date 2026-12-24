@@ -64,10 +64,12 @@ import {
 } from "../src/lib/mei-facsimile.ts";
 import {
   correctedLayoutJson,
-  correctedLayoutPath,
-  layoutRecordPath,
   withCorrectedLayout,
 } from "../src/lib/omr-layout.ts";
+import {
+  correctedLayoutPath,
+  layoutRecordPath,
+} from "../src/lib/piece-files.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as gh from "../src/lib/forge/github-rest.ts";

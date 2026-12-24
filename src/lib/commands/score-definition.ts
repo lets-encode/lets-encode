@@ -1,6 +1,5 @@
 // The score definition task (`scoredef`): submitting its score definitions.
 
-import type { FileChange } from "../forge/types.ts";
 import {
   parseTaskCsv,
   findRow,
@@ -8,21 +7,16 @@ import {
   TASK_PATH,
 } from "../campaign-tables.ts";
 import type { TaskRow } from "../campaign-tables.ts";
-import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import { pieceFieldForPath } from "../coordinator-policy.ts";
-import {
-  alignmentPath,
-  withMovementStaves,
-  type MovementStaves,
-} from "../encoding-align.ts";
+import { withMovementStaves, type MovementStaves } from "../encoding-align.ts";
 import { sourcesOf, withoutSources } from "../encoding-movements.ts";
 import {
   buildFacsimileMei,
   parseFacsimileMei,
   type FacsimileModel,
 } from "../mei-facsimile.ts";
-import { checkMei } from "../mei-check.ts";
 import { tidyMei } from "../mei-format.ts";
+import { alignmentPath } from "../piece-files.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import {
   definitionStarts,
@@ -32,8 +26,10 @@ import {
   type MovementStart,
 } from "../setup/segment-definitions.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
-import { muteOnce, openAndFinishInBackground } from "./change-request.ts";
-import { openPreTaskSubmission, readEncoding } from "./pre-task.ts";
+import { muteOnce } from "./change-request.ts";
+import { readEncoding } from "./pre-task.ts";
+import { submitSetup } from "./setup-submission.ts";
+import { readTableFiles } from "./tables.ts";
 
 /** The staves of the uploaded encoding that `definitions` choose, per movement
     of the score, whose movements start at `movements`. */
@@ -62,23 +58,27 @@ const chosenStaves = (
  *
  * For a piece with an uploaded encoding, `record` is the alignment record with
  * the staves the definitions choose, and the merge writes the encoding's
- * notation; null for any other piece.
+ * notation; null for any other piece. `recordChanged`: it differs from the
+ * campaign's.
  */
 async function scoreDefinitionScore(
   ctx: CommandContext,
   task: TaskRow,
+  configYaml: string | null,
   definitions: DefinitionValue[],
   draft = false,
-): Promise<{ content: string; record: string | null } | { error: string }> {
-  const { forge: f, owner, repo } = ctx;
+): Promise<
+  | { content: string; record: string | null; recordChanged: boolean }
+  | { error: string }
+> {
   if (task.locator !== "scoredef")
     return { error: `${task.task_id} is no score definition task.` };
-  const [current, configYaml] = await Promise.all([
-    f.getRepoFile(owner, repo, task.fragment),
-    f.getRepoFile(owner, repo, CONFIG_PATH),
+  const path = pieceFieldForPath(configYaml, task.fragment, "encoding");
+  const [current, uploaded] = await Promise.all([
+    ctx.forge.getRepoFile(ctx.owner, ctx.repo, task.fragment),
+    path ? readEncoding(ctx, task, path) : null,
   ]);
   if (current == null) return { error: `Could not read ${task.fragment}.` };
-  const path = pieceFieldForPath(configYaml, task.fragment, "encoding");
   const parsed = parseFacsimileMei(current);
   const found = definitionStarts(current, parsed.pages);
   if ("error" in found) return { error: found.error };
@@ -94,18 +94,17 @@ async function scoreDefinitionScore(
   );
   if ("error" in model) return { error: model.error };
   const fork = tidyMei(buildFacsimileMei(model, { withBreaks: true }));
-  const encoding = path
-    ? {
-        ...(await readEncoding(ctx, task, path)),
-        staves: chosenStaves(found.movements, definitions, parsed),
-      }
-    : null;
+  const encoding = uploaded && {
+    ...uploaded,
+    staves: chosenStaves(found.movements, definitions, parsed),
+  };
   const record =
     encoding && withMovementStaves(encoding.record, encoding.staves);
-  if (draft) return { content: fork, record };
+  const recordChanged = record !== null && record !== uploaded?.record;
+  if (draft) return { content: fork, record, recordChanged };
   try {
     const merged = mergeSetupSubmission(task.locator, current, fork, encoding);
-    return { content: merged ?? fork, record };
+    return { content: merged ?? fork, record, recordChanged };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -130,57 +129,34 @@ const submitScoreDefinition: CommandDef<
     changes: definitions.filter((d) => d.kind === "change").length,
   }),
   async run({ task_id, definitions }, ctx, envelope) {
-    const { forge: f, owner, repo } = ctx;
     try {
       await muteOnce(ctx);
-      const taskCsv = await f.getRepoFile(owner, repo, TASK_PATH);
-      const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
+      const { files } = await readTableFiles(ctx);
+      const task = findRow(parseTaskCsv(files[TASK_PATH] ?? ""), task_id, "");
       if (!task) return { error: `Unknown task ${task_id}.` };
-      const built = await scoreDefinitionScore(ctx, task, definitions);
+      const built = await scoreDefinitionScore(
+        ctx,
+        task,
+        files[CONFIG_PATH],
+        definitions,
+      );
       if ("error" in built)
         return { error: `Submission failed: ${built.error}` };
-      const { content, record } = built;
-      const recordPath = alignmentPath(task.fragment);
-      const recordChanged =
-        record !== null &&
-        record !== (await f.getRepoFile(owner, repo, recordPath));
-      const meiError = await checkMei(content);
-      if (meiError)
-        return {
-          error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,
-        };
-      const title = `Set the score definition (${task_id})`;
-      const body = "Opened from the score definition editor.";
-      // The score is committed when unchanged too, which gives the pull
-      // request a commit when the definitions are confirmed as they are.
-      const files: FileChange[] = [
-        { path: task.fragment, content },
-        ...(recordChanged ? [{ path: recordPath, content: record }] : []),
-      ];
-      return openAndFinishInBackground(
+      const { content, record, recordChanged } = built;
+      return await submitSetup(
         ctx,
-        `Score definition of ${task_id}`,
-        { kind: "encode", task: task_id },
-        async () => {
-          console.log("[scoredef] opening PR", { task_id });
-          const pr = await openPreTaskSubmission(
-            ctx,
-            "setup",
-            task_id,
-            files,
-            (branch) =>
-              f.openChangePr(owner, repo, {
-                branch,
-                files,
-                message: title,
-                title,
-                body: envelope ? appendEnvelopeToPrBody(body, envelope) : body,
-              }),
-          );
-          console.log("[scoredef] PR opened", pr.number, pr.html_url);
-          return { ...pr, cleanup: "accepted", taskBranch: task_id };
+        {
+          task_id,
+          branchPrefix: "setup",
+          label: `Score definition of ${task_id}`,
+          title: `Set the score definition (${task_id})`,
+          body: "Opened from the score definition editor.",
+          score: { path: task.fragment, content },
+          sideFiles: recordChanged
+            ? [{ path: alignmentPath(task.fragment), content: record! }]
+            : [],
         },
-        "Open the task and submit it again.",
+        envelope,
       );
     } catch (e) {
       return { error: `Submission failed: ${(e as Error).message}` };

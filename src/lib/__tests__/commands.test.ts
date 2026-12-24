@@ -268,7 +268,8 @@ async function repeatZones(
   const files: Record<string, string> = {
     [TASK_PATH]:
       "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
-      "P0001,,sources/score.mei,measure-zones,,,\n",
+      "P0001,,sources/score.mei,measure-zones,,,\n" +
+      "P0002,,sources/score.mei,segmentation,,,P0001\n",
     "sources/score.mei": score,
   };
   const held: Record<string, string> = {};
@@ -276,6 +277,7 @@ async function repeatZones(
   let opened = 0;
   const forge = fakeForge({
     getRepoSubscription: async () => ({ subscribed: false, ignored: true }),
+    getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
     getRepoFile: async (_owner, _repo, path, ref) =>
       (ref === "zones-P0001-abcd" ? held[path] : files[path]) ?? null,
     findOpenChangeRequest: async (_owner, _repo, userId, branchPrefix) =>
@@ -373,12 +375,7 @@ test("a corrected score keeps the ids of its measures, and a new box takes none 
     pickup: false,
   });
   resort(pages, 0);
-  const { content } = await facsimileScore(
-    context(fakeForge({ getRepoFile: async () => score })),
-    { fragment: "sources/score.mei" } as TaskRow,
-    toPageModels(pages, false),
-    false,
-  );
+  const { content } = facsimileScore(score, toPageModels(pages, false), false);
   assert.deepEqual(
     parseFacsimileMei(content).pages[0].zones.map(({ id, zoneId, label }) => [
       id,
@@ -411,6 +408,73 @@ test("a repeat measure correction with other content fails while the viewer's pu
     verdict.message,
     /Submission #41 of P0001 is still open with other content\. Wait until it is decided, then submit again\./,
   );
+});
+
+test("a layout correction submits the detection saved in an earlier session, looked up once", async (t) => {
+  offline(t);
+  const score = buildFacsimileMei({
+    ...initialFacsimileModel([
+      {
+        image: "img/01.jpg",
+        width: 400,
+        height: 200,
+        measures: [{ ulx: 0, uly: 10, lrx: 90, lry: 90 }],
+      },
+    ]),
+    headXml: buildPieceHead(
+      { title: "Lied", composer: "" },
+      emptySourceMetadata(),
+      { date: "2026-12-24" },
+    ),
+  });
+  const files: Record<string, string> = {
+    [TASK_PATH]:
+      "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+      "P0001,,sources/score.mei,measure-zones,,,\n" +
+      "P0002,,sources/score.mei,segmentation,,,P0001\n",
+    "sources/score.mei": score,
+    "sources/layout.json": "{}",
+  };
+  const saved = `{ "pages": [] }`;
+  const branch: Record<string, string> = {
+    "sources/score.mei": score,
+    "sources/layout.json": saved,
+  };
+  let lookups = 0;
+  const submitted = new Promise<string[][]>((resolve) => {
+    const forge = fakeForge({
+      getRepoSubscription: async () => ({ subscribed: false, ignored: true }),
+      getRepoHead: async () => ({
+        sha: "head1",
+        treeSha: "tree1",
+        branch: "main",
+        canPush: true,
+      }),
+      getRepoAccess: async () => ({ isPrivate: false, canPush: true }),
+      getBranchHead: async () => (lookups++, "work1"),
+      getRepoFile: async (_owner, _repo, path, ref) =>
+        (ref === "work1" || ref === "encode-P0001" ? branch : files)[path] ??
+        null,
+      findOpenChangeRequest: async () => null,
+      openChangePr: async (_owner, _repo, opts) => {
+        resolve(opts.files.map((file) => [file.path, file.content!]));
+        throw new Error("not opened");
+      },
+    });
+    void invoke(
+      commands.submitOmrLayout,
+      { task_id: "P0001", pages: parseFacsimileMei(score).pages },
+      context(forge),
+    );
+  });
+  const sent = Object.fromEntries(await submitted);
+  assert.deepEqual(Object.keys(sent), [
+    "sources/score.mei",
+    "sources/layout-corrected.json",
+    "sources/layout.json",
+  ]);
+  assert.equal(sent["sources/layout.json"], saved);
+  assert.equal(lookups, 1);
 });
 
 test("readTables decodes generated quoted config values", async () => {

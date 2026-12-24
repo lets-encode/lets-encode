@@ -42,9 +42,9 @@ import type { CommandEnvelope } from "../src/lib/command-envelope.ts";
 import { checkRelease } from "../src/lib/campaign-claim.ts";
 import { sideFilesOf } from "../src/lib/campaign-submit.ts";
 import type { ReapLocksResult } from "../src/lib/campaign-reaper.ts";
-import { alignmentPath } from "../src/lib/encoding-align.ts";
+import { alignmentPath } from "../src/lib/piece-files.ts";
+import { acceptedRecord } from "../src/lib/submission-assembly.ts";
 import {
-  acceptedRecord,
   addedRowFromPatch,
   claimPullRequest,
   classifyPullRequest,

@@ -19,7 +19,8 @@ import {
   recognisePiece,
   type PieceRecognition,
 } from "./omr-piece-recognition.ts";
-import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
+import { parseOmrRecord, type OmrRecord } from "./omr-record.ts";
+import { omrRecordPath } from "./piece-files.ts";
 import { withinUploadLimit } from "./omr-transcribe.ts";
 import type { CorrectorServices } from "./zones/host.ts";
 

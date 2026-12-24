@@ -26,11 +26,8 @@ import {
   segmentsWithNotation,
   stableIds,
 } from "../segment-submission.ts";
-import {
-  assembleSubmission,
-  joinsParts,
-  submissionPart,
-} from "../coordinator-policy.ts";
+import { joinsParts, submissionPart } from "../coordinator-policy.ts";
+import { assembleSubmission } from "../submission-assembly.ts";
 import {
   acceptedEncoding,
   encodingContributions,

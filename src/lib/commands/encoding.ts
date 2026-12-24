@@ -4,9 +4,6 @@
 import { sleep } from "../util.ts";
 import { parseTaskCsv, findRow, TASK_PATH } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { assembleSubmission } from "../coordinator-policy.ts";
-import { checkMei } from "../mei-check.ts";
-import { BaseScoreError } from "../mei-page-splice.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { workRepoOf } from "./task-branch.ts";
 import {
@@ -16,6 +13,26 @@ import {
 } from "./change-request.ts";
 
 const CORRECT_IT = "Correct this in mei-friend and complete the task again.";
+
+// The code that joins and checks scores, loaded when an encoding is submitted.
+// It cannot be loaded without a connection, or by a page opened before the
+// server got a new version. Only a return from mei-friend submits an encoding,
+// so the refusal leads there after the reload.
+async function loadScoreCode() {
+  try {
+    const [assembly, splice, check] = await Promise.all([
+      import("../submission-assembly.ts"),
+      import("../mei-page-splice.ts"),
+      import("../mei-check.ts"),
+    ]);
+    return { ...assembly, ...splice, ...check };
+  } catch (e) {
+    console.warn("[submitpr] code not loaded:", (e as Error).message);
+    throw new Refusal(
+      "Nothing was submitted, because the app could not load a part of itself. Your encoding is saved. Reload this page, then open the task in mei-friend and complete it again.",
+    );
+  }
+}
 
 // After mei-friend reports the task complete (it only pushes to the task
 // branch), open the submission PR that advances the task to validation.
@@ -31,6 +48,8 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
       `Encoding of ${task_id}`,
       { kind: "encode", task: task_id },
       async () => {
+        const { assembleSubmission, BaseScoreError, checkMei } =
+          await loadScoreCode();
         await muteOnce(ctx);
         const [{ branch: base }, taskCsv] = await Promise.all([
           f.getRepoHead(owner, repo),

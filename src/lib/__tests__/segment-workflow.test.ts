@@ -20,7 +20,7 @@ import { spliceSegment } from "../mei-page-splice.ts";
 import { divisionContents, scoreSegments } from "../mei-segments.ts";
 import { tidyMei } from "../mei-format.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
-import { assembleSubmission } from "../coordinator-policy.ts";
+import { assembleSubmission } from "../submission-assembly.ts";
 import type { TaskRow } from "../campaign-tables.ts";
 import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
@@ -100,6 +100,7 @@ async function scoreDefinition(
   const built = await scoreDefinitionScore(
     ctx,
     { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    null,
     edit(startsIn(current)),
     draft,
   );

@@ -1,24 +1,31 @@
 // The upload check on the ten encodings of the segmentation test set, which
-// lies beside the repository and is not part of it; skipped where it is
-// missing. All ten are usable; the two in MEI 4.0.1 are converted without a
-// loss. The report finds no fault in any: what it notes are the credits of the
-// header, and what the platform does not keep. Each file is checked in a worker
-// of its own, four at a time.
+// lies beside the repository and is not part of it. Run by hand:
+//   npm run test:encodings
+// All ten are usable; the two in MEI 4.0.1 are converted without a loss. The
+// report finds no fault in any: what it notes are the credits of the header,
+// and what the platform does not keep. Each file is checked in a worker of its
+// own, four at a time.
+
+// The type of the `?url` import in prepare-images.ts, for check:scripts.
+/// <reference types="vite/client" />
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   isMainThread,
   parentPort,
   Worker,
   workerData,
 } from "node:worker_threads";
-import { encodingReport } from "../encoding-report.ts";
-import { prepareCandidates, type EncodingSource } from "../prepare-images.ts";
+import { encodingReport } from "../src/lib/encoding-report.ts";
+import {
+  prepareCandidates,
+  type EncodingSource,
+} from "../src/lib/prepare-images.ts";
 
-const SET = new URL("../../../../segmentation-test-set/ssv/", import.meta.url);
+const SET = new URL("../../segmentation-test-set/ssv/", import.meta.url);
 const textOf = (name: string) =>
   readFileSync(new URL(`${name}/${name}.mei`, SET), "utf8");
 
@@ -28,13 +35,11 @@ if (!isMainThread) {
   ]);
   parentPort!.postMessage(encodings[0]);
 } else {
-  const names = existsSync(SET)
-    ? readdirSync(SET, { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory() ? [entry.name] : [],
-      )
-    : [];
+  const names = readdirSync(SET, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? [entry.name] : [],
+  );
 
-  test("the test set holds ten encodings", { skip: !names.length }, () => {
+  test("the test set holds ten encodings", () => {
     assert.equal(names.length, 10);
   });
 

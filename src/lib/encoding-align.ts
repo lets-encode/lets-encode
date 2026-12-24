@@ -642,10 +642,6 @@ export function alignMeasures(
   };
 }
 
-/** The alignment record's path for a score: `alignment.json` in the score's directory. */
-export const alignmentPath = (fragment: string): string =>
-  `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}alignment.json`;
-
 export const ALIGNMENT_RECORD_NOTE =
   "Where the uploaded encoding's measures were placed. Indices are 0-based: layout measures in score order, file measures in the uploaded file's order after the file measure edits, part within a multi-measure rest. pins are the links fixed by hand; matches the resulting placement per layout measure. movementStaves, written by the score definition task, gives per movement, by the xml:id of its first measure, the file staff (1-based) of each of its staves, null for an empty staff. fileMeasures, where edited, lists by xml:id the file measures removed before alignment and the empty measures added, each after the file measure with that xml:id (null: before the first); changed lists the file measures divided and merged before that, in order: divide cuts the measure id at beat, counted from 1 in units of the meter, into it and the measure newId; merge joins the measure second to first. passages, where the file writes measures out again that the pages print once, lists by xml:id the file measures (second) and those they repeat (first), one for one; passagesChosen says that they were chosen by hand. boxes, where measure boxes were corrected in the alignment, lists the xml:ids of the measures whose box was added or changed and of those removed.";
 

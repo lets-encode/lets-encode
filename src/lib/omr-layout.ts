@@ -45,10 +45,6 @@ export interface LayoutRecord {
 const LAYOUT_RECORD_NOTE =
   "Raw output of the layout model, not corrected. The corrected boxes are in layout-corrected.json.";
 
-/** The layout record's path for a score: `layout.json` in the score's directory. */
-export const layoutRecordPath = (fragment: string): string =>
-  `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}layout.json`;
-
 /** The record for the pages' raw layouts, as `layout.json` is written. */
 export function layoutRecord(
   model: OmrPipeline,
@@ -166,10 +162,6 @@ export interface CorrectedLayout {
 
 export const CORRECTED_LAYOUT_NOTE =
   "Corrected layout boxes, in the page image's pixel space. The measure zones in score.mei are the measure boxes grown by a margin.";
-
-/** The corrected layout's path for a score: `layout-corrected.json` in the score's directory. */
-export const correctedLayoutPath = (fragment: string): string =>
-  `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}layout-corrected.json`;
 
 const roundedBox = (box: MeasureBox): MeasureBox => ({
   ulx: Math.round(box.ulx),

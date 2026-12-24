@@ -8,7 +8,6 @@ import { applicationsIn, recordApplications } from "../mei-provenance.ts";
 import {
   addedRowFromPatch,
   appendedCommentsFromPatch,
-  assembleSubmission,
   AUTOMATION_CONTRACT,
   contractMarker,
   isCampaignOperation,
@@ -37,6 +36,7 @@ import {
   validationVerdict,
   withoutReasonCode,
 } from "../coordinator-policy.ts";
+import { assembleSubmission } from "../submission-assembly.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import { checkValidation } from "../campaign-submit.ts";
 

@@ -16,26 +16,9 @@ import type {
 } from "./campaign-tables.ts";
 import type { CommandEnvelope } from "./command-envelope.ts";
 import { envelopeFromPrBody } from "./command-envelope.ts";
-import { tidyMei } from "./mei-format.ts";
-import { spliceSegment } from "./mei-page-splice.ts";
-import {
-  applicationsIn,
-  recordApplications,
-  recordContribution,
-  type Contribution,
-} from "./mei-provenance.ts";
 import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
-import {
-  knownLocator,
-  segmentName,
-  segmentOfLocator,
-} from "./campaign-graph.ts";
+import { segmentName, segmentOfLocator } from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
-import { replaceMeiHead, scoreDefinitions } from "./mei-facsimile.ts";
-import { firstElementNamed } from "./mei-xml.ts";
-import { UPLOAD_APPLICATION } from "./encoding-merge.ts";
-import { movementStavesOf, withMovementStaves } from "./encoding-align.ts";
-import { mergeSetupSubmission } from "./segment-submission.ts";
 
 export type PullRequestKind =
   | "claim"
@@ -78,8 +61,8 @@ export function submissionPart(locator: string): string {
 
 /**
  * Whether the score a submission of the task at `locator` makes is joined
- * from the submitted score and the campaign's (assembleSubmission): a segment,
- * or one of the setup tasks that change only their own part of it.
+ * from the submitted score and the campaign's (submission-assembly.ts): a
+ * segment, or one of the setup tasks that change only their own part of it.
  */
 export const joinsParts = (locator: string): boolean =>
   segmentOfLocator(locator) !== null ||
@@ -90,126 +73,6 @@ export const joinsParts = (locator: string): boolean =>
     "repeats",
     "scoredef",
   ].includes(locator);
-
-/** The files a score definition task of a piece with an uploaded encoding is
-    merged from. */
-export interface EncodingFiles {
-  /** The uploaded encoding, as the campaign holds it. */
-  upload: string;
-  /** The campaign's alignment record (`alignment.json`). */
-  record: string;
-  /** The alignment record of the submission, of which only the staves per
-      movement are taken; null when it has none. */
-  submitted: string | null;
-}
-
-/**
- * The alignment record an accepted score definition commits: the campaign's
- * with the staves the submission chose for the movements of the merged score
- * `mei`.
- */
-export function acceptedRecord(
-  mei: string,
-  { record, submitted }: EncodingFiles,
-): string {
-  const starts = new Set(
-    scoreDefinitions(mei).flatMap((start) =>
-      start.kind === "movement" ? [start.measureId] : [],
-    ),
-  );
-  return withMovementStaves(
-    record,
-    Object.fromEntries(
-      Object.entries(movementStavesOf(submitted)).filter(([id]) =>
-        starts.has(id),
-      ),
-    ),
-  );
-}
-
-/**
- * The campaign score a submitted encoding of `task` makes, as the campaign
- * automation assembles it for its schema check and its commit: for a segment
- * task (`segment-<xml:id>`), the segment of `forkMei` spliced into `baseMei`
- * (spliceSegment); for a segmentation, repeats and endings or score definition
- * task, the merge of segment-submission.ts (mergeSetupSubmission), which keeps
- * the header of `baseMei` and, for a score definition, merges the piece's
- * uploaded encoding (`encoding`); otherwise `forkMei` with the header of
- * `baseMei`. Of the fork's header only the applications the app itself records
- * are carried over: the Musibot recognition models and the uploaded encoding.
- * Then `contributions` are recorded in the header, in order, and the score is
- * tidied (tidyMei). Throws when the campaign has no score at the task's
- * fragment, when the part cannot be joined (a BaseScoreError when the
- * campaign's score is at fault), for a measure correction of a piece that has
- * tasks of its segments, and for a locator that addresses nothing.
- */
-export function assembleSubmission({
-  task,
-  tasks,
-  baseMei,
-  forkMei,
-  contributions,
-  encoding = null,
-}: {
-  task: TaskRow;
-  tasks: TaskRow[];
-  /** The campaign's score. */
-  baseMei: string | null;
-  forkMei: string;
-  contributions: Contribution[];
-  encoding?: EncodingFiles | null;
-}): string {
-  if (baseMei == null)
-    throw new Error(`${task.fragment} is missing from the campaign.`);
-  let mei = forkMei;
-  const segment = segmentOfLocator(task.locator);
-  const merged = mergeSetupSubmission(
-    task.locator,
-    baseMei,
-    forkMei,
-    encoding && {
-      upload: encoding.upload,
-      record: encoding.record,
-      staves: movementStavesOf(encoding.submitted),
-    },
-  );
-  if (merged !== null) {
-    mei = merged;
-  } else if (segment !== null) {
-    mei = spliceSegment(baseMei, forkMei, segment);
-  } else {
-    // The fork's file replaces the campaign's score.
-    if (!knownLocator(task.locator))
-      throw new Error(
-        `The locator "${task.locator}" of ${task.task_id} addresses no part of the score.`,
-      );
-    // Once a piece has segment tasks, its measures stay as these were planned
-    // for.
-    if (
-      task.locator === "measure-zones" &&
-      tasks.some(
-        (t) =>
-          t.fragment === task.fragment && segmentOfLocator(t.locator) !== null,
-      )
-    )
-      throw new Error(
-        `The measures of ${task.fragment} cannot change once the piece is divided into segments.`,
-      );
-    const head = firstElementNamed(baseMei, "meiHead");
-    if (head)
-      mei = replaceMeiHead(forkMei, baseMei.slice(head.start, head.end));
-  }
-  mei = recordApplications(
-    mei,
-    applicationsIn(forkMei).filter(
-      ({ name }) =>
-        /^Musibot [\w.-]+ [\w.-]+$/.test(name) || name === UPLOAD_APPLICATION,
-    ),
-  );
-  for (const contribution of contributions)
-    mei = recordContribution(mei, contribution);
-  return tidyMei(mei);
-}
 
 // The lines of a unified diff from its first hunk on. Before the first "@@" a
 // line starting with "+++" or "---" is a file header; inside a hunk it is an

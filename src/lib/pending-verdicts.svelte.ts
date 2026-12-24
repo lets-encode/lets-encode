@@ -6,16 +6,20 @@
 // layout); pages hook their table refresh into onSettled. Processing entries
 // are kept in sessionStorage, so the tab goes on following them after a
 // reload (resume). Loading this module
-// plugs the store into the command layer's verdict sink — commands.ts itself
-// stays free of runes so the Node test runner can import it.
+// plugs the store into the command layer's verdict sink — the command modules
+// stay free of runes so the Node test runner can import them.
 
-import { resumeFollowing, sameKey, setVerdictSink } from "./commands.ts";
+import {
+  resumeFollowing,
+  sameKey,
+  setVerdictSink,
+} from "./commands/change-request.ts";
 import type {
-  CommandContext,
   FollowedPr,
   PendingKey,
   SentComment,
-} from "./commands.ts";
+} from "./commands/change-request.ts";
+import type { CommandContext } from "./commands/core.ts";
 import type { CommentRow } from "./campaign-tables.ts";
 import { readLocalJson, removeLocal, writeLocal } from "./local-store.ts";
 import { shortId } from "./util.ts";

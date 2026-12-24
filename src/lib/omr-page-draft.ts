@@ -32,9 +32,9 @@ import {
 } from "./omr-timeline.ts";
 import { segmentRanges, segmentTitle } from "./mei-segments.ts";
 import { holdsEncoding, insertPageDraft } from "./omr-draft.ts";
-import { omrRecordPath, parseOmrRecord, type OmrRecord } from "./omr-record.ts";
+import { parseOmrRecord, type OmrRecord } from "./omr-record.ts";
+import { correctedLayoutPath, omrRecordPath } from "./piece-files.ts";
 import {
-  correctedLayoutPath,
   layoutInstruments,
   layoutSource,
   withCorrectedLayout,

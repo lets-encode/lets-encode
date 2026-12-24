@@ -13,7 +13,7 @@ import {
   LOCK_PATH,
   STATE_PATH,
 } from "../campaign-tables.ts";
-import type { LockRow } from "../campaign-tables.ts";
+import type { CommentRow, LockRow } from "../campaign-tables.ts";
 import { reapLocks } from "../campaign-reaper.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandDef, Result } from "./core.ts";
@@ -36,6 +36,28 @@ export interface FailComment {
   measure_start: string;
   measure_end: string;
 }
+
+/** A change request as a new row of comment.csv; the id, author and timestamp
+    are the Action's to write. */
+const failRow = (
+  task_id: string,
+  subtask_id: string,
+  { body, page, measure_start, measure_end }: FailComment,
+): CommentRow => ({
+  comment_id: "",
+  task_id,
+  subtask_id,
+  kind: "fail",
+  page,
+  measure_start,
+  measure_end,
+  author_id: "",
+  timestamp: "",
+  resolved: "",
+  parent_id: "",
+  body: body.trim(),
+  fragment: "",
+});
 
 // Open a PR that sets the subtask's first open validation cell (pass/fail).
 // A fail carries its notes as appended comment.csv rows in the same PR; the
@@ -95,26 +117,11 @@ const submitValidation: CommandDef<
         row[slot] = verdict; // the Action re-authors this to `verdict|user|time`
         const files = [{ path: STATE_PATH, content: serializeStateCsv(state) }];
         if (verdict === "fail") {
-          // The id, author and timestamp are the Action's to write.
           files.push({
             path: COMMENT_PATH,
             content: appendComments(
               commentCsv ?? "",
-              comments.map((comment) => ({
-                comment_id: "",
-                task_id,
-                subtask_id,
-                kind: "fail",
-                page: comment.page,
-                measure_start: comment.measure_start,
-                measure_end: comment.measure_end,
-                author_id: "",
-                timestamp: "",
-                resolved: "",
-                parent_id: "",
-                body: comment.body.trim(),
-                fragment: "",
-              })),
+              comments.map((comment) => failRow(task_id, subtask_id, comment)),
             ),
           });
         }
@@ -188,25 +195,10 @@ const reviewEdit: CommandDef<
             path: LOCK_PATH,
             content: serializeLockCsv(locks.filter((l) => !mine(l))),
           },
-          // The id, author and timestamp are the Action's to write.
           {
             path: COMMENT_PATH,
             content: appendComments(commentCsv ?? "", [
-              {
-                comment_id: "",
-                task_id,
-                subtask_id,
-                kind: "fail",
-                page: comment.page,
-                measure_start: comment.measure_start,
-                measure_end: comment.measure_end,
-                author_id: "",
-                timestamp: "",
-                resolved: "",
-                parent_id: "",
-                body: comment.body.trim(),
-                fragment: "",
-              },
+              failRow(task_id, subtask_id, comment),
             ]),
           },
         ],

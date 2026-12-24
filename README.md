@@ -148,6 +148,7 @@ workflow runs as CSV; its header comment gives the usage.
 npm run build     # static site → ./website (the document root: website index.html at /, SPA fallback spa.html)
 npm run preview   # serve the built site locally
 npm test          # unit tests; caller-workflow.test.ts fetches the template's caller.yml from GitHub
+npm run test:encodings   # the upload check on the ten encodings of segmentation-test-set/, which lies beside the repository
 npm run check     # svelte-check for the app, tsc for scripts/ (check:app, check:scripts)
 ```
 

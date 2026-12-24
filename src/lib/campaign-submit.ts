@@ -13,9 +13,12 @@
 
 import { boundaryCheck } from "./campaign-claim.ts";
 import { claimRanOut } from "./campaign-reaper.ts";
-import { correctedLayoutPath, layoutRecordPath } from "./omr-layout.ts";
-import { alignmentPath } from "./encoding-align.ts";
-import { omrRecordPath } from "./omr-record.ts";
+import {
+  alignmentPath,
+  correctedLayoutPath,
+  layoutRecordPath,
+  omrRecordPath,
+} from "./piece-files.ts";
 import {
   findRow,
   isPassVerdict,

@@ -2,8 +2,7 @@
 // measure or layout correction, a segmentation, a piece's repeats and
 // endings, a score definition or an encoding alignment.
 
-import { shortId } from "../util.ts";
-import type { FileChange, OpenedChangeRequest } from "../forge/types.ts";
+import type { FileChange } from "../forge/types.ts";
 import {
   parseTaskCsv,
   parseStateCsv,
@@ -22,7 +21,6 @@ import type { TaskRow, PageRegion } from "../campaign-tables.ts";
 import { usesOmr } from "../campaign-init.ts";
 import { waitsFor } from "../campaign-claim.ts";
 import { liveLocks } from "../campaign-reaper.ts";
-import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import {
   measureIdsIn,
@@ -39,13 +37,10 @@ import {
   resolveFacsimileImageUrls,
   resolveRepoRelativeTarget,
 } from "../facsimile-images.ts";
-import { checkMei } from "../mei-check.ts";
 import { tidyMei } from "../mei-format.ts";
 import {
   correctedLayoutJson,
-  correctedLayoutPath,
   layoutInstruments,
-  layoutRecordPath,
   layoutSource,
   withCorrectedLayout,
   withDetectedStaves,
@@ -56,7 +51,13 @@ import type {
   LayoutSource,
 } from "../omr-layout.ts";
 import { transcribedDefinitions } from "../omr-definitions.ts";
-import { omrRecordPath, parseOmrRecord } from "../omr-record.ts";
+import { parseOmrRecord } from "../omr-record.ts";
+import {
+  alignmentPath,
+  correctedLayoutPath,
+  layoutRecordPath,
+  omrRecordPath,
+} from "../piece-files.ts";
 import { taskDescription } from "../campaign-graph.ts";
 import { segmentRanges } from "../mei-segments.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
@@ -68,7 +69,6 @@ import {
   type SegmentScope,
 } from "../zones/segments.ts";
 import {
-  alignmentPath,
   boxChangesOf,
   differentReason,
   movementStavesOf,
@@ -86,12 +86,9 @@ import {
 } from "../instrument-naming.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { workSource } from "./task-branch.ts";
-import type { FileSource } from "./task-branch.ts";
-import {
-  muteOnce,
-  openAndFinishInBackground,
-  Refusal,
-} from "./change-request.ts";
+import type { FileSource, HistoryRead } from "./task-branch.ts";
+import { muteOnce } from "./change-request.ts";
+import { submitSetup } from "./setup-submission.ts";
 import { readTableFiles } from "./tables.ts";
 
 /** Whether a score holds notation in its measures rather than seeds or empty layers. */
@@ -437,39 +434,30 @@ async function alignmentInputs(
   return [upload, alignment, mei];
 }
 
-// Check and build the rewritten score, then open its PR in the background;
-// the verdict lands on the task's run state. The current file's <meiHead> is
-// carried over verbatim, its score definition through the parse.
-//
-// The submission advances the score to stage C (generated measures, breaks and
-// movements). A submission that changes no file is opened as well: it
-// confirms the boxes as they are, and the coordinator reads the score from
-// the pull request's head whether or not it changed.
-//
-// A layout submission (an OMR-prepared piece) writes its measure zones with a
-// margin and leaves the measures empty: the notation comes from transcription
-// later. Its tight measure, staff and grand-staff boxes go to
-// `layout-corrected.json`.
-// The score a measure or layout correction's pages amount to, built on the
-// campaign's current score, and for a layout correction its corrected boxes.
-// A layout correction that names the instruments also gives the score its
-// staves (instrumentScoreDef), with the clefs, key and meter proposed from its
-// recognition record `omr` where it has one. `emptyMeasures` keeps the
-// measures empty without a layout correction's padding and side file (the
-// segmentation of an OMR-prepared piece, whose zones are padded already).
-async function facsimileScore(
-  ctx: CommandContext,
-  task: TaskRow,
+/**
+ * The score a measure or layout correction's `pages` amount to, built on the
+ * campaign's score `current`, and for a `layout` correction its corrected
+ * boxes, with the layout model named by `source`. The header is carried over
+ * verbatim, the score definition through the parse.
+ *
+ * A layout correction (a piece prepared by OMR) writes its measure zones with
+ * a margin and leaves the measures empty: the notation comes from
+ * transcription later. Its tight measure, staff and grand-staff boxes go to
+ * `layout-corrected.json`. One that names the instruments also gives the score
+ * its staves (instrumentScoreDef), with the clefs, key and meter proposed from
+ * its recognition record `omr` where it has one. `emptyMeasures` keeps the
+ * measures empty without a layout correction's padding and side file (the
+ * segmentation of an OMR-prepared piece, whose zones are padded already).
+ */
+function facsimileScore(
+  current: string,
   pages: PageModel[],
   layout: boolean,
   instruments?: LayoutInstruments,
   omr?: string | null,
   source?: LayoutSource | null,
   emptyMeasures = layout,
-): Promise<{ content: string; corrected: string | null }> {
-  const { forge: f, owner, repo } = ctx;
-  const current = await f.getRepoFile(owner, repo, task.fragment);
-  if (current == null) throw new Error(`Could not read ${task.fragment}.`);
+): { content: string; corrected: string | null } {
   const parsed = parseFacsimileMei(current);
   const record = instruments && omr ? parseOmrRecord(omr) : null;
   return {
@@ -500,21 +488,23 @@ async function facsimileScore(
   };
 }
 
-// A side file of the viewer's saved work (or of the work kept from expired
-// claims) that differs from the campaign's; null when there is none.
-async function savedSideFile(
+// The files at `paths` in the viewer's saved work, or in the work kept from
+// expired claims; null where there is none, and for a null path. The place of
+// the work is looked up only when a path is asked for.
+async function savedSideFiles(
   ctx: CommandContext,
   task: TaskRow,
-  path: string,
-): Promise<string | null> {
-  const { forge: f, owner, repo } = ctx;
-  const source = await workSource(ctx, task);
-  if (!source) return null;
-  const [saved, campaign] = await Promise.all([
-    f.getRepoFile(source.owner, source.repo, path, source.ref),
-    f.getRepoFile(owner, repo, path),
-  ]);
-  return saved != null && saved !== campaign ? saved : null;
+  paths: (string | null)[],
+  read: HistoryRead,
+): Promise<(string | null)[]> {
+  const source = paths.some(Boolean) ? await workSource(ctx, task, read) : null;
+  return Promise.all(
+    paths.map((path) =>
+      source && path
+        ? ctx.forge.getRepoFile(source.owner, source.repo, path, source.ref)
+        : null,
+    ),
+  );
 }
 
 async function submitFacsimile(
@@ -531,172 +521,115 @@ async function submitFacsimile(
   const layout = kind === "layout";
   try {
     await muteOnce(ctx);
-    const taskCsv = await f.getRepoFile(owner, repo, TASK_PATH);
-    const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
+    const { files, canPush } = await readTableFiles(ctx);
+    const task = findRow(parseTaskCsv(files[TASK_PATH] ?? ""), task_id, "");
     if (!task) return { error: `Unknown task ${task_id}.` };
-    const fragment = task.fragment;
+    const { fragment, locator } = task;
+    const recordPath = omrRecordPath(fragment);
+    const layoutPath = layoutRecordPath(fragment);
+    const correctedPath = correctedLayoutPath(fragment);
+    // The recognition record and the layout model's raw output from an earlier
+    // session of the claim were saved with the work.
+    const savedRecordPath = instruments && omr == null ? recordPath : null;
+    const savedLayoutPath = layout && !rawLayout ? layoutPath : null;
+    const campaignFile = (path: string | null) =>
+      path ? f.getRepoFile(owner, repo, path) : null;
+    const [
+      current,
+      campaignCorrected,
+      campaignRecord,
+      campaignLayout,
+      [savedRecord, savedLayout],
+    ] = await Promise.all([
+      campaignFile(fragment),
+      campaignFile(layout ? correctedPath : null),
+      campaignFile(instruments ? recordPath : null),
+      campaignFile(savedLayoutPath),
+      savedSideFiles(ctx, task, [savedRecordPath, savedLayoutPath], {
+        history: parseHistoryCsv(files[HISTORY_PATH] ?? ""),
+        canPush,
+      }),
+    ]);
+    if (current == null) return { error: `Could not read ${fragment}.` };
     // A segmentation takes only the divisions from the pages it was given;
     // the measures of an OMR-prepared piece stay empty for transcription.
     // A segmentation and a repeats and endings task are then merged onto
     // the campaign's score as the coordinator merges them
     // (mergeSetupSubmission), which keeps only the fields the task sets.
     // So are a staff layout and a staff naming, which other tasks run beside.
-    let emptyMeasures = layout;
-    let base: string | null = null;
-    if (joinsParts(task.locator)) {
-      const [current, configYaml] = await Promise.all([
-        f.getRepoFile(owner, repo, fragment),
-        f.getRepoFile(owner, repo, CONFIG_PATH),
-      ]);
-      if (current == null) return { error: `Could not read ${fragment}.` };
-      base = current;
-      if (kind === "segmentation") {
-        const merged = segmentedPages(parseFacsimileMei(current), pages);
-        if (typeof merged === "string") return { error: merged };
-        pages = merged;
-      }
-      emptyMeasures = usesOmr(
-        pieceFieldForPath(configYaml, fragment, "preparation"),
-      );
+    if (kind === "segmentation") {
+      const merged = segmentedPages(parseFacsimileMei(current), pages);
+      if (typeof merged === "string") return { error: merged };
+      pages = merged;
     }
-    // A recognition record from an earlier session of the claim was saved
-    // with the work; the campaign's own record still proposes the score
-    // definition when neither is given.
-    const recordPath = omrRecordPath(fragment);
-    const campaignRecord = instruments
-      ? await f.getRepoFile(owner, repo, recordPath)
-      : null;
-    const record =
-      omr ?? (instruments ? await savedSideFile(ctx, task, recordPath) : null);
-    const recordChanged = record != null && record !== campaignRecord;
-    // The layout model's raw output from an earlier session of the claim
-    // was saved with the work.
+    const joins = joinsParts(locator);
+    // The campaign's own record still proposes the score definition when the
+    // editor and the saved work hold none.
+    const record = omr ?? savedRecord ?? campaignRecord;
     const rawLayoutJson = rawLayout
       ? JSON.stringify(rawLayout, null, "\t") + "\n"
-      : layout
-        ? await savedSideFile(ctx, task, layoutRecordPath(fragment))
+      : savedLayout !== campaignLayout
+        ? savedLayout
         : null;
-    const campaignCorrected = layout
-      ? await f.getRepoFile(owner, repo, correctedLayoutPath(fragment))
-      : null;
     // The boxes' layout model: the raw output's, else the one the campaign's
     // corrected layout names.
-    const built = await facsimileScore(
-      ctx,
-      task,
+    const built = facsimileScore(
+      current,
       pages,
       layout,
       instruments,
-      record ?? campaignRecord,
+      record,
       layoutSource(rawLayoutJson) ?? layoutSource(campaignCorrected),
-      emptyMeasures,
+      joins
+        ? usesOmr(
+            pieceFieldForPath(files[CONFIG_PATH], fragment, "preparation"),
+          )
+        : layout,
     );
-    const { corrected } = built;
     const content =
-      base === null
-        ? built.content
-        : (mergeSetupSubmission(task.locator, base, built.content) ??
-          built.content);
-    const correctedChanged =
-      corrected !== null && corrected !== campaignCorrected;
-    const meiError = await checkMei(content);
-    if (meiError)
-      return {
-        error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,
-      };
+      (joins ? mergeSetupSubmission(locator, current, built.content) : null) ??
+      built.content;
     const title =
-      task.locator === "staff-layout"
+      locator === "staff-layout"
         ? `Correct the staff layout (${task_id})`
-        : task.locator === "staff-naming"
+        : locator === "staff-naming"
           ? `Name the staves (${task_id})`
           : kind === "segmentation"
             ? `Set the segmentation (${task_id})`
             : kind === "repeats"
               ? `Set the repeats and endings (${task_id})`
               : `Correct measure zones (${task_id})`;
-    const body = `${title}. Opened from the app.`;
     const label =
       kind === "segmentation"
         ? `Segmentation of ${task_id}`
         : kind === "repeats"
           ? `Repeats and endings of ${task_id}`
-          : `${taskDescription(task.locator)} of ${task_id}`;
+          : `${taskDescription(locator)} of ${task_id}`;
     // The corrected boxes, the layout model's raw output and the recognition
-    // record go next to the score, one file each per piece. The score is
-    // committed when unchanged too, which gives the pull request a commit
-    // when nothing differs from the campaign's (boxes confirmed as they
-    // are).
-    const files: FileChange[] = [{ path: fragment, content }];
-    if (correctedChanged) {
-      files.push({ path: correctedLayoutPath(fragment), content: corrected! });
-    }
-    if (rawLayoutJson) {
-      files.push({ path: layoutRecordPath(fragment), content: rawLayoutJson });
-    }
-    if (recordChanged) files.push({ path: recordPath, content: record! });
-    return openAndFinishInBackground(
+    // record go next to the score, one file each per piece.
+    const sideFiles: FileChange[] = [];
+    if (built.corrected !== null && built.corrected !== campaignCorrected)
+      sideFiles.push({ path: correctedPath, content: built.corrected });
+    if (rawLayoutJson)
+      sideFiles.push({ path: layoutPath, content: rawLayoutJson });
+    if (record != null && record !== campaignRecord)
+      sideFiles.push({ path: recordPath, content: record });
+    return await submitSetup(
       ctx,
-      label,
-      { kind: "encode", task: task_id },
-      async () => {
-        console.log("[zones] opening PR", { task_id });
-        const pr = await openPreTaskSubmission(
-          ctx,
-          kind,
-          task_id,
-          files,
-          (branch) =>
-            f.openChangePr(owner, repo, {
-              branch,
-              files,
-              message: title,
-              title,
-              body: envelope ? appendEnvelopeToPrBody(body, envelope) : body,
-            }),
-        );
-        console.log("[zones] PR opened", pr.number, pr.html_url);
-        return { ...pr, cleanup: "accepted", taskBranch: task_id };
+      {
+        task_id,
+        branchPrefix: kind,
+        label,
+        title,
+        body: `${title}. Opened from the app.`,
+        score: { path: fragment, content },
+        sideFiles,
       },
-      "Open the task and submit it again.",
+      envelope,
     );
   } catch (e) {
     return { error: `Submission failed: ${(e as Error).message}` };
   }
-}
-
-// The viewer's pre-task submission on `task_id` still open, from another tab
-// or device (head branch `<prefix>-<task_id>-…`), which a repeat submission
-// follows instead of opening a second pull request that would be rejected,
-// when its head holds `files` as they are; else the one `open` opens on a new
-// branch. Throws when the open submission holds other content.
-async function openPreTaskSubmission(
-  ctx: CommandContext,
-  prefix: string,
-  task_id: string,
-  files: FileChange[],
-  open: (branch: string) => Promise<OpenedChangeRequest>,
-): Promise<OpenedChangeRequest> {
-  const { forge: f, owner, repo, viewer } = ctx;
-  const branchPrefix = `${prefix}-${task_id}-`;
-  const pending = await f.findOpenChangeRequest(
-    owner,
-    repo,
-    viewer,
-    branchPrefix,
-  );
-  if (!pending) return open(`${branchPrefix}${shortId()}`);
-  const { head } = pending;
-  const held = await Promise.all(
-    files.map((file) =>
-      f.getRepoFile(head.owner, head.repo, file.path, head.branch),
-    ),
-  );
-  if (files.some((file, i) => held[i] !== file.content))
-    throw new Refusal(
-      `Submission #${pending.number} of ${task_id} is still open with other content. Wait until it is decided, then submit again.`,
-      pending.number,
-    );
-  return pending;
 }
 
 // Measure correction: submit stage C — the corrected zones with one generated
@@ -843,24 +776,20 @@ const submitRepeats: CommandDef<
 
 // The score and alignment record an encoding alignment with `pins` and the
 // other choices amounts to, made on the campaign's score as described at
-// alignEncoding.
+// alignEncoding, and whether that record differs from the campaign's.
 async function alignmentScore(
   ctx: CommandContext,
   task: TaskRow,
+  configYaml: string | null,
   pins: Pin[],
   { fileEdits, passages, pages }: AlignmentChoices,
 ) {
-  const { forge: f, owner, repo } = ctx;
-  const configYaml = await f.getRepoFile(owner, repo, CONFIG_PATH);
+  const { owner, repo } = ctx;
   const [upload, record, campaign] = await alignmentInputs(
     ctx,
     task,
     configYaml,
-    {
-      owner,
-      repo,
-      ref: undefined,
-    },
+    { owner, repo, ref: undefined },
   );
   const aligned = alignEncoding({
     current: campaign,
@@ -871,7 +800,7 @@ async function alignmentScore(
     pages,
     boxChanges: boxChangesOf(record),
   });
-  return aligned;
+  return { ...aligned, recordChanged: aligned.record !== record };
 }
 
 // Encoding alignment: submit the alignment record with where the pins and the
@@ -888,58 +817,35 @@ const submitEncodingAlignment: CommandDef<
   background: true,
   envelopeInput: ({ task_id, pins }) => ({ task_id, pins: pins.length }),
   async run({ task_id, pins, ...choices }, ctx, envelope) {
-    const { forge: f, owner, repo } = ctx;
     try {
       await muteOnce(ctx);
-      const taskCsv = await f.getRepoFile(owner, repo, TASK_PATH);
-      const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
+      const { files } = await readTableFiles(ctx);
+      const task = findRow(parseTaskCsv(files[TASK_PATH] ?? ""), task_id, "");
       if (!task) return { error: `Unknown task ${task_id}.` };
-      const aligned = await alignmentScore(ctx, task, pins, choices);
+      const aligned = await alignmentScore(
+        ctx,
+        task,
+        files[CONFIG_PATH],
+        pins,
+        choices,
+      );
       if (aligned.summary.kind === "different")
         return { error: differentReason(aligned.summary) };
-      const content = tidyMei(aligned.score);
-      const recordPath = alignmentPath(task.fragment);
-      const recordChanged =
-        aligned.record !== (await f.getRepoFile(owner, repo, recordPath));
-      const meiError = await checkMei(content);
-      if (meiError)
-        return {
-          error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,
-        };
       const title = alignmentMessage(task_id, aligned.layout, aligned.merged);
-      const body = `${title}. Opened from the encoding alignment editor.`;
-      // The score is committed when unchanged too, which gives the pull
-      // request a commit when the alignment is confirmed as it is.
-      const files: FileChange[] = [
-        { path: task.fragment, content },
-        ...(recordChanged
-          ? [{ path: recordPath, content: aligned.record }]
-          : []),
-      ];
-      return openAndFinishInBackground(
+      return await submitSetup(
         ctx,
-        `Encoding alignment of ${task_id}`,
-        { kind: "encode", task: task_id },
-        async () => {
-          console.log("[align] opening PR", { task_id });
-          const pr = await openPreTaskSubmission(
-            ctx,
-            "align",
-            task_id,
-            files,
-            (branch) =>
-              f.openChangePr(owner, repo, {
-                branch,
-                files,
-                message: title,
-                title,
-                body: envelope ? appendEnvelopeToPrBody(body, envelope) : body,
-              }),
-          );
-          console.log("[align] PR opened", pr.number, pr.html_url);
-          return { ...pr, cleanup: "accepted", taskBranch: task_id };
+        {
+          task_id,
+          branchPrefix: "align",
+          label: `Encoding alignment of ${task_id}`,
+          title,
+          body: `${title}. Opened from the encoding alignment editor.`,
+          score: { path: task.fragment, content: tidyMei(aligned.score) },
+          sideFiles: aligned.recordChanged
+            ? [{ path: alignmentPath(task.fragment), content: aligned.record }]
+            : [],
         },
-        "Open the task and submit it again.",
+        envelope,
       );
     } catch (e) {
       return { error: `Submission failed: ${(e as Error).message}` };
@@ -950,7 +856,6 @@ const submitEncodingAlignment: CommandDef<
 export {
   alignmentScore,
   facsimileScore,
-  openPreTaskSubmission,
   readEncoding,
   readFacsimile,
   rebuildModel,

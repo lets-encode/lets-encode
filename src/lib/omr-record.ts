@@ -42,10 +42,6 @@ export interface OmrRecord {
   pages: OmrPageEntry[];
 }
 
-/** The record's path for a score: `omr.xml` in the score's directory. */
-export const omrRecordPath = (fragment: string): string =>
-  `${fragment.slice(0, fragment.lastIndexOf("/") + 1)}omr.xml`;
-
 const boxAttributes = (box: MeasureBox): string =>
   `ulx="${box.ulx}" uly="${box.uly}" lrx="${box.lrx}" lry="${box.lry}"`;
 

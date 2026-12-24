@@ -12,7 +12,7 @@ import {
   acceptedRecord,
   assembleSubmission,
   type EncodingFiles,
-} from "../coordinator-policy.ts";
+} from "../submission-assembly.ts";
 import type { CommandContext } from "../commands/core.ts";
 import { scoreDefinitionScore } from "../commands/score-definition.ts";
 import type { TaskRow } from "../campaign-tables.ts";
@@ -117,6 +117,7 @@ async function definitionsOf(
   const built = await scoreDefinitionScore(
     ctx,
     { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    files["config.yaml"],
     [
       ...movements.map(
         ({ measure, scoreDef }): DefinitionValue => ({

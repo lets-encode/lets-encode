@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   entryFor,
-  omrRecordPath,
   parseOmrRecord,
   serializeOmrRecord,
   type OmrRecord,
 } from "../omr-record.ts";
+import { omrRecordPath } from "../piece-files.ts";
 
 const PIPELINE = { name: "mzk-staff", version: "1" };
 // A staff transcription with the elements whose names the record's own share a prefix with.
