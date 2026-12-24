@@ -41,7 +41,7 @@
 <WizardCard
   step="tasks"
   heading="Reviews"
-  intro="Other volunteers check each task before it is done."
+  intro="How many reviews each task needs before it is done."
   status={`${wizard.reviews} review${wizard.reviews === 1 ? "" : "s"}`}
   onBack={previousStep}
   onNext={nextStep}

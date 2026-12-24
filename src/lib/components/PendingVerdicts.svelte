@@ -19,14 +19,17 @@
       pendingVerdicts.resume(viewerId(), (target) => commandContext(f, target));
   });
 
-  // A failure: the run failed or the PR never opened, so no verdict was
-  // reached.
-  const failed = (e: { runFailed: boolean; prNumber: number }) =>
-    e.runFailed || !e.prNumber;
+  // The card's title for one entry: its run failed, its PR never opened, or it
+  // was decided against.
+  const titleOf = (e: { runFailed: boolean; prNumber: number }) =>
+    e.runFailed ? "Not processed" : e.prNumber ? "Rejected" : "Not submitted";
 
-  // The verdict comments open with their own ✅/❌; the card carries a state
-  // mark, so the duplicate symbol is dropped from the text.
-  const text = (message: string) => message.replace(/^[✅❌]\s*/, "");
+  // A rejection's comment opens with ❌ and "Submission rejected: ", which the
+  // card's mark and title say.
+  const text = (message: string) => {
+    const said = message.replace(/^❌\s*([\w ]+ rejected: )?/u, "");
+    return said.charAt(0).toUpperCase() + said.slice(1);
+  };
 
   const rejected = $derived(
     pendingVerdicts.entries.filter((e) => e.state === "rejected"),
@@ -45,11 +48,9 @@
         <Icon name="warning" size={22} />
       </div>
       <p class="overlay-title failed" id="pending-verdicts-title">
-        {rejected.every((e) => e.runFailed)
-          ? "Not processed"
-          : rejected.some(failed)
-            ? "Failed"
-            : "Rejected"}
+        {rejected.every((e) => titleOf(e) === titleOf(rejected[0]))
+          ? titleOf(rejected[0])
+          : "Failed"}
       </p>
       {#each rejected as entry (entry.id)}
         <div class="failure">

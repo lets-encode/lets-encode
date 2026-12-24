@@ -187,6 +187,37 @@ function runEncoding(
   });
 }
 
+test("a submission that cannot be made says what was wrong and what to do", async (t) => {
+  const score = encodingFiles["sources/score.mei"].replace(
+    'xml:id="m-1"',
+    'xml:id="m-1" n="1"',
+  );
+  const settledWith = async (fork: string | null) => {
+    const { result, verdict } = await runEncoding(t, {
+      getRepoFile: async (owner, _repo, path) =>
+        path !== "sources/score.mei"
+          ? (encodingFiles[path] ?? null)
+          : owner === "volunteer"
+            ? fork
+            : score,
+    });
+    assert.deepEqual(result, { ok: true, background: true });
+    assert.equal(verdict.state, "rejected");
+    return verdict.message;
+  };
+  assert.equal(
+    await settledWith(null),
+    "The score edited in mei-friend was not found. Open the task in mei-friend and complete it again.",
+  );
+  const refused = await settledWith(score.replace('n="1"', 'n="7"'));
+  assert.match(refused, /^The number of measure 1 in Movement 1 was changed\./);
+  assert.match(
+    refused,
+    /Correct this in mei-friend and complete the task again\.$/,
+  );
+  assert.doesNotMatch(refused, /sources\//);
+});
+
 test("a verdict from a coordinator on another contract is reported as an error, not as its verdict", async () => {
   for (const comment of [
     "✅ Claim accepted.",
@@ -378,7 +409,7 @@ test("a repeat measure correction with other content fails while the viewer's pu
   assert.equal(verdict.state, "rejected");
   assert.match(
     verdict.message,
-    /submission #41 of P0001 is still open with other content and must be decided first/,
+    /Submission #41 of P0001 is still open with other content\. Wait until it is decided, then submit again\./,
   );
 });
 

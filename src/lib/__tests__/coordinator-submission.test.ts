@@ -319,7 +319,7 @@ test("an encoding is assembled, or its failure says whose side failed", () => {
   assert.deepEqual(baseFault, {
     mei: null,
     detail:
-      "Could not join Movement 1 into sources/score.mei: The score has no Movement 1.",
+      "Could not join Movement 1 into the campaign's score: The score has no Movement 1.",
     baseFailed: true,
     spliceError: "The score has no Movement 1.",
   });
@@ -753,6 +753,14 @@ test("a submission's comment says what was accepted or why not, with its detail"
       detail: "sources/score.mei:bad `x`",
     }),
     "❌ Submission rejected: `mei_invalid` — the automatic check found errors in the score. No changes were made. `sources/score.mei:bad 'x'`",
+  );
+  assert.equal(
+    submitComment("encoding", { ok: false, reason: "wrong_state" }),
+    "❌ Submission rejected: `wrong_state` — this task was already submitted. No changes were made.",
+  );
+  assert.match(
+    submitComment("validation", { ok: false, reason: "wrong_state" }),
+    /this is not possible now/,
   );
   assert.match(
     submitComment("encoding", { ok: false, reason: "claim_expired" }),

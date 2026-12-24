@@ -108,7 +108,7 @@ const ACCEPTED_MARK = "✅";
 // the head branches of PRs opened within the campaign repo itself, but it has
 // no rights on a fork, so that half of the cleanup happens here with the
 // user's own session.
-async function waitForPrProcessed(
+async function followPr(
   ctx: CommandContext,
   pr: {
     number: number;
@@ -408,6 +408,20 @@ async function waitForPrProcessed(
   return { state: "timeout" };
 }
 
+/** followPr, with how long it usually takes shown meanwhile. */
+async function waitForPrProcessed(
+  ctx: CommandContext,
+  pr: Parameters<typeof followPr>[1],
+  wait?: Parameters<typeof followPr>[2],
+): Promise<PrProcessingResult> {
+  ctx.progress({ note: "This usually takes about half a minute." });
+  try {
+    return await followPr(ctx, pr, wait);
+  } finally {
+    ctx.progress({ note: "" });
+  }
+}
+
 // Delete a closed PR's head branch when it lives in the user's fork. Non-fatal:
 // a leftover branch is clutter, not a failure of the command that opened the PR.
 async function cleanupForkHeadBranch(
@@ -579,12 +593,14 @@ export interface PendingVerdictSink {
   }): string;
   /** The background-opened PR exists now; the entry moves to 'processing'. */
   attachPr(id: string, pr: FollowedPr): void;
-  /** `runFailed`: the automation run failed before reaching a verdict. */
+  /** `runFailed`: the automation run failed before reaching a verdict.
+      `waitsFor`: the pull request a refusal holds for (Refusal). */
   settle(
     id: string,
     state: "accepted" | "rejected" | "timeout",
     message: string,
     runFailed?: boolean,
+    waitsFor?: number,
   ): void;
   /** The campaign's history.csv, as just read, records these PRs' decisions. */
   recorded(repoId: number, prs: Set<number>): void;
@@ -606,6 +622,20 @@ export function setVerdictSink(sink: PendingVerdictSink): void {
   verdictSink = sink;
 }
 
+/** Why a check refused a submission before its pull request was opened, with
+    what to do about it; `waitsFor`: until this pull request is decided. */
+export class Refusal extends Error {
+  waitsFor?: number;
+  constructor(message: string, waitsFor?: number) {
+    super(message);
+    this.waitsFor = waitsFor;
+  }
+}
+
+/** `text` with a capital and a full stop. */
+const sentence = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`;
+
 // Run a submission-shaped PR command entirely in the background: the Result
 // returns at once, and both the PR opening and the automation's verdict are
 // followed through the verdict sink — they land on the task's run state
@@ -613,11 +643,15 @@ export function setVerdictSink(sink: PendingVerdictSink): void {
 // (PendingVerdicts.svelte). Claims stay synchronous — their verdict gates the
 // user's next step. The background work reports no progress: the overlay
 // belongs to the next command by the time anything lands.
+// An `open` that fails submitted nothing: the entry settles with why, and with
+// `next`, what the volunteer can do, unless the error is a Refusal, which says
+// so itself.
 function openAndFinishInBackground(
   ctx: CommandContext,
   label: string,
   key: PendingKey,
   open: (bg: CommandContext) => Promise<FollowedPr>,
+  next = "",
 ): Result {
   const id = verdictSink.begin({ label, key, target: ctx });
   const background: CommandContext = { ...ctx, progress: () => {} };
@@ -632,10 +666,13 @@ function openAndFinishInBackground(
         "PR opening failed:",
         (e as Error).message,
       );
+      const why = sentence((e as Error).message);
       verdictSink.settle(
         id,
         "rejected",
-        `${label} failed: ${(e as Error).message}`,
+        next && !(e instanceof Refusal) ? `${why} ${next}` : why,
+        false,
+        e instanceof Refusal ? e.waitsFor : undefined,
       );
       return;
     }

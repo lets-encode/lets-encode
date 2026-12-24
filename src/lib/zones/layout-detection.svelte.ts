@@ -143,6 +143,7 @@ export class LayoutDetection {
       this.#host.detected();
       return {
         ok: true,
+        ...(measures ? {} : { outcome: "partial" as const }),
         message: `Layout detected: ${counted(measures, "measure")} on ${counted(this.#pages.length, "page")}.`,
       };
     } catch (e) {

@@ -59,6 +59,7 @@
     loadError = null,
     startPage = 0,
     anchor = null,
+    selectMarked = false,
     anchored = [],
     focus = null,
     initialPane = null,
@@ -81,6 +82,9 @@
      * positions among the score's measures (0-based).
      */
     anchor?: MeasureAnchor | number[] | null;
+    /** Selects the first measure a comment's `anchor` names, each time another
+        one is given. */
+    selectMarked?: boolean;
     /** The measures with a lock in both panes, as positions like `anchor`'s. */
     anchored?: number[];
     /**
@@ -368,6 +372,23 @@
           : [start, zoneStart[anchor.page] ?? measureOrder.length],
       ),
     );
+  });
+  // The anchor whose first measure was selected.
+  let selectedFor: MeasureAnchor | null = null;
+  $effect(() => {
+    if (!selectMarked || !preview || preview.loading) return;
+    const named = anchor && !Array.isArray(anchor) ? anchor : null;
+    if (named === selectedFor) return;
+    selectedFor = named;
+    const at = Math.min(...flagged);
+    if (!named || !Number.isFinite(at)) return;
+    untrack(() => {
+      if (selectedAt !== at)
+        selectMeasure(
+          measureOrder[at] ?? preview?.measureLabels?.[at] ?? null,
+          at,
+        );
+    });
   });
   const flaggedIds = $derived(
     new Set([...flagged].map((i) => preview?.measureIds?.[i])),

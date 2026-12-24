@@ -29,6 +29,8 @@ export interface ProgressStep {
 
 export class ProgressLog {
   steps = $state<ProgressStep[]>([]);
+  /** What the action says about the wait it is in; "" for nothing. */
+  note = $state("");
 
   /** True while a step is open, which is what an action being under way means. */
   get running(): boolean {
@@ -81,6 +83,7 @@ export class ProgressLog {
   /** Empty the list, for an action being started again. */
   clear() {
     this.steps = [];
+    this.note = "";
   }
 
   private stop() {

@@ -172,7 +172,7 @@ const PRE_TASKS: Record<
     stage: "segmentation",
     name: "Segmentation",
     brief: "Mark where the movements and sections of the piece start.",
-    full: "Mark where the movements and sections of the piece start and name them. Each segment is encoded as a separate task.",
+    full: "Mark where movements and sections start, and name them. Each segment is encoded as its own task.",
     review:
       "Check that every movement and section starts at the right measure.",
   },
@@ -190,8 +190,8 @@ const PRE_TASKS: Record<
     stage: "score definition",
     name: "Score definition",
     brief:
-      "Enter the staves, clefs, key signature and time signature of each movement and the changes within it.",
-    full: "Enter the staves, clefs, key signature and time signature where each movement starts, and mark where the key signature or time signature changes, with the new values.",
+      "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
+    full: "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
     review:
       "Check that the staves, clefs, key signatures and time signatures are those of the pages.",
   },

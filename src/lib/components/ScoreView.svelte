@@ -31,6 +31,8 @@
   import { anchorCell } from "$lib/campaign-submit.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
   import { PANEL_MIN_TOOLS, type SidePanelState } from "$lib/side-panels.ts";
+  import { MediaQuery } from "svelte/reactivity";
+  import { scoreViewHelp } from "$lib/score-view-help.ts";
   import RepoScorePreview from "./RepoScorePreview.svelte";
   import SidePanel from "./SidePanel.svelte";
 
@@ -99,6 +101,7 @@
     onresolve: (comment_id: string) => Promise<unknown>;
   } = $props();
 
+  const coarse = new MediaQuery("(pointer: coarse)", false);
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
   // svelte-ignore state_referenced_locally -- an initial value by contract
   let shownAnchor = $state(anchor);
@@ -213,6 +216,12 @@
         fragment={piece.path}
         {startPage}
         anchor={shownAnchor}
+        selectMarked
+        help={scoreViewHelp({
+          reviewing: false,
+          segment: false,
+          coarse: coarse.current,
+        })}
         {onmeasureselect}
         onunmark={() => (shownAnchor = null)}
       />

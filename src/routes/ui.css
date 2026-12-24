@@ -249,6 +249,18 @@ a.btn[aria-disabled="true"] {
   --st-tint: color-mix(in srgb, var(--st) 16%, var(--card));
   --st-tint-hover: color-mix(in srgb, var(--st) 24%, var(--card));
   --st-on: color-mix(in srgb, var(--st) 80%, var(--ink));
+  --warn-on: color-mix(in srgb, var(--warn) 80%, var(--ink));
+  --danger-on: color-mix(in srgb, var(--danger) 80%, var(--ink));
+}
+/* The open row of a list stands on the stage tint: what is faint, in the warning
+   or in the danger colour in it takes a darker ink, which keeps 4.5:1 there. */
+.step.on,
+.substep.on,
+.segrow.on,
+.olrow.on {
+  --ink-faint: var(--ink-soft);
+  --warn: var(--warn-on);
+  --danger: var(--danger-on);
 }
 
 /* On a task's own page the focus rings, sliders and marked rows take the
@@ -677,23 +689,6 @@ button.chip {
   background: var(--line);
   flex: none;
 }
-.zoomslider {
-  width: 110px;
-  height: 24px;
-  /* Gives way first when the toolbar runs out of room. */
-  min-width: 50px;
-  flex: 0 1 auto;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-.zval {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-soft);
-  min-width: 38px;
-  text-align: center;
-  white-space: nowrap;
-}
 
 /* ---- Touch screens ------------------------------------------------------
    Buttons are 32px tall on every screen. On a coarse pointer the segmented
@@ -787,7 +782,7 @@ button.chip {
 }
 /* Every other focusable control takes the same ring; zero specificity, so a
    component's own focus style wins. */
-:where(a, button, select, summary, [tabindex]):focus-visible {
+:where(a, button, select, summary, input, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

@@ -23,7 +23,8 @@ export function measuresNamed(
   let first = page
     ? labels.findIndex((l, i) => i >= page[0] && i < page[1] && named(l))
     : -1;
-  // A comment without a measure reads as measure 0, which is also a pickup's.
+  // Measure 0 is a pickup, of which every movement can have one: only that on
+  // the comment's own page counts.
   if (first < 0 && (!page || m1 > 0)) first = labels.findIndex(named);
   if (first < 0) return [];
   const out: number[] = [];

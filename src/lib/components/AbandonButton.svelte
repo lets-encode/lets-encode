@@ -12,16 +12,18 @@
     disabled = false,
     review = false,
     small = false,
+    asking = $bindable(false),
     onabandon,
   }: {
     disabled?: boolean;
     review?: boolean;
     /** The button and its confirmation as small buttons. */
     small?: boolean;
+    /** The question is open. */
+    asking?: boolean;
     onabandon: () => void;
   } = $props();
 
-  let asking = $state(false);
   const label = $derived(review ? "Give back review" : "Give back task");
   let button = $state<HTMLButtonElement>();
   async function cancel() {
@@ -35,8 +37,8 @@
   <ConfirmInline
     question={review
       ? "Give back this review?"
-      : "Give back this task? All your changes will be deleted."}
-    confirm={review ? label : `${label} and delete changes`}
+      : "Give back this task? Your unsubmitted changes will be deleted."}
+    confirm={review ? label : "Give back and delete changes"}
     soft={review}
     {small}
     {disabled}

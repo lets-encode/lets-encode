@@ -145,7 +145,7 @@ export function displayColumnsOf(
   });
   return [
     column("ready", "Open", [...cardsOf("ready"), ...cardsOf("blocked")]),
-    column("encoding", "Encoding"),
+    column("encoding", "In progress"),
     ...(reviewed ? [column("validation", "Review")] : []),
     column("done", "Done"),
   ];

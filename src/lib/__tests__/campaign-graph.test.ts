@@ -458,7 +458,7 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
   );
   assert.match(
     preTaskInstruction("segmentation", true),
-    /start and name them\. Each segment/,
+    /start, and name them\. Each segment/,
   );
   assert.equal(
     preTaskInstruction("repeats", true),
@@ -466,7 +466,7 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
   );
   assert.equal(
     preTaskInstruction("scoredef"),
-    "Enter the staves, clefs, key signature and time signature of each movement and the changes within it.",
+    "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
   );
   assert.equal(preTaskInstruction("segment-mdiv-1"), "");
   assert.equal(claimLabel("repeats"), "Claim & open repeats and endings");

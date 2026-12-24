@@ -499,7 +499,7 @@ test("a key change restates the key of a transposing staff", () => {
     );
   assert.throws(
     () => spliceSegment(merged, withKey("2f"), "section-1-2"),
-    /The submission changes the key or time signature at measure 5 of B; it is set in the score definition task\./,
+    /The key or time signature at measure 5 of B was changed\. It is set in "Score definition"\./,
   );
   const respaced = withKey("1f").replace(
     /<staffGrp xml:id="[^"]*">\s*/,
@@ -892,7 +892,7 @@ test("assembleSubmission joins each kind of task by its locator", () => {
           '<scoreDef xml:id="scoredef-change-1" keysig="1s"/>',
         ),
       ),
-    /changes the key or time signature at measure 5 of B/,
+    /key or time signature at measure 5 of B was changed/,
   );
   // A measure correction takes the fork with the score's header, until the
   // piece has tasks of its segments.

@@ -43,6 +43,61 @@ test("a sent comment is listed until it is in the log or rejected", () => {
   assert.deepEqual(bodies([]), []);
 });
 
+test("why a submission was not made is kept until a later submission or decision", (t) => {
+  const stored = new Map<string, string>();
+  const global = globalThis as { localStorage?: unknown };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    },
+  });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else delete global.localStorage;
+  });
+  const now = Date.now();
+  const iso = (minutes: number) =>
+    new Date(now + minutes * 60_000).toISOString();
+  const begin = (pr?: number) =>
+    pendingVerdicts.begin({
+      label: "Encoding of T0009",
+      key: { kind: "encode", task: "T0009" },
+      target,
+      pr: pr === undefined ? undefined : { number: pr, html_url: "" },
+    });
+  const reason = (
+    rejected: { pr: string; at: string } | null = null,
+    claimedAt = iso(-60),
+  ) => pendingVerdicts.notSubmitted("T0009", 1, "7", claimedAt, rejected);
+
+  pendingVerdicts.settle(begin(), "rejected", "Number changed.");
+  assert.equal(reason(), "Number changed.");
+  assert.equal(reason({ pr: "4", at: iso(-5) }), "Number changed.");
+  assert.equal(reason({ pr: "6", at: iso(5) }), "");
+  assert.equal(reason(null, iso(1)), "");
+
+  // A refusal that waits for another submission ends with its decision,
+  // whatever the clocks say.
+  pendingVerdicts.settle(begin(), "rejected", "#5 is open.", false, 5);
+  assert.equal(reason({ pr: "4", at: iso(-5) }), "#5 is open.");
+  assert.equal(reason({ pr: "5", at: iso(-5) }), "");
+
+  // The tab that follows #5 reads its decision itself; a failed run is none.
+  const followed = begin(5);
+  stored.set(
+    "lets-encode:not-submitted:7:1/T0009",
+    JSON.stringify({ message: "#5 is open.", at: now, waitsFor: 5 }),
+  );
+  pendingVerdicts.settle(followed, "rejected", "", true);
+  assert.equal(reason(), "#5 is open.");
+  pendingVerdicts.settle(followed, "rejected", "");
+  assert.equal(reason(), "");
+});
+
 test("an acceptance's note is read in its present and its earlier words", () => {
   for (const note of [
     "Your changes in measures 7–9 were not kept, because they are outside this task's segment.",

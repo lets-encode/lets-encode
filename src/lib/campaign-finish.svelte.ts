@@ -79,6 +79,7 @@ export const PREPARATION_LABELS: Record<Preparation, string> = {
 export function finishSummary(owner: string): [label: string, value: string][] {
   const name = wizard.handle.trim();
   const pieces = campaignPieces(wizard.pieces);
+  const encodings = pieces.filter((piece) => piece.encodingName).length;
   const kinds = Object.keys(PREPARATION_LABELS) as Preparation[];
   const prepared = kinds
     .map((kind) => ({
@@ -91,7 +92,11 @@ export function finishSummary(owner: string): [label: string, value: string][] {
     ["Address", `${location.host}/${name}`],
     [
       "Content",
-      `${counted(pieces.length, "piece")}, ${counted(wizard.images.length, "page")}`,
+      [
+        counted(pieces.length, "piece"),
+        counted(wizard.images.length, "page"),
+        ...(encodings ? [counted(encodings, "encoding")] : []),
+      ].join(", "),
     ],
     ["Licence", licenseById(wizard.license).name.split(" — ")[0]],
     ["Reviews per task", `${wizard.reviews}`],

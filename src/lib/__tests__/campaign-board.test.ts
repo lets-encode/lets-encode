@@ -321,7 +321,11 @@ test("a card carries the viewer's rejected submission under the claim they hold"
     buildBoard(d, [], history, viewer)
       .columns.flatMap((c) => c.cards)
       .find((c) => c.task === "T0002")!;
-  assert.deepEqual(card("7").rejected, { pr: "12", reason: "mei_invalid" });
+  assert.deepEqual(card("7").rejected, {
+    pr: "12",
+    at: "2026-10-28T13:27:24Z",
+    reason: "mei_invalid",
+  });
   assert.equal(card("9").rejected, null);
   assert.equal(card("").rejected, null);
 });
@@ -332,8 +336,13 @@ test("cardSummary describes the task by kind and stage", () => {
     locator: "segment-mdiv-2",
     pre: false,
     omr: false,
+    hasNotes: false,
   };
   assert.equal(cardSummary(card), "Encode the music of this segment.");
+  assert.equal(
+    cardSummary({ ...card, omr: true, hasNotes: true }),
+    "Check the notes of this segment against the pages; correct and complete them.",
+  );
   assert.equal(
     cardSummary({ ...card, omr: true }),
     "Correct the notes read automatically from this segment.",
@@ -356,6 +365,43 @@ test("cardSummary describes the task by kind and stage", () => {
     "Compare the encoding with the facsimile and approve it or request changes.",
   );
   assert.equal(cardSummary({ ...card, column: "done" }), "");
+});
+
+test("a segment has notes before the work with an uploaded encoding or an earlier submission", () => {
+  const board = (setup: string, history: string) =>
+    buildBoard(
+      {
+        taskDefs: parseTaskCsv(
+          "task_id,subtask_id,fragment,locator,allowlist,blocklist,depends_on\n" +
+            `P0001,,sources/a.mei,${setup},,,\n` +
+            "T0001,,sources/a.mei,segment-mdiv-1,,,\n",
+        ),
+        rows: parseStateCsv(
+          "task_id,subtask_id,status,encoder,encoded_at,validate_status_1\n" +
+            "P0001,,completed,,,\nT0001,,encoding_required,,,\n",
+        ).rows,
+        validationColumns: ["validate_status_1"],
+        locks: [],
+        passThreshold: 1,
+        allowSelfValidation: false,
+      },
+      [],
+      parseHistoryCsv(
+        "timestamp,task_id,subtask_id,user_id,action,outcome,detail,pr\n" +
+          history,
+      ),
+    )
+      .columns.flatMap((c) => c.cards)
+      .map((c) => [c.task, c.hasNotes]);
+  const submitted = (outcome: string) =>
+    `2026-12-01T00:00:00Z,T0001,,1,submit_encoding,${outcome},,7\n`;
+  const of = (task: string, setup: string, history = "") =>
+    board(setup, history).find(([id]) => id === task)?.[1];
+  assert.equal(of("T0001", "measure-zones"), false);
+  assert.equal(of("T0001", "measure-zones", submitted("rejected")), false);
+  assert.equal(of("T0001", "measure-zones", submitted("accepted")), true);
+  assert.equal(of("T0001", "encoding-align"), true);
+  assert.equal(of("P0001", "encoding-align"), false);
 });
 
 test("doneLabel gives the review count, or done, and when the task finished", () => {

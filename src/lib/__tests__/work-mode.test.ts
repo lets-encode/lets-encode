@@ -113,11 +113,11 @@ test("everyone else reads, in the colour of the task's stage, with the reason", 
   );
   assert.deepEqual(
     read(submitted("1"), "1"),
-    reads("review", "Another volunteer reviews your submission"),
+    reads("review", "Waits for a review by another volunteer"),
   );
   assert.deepEqual(
     read(submitted("2", [lock("3", "validation")]), "2"),
-    reads("review", "Another volunteer reviews it"),
+    reads("review", "Another volunteer is reviewing it"),
   );
   assert.deepEqual(
     read(cardOf("completed", { pass: "pass|2|2026-12-23T11:00:00Z" }), "2"),

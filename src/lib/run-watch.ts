@@ -14,6 +14,8 @@ import type { ForgeClient, WorkflowRunInfo } from "./forge/types.ts";
 export type ProgressUpdate = {
   step?: string;
   detail?: string;
+  /** How long the wait that starts usually takes; "" once it is over. */
+  note?: string;
   command?: string;
   /** Sent with `command`: the command resolves to a background result, so it
    * runs without the busy overlay. */

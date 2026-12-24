@@ -199,7 +199,7 @@ test("spliceSegment rejects a change of key or meter removed, added, moved or wi
         `<measure xml:id="measure-5"`,
         `<scoreDef xml:id="scoredef-change-9"/><measure xml:id="measure-5"`,
       ),
-      "The submission adds a change of key or time signature to Movement 1 · Section 2; changes are set in the score definition task.",
+      'A change of key or time signature was added to Movement 1 · Section 2. Changes are set in "Score definition".',
     ],
     [
       segmented
@@ -215,14 +215,14 @@ test("spliceSegment rejects a change of key or meter removed, added, moved or wi
         `<scoreDef xml:id="scoredef-change-2" meter.sym="cut"/>`,
         `<scoreDef xml:id="scoredef-change-2" meter.sym="common"/>`,
       ),
-      "The submission changes the key or time signature at measure 3 of Movement 1 · Section 2; it is set in the score definition task.",
+      'The key or time signature at measure 3 of Movement 1 · Section 2 was changed. It is set in "Score definition".',
     ],
     [
       segmented.replace(
         marker,
         `<scoreDef xml:id="scoredef-change-3" keysig="1s"/>`,
       ),
-      "The submission changes the key or time signature at measure 4 of Movement 1 · Section 2; it is set in the score definition task.",
+      'The key or time signature at measure 4 of Movement 1 · Section 2 was changed. It is set in "Score definition".',
     ],
   ] as const) {
     assert.throws(
@@ -253,73 +253,73 @@ test("spliceSegment refuses a change to what other tasks own", () => {
   for (const [fork, message] of [
     [
       repeated.replace(measure4, measure4.replace(' n="4"', ' n="4a"')),
-      `The submission changes the number of measure 4 ${section}; measure numbers are set in the measure correction.`,
+      `The number of measure 4 ${section} was changed. Measure numbers are set in "Measure correction".`,
     ],
     [
       repeated.replace(
         measure4,
         measure4.replace("<measure ", '<measure metcon="false" '),
       ),
-      `The submission changes whether measure 4 ${section} is a pickup; pickups are set in the measure correction.`,
+      `Measure 4 ${section} was made a pickup. Pickups are set in "Measure correction".`,
     ],
     [
       repeated.replace(measure4, measure4.replace(' right="rptend"', "")),
-      `The submission changes the repeat barlines of measure 4 ${section}; repeats are set in the repeats and endings task.`,
+      `The repeat barlines of measure 4 ${section} were changed. Repeats are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(
         measure4,
         measure4.replace(' right="rptend"', ' right="rptboth"'),
       ),
-      `The submission changes the repeat barlines of measure 4 ${section}; repeats are set in the repeats and endings task.`,
+      `The repeat barlines of measure 4 ${section} were changed. Repeats are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(/<measure xml:id="measure-3"[^>]*>/, (tag) =>
         tag.replace(' left="rptstart"', ""),
       ),
-      `The submission changes the repeat barlines of measure 3 ${section}; repeats are set in the repeats and endings task.`,
+      `The repeat barlines of measure 3 ${section} were changed. Repeats are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(
         /<ending xml:id="ending-2" n="2"/,
         '<ending xml:id="ending-2" n="3"',
       ),
-      `The submission adds, removes or changes an ending ${section}; endings are set in the repeats and endings task.`,
+      `The endings of Movement 1 · Section 2 were changed. Endings are set in "Repeats and endings".`,
     ],
     [
       repeated
         .replace(/<ending xml:id="ending-2"[^>]*>/, "")
         .replace(/(<\/measure>\s*)<\/ending>(\s*<\/section>)/, "$1$2"),
-      `The submission adds, removes or changes an ending ${section}; endings are set in the repeats and endings task.`,
+      `The endings of Movement 1 · Section 2 were changed. Endings are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(
         /<measure xml:id="measure-3"[^>]*>[\s\S]*?<\/measure>/,
         (m) => `<ending n="1">${m}</ending>`,
       ),
-      `The submission adds, removes or changes an ending ${section}; endings are set in the repeats and endings task.`,
+      `The endings of Movement 1 · Section 2 were changed. Endings are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(/<repeatMark xml:id="repeatMark-3-1"[^>]*\/>/, ""),
-      `The submission removes or changes the sign segno of measure 3 ${section}; signs are set in the repeats and endings task.`,
+      `The sign segno of measure 3 ${section} was removed. Signs are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(
         /(<repeatMark xml:id="repeatMark-4-1"[^>]*)tstamp="\d+"/,
         '$1tstamp="2"',
       ),
-      `The submission removes or changes the sign D.S. of measure 4 ${section}; signs are set in the repeats and endings task.`,
+      `The sign D.S. of measure 4 ${section} was changed. Signs are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(/<dir xml:id="dir-5-1"[^>]*>To Coda<\/dir>/, ""),
-      `The submission removes or changes the sign To Coda of measure 5 ${section}; signs are set in the repeats and endings task.`,
+      `The sign To Coda of measure 5 ${section} was removed. Signs are set in "Repeats and endings".`,
     ],
     [
       repeated.replace(
         `<measure xml:id="measure-5"`,
         `<scoreDef keysig="3s"/><measure xml:id="measure-5"`,
       ),
-      `The submission adds or changes a score definition ${section}; keys, time signatures and staves are set in the score definition tasks.`,
+      `A score definition ${section} was added, removed or changed. Keys, time signatures and staves are set in "Score definition".`,
     ],
   ] as const) {
     assert.notEqual(fork, repeated);
@@ -350,14 +350,14 @@ test("spliceSegment keeps the score's double and final barlines and lets the enc
   );
   assert.equal(kept.match(/right="dbl"/g)?.length, 2);
   assert.equal(kept.match(/right="end"/g)?.length, 1);
-  for (const [from, to, name] of [
-    [' right="dbl"', "", "double barline of measure 3"],
-    [' right="end"', ' right="dbl"', "final barline of measure 5"],
+  for (const [from, to, name, change] of [
+    [' right="dbl"', "", "double barline of measure 3", "removed"],
+    [' right="end"', ' right="dbl"', "final barline of measure 5", "changed"],
   ])
     assert.throws(
       () => spliceSegment(score, score.replace(from, to), "section-1-2"),
       {
-        message: `The submission removes or changes the ${name} in Movement 1 · Section 2; it is set in the repeats and endings task.`,
+        message: `The ${name} in Movement 1 · Section 2 was ${change}. It is set in "Repeats and endings".`,
       },
     );
 });

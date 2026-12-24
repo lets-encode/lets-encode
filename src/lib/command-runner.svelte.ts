@@ -99,7 +99,8 @@ export const commandContext = (
  */
 export class CommandRunner {
   busy = $state(false);
-  /** True once the command has finished and the overlay waits to be dismissed. */
+  /** True once the command has ended with an error or a warning and the overlay
+   * waits to be dismissed. */
   held = $state(false);
   /** False while a background-kind command runs: it shows no busy overlay —
    * its progress renders at the acted-on comment, composer or task instead. */
@@ -130,17 +131,18 @@ export class CommandRunner {
       }
       if (u.step) this.log.step(u.step);
       if (u.detail) this.log.detail(u.detail);
+      if (u.note !== undefined) this.log.note = u.note;
     });
   }
 
   /**
    * Run one command behind the busy overlay and keep its result for the
-   * banner. Once the command has finished, the overlay is held open with its
-   * step times until dismiss() — the overlay's Continue button. `after` runs
-   * after that press, while still busy — the page's refresh (or navigation)
-   * after a command lands. A clean mei-friend hand-off neither holds nor
-   * runs `after`: the page is left for mei-friend right away, or, with
-   * `holdHandOff`, once the overlay's Continue is pressed. A command run
+   * banner. An error, or a result still pending or partly done, holds the
+   * overlay open until dismiss() — the overlay's Continue button. `after` runs
+   * next, while still busy — the page's refresh (or navigation) after a
+   * command lands — and the overlay closes. A clean mei-friend hand-off
+   * neither holds nor runs `after`: the page is left for mei-friend right
+   * away, or, with `holdHandOff`, once Continue is pressed. A command run
    * while another one is still running starts once that one has finished.
    * Resolves to the command's result.
    */
@@ -184,7 +186,11 @@ export class CommandRunner {
       // the task's run state carries on from here. Without an overlay there
       // is no Continue button, so nothing to hold for either.
       if (handsOff(result) && !result.holdHandOff) return result;
-      if (!result?.background && this.overlay) {
+      const warns =
+        Boolean(result?.error) ||
+        result?.outcome === "pending" ||
+        result?.outcome === "partial";
+      if (warns && !result.background && this.overlay) {
         this.held = true;
         await new Promise<void>((resolve) => (this.release = resolve));
         this.release = null;

@@ -43,6 +43,7 @@ import {
   assembleSubmission,
   isAutomaticCommit,
   isReviewEdit,
+  ALREADY_SUBMITTED,
   rejectionDetail,
   rejectionOutcome,
   resolveEncodingTask,
@@ -250,7 +251,7 @@ export function assembleEncoding(
     const message = (err as Error).message;
     return {
       mei: null,
-      detail: `Could not join ${submissionPart(task.locator)} into ${task.fragment}: ${message}`,
+      detail: `Could not join ${submissionPart(task.locator)} into the campaign's score: ${message}`,
       baseFailed: err instanceof BaseScoreError,
       spliceError: message,
     };
@@ -707,6 +708,6 @@ export function submitComment(
   return verdict.ok
     ? `✅ Submission accepted (${kind === "validation" ? "review" : kind}).` +
         (verdict.detail ? ` ${verdict.detail}` : "")
-    : `❌ Submission rejected: ${explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, kind === "encoding")}` +
+    : `❌ Submission rejected: ${kind === "encoding" && verdict.reason === "wrong_state" ? `\`wrong_state\` — ${ALREADY_SUBMITTED}` : explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, kind === "encoding")}` +
         (verdict.detail ? ` ${rejectionDetail(verdict.detail)}` : "");
 }

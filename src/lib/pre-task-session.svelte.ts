@@ -76,6 +76,9 @@ export class PreTaskSession {
   // failed), and the input waiting to be saved: for a pause in editing, or
   // after a failed save to be tried again.
   #draftKey: string | null = null;
+  // The state as loaded, and whether the editor's differs from it.
+  #loadedKey: string | null = null;
+  #edited = false;
   #draftTimer: ReturnType<typeof setTimeout> | null = null;
   #draftInput: DraftInput | null = null;
   // The task branch commit the editor's state was loaded from or last saved
@@ -105,9 +108,19 @@ export class PreTaskSession {
     Boolean(this.data?.holdsLock) &&
       this.#past(this.data?.encodingLockExpires ?? ""),
   );
+  // The loaded task was submitted from another tab since: the tables, read
+  // again while the editor is open, say so.
+  #submittedElsewhere = $derived.by(() => {
+    const status = findRow(this.tables?.rows ?? [], this.#taskId(), "")?.status;
+    return (
+      this.data?.status === "encoding_required" &&
+      (status === "validation_required" || status === "completed")
+    );
+  });
   holds = $derived(
     Boolean(this.data?.holdsLock) &&
       this.data?.status === "encoding_required" &&
+      !this.#submittedElsewhere &&
       !this.claimRanOut,
   );
   // The submission runs in the background; the editor holds until its
@@ -333,6 +346,23 @@ export class PreTaskSession {
       }
     });
 
+    // Work on a task that was submitted from another tab can no longer be
+    // submitted; the read-only view shows what was.
+    $effect(() => {
+      if (!this.#submittedElsewhere || this.busy || this.loading) return;
+      if (this.#edited)
+        this.runner.result = {
+          ok: true,
+          outcome: "partial",
+          message:
+            "The task was submitted from another tab. Changes made only in this tab were not submitted.",
+        };
+      this.#edited = false;
+      this.#cancelDraft();
+      this.data = null;
+      this.#attempted = false;
+    });
+
     $effect(() => this.runner.settle(this.tables?.history ?? []));
 
     // A settled background verdict on this campaign changed the tables;
@@ -377,8 +407,10 @@ export class PreTaskSession {
           if (this.tables !== shown) return;
           this.tables = read;
           const task = this.#taskId();
+          // A submission from another tab is the effect's above, which says so.
           if (
             !this.canEdit &&
+            !this.#submittedElsewhere &&
             JSON.stringify(findRow(shown.rows, task, "")) !==
               JSON.stringify(findRow(read.rows, task, ""))
           ) {
@@ -398,9 +430,10 @@ export class PreTaskSession {
   draft(input: Omit<DraftInput, "task_id">) {
     const key = JSON.stringify(input);
     if (this.#draftKey === null) {
-      this.#draftKey = key;
+      this.#draftKey = this.#loadedKey = key;
       return;
     }
+    this.#edited = key !== this.#loadedKey;
     if (key === this.#draftKey) {
       this.#cancelDraft();
       return;
@@ -494,6 +527,7 @@ export class PreTaskSession {
       this.draftState = "idle";
       this.leaveUnsaved = null;
       this.#draftKey = null;
+      this.#edited = false;
       this.#draftBase = d.draftBase;
       this.#draftTried = null;
       this.#hooks.loaded(d);

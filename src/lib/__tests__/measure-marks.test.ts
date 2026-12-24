@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { commentAnchor, type CommentRow } from "../campaign-tables.ts";
 import { measuresNamed } from "../measure-marks.ts";
 
 // Two movements that count from 1, on pages of three measures.
@@ -23,7 +24,23 @@ test("without the page, or where it has none of them, the first match counts", (
   assert.deepEqual(measuresNamed(LABELS, { m1: 9, m2: 9 }, [6, 9]), []);
 });
 
-test("a comment on a page alone names no pickup of another page", () => {
+test("a comment on a page alone names no measure, one on measure 0 the pickup", () => {
+  const named = (measure_start: string) =>
+    measuresNamed(
+      LABELS,
+      commentAnchor({
+        page: "1",
+        measure_start,
+        measure_end: "",
+      } as CommentRow),
+      [0, 3],
+    );
+  assert.deepEqual(named(""), []);
+  assert.deepEqual(named("3a"), []);
+  assert.deepEqual(named("0"), [0]);
+});
+
+test("a pickup is looked for on the comment's page only", () => {
   assert.deepEqual(measuresNamed(LABELS, { m1: 0, m2: 0 }, [3, 6]), []);
 });
 

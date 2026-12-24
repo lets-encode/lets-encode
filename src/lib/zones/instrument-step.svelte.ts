@@ -312,7 +312,9 @@ export class InstrumentStep {
         count += this.#followSystems();
         if (count) this.#host.commit();
         const byPlace = this.marked;
-        const summary = `${count} ${count === 1 ? "staff was" : "staves were"} named automatically. Check every name${byPlace ? `, first the ${byPlace} with a warning: ${byPlace === 1 ? "its" : "their"} printed name was not read` : ""}.`;
+        const summary = !count
+          ? "No staff was named automatically. Name the staves by hand."
+          : `${count} ${count === 1 ? "staff was" : "staves were"} named automatically. Check every name${byPlace ? `, first the ${byPlace} with a warning: ${byPlace === 1 ? "its" : "their"} printed name was not read` : ""}.`;
         return unread.length
           ? {
               ok: true,
@@ -324,7 +326,7 @@ export class InstrumentStep {
             }
           : {
               ok: true,
-              ...(byPlace ? { outcome: "partial" as const } : {}),
+              ...(byPlace || !count ? { outcome: "partial" as const } : {}),
               message: summary,
             };
       } catch (e) {

@@ -321,7 +321,7 @@
               class="ctl staffin"
               bind:value={failForm.staff}
               placeholder="click a staff or group"
-              title="Click a staff on the page or in the summary, or a brace or bracket in the summary, to fill this in. It is put in front of the note."
+              title="Click a staff in the preview or in the list, or a group in the list, to fill this in. It is put in front of the text."
             /></label
           >
         {/if}
@@ -348,13 +348,13 @@
       </div>
       {#if others.length}
         <p class="editnote">
-          Also with a note: {others.map((p) => p.label).join(", ")}.
+          Also requested for: {others.map((p) => p.label).join(", ")}.
         </p>
       {/if}
       {#if discarding}
         <ConfirmInline
           question={written.length > 1
-            ? "Discard the notes of this change request?"
+            ? "Discard the texts of this change request?"
             : "Discard the text of this change request?"}
           confirm="Discard"
           stacked
@@ -372,8 +372,8 @@
             onclick={() => submitFail(true)}
             disabled={sendHeld || written.length > 1}
             title={written.length > 1
-              ? "Available with one note only."
-              : "Requests changes with this note and gives you the task to edit. Your edit is then reviewed by someone else."}
+              ? "Available for a request on one segment only."
+              : "Sends the request and gives you the task to edit. Your version is then reviewed again."}
             >Edit yourself</button
           >
           <button
@@ -388,11 +388,8 @@
             onclick={() => submitFail(false)}
             disabled={sendHeld}
             title={written.length > 1
-              ? "Sends one change request with these notes."
-              : "Sends the change request with this note."}
-            >{written.length > 1
-              ? `Send ${written.length} notes`
-              : "Send request"}</button
+              ? "Sends one change request for all these segments."
+              : "Sends the change request."}>Send request</button
           >
         </div>{/if}
     </div>
@@ -410,8 +407,7 @@
     disabled={runner.busy || processing || !!notes}
     title={notes
       ? "Send or cancel the change request first."
-      : "Ask for changes — a request carries a note saying what needs to change."}
-    >Request changes</button
+      : "Ask for changes and say what needs to change."}>Request changes</button
   >
   <!-- Of one width, whatever stands in it, so Request changes keeps its
          place. -->

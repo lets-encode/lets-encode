@@ -17,6 +17,7 @@ import type {
   SentComment,
 } from "./commands.ts";
 import type { CommentRow } from "./campaign-tables.ts";
+import { readLocalJson, removeLocal, writeLocal } from "./local-store.ts";
 import { shortId } from "./util.ts";
 
 export type PendingState =
@@ -104,6 +105,11 @@ function writeStored(records: StoredVerdict[]): void {
   }
 }
 
+/** Where the browser keeps why the viewer's last submission of a task was not
+    made (PendingVerdictStore.notSubmitted). */
+const notSubmittedKey = (viewer: string, repoId: number, task: string) =>
+  `lets-encode:not-submitted:${viewer}:${repoId}/${task}`;
+
 class PendingVerdictStore {
   entries = $state<PendingVerdict[]>([]);
   /** Tasks an accepted encoding or validation of the viewer's just
@@ -111,6 +117,8 @@ class PendingVerdictStore {
    * state: the expiry timeout removes its mark by identity, which the deep
    * proxy of plain $state would break. */
   recentlyFinished = $state.raw<{ repoId: number; task: string }[]>([]);
+  /** Counts the changes to what notSubmitted reads. */
+  private notSubmittedChanges = $state(0);
   /** Called on every settle with the settled entry; pages refresh their tables
    * when it acts on their campaign. */
   private settledListeners = new Set<(entry: PendingVerdict) => void>();
@@ -151,7 +159,42 @@ class PendingVerdictStore {
       },
     ];
     if (entry.pr) this.#store(id, entry.pr);
+    // A new submission takes the place of the one that was not made.
+    if (entry.key.kind === "encode") {
+      removeLocal(notSubmittedKey(viewer, repoId, entry.key.task));
+      this.notSubmittedChanges++;
+    }
     return id;
+  }
+
+  /** Why the last submission of the task's work by `viewer` was not made, with
+   * what to do; "" when it was, or when it belongs to a claim before the one
+   * granted at `claimedAt` (ISO). Kept in the browser until the next
+   * submission. `rejected`, the latest submission under the claim when it was
+   * rejected, takes its place when it was decided later or is the one the
+   * refusal waited for. */
+  notSubmitted(
+    task: string,
+    repoId: number,
+    viewer: string,
+    claimedAt: string,
+    rejected: { pr: string; at: string } | null = null,
+  ): string {
+    void this.notSubmittedChanges;
+    const kept = readLocalJson(notSubmittedKey(viewer, repoId, task)) as {
+      message?: unknown;
+      at?: unknown;
+      waitsFor?: unknown;
+    } | null;
+    if (
+      typeof kept?.message !== "string" ||
+      !(Number(kept.at) >= Date.parse(claimedAt)) ||
+      (rejected &&
+        (Date.parse(rejected.at) >= Number(kept.at) ||
+          Number(rejected.pr) === kept.waitsFor))
+    )
+      return "";
+    return kept.message;
   }
 
   /** The background-opened PR exists now; the entry moves to 'processing'. */
@@ -259,12 +302,25 @@ class PendingVerdictStore {
     state: Exclude<PendingState, "opening" | "processing">,
     message: string,
     runFailed = false,
+    waitsFor?: number,
   ): void {
     this.entries = this.entries.map((e) =>
       e.id === id ? { ...e, state, message, runFailed } : e,
     );
     this.#unstore(id);
     const entry = this.entries.find((e) => e.id === id);
+    if (entry?.key.kind === "encode" && state !== "timeout" && !runFailed) {
+      const key = notSubmittedKey(entry.viewer, entry.repoId, entry.key.task);
+      if (state === "rejected" && !entry.prNumber)
+        writeLocal(key, JSON.stringify({ message, at: Date.now(), waitsFor }));
+      // The decision a refusal waited for.
+      else if (
+        (readLocalJson(key) as { waitsFor?: unknown } | null)?.waitsFor ===
+        entry.prNumber
+      )
+        removeLocal(key);
+      this.notSubmittedChanges++;
+    }
     if (state === "accepted" && entry && FINISH_KINDS.has(entry.key.kind)) {
       const mark = { repoId: entry.repoId, task: entry.key.task };
       this.recentlyFinished = [...this.recentlyFinished, mark];

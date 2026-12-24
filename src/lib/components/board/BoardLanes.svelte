@@ -280,7 +280,7 @@
       flex: none;
       display: grid;
       grid-auto-flow: column;
-      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-columns: auto;
       gap: 6px;
     }
     .board.stacked {

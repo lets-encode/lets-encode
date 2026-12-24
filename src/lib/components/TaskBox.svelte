@@ -1,9 +1,9 @@
 <!--
   A task's box in the side panel (SidePanel.svelte) of the campaign page, the
   review view and the pre-task editors: one continuous card — piece-tinted
-  header with the task's name over its piece, status pill, submission and the
-  viewer's own review slot (docked, DOCKED_QUERY, the submission and others'
-  reviews fold behind a disclosure). The task's actions are in the panel's
+  header with the task's name over its piece, status pill, who submitted the
+  work and, for the owner, the reviews others hold or gave (folded in the task's
+  own view and docked, DOCKED_QUERY). The task's actions are in the panel's
   footer (TaskActions, ReviewActions, ClaimFooter).
 -->
 <script lang="ts">
@@ -24,11 +24,13 @@
     cardAction,
     cardPill,
     cardSummary,
+    expiresIn,
     timeAgo,
-    initialOf,
+    reviewCount,
     stageOf,
   } from "$lib/campaign-board.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
+  import { reviewWait } from "$lib/work-mode.ts";
   import type { WorkMode } from "$lib/work-mode.ts";
   import TaskHeading from "./TaskHeading.svelte";
   import TaskRunState from "./TaskRunState.svelte";
@@ -100,32 +102,76 @@
   const claimableReview = $derived(cardAction(card, viewer) === "claim-review");
   /** The viewer holds a review of the task. */
   const myReview = $derived(record.some((r) => r.mine));
-  /** What the side record shows: the viewer's own slot, and for the owner
-      the slots held and passed. */
-  const hasRecord = $derived(
-    record.some(
-      (r) => r.mine || (canPush && (r.key === "review" || r.key === "pass")),
-    ),
+  /** Why the viewer's last submission of the task was not made. */
+  const notSubmitted = $derived(
+    myEncodingLock && !runState
+      ? pendingVerdicts.notSubmitted(
+          card.task,
+          repoId,
+          viewer,
+          myEncodingLock.timestamp,
+          card.rejected,
+        )
+      : "",
   );
-  // On a phone the submission and the reviews the viewer does not hold fold
-  // away, leaving the task's comments room in the docked panel.
+  /** The other reviews held and given, for the owner. */
+  const otherReviews = $derived(
+    canPush
+      ? record.filter(
+          (r) => !r.mine && (r.key === "review" || r.key === "pass"),
+        )
+      : [],
+  );
   const compact = new MediaQuery(DOCKED_QUERY, false);
-  const foldRecord = $derived(compact.current && hasRecord && !myReview);
+  /** When the viewer's claim on a review of the task expires. */
+  const myReviewLock = $derived.by(() => {
+    const mine = record.find((r) => r.mine);
+    return locks.find(
+      (l) =>
+        l.task_id === card.task &&
+        l.subtask_id === mine?.sub &&
+        l.kind === "validation" &&
+        l.user_id === viewer,
+    );
+  });
+  const reviewEnds = $derived(
+    myReviewLock ? expiresIn(myReviewLock.expires) : "",
+  );
+  // In the task's own view the panel's first line says that the viewer edits
+  // or reviews it.
+  const pill = $derived(
+    inView && card.worker?.mine
+      ? card.worker.expires
+      : [
+          inView && reviewEnds ? reviewCount(card) : cardPill(card, viewer),
+          reviewEnds,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+  );
+  const pillTitle = $derived.by(() => {
+    const ends = (lock: LockRow) =>
+      `Your claim ends ${new Date(lock.expires).toLocaleString()}.`;
+    if (card.keptFrom)
+      return `${card.keptFrom}'s claim ran out with unsubmitted changes. The next claim continues from them.`;
+    if (myEncodingLock && card.column === "encoding")
+      return `${ends(myEncodingLock)} Submit before then; afterwards the task is open to others.`;
+    if (myReviewLock)
+      return `${ends(myReviewLock)} Finish the review before then; afterwards it is open to others.`;
+    return card.column === "done" ? card.doneLine : undefined;
+  });
 
-  // The submitted encoding behind the card, for the Submission section.
+  // Who submitted the work and when; a review's first line names them already.
   const taskState = $derived(findRow(rows, card.task, ""));
-  const encoderLogin = $derived(
-    taskState?.encoder ? handle(logins, taskState.encoder) : "",
-  );
-  const foldLabel = $derived(
-    encoderLogin && foldRecord
-      ? "Submission and reviews"
-      : encoderLogin
-        ? "Submission"
-        : foldRecord
-          ? "Reviews"
-          : "",
-  );
+  const submitted = $derived.by(() => {
+    if (!taskState?.encoder) return "";
+    const ago = timeAgo(taskState.encoded_at);
+    return mode?.kind === "review"
+      ? ago && `submitted ${ago}`
+      : [`submitted by ${handle(logins, taskState.encoder)}`, ago]
+          .filter(Boolean)
+          .join(" · ");
+  });
 
   // What the task asks of the volunteer, and for the score definition how its
   // view is used: the panel is where a touch screen reads it. In the task's own
@@ -134,13 +180,12 @@
     if (card.column === "done" || mode?.kind === "read") return "";
     if (instruction) return instruction;
     if (card.column === "validation")
-      return taskState?.encoder === viewer && !claimableReview && !myReview
-        ? "Another volunteer reviews your submission."
+      return viewer && !claimableReview && !myReview
+        ? `${reviewWait(card)}.`
         : cardSummary(card);
-    if (card.pre) return preTaskInstruction(card.locator, true);
-    return card.omr
-      ? "Correct the notes of this segment's draft, read automatically from the scan, in the mei-friend editor."
-      : "Encode the music of this segment in the mei-friend editor.";
+    return card.pre
+      ? preTaskInstruction(card.locator, true)
+      : cardSummary(card);
   });
 
   // The stage whose colour the box and its side panel take (ui.css).
@@ -164,27 +209,21 @@
   <div class="statusrow">
     <TaskRunState task={card.task} {repoId} />
     {#if !runState}
-      <span
-        class="chip"
-        title={card.column === "blocked"
-          ? `Waits for ${card.waitsFor}.`
-          : card.column === "done"
-            ? card.doneLine
-            : card.keptFrom
-              ? `${card.keptFrom}'s claim ran out with unsubmitted changes. The next claim continues from them.`
-              : myEncodingLock && card.column === "encoding"
-                ? `Your claim ends ${new Date(myEncodingLock.expires).toLocaleString()}. Submit before then; afterwards the task is open to others.`
-                : undefined}
-        >{inView && card.worker?.mine
-          ? card.worker.expires
-          : cardPill(card, viewer)}</span
-      >
+      <span class="chip" title={pillTitle}>{pill}</span>
     {/if}
+    {#if submitted}<span class="submitted">{submitted}</span>{/if}
     {#if help}
       <p class="help" class:inview={inView}>{help}</p>
     {/if}
   </div>
-  {#if card.rejected && !runState}
+  {#if notSubmitted}
+    <Notice
+      tone="err"
+      surface="inline"
+      title="Not submitted"
+      detail={notSubmitted}
+    />
+  {:else if card.rejected && !runState}
     {@const { pr, reason } = card.rejected}
     {@const why = REASON_TEXT[reason] ?? reason}
     {#snippet rejectedTitle()}
@@ -220,43 +259,32 @@
     />
   {/if}
   {@render tools?.()}
-  {#snippet submission()}
-    <div class="section">
-      <span class="seclbl">Submission</span>
-      <div class="subline">
-        <span class="avatar">{initialOf(encoderLogin)}</span>
-        <span class="subtext"
-          >submitted by <b>{encoderLogin}</b>{timeAgo(
-            taskState?.encoded_at ?? "",
-          )
-            ? ` · ${timeAgo(taskState?.encoded_at ?? "")}`
-            : ""}</span
-        >
+  {#if otherReviews.length}
+    {#snippet reviews()}
+      <ValidationRecord
+        task={card.task}
+        rows={otherReviews}
+        numbered={card.slots.length > 1}
+        {locks}
+      />
+    {/snippet}
+    {#if inView || compact.current}
+      <details class="more">
+        <summary><span>Reviews</span><Icon name="chevron-down" /></summary>
+        <div class="section">{@render reviews()}</div>
+      </details>
+    {:else}
+      <div class="section">
+        <span class="seclbl">Reviews</span>
+        {@render reviews()}
       </div>
-    </div>
-  {/snippet}
-  {#snippet reviewRecord()}
-    <div class="section">
-      <ValidationRecord {card} {locks} {viewer} {logins} {canPush} />
-    </div>
-  {/snippet}
-  {#if compact.current && foldLabel}
-    <details class="more">
-      <summary><span>{foldLabel}</span><Icon name="chevron-down" /></summary>
-      {#if encoderLogin}{@render submission()}{/if}
-      {#if foldRecord}{@render reviewRecord()}{/if}
-    </details>
-    {#if hasRecord && !foldRecord}{@render reviewRecord()}{/if}
-  {:else}
-    {#if encoderLogin}{@render submission()}{/if}
-    {#if hasRecord}{@render reviewRecord()}{/if}
+    {/if}
   {/if}
 </div>
 
 <style>
   /* The box is the top of its side panel's sheet (SidePanel): the heading
-     and status in the stage's wash, the submission, reviews and actions on
-     slate below, each section under a hairline. Buttons sit on paper. */
+     and status in the stage's wash, the reviews on slate below, each section under a hairline. Buttons sit on paper. */
   .taskcard {
     overflow-x: hidden;
   }
@@ -281,6 +309,10 @@
     padding: 6px 16px 14px;
     background: var(--st-wash);
   }
+  .submitted {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
   .help {
     flex-basis: 100%;
     margin: 0;
@@ -298,6 +330,10 @@
     .help.inview {
       min-height: 0;
     }
+  }
+  .more .section {
+    padding-top: 0;
+    border-top: 0;
   }
   .section {
     padding: 12px 16px;
@@ -341,17 +377,5 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--ink-soft);
-  }
-  .subline {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .subtext {
-    font-size: 11.5px;
-    color: var(--ink-soft);
-  }
-  .subtext b {
-    color: var(--ink);
   }
 </style>

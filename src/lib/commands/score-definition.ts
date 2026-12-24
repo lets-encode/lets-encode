@@ -180,6 +180,7 @@ const submitScoreDefinition: CommandDef<
           console.log("[scoredef] PR opened", pr.number, pr.html_url);
           return { ...pr, cleanup: "accepted", taskBranch: task_id };
         },
+        "Open the task and submit it again.",
       );
     } catch (e) {
       return { error: `Submission failed: ${(e as Error).message}` };

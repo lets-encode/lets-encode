@@ -4,11 +4,18 @@
 import { sleep } from "../util.ts";
 import { parseTaskCsv, findRow, TASK_PATH } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
-import { assembleSubmission, submissionPart } from "../coordinator-policy.ts";
+import { assembleSubmission } from "../coordinator-policy.ts";
 import { checkMei } from "../mei-check.ts";
+import { BaseScoreError } from "../mei-page-splice.ts";
 import type { CommandDef, Result } from "./core.ts";
 import { workRepoOf } from "./task-branch.ts";
-import { muteOnce, openAndFinishInBackground } from "./change-request.ts";
+import {
+  muteOnce,
+  openAndFinishInBackground,
+  Refusal,
+} from "./change-request.ts";
+
+const CORRECT_IT = "Correct this in mei-friend and complete the task again.";
 
 // After mei-friend reports the task complete (it only pushes to the task
 // branch), open the submission PR that advances the task to validation.
@@ -56,10 +63,10 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
           );
         }
         if (forkMei == null)
-          throw new Error(
-            `${task.fragment} is missing from the submitted encoding.`,
-          );
+          throw new Error("The score edited in mei-friend was not found.");
         const baseMei = await f.getRepoFile(owner, repo, task.fragment);
+        if (baseMei == null)
+          throw new Error("The campaign's score could not be read.");
         // The automation records the contribution in the header before its
         // check; this one stands in for it, so the header checked has the
         // same shape.
@@ -81,14 +88,18 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
             ],
           });
         } catch (e) {
-          throw new Error(
-            `${submissionPart(task.locator)} cannot be joined into ${task.fragment}: ${(e as Error).message}`,
+          throw new Refusal(
+            `${(e as Error).message} ${
+              e instanceof BaseScoreError
+                ? "This is an error in the campaign's score, not yours. Please report a bug."
+                : CORRECT_IT
+            }`,
           );
         }
         const meiError = await checkMei(mei);
         if (meiError) {
-          throw new Error(
-            `the automatic check found an error in the encoding (${meiError}). Correct it in mei-friend and complete the task again.`,
+          throw new Refusal(
+            `The automatic check found an error in the encoding (${meiError}). ${CORRECT_IT}`,
           );
         }
         const body = `Submits the encoding of ${task_id} by ${viewerLogin}, edited in mei-friend. Opened from the app.`;
@@ -119,6 +130,7 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
         console.log("[submitpr] submission PR opened", pr.number, pr.html_url);
         return { ...pr, head: forkHead, cleanup: "accepted" };
       },
+      "Open the task in mei-friend and complete it again.",
     );
   },
 };

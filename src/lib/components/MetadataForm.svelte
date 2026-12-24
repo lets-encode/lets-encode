@@ -159,7 +159,7 @@
 </script>
 
 <!-- A field whose value, left empty, is the source's: that value stands in it
-     in grey. -->
+     in grey, said to be from there. -->
 {#snippet inheritable(
   key: InheritedField,
   label: string,
@@ -173,9 +173,9 @@
       class="input"
       class:from
       bind:value={meta[key]}
-      placeholder={from || example}
+      placeholder={from ? `${from} (from the source)` : example}
       title={from
-        ? "Grey: from the source, used unless you enter a value."
+        ? `${from}: from the source, used unless you enter a value.`
         : undefined}
     />
   </label>
@@ -271,7 +271,7 @@
   {:else}
     {#if inherits}
       <p class="hint">
-        Grey values come from the source and apply unless you enter others.
+        The values from the source apply unless you enter others.
       </p>
     {/if}
     <div class="fields">
@@ -533,6 +533,7 @@
   .input.from::placeholder {
     color: var(--ink-soft);
     opacity: 1;
+    text-overflow: ellipsis;
   }
   /* Fields in a row line up at their inputs when a label wraps. A field
      narrower than 160px moves to the next line, so a placeholder is not cut. */

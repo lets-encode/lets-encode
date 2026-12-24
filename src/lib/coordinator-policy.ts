@@ -780,6 +780,11 @@ export const REASON_TEXT: Record<string, string> = {
   tables_busy: "too many other submissions were being processed; try again",
 };
 
+/** `wrong_state` for a submission of a task's work: the task waits for its
+    review or is done, because it was submitted before, such as from another
+    tab. */
+export const ALREADY_SUBMITTED = "this task was already submitted";
+
 /** The longest detail a rejection comment carries, in characters. */
 export const MAX_REJECTION_DETAIL = 500;
 

@@ -100,9 +100,9 @@
       {/if}
       <div
         class="irow"
-        title="Everyone the campaign history records: claims, submissions and reviews."
+        title="Everyone in the campaign's log: claims, submissions, reviews and comments."
       >
-        <span>Worked on this</span>
+        <span>Took part</span>
         <span>
           {#if workedOn.length}
             {#each workedOn as u, i (u)}{i > 0 ? ", " : ""}<a

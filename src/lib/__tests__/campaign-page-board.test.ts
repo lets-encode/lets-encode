@@ -161,7 +161,7 @@ test("displayColumnsOf renders four lanes, blocked tasks after the open ones", (
     cols.map((c) => [c.key, c.label, c.cards.map((k) => k.task)]),
     [
       ["ready", "Open", ["T3", "T1"]],
-      ["encoding", "Encoding", ["T2"]],
+      ["encoding", "In progress", ["T2"]],
       ["validation", "Review", []],
       ["done", "Done", []],
     ],
@@ -171,7 +171,7 @@ test("displayColumnsOf renders four lanes, blocked tasks after the open ones", (
 test("displayColumnsOf leaves the Review lane out of a campaign without reviews", () => {
   assert.deepEqual(
     displayColumnsOf(boardColumns, false).map((c) => c.label),
-    ["Open", "Encoding", "Done"],
+    ["Open", "In progress", "Done"],
   );
 });
 

@@ -75,6 +75,6 @@
     margin-left: auto;
     flex: none;
     font: 400 10.5px var(--mono);
-    color: var(--ink-faint);
+    color: var(--ink-soft);
   }
 </style>

@@ -87,7 +87,11 @@ import {
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { workSource } from "./task-branch.ts";
 import type { FileSource } from "./task-branch.ts";
-import { muteOnce, openAndFinishInBackground } from "./change-request.ts";
+import {
+  muteOnce,
+  openAndFinishInBackground,
+  Refusal,
+} from "./change-request.ts";
 import { readTableFiles } from "./tables.ts";
 
 /** Whether a score holds notation in its measures rather than seeds or empty layers. */
@@ -653,6 +657,7 @@ async function submitFacsimile(
         console.log("[zones] PR opened", pr.number, pr.html_url);
         return { ...pr, cleanup: "accepted", taskBranch: task_id };
       },
+      "Open the task and submit it again.",
     );
   } catch (e) {
     return { error: `Submission failed: ${(e as Error).message}` };
@@ -687,8 +692,9 @@ async function openPreTaskSubmission(
     ),
   );
   if (files.some((file, i) => held[i] !== file.content))
-    throw new Error(
-      `submission #${pending.number} of ${task_id} is still open with other content and must be decided first.`,
+    throw new Refusal(
+      `Submission #${pending.number} of ${task_id} is still open with other content. Wait until it is decided, then submit again.`,
+      pending.number,
     );
   return pending;
 }
@@ -933,6 +939,7 @@ const submitEncodingAlignment: CommandDef<
           console.log("[align] PR opened", pr.number, pr.html_url);
           return { ...pr, cleanup: "accepted", taskBranch: task_id };
         },
+        "Open the task and submit it again.",
       );
     } catch (e) {
       return { error: `Submission failed: ${(e as Error).message}` };

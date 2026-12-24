@@ -61,6 +61,8 @@
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { scoreViewHelp } from "$lib/score-view-help.ts";
   import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
   import TaskBox from "$lib/components/TaskBox.svelte";
   import ClaimFooter from "$lib/components/ClaimFooter.svelte";
@@ -191,6 +193,7 @@
   );
 
   // The score viewer, bound for the anchor jump and the fail-form prefill.
+  const coarse = new MediaQuery("(pointer: coarse)", false);
   let preview = $state<ReturnType<typeof RepoScorePreview>>();
   // The measure selected in the viewer, reported back for the fail form.
   let selected = $state<{ label: string; at: number | null } | null>(null);
@@ -506,6 +509,12 @@
             revision={encodedAt}
             {startPage}
             {anchor}
+            selectMarked
+            help={scoreViewHelp({
+              reviewing: mode?.kind === "review",
+              segment: focus !== null,
+              coarse: coarse.current,
+            })}
             {focus}
             initialPane="both"
             onmeasureselect={(label, at) =>

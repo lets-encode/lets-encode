@@ -236,7 +236,7 @@
   const nextContext = $derived.by(() => {
     if (!featured) return "";
     const parts: string[] = [];
-    if (featured.column === "ready" && featured.omr)
+    if (featured.column === "ready" && featured.omr && !featured.hasNotes)
       parts.push("starts from a draft");
     const pageCount = nextPreview?.pages.length ?? 0;
     if (featured.pre && pageCount)

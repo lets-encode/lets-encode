@@ -2,7 +2,7 @@
 // tables, the piece rail's selection and the stats bar's filter over it,
 // and what the lanes, the rail and the headers show from them.
 
-import { buildBoard, expiresIn } from "../campaign-board.ts";
+import { buildBoard, reviewExpiry } from "../campaign-board.ts";
 import {
   pieceLabel,
   pieceNamesOf,
@@ -140,16 +140,8 @@ export class BoardModel {
   }
 
   /** When the claim on a held review slot expires. */
-  reviewExpiry = (task: string, sub: string, user: string) => {
-    const lock = this.#data.locks.find(
-      (l) =>
-        l.task_id === task &&
-        l.subtask_id === sub &&
-        l.kind === "validation" &&
-        l.user_id === user,
-    );
-    return lock ? expiresIn(lock.expires, this.#data.now) : "";
-  };
+  reviewExpiry = (task: string, sub: string, user: string) =>
+    reviewExpiry(this.#data.locks, task, sub, user, this.#data.now);
 
   // The side panel names its piece and carries its colour.
   pieceNameOf = (task: string) => {

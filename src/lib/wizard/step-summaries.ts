@@ -28,7 +28,8 @@ export function uploadSummary(w: SummarySource): string {
   if (pdfs) parts.push(`${pdfs} PDF${pdfs === 1 ? "" : "s"}`);
   if (others) parts.push(`${others} file${others === 1 ? "" : "s"}`);
   if (w.iiifManifestUrl.trim()) parts.push("IIIF manifest");
-  if (w.candidates.length) parts.push(`${w.candidates.length} pages`);
+  const pages = w.candidates.length;
+  if (pages) parts.push(`${pages} page${pages === 1 ? "" : "s"}`);
   else if (!parts.length && w.encodings.length)
     parts.push(
       `${w.encodings.length} encoding${w.encodings.length === 1 ? "" : "s"}`,

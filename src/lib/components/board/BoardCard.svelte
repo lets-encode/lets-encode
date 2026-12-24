@@ -85,23 +85,19 @@
   title="Open this task"
   data-stage={stageOf(card)}
 >
-  {#if showNext || card.task === completedTask || showSubmitted}
-    <div class="edges">
-      {#if showNext}
-        <span class="taskbadge">your next task</span>
-      {/if}
-      {#if card.task === completedTask}
-        <span class="taskbadge done right">just completed</span>
-      {:else if showSubmitted}
-        <span class="taskbadge done right">just submitted</span>
-      {/if}
-    </div>
+  {#if showNext}
+    <span class="taskbadge edge">your next task</span>
   {/if}
   <div class="card-title">
     {card.description}{#if card.scope}<span class="card-scope"
         >{` · ${card.scope}`}</span
       >{/if}
   </div>
+  {#if card.task === completedTask || showSubmitted}
+    <span class="taskbadge done moved"
+      >{card.task === completedTask ? "just completed" : "just submitted"}</span
+    >
+  {/if}
   {#if cardSummary(card)}
     <p class="card-what">{cardSummary(card)}</p>
   {/if}
@@ -239,21 +235,17 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  /* The next task and finished badges sit in a flex row on the card's top
-     edge so they never overlap each other. */
-  .edges {
+  /* The next task's badge sits on the card's top edge, the finished one's on
+     a line of its own below the title. */
+  .edge {
     position: absolute;
     top: -9px;
     left: 12px;
-    right: 12px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
     pointer-events: none;
   }
-  .edges .right {
-    margin-left: auto;
+  .moved {
+    align-self: flex-start;
+    margin-top: 4px;
   }
   .card-title {
     font-size: 14px;

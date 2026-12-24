@@ -1,81 +1,50 @@
 <!--
-  A task's validation record in its task box: the viewer's own slot, and for
-  the owner (canPush) also the slots held and passed under a "Reviews"
-  heading. The verdict controls are in the task's own view (ReviewActions).
-  Change requests are listed with the task's comments in the side panel.
-  The host's status pill carries the slot count and its footer the claim.
+  The reviews of a submitted task other than the viewer's own, for the
+  campaign's owner: who holds or gave each. The verdict controls are in the
+  task's own view (ReviewActions); the viewer's own review stands in the task
+  box's status pill. Change requests are listed with the task's comments in the
+  side panel.
 -->
 <script lang="ts">
   import type { LockRow } from "$lib/campaign-tables.ts";
-  import { buildRecord, expiresIn } from "$lib/campaign-board.ts";
-  import type { BoardCard } from "$lib/campaign-board.ts";
+  import { reviewExpiry } from "$lib/campaign-board.ts";
+  import type { RecordRow } from "$lib/campaign-board.ts";
   import SlotMark, { slotLabel } from "./SlotMark.svelte";
 
   let {
-    card,
+    task,
+    rows,
+    numbered,
     locks = [],
-    viewer,
-    logins,
-    canPush,
   }: {
-    card: BoardCard;
+    task: string;
+    rows: RecordRow[];
+    /** The task takes several reviews: each row has its number. */
+    numbered: boolean;
     /** The claim locks, for when a held slot's claim expires. */
     locks?: LockRow[];
-    logins: Record<string, string>;
-    viewer: string;
-    canPush: boolean;
   } = $props();
-
-  // With one slot in all, its rows need no number.
-  const slotName = (slot: number) =>
-    card.slots.length > 1 ? `Review ${slot + 1} · ` : "";
-  /** When the claim on a held slot expires; '' for none. */
-  const slotExpiry = (sub: string, userId: string) => {
-    const lock = locks.find(
-      (l) =>
-        l.task_id === card.task &&
-        l.subtask_id === sub &&
-        l.kind === "validation" &&
-        l.user_id === userId,
-    );
-    return lock ? expiresIn(lock.expires) : "";
-  };
-
-  const rows = $derived(
-    buildRecord(card, viewer, logins).filter(
-      (r) => r.mine || (canPush && (r.key === "review" || r.key === "pass")),
-    ),
-  );
 </script>
 
-{#if rows.length > 0}
-  <div class="rsec">
-    {#if canPush}
-      <div class="rlabel">Reviews</div>
-    {/if}
-    {#each rows as r (r.sub + "/" + r.slot)}
-      <div class="rrow">
-        <SlotMark key={r.key} />
-        <span class="rslot">{slotName(r.slot)}{slotLabel(r.key)}</span>
-        {#if r.login}
-          <span class="rwho"
-            >{r.login} · {r.key === "review"
-              ? slotExpiry(r.sub, r.userId)
-              : r.elapsed}</span
-          >
-        {/if}
-      </div>
-    {/each}
-  </div>
-{/if}
+<div>
+  {#each rows as r (r.sub + "/" + r.slot)}
+    <div class="rrow">
+      <SlotMark key={r.key} />
+      <span class="rslot"
+        >{numbered ? `Review ${r.slot + 1} · ` : ""}{slotLabel(r.key)}</span
+      >
+      {#if r.login}
+        <span class="rwho"
+          >{r.login} · {r.key === "review"
+            ? reviewExpiry(locks, task, r.sub, r.userId)
+            : r.elapsed}</span
+        >
+      {/if}
+    </div>
+  {/each}
+</div>
 
 <style>
-  .rlabel {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    padding-bottom: 4px;
-  }
   /* Wraps so the row's end stays visible in a narrow panel. */
   .rrow {
     display: flex;

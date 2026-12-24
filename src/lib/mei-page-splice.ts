@@ -573,7 +573,7 @@ function segmentParts(
       );
     if (found.element !== marker.element)
       throw new Error(
-        `${capital(other)} changes the key or time signature ${at(marker)} of ${title}; it is set in the score definition task.`,
+        `The key or time signature ${at(marker)} of ${title} was changed. It is set in "Score definition".`,
       );
   }
   const extra = forkMarkers.find(
@@ -581,7 +581,7 @@ function segmentParts(
   );
   if (extra)
     throw new Error(
-      `${capital(other)} adds a change of key or time signature to ${title}; changes are set in the score definition task.`,
+      `A change of key or time signature was added to ${title}. Changes are set in "Score definition".`,
     );
 
   if (strict) {
@@ -594,11 +594,11 @@ function segmentParts(
       const name = measureName(measure);
       if (forkMeasures[i].n !== measure.n)
         throw new Error(
-          `${capital(other)} changes the number of ${name} in ${title}; measure numbers are set in the measure correction.`,
+          `The number of ${name} in ${title} was changed. Measure numbers are set in "Measure correction".`,
         );
       if (after.pickup !== before.pickup)
         throw new Error(
-          `${capital(other)} changes whether ${name} in ${title} is a pickup; pickups are set in the measure correction.`,
+          `${capital(name)} in ${title} ${after.pickup ? "was made" : "is no longer"} a pickup. Pickups are set in "Measure correction".`,
         );
       const repeats = (a: string, b: string) =>
         a !== b && (isRepeatBar(a) || isRepeatBar(b));
@@ -607,17 +607,17 @@ function segmentParts(
         repeats(before.right, after.right)
       )
         throw new Error(
-          `${capital(other)} changes the repeat barlines of ${name} in ${title}; repeats are set in the repeats and endings task.`,
+          `The repeat barlines of ${name} in ${title} were changed. Repeats are set in "Repeats and endings".`,
         );
       const barline = BARLINE_NAME[before.right];
       if (barline && after.right !== before.right)
         throw new Error(
-          `${capital(other)} removes or changes the ${barline} barline of ${name} in ${title}; it is set in the repeats and endings task.`,
+          `The ${barline} barline of ${name} in ${title} was ${["", "single"].includes(after.right) ? "removed" : "changed"}. It is set in "Repeats and endings".`,
         );
     });
     if (JSON.stringify(is.endings) !== JSON.stringify(was.endings))
       throw new Error(
-        `${capital(other)} adds, removes or changes an ending in ${title}; endings are set in the repeats and endings task.`,
+        `The endings of ${title} were changed. Endings are set in "Repeats and endings".`,
       );
     for (const [id, sign] of was.signs)
       if (
@@ -625,11 +625,11 @@ function segmentParts(
         is.signs.get(id)?.measure.id !== sign.measure.id
       )
         throw new Error(
-          `${capital(other)} removes or changes the sign ${signName(sign.element)} of ${measureName(sign.measure)} in ${title}; signs are set in the repeats and endings task.`,
+          `The sign ${signName(sign.element)} of ${measureName(sign.measure)} in ${title} was ${is.signs.has(id) ? "changed" : "removed"}. Signs are set in "Repeats and endings".`,
         );
     if (JSON.stringify(is.scoreDefs) !== JSON.stringify(was.scoreDefs))
       throw new Error(
-        `${capital(other)} adds or changes a score definition in ${title}; keys, time signatures and staves are set in the score definition tasks.`,
+        `A score definition in ${title} was added, removed or changed. Keys, time signatures and staves are set in "Score definition".`,
       );
   }
   return { base, fork, baseMarks, forkMarks };

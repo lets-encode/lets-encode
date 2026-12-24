@@ -567,9 +567,11 @@ export function clipTitle(title: string, max = TITLE_MAX): string {
 /** The colour zone (1–8) of the piece at `index` in config order. */
 export const pieceZone = (index: number): number => (index % 8) + 1;
 
-/** A comment's anchor; an unreadable measure number reads as 0. */
+/** A comment's anchor; a missing or unreadable measure number reads as -1, no
+    measure's number. */
 export function commentAnchor(c: CommentRow): MeasureAnchor {
-  const measure = (v: string) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const measure = (v: string) =>
+    v && Number.isFinite(Number(v)) ? Number(v) : -1;
   return {
     page: Number(c.page),
     m1: measure(c.measure_start),

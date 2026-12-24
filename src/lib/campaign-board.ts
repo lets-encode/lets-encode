@@ -29,6 +29,7 @@ import { usesOmr } from "./campaign-init.ts";
 import type {
   CommentRow,
   HistoryRow,
+  LockRow,
   PieceNames,
   PiecePreparations,
 } from "./campaign-tables.ts";
@@ -221,6 +222,10 @@ export interface BoardCard {
   pre: boolean;
   /** An encoding task of an OMR-prepared piece: it starts from the OMR draft. */
   omr: boolean;
+  /** An encoding task whose segment holds notes before the work starts: the
+      piece starts from an uploaded encoding, or the segment was encoded
+      before. */
+  hasNotes: boolean;
   /** The task's locator, for routing a pre-task to its own editor. */
   locator: string;
   statusKey: StatusKey;
@@ -237,9 +242,9 @@ export interface BoardCard {
   /** Encoding column: who holds the claim, and when it expires ("expires in 2 d"). */
   worker: { login: string; expires: string; mine: boolean } | null;
   /** The viewer's latest submission under a claim they hold on the task,
-      when it was rejected (rejectedSubmission): its pull request number and
+      when it was rejected (rejectedSubmission): its pull request number, when and
       reason code; null otherwise. */
-  rejected: { pr: string; reason: string } | null;
+  rejected: { pr: string; at: string; reason: string } | null;
   /** Validation column: pass progress. */
   passes: number;
   threshold: number;
@@ -280,7 +285,7 @@ export interface Board {
 const COLUMN_LABELS: Record<ColumnKey, string> = {
   blocked: "Blocked",
   ready: "Open",
-  encoding: "Encoding",
+  encoding: "In progress",
   validation: "Review",
   done: "Done",
 };
@@ -298,7 +303,7 @@ export function doneLabel(
 /** A card's one-sentence description of what the task asks for; '' for a
     finished task. */
 export function cardSummary(
-  card: Pick<BoardCard, "column" | "locator" | "pre" | "omr">,
+  card: Pick<BoardCard, "column" | "locator" | "pre" | "omr" | "hasNotes">,
 ): string {
   if (card.column === "done") return "";
   if (card.column === "validation")
@@ -306,6 +311,8 @@ export function cardSummary(
       ? preTaskReview(card.locator)
       : "Compare the encoding with the facsimile and approve it or request changes.";
   if (card.pre) return preTaskInstruction(card.locator);
+  if (card.hasNotes)
+    return "Check the notes of this segment against the pages; correct and complete them.";
   return card.omr
     ? "Correct the notes read automatically from this segment."
     : "Encode the music of this segment.";
@@ -367,6 +374,30 @@ export const stageOf = (
         ? "pre"
         : "encode";
 
+/** How many of a submitted task's reviews approved it: "0 of 1 reviews". */
+export const reviewCount = (
+  card: Pick<BoardCard, "passes" | "threshold">,
+): string => `${card.passes} of ${card.threshold} reviews`;
+
+/** When the claim on a held review slot expires ("expires in 2 d"); '' for no
+    claim. */
+export function reviewExpiry(
+  locks: LockRow[],
+  task: string,
+  sub: string,
+  user: string,
+  now = Date.now(),
+): string {
+  const lock = locks.find(
+    (l) =>
+      l.task_id === task &&
+      l.subtask_id === sub &&
+      l.kind === "validation" &&
+      l.user_id === user,
+  );
+  return lock ? expiresIn(lock.expires, now) : "";
+}
+
 /**
  * The one-line status pill of a card: the current stage (the task's heading
  * names its kind), the worker on a claimed task, and numeric pass progress
@@ -375,7 +406,7 @@ export const stageOf = (
 export function cardPill(card: BoardCard, viewer: string): string {
   switch (card.column) {
     case "blocked":
-      return "blocked";
+      return `waits for ${card.waitsFor}`;
     case "ready":
       return card.keptFrom
         ? `open · unsubmitted changes by ${card.keptFrom}`
@@ -387,8 +418,8 @@ export function cardPill(card: BoardCard, viewer: string): string {
     }
     case "validation": {
       const held = card.slots.filter((s) => s.key === "review");
-      const reviewing = viewer !== "" && held.some((s) => s.user === viewer);
-      return `review · ${card.passes} of ${card.threshold}${reviewing ? " · reviewing" : held.length ? " · being reviewed" : ""}`;
+      const mine = viewer !== "" && held.some((s) => s.user === viewer);
+      return `${reviewCount(card)}${mine ? " · yours in progress" : held.length ? ` · ${held.length} in progress` : ""}`;
     }
     case "done":
       return card.threshold > 0
@@ -442,6 +473,18 @@ export function buildBoard(
       piece: fragmentPieceName(def.fragment, names),
       pre: n.kind === "pre",
       omr: omr && n.kind !== "pre",
+      hasNotes:
+        n.kind !== "pre" &&
+        (history.some(
+          (h) =>
+            h.task_id === n.task &&
+            h.action === "submit_encoding" &&
+            h.outcome === "accepted",
+        ) ||
+          d.taskDefs.some(
+            (t) =>
+              t.fragment === def.fragment && t.locator === "encoding-align",
+          )),
       locator: def.locator,
       statusKey: n.statusKey,
       waitsFor: deps
@@ -466,7 +509,11 @@ export function buildBoard(
             }
           : null,
       rejected: rejected
-        ? { pr: rejected.pr ?? "", reason: rejected.detail }
+        ? {
+            pr: rejected.pr ?? "",
+            at: rejected.timestamp,
+            reason: rejected.detail,
+          }
         : null,
       passes: n.passes,
       threshold: n.threshold,

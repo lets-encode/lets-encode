@@ -18,6 +18,13 @@ export interface WorkMode {
   lost: boolean;
 }
 
+/** Where the review of a submitted task stands, for a viewer who cannot
+    review it now. */
+export const reviewWait = (card: Pick<BoardCard, "slots">): string =>
+  card.slots.some((s) => s.key === "review")
+    ? "Another volunteer is reviewing it"
+    : "Waits for a review by another volunteer";
+
 /** Why the page of `card` is read-only for the viewer. */
 function readOnlyDetail(card: BoardCard, viewer: string): string {
   if (!viewer) return "";
@@ -33,9 +40,7 @@ function readOnlyDetail(card: BoardCard, viewer: string): string {
     case "validation":
       if (card.slots.some((s) => s.claimable))
         return "Claim the task to review it";
-      return card.submittedByViewer
-        ? "Another volunteer reviews your submission"
-        : "Another volunteer reviews it";
+      return reviewWait(card);
     case "done":
       return "The task is done";
   }

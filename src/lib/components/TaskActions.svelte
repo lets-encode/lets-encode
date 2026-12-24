@@ -1,7 +1,7 @@
 <!--
   What the viewer can do next with a task (cardAction): claim it, continue the
   claim they hold or give it back, claim or continue a review, or view a
-  finished setup task. The campaign page puts it into the side panel's
+  finished task. The campaign page puts it into the side panel's
   footer and leaves it out for a task the viewer cannot act on.
 -->
 <script lang="ts">
@@ -9,7 +9,7 @@
   import { auth } from "$lib/auth.svelte.ts";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import {
-    preTaskHref,
+    reviewHref,
     reviewViewHref,
     taskAction,
     taskActionHref,
@@ -44,8 +44,15 @@
     onabandon: (task_id: string, subtask_id: string) => Promise<unknown>;
   } = $props();
 
+  // The task whose question of giving back is open; meanwhile the question has
+  // the footer to itself.
+  let askingFor = $state("");
   const mode = $derived(cardAction(card, viewer));
   const act = $derived(mode && taskAction(card, mode));
+  const asking = $derived(
+    askingFor === card.task &&
+      (mode === "continue" || mode === "continue-review"),
+  );
   // Every action holds while a submission on the task is processed.
   const held = $derived(
     runner.busy || pendingVerdicts.taskProcessing(card.task, repoId),
@@ -96,6 +103,10 @@
       {#key card.task}
         <AbandonButton
           small
+          bind:asking={
+            () => askingFor === card.task,
+            (open) => (askingFor = open ? card.task : "")
+          }
           review={mode === "continue-review"}
           disabled={held}
           onabandon={() =>
@@ -110,13 +121,15 @@
         >Open review</a
       >
     {/if}
-    {@render main(act)}
-  {:else if card.column === "done" && card.pre}
+    {#if !asking}{@render main(act)}{/if}
+  {:else if card.column === "done"}
     <a
       class="btn press-touch view"
-      href={preTaskHref(campaign, card.locator, card.task)}
-      title={`Open the accepted work in the ${workPlace(card.locator)}, read-only.`}
-      >View {workPlace(card.locator)}</a
+      href={reviewHref(campaign, card.locator, card.task)}
+      title={card.pre
+        ? `Open the accepted work in the ${workPlace(card.locator)}, read-only.`
+        : "Open the accepted encoding beside the pages, read-only."}
+      >View {card.pre ? workPlace(card.locator) : "encoding"}</a
     >
   {/if}
 </div>
@@ -137,6 +150,15 @@
     flex: 1 1 0;
   }
   .taskactions .view {
+    margin-left: auto;
+  }
+  /* The question across the row, its buttons at the right end, where the
+     primary was. */
+  .taskactions > :global(.ask) {
+    flex: 1;
+  }
+  .taskactions > :global(.ask .btns) {
+    justify-content: flex-end;
     margin-left: auto;
   }
   .actshort {

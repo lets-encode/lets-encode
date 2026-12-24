@@ -2,7 +2,7 @@
   Zoom for a pane of pages, in percent. The pages' grid is laid out at this
   share of the pane's width, so above 100% it grows past the pane and scrolls.
 
-  A fit keeps the zoom at a computed value until the slider is moved: the width
+  A fit keeps the zoom at a computed value until it is zoomed: the width
   fit is 100%; the page fit is the zoom the pane's owner computes with
   `fitPageZoom`, at which a whole page is visible top to bottom.
 -->
@@ -11,11 +11,11 @@
   export const ZOOM_MIN = 20;
   export const ZOOM_MAX = 400;
 
-  // The slider runs on a log scale: equal drags multiply the zoom equally,
-  // so the low end moves in fine steps and the high end in coarse ones.
+  // The range is divided on a log scale, so that equal steps multiply the zoom
+  // equally.
   const STOPS = 100;
-  // One press of zoom out or in: a tenth of the slider, about a third larger
-  // or smaller.
+  // One press of zoom out or in: a tenth of the range, about a third larger or
+  // smaller.
   const STEP = 10;
   const posOf = (value: number) =>
     Math.round(
@@ -25,7 +25,7 @@
     Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (pos / STOPS));
 
   /** The zoom, in percent, one press of zoom out (-1) or in (1) leads to
-      from `value`, up to `most`: on the slider's stops, a tenth of the range
+      from `value`, up to `most`: on the range's stops, a tenth of it
       further. */
   export function stepZoom(
     value: number,
@@ -82,7 +82,7 @@
     value = $bindable(),
     fitPage,
     fit = $bindable(null),
-    layout = "slider",
+    layout = "steps",
     most = ZOOM_MAX,
     onfitpage,
     fitPageName = "Fit the whole page",
@@ -94,10 +94,9 @@
     fitPage?: number;
     /** The fit in force, if any. */
     fit?: "width" | "page" | null;
-    /** The slider with its readout (zoom out and in on a touch screen), zoom
-        out and in alone, or only the fits where a pinch zooms. */
-    layout?: "slider" | "steps" | "pinch";
-    /** The largest zoom, without the slider. */
+    /** Zoom out, zoom in and the fits, or only the fits where a pinch zooms. */
+    layout?: "steps" | "pinch";
+    /** The largest zoom. */
     most?: number;
     /** Called for the page fit in place of setting `fit`, for a viewer that
         also keeps its current page in view. */
@@ -114,50 +113,31 @@
   });
 
   const LEAST = ZOOM_MIN;
-  const pos = $derived(posOf(value));
-  // The buttons that stand in for the slider on touch and in narrow panes.
   function step(dir: 1 | -1) {
     value = stepZoom(value, dir, most);
     fit = null;
   }
 </script>
 
-<span
-  class="zoomctl"
-  class:zsteps={layout === "steps"}
-  class:zpinch={layout === "pinch"}
->
-  <button
-    type="button"
-    class="tbtn tbtn-icon zstep"
-    aria-label="Zoom out"
-    title="Zoom out"
-    disabled={value <= LEAST}
-    onclick={() => step(-1)}><Icon name="zoom-out" /></button
-  >
-  <input
-    class="zoomslider"
-    type="range"
-    aria-label="Zoom"
-    aria-valuetext={`${value}%`}
-    min={0}
-    max={STOPS}
-    step={1}
-    value={pos}
-    oninput={(e) => {
-      value = valueAt(Number((e.target as HTMLInputElement).value));
-      fit = null;
-    }}
-  />
-  <span class="zval">{value}%</span>
-  <button
-    type="button"
-    class="tbtn tbtn-icon zstep"
-    aria-label="Zoom in"
-    title="Zoom in"
-    disabled={value >= most}
-    onclick={() => step(1)}><Icon name="zoom-in" /></button
-  >
+<span class="zoomctl">
+  {#if layout === "steps"}
+    <button
+      type="button"
+      class="tbtn tbtn-icon"
+      aria-label="Zoom out"
+      title="Zoom out"
+      disabled={value <= LEAST}
+      onclick={() => step(-1)}><Icon name="zoom-out" /></button
+    >
+    <button
+      type="button"
+      class="tbtn tbtn-icon"
+      aria-label="Zoom in"
+      title="Zoom in"
+      disabled={value >= most}
+      onclick={() => step(1)}><Icon name="zoom-in" /></button
+    >
+  {/if}
   <button
     type="button"
     class="tbtn tbtn-icon fit-width"
@@ -181,50 +161,10 @@
 </span>
 
 <style>
-  /* A mouse gets the slider, touch zoom out and in either side of the
-     readout. Narrower panes drop the readout, and below 440px the slider
-     gives way to the buttons. */
   .zoomctl {
     flex: none;
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .zstep {
-    display: none;
-  }
-  @media (pointer: coarse) {
-    .zoomctl .zoomslider {
-      display: none;
-    }
-    .zstep {
-      display: inline-flex;
-    }
-  }
-  .zoomctl.zsteps .zoomslider,
-  .zoomctl.zsteps .zval,
-  .zoomctl.zpinch .zoomslider,
-  .zoomctl.zpinch .zval,
-  .zoomctl.zpinch .zstep {
-    display: none;
-  }
-  .zoomctl.zsteps .zstep {
-    display: inline-flex;
-  }
-  @container material (max-width: 639px) {
-    .zoomctl .zoomslider {
-      width: 70px;
-    }
-    .zval {
-      display: none;
-    }
-  }
-  @container material (max-width: 439px) {
-    .zoomctl .zoomslider {
-      display: none;
-    }
-    .zstep {
-      display: inline-flex;
-    }
   }
 </style>

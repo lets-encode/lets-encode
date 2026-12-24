@@ -118,7 +118,7 @@
   const actionable = $derived(
     !!selection.detailCard &&
       (cardAction(selection.detailCard, viewer) !== null ||
-        (selection.detailCard.column === "done" && selection.detailCard.pre)),
+        selection.detailCard.column === "done"),
   );
   const nav = new ScoreNav(
     model,
