@@ -282,144 +282,77 @@
           ? "Title of the piece, as printed"
           : "Title as printed on the source",
       )}
-      {#if view === "short"}
-        {@render inheritable("composer", "Composer", "e.g. L. van Beethoven")}
+      {@render inheritable("composer", "Composer", "e.g. L. van Beethoven")}
+      <label class="field metafield">
+        Lyricist
+        <input
+          class="input"
+          bind:value={meta.lyricist}
+          placeholder="e.g. J. W. von Goethe"
+        />
+      </label>
+      <label class="field metafield">
+        Editor
+        <input
+          class="input"
+          bind:value={meta.editor}
+          placeholder="e.g. C. Czerny"
+        />
+      </label>
+      <div class="pair">
+        {@render inheritable(
+          "instrumentation",
+          "Instrumentation",
+          "e.g. voice, piano",
+          "grow",
+        )}
+        {@render inheritable(
+          "compositionDate",
+          "Year of composition",
+          "e.g. 1815",
+          "year",
+        )}
+      </div>
+      {#if variant === "source"}
         <label class="field metafield">
-          Lyricist
+          Type of score
           <input
             class="input"
-            bind:value={meta.lyricist}
-            placeholder="e.g. J. W. von Goethe"
-          />
-        </label>
-        <label class="field metafield">
-          Editor
-          <input
-            class="input"
-            bind:value={meta.editor}
-            placeholder="e.g. C. Czerny"
+            list={scoreTypeList}
+            bind:value={meta.scoreType}
+            placeholder="e.g. Vocal score"
           />
         </label>
         <div class="pair">
-          {@render inheritable(
-            "instrumentation",
-            "Instrumentation",
-            "e.g. voice, piano",
-            "grow",
-          )}
-          {@render inheritable(
-            "compositionDate",
-            "Year of composition",
-            "e.g. 1815",
-            "year",
-          )}
-        </div>
-        {#if variant === "source"}
-          <label class="field metafield">
-            Type of score
+          <label class="field metafield grow">
+            Publisher
             <input
               class="input"
-              list={scoreTypeList}
-              bind:value={meta.scoreType}
-              placeholder="e.g. Vocal score"
+              bind:value={meta.publisher}
+              placeholder="e.g. Breitkopf &amp; Härtel"
             />
           </label>
+          <label class="field metafield grow">
+            Place of publication
+            <input
+              class="input"
+              bind:value={meta.pubPlace}
+              placeholder="e.g. Leipzig"
+            />
+          </label>
+          <label class="field metafield year">
+            Year
+            <input
+              class="input"
+              bind:value={meta.date}
+              placeholder="e.g. 1802"
+            />
+          </label>
+        </div>
+      {/if}
+      {#if view === "long"}
+        {#if variant === "source"}
           <div class="pair">
-            <label class="field metafield grow">
-              Publisher
-              <input
-                class="input"
-                bind:value={meta.publisher}
-                placeholder="e.g. Breitkopf &amp; Härtel"
-              />
-            </label>
-            <label class="field metafield grow">
-              Place of publication
-              <input
-                class="input"
-                bind:value={meta.pubPlace}
-                placeholder="e.g. Leipzig"
-              />
-            </label>
-            <label class="field metafield year">
-              Year
-              <input
-                class="input"
-                bind:value={meta.date}
-                placeholder="e.g. 1802"
-              />
-            </label>
-          </div>
-        {/if}
-      {:else}
-        {@render inheritable("composer", "Composer", "e.g. L. van Beethoven")}
-        <label class="field metafield">
-          Lyricist
-          <input
-            class="input"
-            bind:value={meta.lyricist}
-            placeholder="e.g. J. W. von Goethe"
-          />
-        </label>
-        <label class="field metafield">
-          Editor
-          <input
-            class="input"
-            bind:value={meta.editor}
-            placeholder="e.g. C. Czerny"
-          />
-        </label>
-        <div class="row">
-          {@render inheritable(
-            "instrumentation",
-            "Instrumentation",
-            "e.g. voice, piano",
-            "grow",
-          )}
-          {@render inheritable(
-            "compositionDate",
-            "Year of composition",
-            "e.g. 1815",
-            "year",
-          )}
-        </div>
-        {#if variant === "source"}
-          <label class="field metafield">
-            Type of score
-            <input
-              class="input"
-              list={scoreTypeList}
-              bind:value={meta.scoreType}
-              placeholder="e.g. Vocal score"
-            />
-          </label>
-          <div class="row">
-            <label class="field metafield grow">
-              Publisher
-              <input
-                class="input"
-                bind:value={meta.publisher}
-                placeholder="e.g. Breitkopf &amp; Härtel"
-              />
-            </label>
-            <label class="field metafield grow">
-              Place of publication
-              <input
-                class="input"
-                bind:value={meta.pubPlace}
-                placeholder="e.g. Leipzig"
-              />
-            </label>
-            <label class="field metafield year">
-              Year
-              <input
-                class="input"
-                bind:value={meta.date}
-                placeholder="e.g. 1802"
-              />
-            </label>
-          </div>
-          <div class="row">
             <label class="field metafield grow">
               Edition
               <input
@@ -445,7 +378,7 @@
               />
             </label>
           </div>
-          <div class="row">
+          <div class="pair">
             <label class="field metafield grow">
               Holding institution
               <input
@@ -494,22 +427,19 @@
           >
         </fieldset>
 
-        <div class="row">
-          <label class="field metafield grow">
-            {variant === "piece"
-              ? "Note about the piece"
-              : "Note about the source"}
-            <textarea class="input" bind:value={meta.note} rows="3"></textarea>
-          </label>
-        </div>
+        <label class="field metafield">
+          {variant === "piece"
+            ? "Note about the piece"
+            : "Note about the source"}
+          <textarea class="input" bind:value={meta.note} rows="3"></textarea>
+        </label>
       {/if}
     </div>
   {/if}
 </div>
 
 <style>
-  /* Sizing container for the field rows below: the detailed view pairs fields
-     per row once the form is wide enough. */
+  /* Sizing container for the read-back's rows. */
   .metaform {
     container-type: inline-size;
   }
@@ -551,27 +481,6 @@
     flex: none;
     width: 110px;
   }
-  /* Detailed-view rows: stacked by default, side by side once the form is wide
-     enough for pairs (a work card of roughly 560px and up). */
-  .row {
-    display: flex;
-    flex-direction: column;
-  }
-  @container (min-width: 500px) {
-    .row {
-      flex-direction: row;
-      align-items: flex-end;
-      gap: 12px;
-    }
-    .row .grow {
-      flex: 1;
-      min-width: 0;
-    }
-    .row .year {
-      flex: none;
-      width: 110px;
-    }
-  }
   .metaform > :global(.notice) {
     margin-top: 10px;
   }
@@ -595,11 +504,19 @@
     display: grid;
     font-size: 12.5px;
   }
+  /* The value stands below its name, beside it once the form is wide enough. */
   .read-back .row {
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 12px;
     padding: 8px 12px;
+  }
+  @container (min-width: 500px) {
+    .read-back .row {
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
   }
   .read-back .row:not(:last-child) {
     border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);

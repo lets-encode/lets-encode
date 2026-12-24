@@ -567,6 +567,29 @@ export function clipTitle(title: string, max = TITLE_MAX): string {
 /** The colour zone (1–8) of the piece at `index` in config order. */
 export const pieceZone = (index: number): number => (index % 8) + 1;
 
+/**
+ * A version of the piece's score, from the campaign history: it changes with
+ * every accepted submission on one of the piece's tasks, the only change to
+ * a score once the campaign exists.
+ */
+export function scoreVersion(
+  history: HistoryRow[],
+  taskDefs: TaskRow[],
+  fragment: string,
+): string {
+  const tasks = new Set(
+    taskDefs.filter((t) => t.fragment === fragment).map((t) => t.task_id),
+  );
+  return String(
+    history.filter(
+      (h) =>
+        h.action === "submit_encoding" &&
+        h.outcome === "accepted" &&
+        tasks.has(h.task_id),
+    ).length,
+  );
+}
+
 /** A comment's anchor; a missing or unreadable measure number reads as -1, no
     measure's number. */
 export function commentAnchor(c: CommentRow): MeasureAnchor {

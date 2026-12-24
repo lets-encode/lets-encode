@@ -6,10 +6,16 @@
   navigate — the actions live on the next-task card and the side panel.
 -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { login } from "$lib/auth.svelte.ts";
   import { readForge } from "$lib/command-runner.svelte.ts";
-  import { clipTitle, pieceLabel, pieceZone } from "$lib/campaign-tables.ts";
+  import {
+    clipTitle,
+    pieceLabel,
+    pieceZone,
+    scoreVersion,
+  } from "$lib/campaign-tables.ts";
   import type {
     HistoryRow,
     LockRow,
@@ -29,7 +35,7 @@
     type TaskAction,
   } from "$lib/campaign-graph.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
-  import { piecePreview, scoreVersion } from "$lib/piece-previews.ts";
+  import { piecePreview } from "$lib/piece-previews.ts";
   import PreviewFailed from "$lib/components/PreviewFailed.svelte";
   import ProgressBar from "$lib/components/ProgressBar.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
@@ -312,7 +318,9 @@
   {/if}
 {/snippet}
 
+<!-- The chips at the right end of a row. -->
 {#snippet chips(card: BoardCard)}
+  <span class="vspacer"></span>
   {@render failChip(card)}
   {#if card.counts.comments > 0}
     <span class="chip chip-note"
@@ -321,6 +329,26 @@
         : "s"}</span
     >
   {/if}
+{/snippet}
+
+<!-- A task in the lists above the pieces, with what stands at the row's end. -->
+{#snippet listRow(card: BoardCard, end?: Snippet<[BoardCard]>)}
+  <div class="trow" style={tintOf(pieceIndex.get(card.task) ?? 0)}>
+    <span class="piecedot sdot"></span>
+    <span class="stext">
+      <button
+        type="button"
+        class="rowbtn stitle"
+        onclick={() => onopen(card.task)}
+        title="Open this task"
+        >{card.description}{#if card.scope}<span class="scope"
+            >{` · ${card.scope}`}</span
+          >{/if}</button
+      >
+      <span class="spiece" title={card.piece}>{clipTitle(card.piece)}</span>
+    </span>
+    {@render end?.(card)}
+  </div>
 {/snippet}
 
 <div class="volunteer">
@@ -431,26 +459,7 @@
         </div>
         <div class="tlist face-tile">
           {#each listed as card (card.task)}
-            {@const index = pieceIndex.get(card.task) ?? 0}
-            <div class="trow" style={tintOf(index)}>
-              <span class="piecedot sdot"></span>
-              <span class="stext">
-                <button
-                  type="button"
-                  class="rowbtn stitle"
-                  onclick={() => onopen(card.task)}
-                  title="Open this task"
-                  >{card.description}{#if card.scope}<span class="scope"
-                      >{` · ${card.scope}`}</span
-                    >{/if}</button
-                >
-                <span class="spiece" title={card.piece}
-                  >{clipTitle(card.piece)}</span
-                >
-              </span>
-              <span class="vspacer"></span>
-              {@render chips(card)}
-            </div>
+            {@render listRow(card, chips)}
           {:else}
             <span class="note small none">No open tasks of these kinds.</span>
           {/each}
@@ -465,23 +474,7 @@
         </h2>
         <div class="tlist face-tile">
           {#each waitingCards as card (card.task)}
-            <div class="trow" style={tintOf(pieceIndex.get(card.task) ?? 0)}>
-              <span class="piecedot sdot"></span>
-              <span class="stext">
-                <button
-                  type="button"
-                  class="rowbtn stitle"
-                  onclick={() => onopen(card.task)}
-                  title="Open this task"
-                  >{card.description}{#if card.scope}<span class="scope"
-                      >{` · ${card.scope}`}</span
-                    >{/if}</button
-                >
-                <span class="spiece" title={card.piece}
-                  >{clipTitle(card.piece)}</span
-                >
-              </span>
-            </div>
+            {@render listRow(card)}
           {/each}
         </div>
       </div>
@@ -594,23 +587,6 @@
                       </div>
                     {:else if card.column === "done" && lone && !doneShown}
                       <!-- Behind the fold below. -->
-                    {:else if card.column === "done"}
-                      <div class="taskrow" data-stage={stageOf(card)}>
-                        <button
-                          type="button"
-                          class="rowbtn tasktitle"
-                          onclick={() => onopen(card.task)}
-                          title="Open this task">{cardName(card)}</button
-                        >
-                        <TaskRunState task={card.task} {repoId} short />
-                        <span class="vspacer"></span>
-                        {@render chips(card)}
-                        <span class="merged"
-                          ><Icon name="check" size={12} />
-                          {doneLabel(card)}</span
-                        >
-                        <span class="chev"><Icon name="chevron-right" /></span>
-                      </div>
                     {:else}
                       <div class="taskrow" data-stage={stageOf(card)}>
                         <button
@@ -620,9 +596,13 @@
                           title="Open this task">{cardName(card)}</button
                         >
                         <TaskRunState task={card.task} {repoId} short />
-                        <span class="vspacer"></span>
                         {@render chips(card)}
-                        {#if card.task === completedCard?.task}
+                        {#if card.column === "done"}
+                          <span class="merged"
+                            ><Icon name="check" size={12} />
+                            {doneLabel(card)}</span
+                          >
+                        {:else if card.task === completedCard?.task}
                           <span class="taskbadge done">just completed</span>
                         {:else if card.nextUp && !completedCard && !pendingVerdicts.taskProcessing(card.task, repoId)}
                           <span class="taskbadge">your next task</span>

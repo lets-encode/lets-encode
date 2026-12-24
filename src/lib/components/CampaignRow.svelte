@@ -20,9 +20,8 @@
   import { login } from "$lib/auth.svelte.ts";
   import { readForge } from "$lib/command-runner.svelte.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
-  import { piecePreview, scoreVersion } from "$lib/piece-previews.ts";
-  import type { PiecePreview } from "$lib/piece-previews.ts";
-  import { systemThumb } from "$lib/system-thumbs.ts";
+  import { scoreVersion } from "$lib/campaign-tables.ts";
+  import { pieceThumb } from "$lib/system-thumbs.ts";
 
   let {
     stats,
@@ -54,61 +53,44 @@
     [owned ? "" : `by ${stats.owner}`, activity].filter(Boolean).join(" · "),
   );
 
-  // The first piece's preview, for its first page's first system; "No
-  // preview" while the page has no measures. Loaded when the row mounts; the
-  // show-more paging keeps unmounted rows from loading.
-  // The effect reads these strings rather than `stats`, so a row whose stats
-  // were read again keeps its preview while the piece and repo are the same.
+  // The image of the first piece's first system. Loaded when the row mounts;
+  // the show-more paging keeps unmounted rows from loading.
+  // The effect reads these values rather than `stats`, so a row whose stats
+  // were read again keeps its image while the piece and repo are the same.
   const piecePath = $derived(stats.taskDefs.find((t) => t.fragment)?.fragment);
+  const repoId = $derived(stats.repoId);
   const repoOwner = $derived(stats.owner);
   const repoName = $derived(stats.repo);
   const version = $derived(
     piecePath ? scoreVersion(stats.history, stats.taskDefs, piecePath) : "",
   );
-  let preview = $state<PiecePreview | null>(null);
-  // Raised by "Try again" to load a failed preview anew.
+  let thumb = $state.raw<{ url: string } | "none" | "failed" | null>(null);
+  // Raised by "Try again" to load a failed image anew.
   let attempt = $state(0);
   $effect(() => {
-    const path = piecePath;
     void attempt;
-    if (!path) return;
-    piecePreview(readForge(), repoOwner, repoName, path, false, version).then(
-      (p) => {
-        preview = p;
-      },
-    );
-  });
-
-  // A small image of the first page's first system, cut in the browser and
-  // kept there (system-thumbs.ts); null when it could not be cut.
-  let thumb = $state<{ url: string } | null>(null);
-  let thumbDone = $state(false);
-  $effect(() => {
-    const page = preview?.pages.find((p) => p.url);
-    void attempt;
-    if (!page?.system) return;
+    if (!piecePath) return;
     let url = "";
     let live = true;
-    systemThumb(page).then((blob) => {
+    pieceThumb(
+      readForge(),
+      repoId,
+      repoOwner,
+      repoName,
+      piecePath,
+      version,
+    ).then((image) => {
       if (!live) return;
-      if (blob) {
-        url = URL.createObjectURL(blob);
-        thumb = { url };
-      }
-      thumbDone = true;
+      if (image instanceof Blob) url = URL.createObjectURL(image);
+      thumb = image instanceof Blob ? { url } : image;
     });
     return () => {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
   });
-  const hasSystem = $derived(
-    Boolean(preview?.pages.find((p) => p.url)?.system),
-  );
-  const retryPreview = () => {
-    preview = null;
+  const retryThumb = () => {
     thumb = null;
-    thumbDone = false;
     attempt++;
   };
 
@@ -124,17 +106,17 @@
 <div class="shelfrow face-panel">
   <div class="rowmain">
     <span class="spine">
-      {#if thumb}
+      {#if thumb === "failed"}
+        <PreviewFailed onretry={retryThumb} />
+      {:else if thumb === "none" || !piecePath}
+        <span class="nopreview">No preview</span>
+      {:else if thumb}
         <a
           class="paper"
           href={`/${stats.name}`}
           tabindex="-1"
           aria-hidden="true"><img src={thumb.url} alt="" /></a
         >
-      {:else if preview?.failed || (hasSystem && thumbDone)}
-        <PreviewFailed onretry={retryPreview} />
-      {:else if (preview && !hasSystem) || !piecePath}
-        <span class="nopreview">No preview</span>
       {/if}
     </span>
     <a class="rowlink" href={`/${stats.name}`}>

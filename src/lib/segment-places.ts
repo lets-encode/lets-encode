@@ -3,6 +3,7 @@
 // when a segment's encoding task opens. Pure functions: MEI text in, plain
 // values out. No DOM, filesystem or network access.
 
+import { boundingBox } from "./box-geometry.ts";
 import { segmentSpan } from "./mei-page-splice.ts";
 import { scoreSegments } from "./mei-segments.ts";
 import { tagsIn, xmlUnescape } from "./mei-xml.ts";
@@ -109,24 +110,6 @@ function readScore(mei: string) {
   return { measures, pageOf, contents };
 }
 
-/** The smallest box holding every box of `boxes`; null without one. */
-function boxAround(boxes: (MeasureBox | null)[]): MeasureBox | null {
-  return boxes.reduce<MeasureBox | null>(
-    (around, box) =>
-      !box
-        ? around
-        : around
-          ? {
-              ulx: Math.min(around.ulx, box.ulx),
-              uly: Math.min(around.uly, box.uly),
-              lrx: Math.max(around.lrx, box.lrx),
-              lry: Math.max(around.lry, box.lry),
-            }
-          : { ...box },
-    null,
-  );
-}
-
 /**
  * Where each larger segment of `mei` lies, by its xml:id. Empty when the
  * score's segments cannot be read. A segment whose notation element cannot
@@ -154,11 +137,14 @@ export function segmentPlaces(mei: string): Record<string, SegmentPlace> {
       measures: segment.measures,
       pages: [...pages]
         .sort(([a], [b]) => a - b)
-        .map(([page, on]) => ({
-          page,
-          measures: on.map((m) => m.id),
-          box: boxAround(on.map((m) => m.box)),
-        })),
+        .map(([page, on]) => {
+          const boxes = on.flatMap((m) => m.box ?? []);
+          return {
+            page,
+            measures: on.map((m) => m.id),
+            box: boxes.length ? boundingBox(boxes) : null,
+          };
+        }),
     };
   }
   return places;

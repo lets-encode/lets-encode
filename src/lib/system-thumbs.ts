@@ -3,10 +3,13 @@
 // a later visit to the list loads none of the scans. Nothing is written to the
 // campaign repo. A record is keyed by the scan's address without its query
 // (private repos' download URLs carry a token that changes) and by the system
-// box, so a measure correction that moves the system makes a new record.
-// Every call resolves; without IndexedDB or canvas the image is cut on every
-// visit, and a scan the browser cannot read resolves to null.
+// box, so a measure correction that moves the system makes a new record. A
+// second record per piece names the image of its score at one version, so that
+// a later visit does not read the score either.
+// Every call resolves; without IndexedDB the score is read and the image cut on
+// every visit.
 
+import type { ForgeClient } from "./forge/types.ts";
 import { storeOpener } from "./idb-store.ts";
 import type { MeasureBox } from "./mei-facsimile.ts";
 import type { PagePreview } from "./piece-previews.ts";
@@ -33,9 +36,17 @@ export function systemRegion(
   return { ulx: system.ulx, uly, lrx, lry };
 }
 
+/** What is kept of a piece's score. */
+interface KeptScore {
+  /** The score's version (scoreVersion). */
+  version: string;
+  /** The key of its image; "" when it has none. */
+  image: string;
+}
+
 const open = storeOpener(DB, STORE);
 
-async function read(key: string): Promise<Blob | null> {
+async function read(key: string): Promise<unknown> {
   const db = await open();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -44,8 +55,7 @@ async function read(key: string): Promise<Blob | null> {
         .transaction(STORE, "readonly")
         .objectStore(STORE)
         .get(key);
-      request.onsuccess = () =>
-        resolve(request.result instanceof Blob ? request.result : null);
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -53,13 +63,13 @@ async function read(key: string): Promise<Blob | null> {
   });
 }
 
-async function write(key: string, blob: Blob): Promise<void> {
+async function write(key: string, value: Blob | KeptScore): Promise<void> {
   const db = await open();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const transaction = db.transaction(STORE, "readwrite");
-      transaction.objectStore(STORE).put(blob, key);
+      transaction.objectStore(STORE).put(value, key);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => resolve();
       transaction.onabort = () => resolve();
@@ -118,24 +128,24 @@ async function cut(
 // One cut per scan and box per page load, shared by rows showing the same.
 const pending = new Map<string, Promise<Blob | null>>();
 
+const imageKey = (page: PagePreview, region: MeasureBox): string =>
+  [page.url.split("?")[0], region.ulx, region.uly, region.lrx, region.lry].join(
+    "|",
+  );
+
 /**
- * The first-system image of `page` as a Blob, from the browser's store or cut
- * from the scan; null when the page has no system or the scan is unreadable.
+ * The image of `region` of `page` as a Blob, from the browser's store or cut
+ * from the scan; null when the scan is unreadable.
  */
-export function systemThumb(page: PagePreview): Promise<Blob | null> {
-  const region = page.url && page.system && systemRegion(page, page.system);
-  if (!region) return Promise.resolve(null);
-  const key = [
-    page.url.split("?")[0],
-    region.ulx,
-    region.uly,
-    region.lrx,
-    region.lry,
-  ].join("|");
+function systemThumb(
+  page: PagePreview,
+  region: MeasureBox,
+): Promise<Blob | null> {
+  const key = imageKey(page, region);
   let loading = pending.get(key);
   if (!loading) {
     loading = read(key).then(async (kept) => {
-      if (kept) return kept;
+      if (kept instanceof Blob) return kept;
       const blob = await cut(page, region);
       if (blob) await write(key, blob);
       // A failed cut is not remembered, so a retry cuts again.
@@ -145,4 +155,45 @@ export function systemThumb(page: PagePreview): Promise<Blob | null> {
     pending.set(key, loading);
   }
   return loading;
+}
+
+/**
+ * The image of a piece's first system: "none" while its first page has no
+ * measures or no image, "failed" when the score or the scan could not be read.
+ * The score, and the code that reads it, are loaded only when the browser does
+ * not keep the image of this `version` (scoreVersion).
+ */
+export async function pieceThumb(
+  f: ForgeClient,
+  repoId: number,
+  owner: string,
+  repo: string,
+  path: string,
+  version: string,
+): Promise<Blob | "none" | "failed"> {
+  const score = `${repoId}/${path}`;
+  const known = (await read(score)) as KeptScore | null | undefined;
+  if (known?.version === version) {
+    if (!known.image) return "none";
+    const image = await read(known.image);
+    if (image instanceof Blob) return image;
+  }
+  try {
+    const { piecePreview } = await import("./piece-previews.ts");
+    const preview = await piecePreview(f, owner, repo, path, false, version);
+    if (preview.failed) return "failed";
+    const page = preview.pages.find((p) => p.url);
+    if (!page) return "none";
+    if (!page.system) {
+      await write(score, { version, image: "" });
+      return "none";
+    }
+    const region = systemRegion(page, page.system);
+    const image = region && (await systemThumb(page, region));
+    if (!image) return "failed";
+    await write(score, { version, image: imageKey(page, region) });
+    return image;
+  } catch {
+    return "failed";
+  }
 }

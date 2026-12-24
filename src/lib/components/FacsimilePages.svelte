@@ -13,16 +13,11 @@
   tinting it to match a dark UI would misrepresent the source.
 -->
 <script lang="ts">
-  import { onDestroy, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import type { PageImage } from "$lib/prepare-images.ts";
   import ViewerToolbar from "./ViewerToolbar.svelte";
-  import ZoomLevel, {
-    fitPageZoom,
-    nearFit,
-    ZOOM_MAX,
-    ZOOM_MIN,
-  } from "./ZoomLevel.svelte";
-  import { zoomGestures } from "$lib/zoom-gestures.ts";
+  import ZoomLevel from "./ZoomLevel.svelte";
+  import { imageUrls, ViewerZoom } from "$lib/wizard-viewer.svelte.ts";
 
   // `toolbar` renders extra controls before the zoom.
   let { pages, toolbar }: { pages: PageImage[]; toolbar?: Snippet } = $props();
@@ -31,41 +26,16 @@
   const perRow = $derived(
     window.innerWidth < 600 ? 1 : Math.min(2, pages.length),
   );
-  let zoom = $state(100);
-  let fit = $state<"width" | "page" | null>("width");
-  // The body's inner size and each image's own size, for the page fit.
-  let bodyW = $state(0);
-  let bodyH = $state(0);
+  // Each image's own size, for the page fit.
   let natW = $state<number[]>([]);
   let natH = $state<number[]>([]);
-  const fitPage = $derived(
-    fitPageZoom(
-      bodyW,
-      bodyH,
-      perRow,
-      natW.map((w, i) => (natH[i] ?? 0) / (w || 1)),
-    ),
+  const zoom = new ViewerZoom(
+    "width",
+    () => perRow,
+    () => natW.map((w, i) => (natH[i] ?? 0) / (w || 1)),
   );
 
-  // One object URL per page, cached so a re-render hands the same <img> the same
-  // src. Revoking eagerly when the list changes would pull the URL out from
-  // under an image that has not finished decoding, so they are all released
-  // together when the panel is destroyed instead.
-  const objectUrls = new Map<Blob, string>();
-  const urls = $derived(
-    pages.map((page) => {
-      let url = objectUrls.get(page.blob);
-      if (!url) {
-        url = URL.createObjectURL(page.blob);
-        objectUrls.set(page.blob, url);
-      }
-      return url;
-    }),
-  );
-  onDestroy(() => {
-    for (const url of objectUrls.values()) URL.revokeObjectURL(url);
-    objectUrls.clear();
-  });
+  const urlOf = imageUrls();
 </script>
 
 {#if pages.length}
@@ -76,28 +46,28 @@
       >
       {#snippet end()}
         {@render toolbar?.()}
-        <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
+        <ZoomLevel
+          bind:value={zoom.value}
+          bind:fit={zoom.fit}
+          fitPage={zoom.fitPage}
+        />
       {/snippet}
     </ViewerToolbar>
     <div
       class="material-body"
-      bind:clientWidth={bodyW}
-      bind:clientHeight={bodyH}
-      {@attach zoomGestures({
-        get: () => zoom,
-        set: (z) => {
-          zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)));
-          fit = null;
-        },
-        follow: true,
-        onpinchend: () => (fit = nearFit(zoom, fitPage)),
-      })}
+      bind:clientWidth={zoom.bodyW}
+      bind:clientHeight={zoom.bodyH}
+      {@attach zoom.gestures()}
     >
-      <div class="material-grid" style="--per-row: {perRow}; width: {zoom}%">
-        {#each urls as url, i (url)}
+      <div
+        class="material-grid"
+        style="--per-row: {perRow}; width: {zoom.value}%"
+      >
+        {#each pages.map((page) => urlOf(page.blob)) as url, i (url)}
           <figure>
             <figcaption class="page-label">Page {i + 1} · Facsimile</figcaption>
             <img
+              class="sheet"
               src={url}
               alt="Page {i + 1}"
               bind:naturalWidth={natW[i]}
@@ -123,9 +93,6 @@
     width: 100%;
     height: auto;
     box-sizing: border-box;
-    /* Scanned pages keep their own light ground in either theme. */
-    background: var(--facsimile-paper);
-    border: 1px solid var(--line-input);
     box-shadow: var(--shadow-paper);
   }
 </style>

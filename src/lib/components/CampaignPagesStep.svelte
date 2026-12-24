@@ -13,7 +13,6 @@
   skips it.
 -->
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
   import { provider } from "$lib/forge/config.ts";
   import {
@@ -38,13 +37,8 @@
   import ProgressBar from "./ProgressBar.svelte";
   import PagesPerRow from "./PagesPerRow.svelte";
   import ViewerToolbar from "./ViewerToolbar.svelte";
-  import ZoomLevel, {
-    fitPageZoom,
-    nearFit,
-    ZOOM_MAX,
-    ZOOM_MIN,
-  } from "./ZoomLevel.svelte";
-  import { zoomGestures } from "$lib/zoom-gestures.ts";
+  import ZoomLevel from "./ZoomLevel.svelte";
+  import { imageUrls, ViewerZoom } from "$lib/wizard-viewer.svelte.ts";
   import Icon from "./Icon.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
@@ -73,27 +67,21 @@
   const MIN_TILE = 140;
   let rowFitted = false;
   $effect(() => {
-    if (rowFitted || !bodyW || wizardLayout.materialMode !== "side") return;
+    if (rowFitted || !zoom.bodyW || wizardLayout.materialMode !== "side")
+      return;
     rowFitted = true;
     perRow = Math.max(
       1,
-      Math.min(perRow, Math.floor((bodyW - 32 + 14) / (MIN_TILE + 14))),
+      Math.min(perRow, Math.floor((zoom.bodyW - 32 + 14) / (MIN_TILE + 14))),
     );
   });
-  let zoom = $state(100);
-  let fit = $state<"width" | "page" | null>(wizardLayout.short ? "page" : null);
-  // The body's inner size and each preview's own size, for the page fit.
-  let bodyW = $state(0);
-  let bodyH = $state(0);
+  // Each preview's own size, for the page fit.
   let natW = $state<number[]>([]);
   let natH = $state<number[]>([]);
-  const fitPage = $derived(
-    fitPageZoom(
-      bodyW,
-      bodyH,
-      perRow,
-      natW.map((w, i) => (natH[i] ?? 0) / (w || 1)),
-    ),
+  const zoom = new ViewerZoom(
+    wizardLayout.short ? "page" : null,
+    () => perRow,
+    () => natW.map((w, i) => (natH[i] ?? 0) / (w || 1)),
   );
 
   // The page a range selection is measured from: the last one clicked on its own.
@@ -291,25 +279,7 @@
     };
   }
 
-  // One object URL per preview, cached so a re-render — a reorder, a change of
-  // selection — hands the same <img> the same src. They are all released together
-  // when the step goes away.
-  const objectUrls = new Map<Blob, string>();
-  const urls = $derived(
-    wizard.candidates.map((page) => {
-      if (!page.preview) return "";
-      let url = objectUrls.get(page.preview);
-      if (!url) {
-        url = URL.createObjectURL(page.preview);
-        objectUrls.set(page.preview, url);
-      }
-      return url;
-    }),
-  );
-  onDestroy(() => {
-    for (const url of objectUrls.values()) URL.revokeObjectURL(url);
-    objectUrls.clear();
-  });
+  const urlOf = imageUrls();
 
   const chosen = $derived(wizard.candidates.filter((page) => page.include));
   // The number each kept page is committed under, so the numbering shown is the
@@ -500,26 +470,22 @@
       {/if}
       {#snippet end()}
         <PagesPerRow bind:value={perRow} />
-        <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
+        <ZoomLevel
+          bind:value={zoom.value}
+          bind:fit={zoom.fit}
+          fitPage={zoom.fitPage}
+        />
       {/snippet}
     </ViewerToolbar>
     <div
       class="material-body"
-      bind:clientWidth={bodyW}
-      bind:clientHeight={bodyH}
-      {@attach zoomGestures({
-        get: () => zoom,
-        set: (z) => {
-          zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)));
-          fit = null;
-        },
-        follow: true,
-        onpinchend: () => (fit = nearFit(zoom, fitPage)),
-      })}
+      bind:clientWidth={zoom.bodyW}
+      bind:clientHeight={zoom.bodyH}
+      {@attach zoom.gestures()}
     >
       <ol
         class="material-grid"
-        style="--per-row: {perRow}; width: {zoom}%"
+        style="--per-row: {perRow}; width: {zoom.value}%"
         {@attach liftToReorder}
       >
         {#each wizard.candidates as page, i (page.id)}
@@ -611,7 +577,7 @@
                 <!-- An image is draggable in its own right, which would drag the
                  picture instead of the page. -->
                 <img
-                  src={urls[i]}
+                  src={urlOf(page.preview)}
                   alt={page.label}
                   draggable="false"
                   bind:naturalWidth={natW[i]}

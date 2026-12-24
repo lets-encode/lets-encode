@@ -1049,6 +1049,7 @@
                             {/if}
                             <div class="pv-facs" bind:clientWidth={pvPageW[p]}>
                               <svg
+                                class="sheet"
                                 viewBox={`0 0 ${pg.w} ${pg.h}`}
                                 role="img"
                                 aria-label={`Facsimile page ${p + 1}`}
@@ -1352,8 +1353,6 @@
     width: 100%;
     height: auto;
     display: block;
-    border: 1px solid var(--line-input);
-    background: var(--facsimile-paper);
     box-shadow: var(--shadow-paper);
   }
   .pv-page figcaption.blank {

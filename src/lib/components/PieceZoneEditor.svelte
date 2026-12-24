@@ -40,15 +40,10 @@
   import BoxModeToggles from "./BoxModeToggles.svelte";
   import PagesPerRow from "./PagesPerRow.svelte";
   import ViewerToolbar from "./ViewerToolbar.svelte";
-  import ZoomLevel, {
-    fitPageZoom,
-    nearFit,
-    ZOOM_MAX,
-    ZOOM_MIN,
-  } from "./ZoomLevel.svelte";
+  import ZoomLevel from "./ZoomLevel.svelte";
   import Icon from "./Icon.svelte";
   import { untrack } from "svelte";
-  import { zoomGestures } from "$lib/zoom-gestures.ts";
+  import { ViewerZoom } from "$lib/wizard-viewer.svelte.ts";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
 
   let {
@@ -74,18 +69,10 @@
 
   // Two pages per row, each shown whole, to begin with; one on a phone.
   let perRow = $state(window.innerWidth < 600 ? 1 : 2);
-  let zoom = $state(100);
-  let fit = $state<"width" | "page" | null>("page");
-  // The body's inner size, for the page fit.
-  let bodyW = $state(0);
-  let bodyH = $state(0);
-  const fitPage = $derived(
-    fitPageZoom(
-      bodyW,
-      bodyH,
-      perRow,
-      pages.map((p) => p.height / p.width),
-    ),
+  const zoom = new ViewerZoom(
+    "page",
+    () => perRow,
+    () => pages.map((p) => p.height / p.width),
   );
   // One entry per page, filled by bind:this. Reactive because binding writes
   // into it after the element is created.
@@ -462,7 +449,11 @@
     {/if}
     {#snippet end()}
       <span class="per-row-ctl"><PagesPerRow bind:value={perRow} /></span>
-      <ZoomLevel bind:value={zoom} bind:fit {fitPage} />
+      <ZoomLevel
+        bind:value={zoom.value}
+        bind:fit={zoom.fit}
+        fitPage={zoom.fitPage}
+      />
     {/snippet}
   </ViewerToolbar>
 
@@ -483,20 +474,14 @@
     class="material-body"
     class:drawing={ed.drawMode}
     bind:this={body}
-    bind:clientWidth={bodyW}
-    bind:clientHeight={bodyH}
-    {@attach zoomGestures({
-      get: () => zoom,
-      set: (z) => {
-        zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)));
-        fit = null;
-      },
-      follow: true,
-      onpinchend: () => (fit = nearFit(zoom, fitPage)),
-      onpinchstart: () => ed.hold(),
-    })}
+    bind:clientWidth={zoom.bodyW}
+    bind:clientHeight={zoom.bodyH}
+    {@attach zoom.gestures(() => ed.hold())}
   >
-    <div class="material-grid" style="--per-row: {perRow}; width: {zoom}%">
+    <div
+      class="material-grid"
+      style="--per-row: {perRow}; width: {zoom.value}%"
+    >
       {#each pages as page, i (page.url)}
         {@const scale = (svgWidths[i] || 400) / page.width}
         {@const rx = 6 / scale}
@@ -510,6 +495,7 @@
             onpointerdowncapture={(e) => ed.placeArmed(e, i)}
           >
             <svg
+              class="sheet"
               bind:this={svgEls[i]}
               bind:clientWidth={svgWidths[i]}
               viewBox={`0 0 ${page.width} ${page.height}`}
@@ -849,9 +835,6 @@
     width: 100%;
     height: auto;
     box-sizing: border-box;
-    /* Scanned pages keep their own light ground in either theme. */
-    background: var(--facsimile-paper);
-    border: 1px solid var(--line-input);
     box-shadow: var(--shadow-paper);
     /* Strokes are centred on their edge, so a region flush with the page
        boundary paints half its outline outside the viewBox; without this it

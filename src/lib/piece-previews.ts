@@ -8,12 +8,14 @@
 
 import type { VerovioToolkit } from "verovio/esm";
 import type { ForgeClient } from "./forge/types.ts";
-import type { HistoryRow, TaskRow } from "./campaign-tables.ts";
+import { boundingBox } from "./box-geometry.ts";
 import { parseFacsimileMei } from "./mei-facsimile.ts";
 import type { MeasureBox } from "./mei-facsimile.ts";
 import { resolveFacsimileImageUrls } from "./facsimile-images.ts";
 import { createToolkit, renderPage } from "./verovio-render.ts";
 import { segmentPlaces, type SegmentPlace } from "./segment-places.ts";
+
+export { scoreVersion } from "./campaign-tables.ts";
 
 export interface PagePreview {
   /** Download URL of the page image; '' = none reachable. */
@@ -61,29 +63,6 @@ const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
 // One load per piece per page load; a failed load is dropped so the next
 // mount retries it.
 const cache = new Map<string, Promise<PiecePreview>>();
-
-/**
- * A version of the piece's score, from the campaign history: it changes with
- * every accepted submission on one of the piece's tasks, the only change to
- * a score once the campaign exists.
- */
-export function scoreVersion(
-  history: HistoryRow[],
-  taskDefs: TaskRow[],
-  fragment: string,
-): string {
-  const tasks = new Set(
-    taskDefs.filter((t) => t.fragment === fragment).map((t) => t.task_id),
-  );
-  return String(
-    history.filter(
-      (h) =>
-        h.action === "submit_encoding" &&
-        h.outcome === "accepted" &&
-        tasks.has(h.task_id),
-    ).length,
-  );
-}
 
 /**
  * The cached preview of one piece at `version` (scoreVersion), loading it on
@@ -147,8 +126,8 @@ async function loadPreview(
       url: urls[i] ?? "",
       width: page.width,
       height: page.height,
-      box: boxAround(page.zones),
-      system: boxAround(next === -1 ? page.zones : page.zones.slice(0, next)),
+      box: zonesBox(page.zones),
+      system: zonesBox(next === -1 ? page.zones : page.zones.slice(0, next)),
     };
   });
   const thumb = pages.find((page) => page.url)?.url ?? "";
@@ -180,21 +159,9 @@ async function loadPreview(
   };
 }
 
-/** The smallest box holding every zone; null without zones. */
-function boxAround(zones: { box: MeasureBox }[]): MeasureBox | null {
-  return zones.reduce<MeasureBox | null>(
-    (box, zone) =>
-      box
-        ? {
-            ulx: Math.min(box.ulx, zone.box.ulx),
-            uly: Math.min(box.uly, zone.box.uly),
-            lrx: Math.max(box.lrx, zone.box.lrx),
-            lry: Math.max(box.lry, zone.box.lry),
-          }
-        : { ...zone.box },
-    null,
-  );
-}
+/** The box around the zones; null without zones. */
+const zonesBox = (zones: { box: MeasureBox }[]): MeasureBox | null =>
+  zones.length ? boundingBox(zones.map((zone) => zone.box)) : null;
 
 // ---------------------------------------------------------------------------
 // Incipit rendering
