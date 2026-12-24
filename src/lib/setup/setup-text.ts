@@ -127,3 +127,11 @@ export const singleTimesText = (times: TimesInForce): string => {
 /** "3/4", with the staves that have another: "3/4, staff 2: 6/8". */
 export const timesText = (times: TimesInForce): string =>
   [meterText(times), singleTimesText(times)].filter(Boolean).join(", ");
+
+/** The staves (from 1) a change request names in front of its text: "Staff 3
+    (Violine I): …" or "Staves 2–3 (brace): …" (ReviewActions); null for none. */
+export function stavesNamed(text: string): [number, number] | null {
+  const [, a, b] =
+    /^Sta(?:ff|ves) (\d+)(?:\s*[–-]\s*(\d+))?\b[^:]*:/.exec(text) ?? [];
+  return a ? [Number(a), Number(b ?? a)] : null;
+}

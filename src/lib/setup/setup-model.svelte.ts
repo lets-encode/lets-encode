@@ -26,6 +26,29 @@ import {
   type MeterType,
 } from "./score-def.ts";
 
+/** The form's values as the undo history keeps them: each staff and group with
+    the object that holds it, which stays the same when they are put back. */
+export interface FormState {
+  staves: {
+    ref: StaffModel;
+    value: StaffModel;
+    /** StaffPitchEditor.chosen and .custom. */
+    chosen: boolean;
+    custom: boolean;
+  }[];
+  groups: { ref: StaffGroupModel; value: StaffGroupModel; chosen: boolean }[];
+  keysig: string;
+  time: TimeSignature;
+}
+
+const mark = <T>(set: Set<T>, item: T, on: boolean) =>
+  on ? set.add(item) : set.delete(item);
+function write<T extends object>(ref: T, value: T): T {
+  for (const key of Object.keys(ref))
+    if (!(key in value)) delete ref[key as keyof T];
+  return Object.assign(ref, structuredClone(value));
+}
+
 export interface SetupModelHost {
   /** Whether the viewer holds the task and edits it. */
   canEdit: () => boolean;
@@ -135,6 +158,40 @@ export class SetupModel {
     this.groups.forEach((g) => this.instrChosen.add(g));
     this.keysig = def.keysig;
     this.#time = timeOf(def);
+  }
+
+  snapshot(): FormState {
+    return {
+      staves: this.staves.map((ref) => ({
+        ref,
+        value: $state.snapshot(ref),
+        chosen: this.pitch.chosen.has(ref),
+        custom: this.pitch.custom.has(ref),
+      })),
+      groups: this.groups.map((ref) => ({
+        ref,
+        value: $state.snapshot(ref),
+        chosen: this.instrChosen.has(ref),
+      })),
+      keysig: this.keysig,
+      time: $state.snapshot(this.#time),
+    };
+  }
+  /** Put back what `snapshot` gave. */
+  restore({ staves, groups, keysig, time }: FormState) {
+    this.staves = staves.map(({ ref, value, chosen, custom }) => {
+      mark(this.pitch.chosen, ref, chosen);
+      mark(this.pitch.custom, ref, custom);
+      return write(ref, value);
+    });
+    this.groups = groups.map(({ ref, value, chosen }) => {
+      mark(this.instrChosen, ref, chosen);
+      return write(ref, value);
+    });
+    this.keysig = keysig;
+    this.#time = { ...time };
+    // One staff at least is shown in the preview.
+    if (this.hiddenStaves.length === this.staves.length) this.showAllStaves();
   }
 
   /** Run inside an `$effect`: a group whose one-instrument value nobody

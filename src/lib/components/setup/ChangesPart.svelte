@@ -1,9 +1,9 @@
 <!--
-  The part "Changes" of a segment in the score definition's panel: its changes of
-  key and time signature in score order, the selected measure's in place with its
-  key and time signature, those of single staves folded to one line, and
-  buttons that add and remove a change; below, the changes of the uploaded
-  encoding or the transcription that are not used. Read-only the values are text.
+  The part "Changes" of a segment in the score definition's panel: the selected
+  measure with buttons that add and remove a change, its key and time signature
+  and those of single staves folded to one line; below it the segment's changes
+  in score order and those of the uploaded encoding or the transcription that are
+  not used. Read-only the values are text.
   Docked as a sheet it shows the selected measure alone; closed and with nothing
   selected, the changes in one line.
 -->
@@ -15,6 +15,7 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import { tick } from "svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import KeyTimeFields, {
     keyField,
     meterField,
@@ -65,7 +66,6 @@
     onstep,
     canStep,
     onlist,
-    oncommit,
     oncompose,
     ondeselect,
   }: {
@@ -89,11 +89,9 @@
     canStep: (dir: -1 | 1) => boolean;
     /** Opens the sheet, or closes it. */
     onlist: (open: boolean) => void;
-    /** Records the edits as one undoable step. */
-    oncommit: () => void;
     /** Opens the panel's comment field; absent when no comment can be made. */
     oncompose?: () => void;
-    /** Deselects the measure, on a touch screen. */
+    /** Deselects the measure; absent where the sheet has no room for it. */
     ondeselect?: () => void;
   } = $props();
 
@@ -110,13 +108,34 @@
   const fields = $derived(
     selected && current ? defs.fieldsAt(selected.measure) : null,
   );
-  // The changes, and the selected measure in its place among them.
-  const rows = $derived(
-    [...changes, ...(selected && !current ? [selected] : [])].sort(
-      (a, b) => a.measure - b.measure,
-    ),
-  );
-  const isChange = (row: DefinitionPlace): row is ChangeState => "own" in row;
+  // The selected measure's controls scroll into view where they are out of it,
+  // and again as a change is added or removed.
+  let block = $state<HTMLElement>();
+  let list = $state<HTMLElement>();
+  // Where the keyboard goes on once a button went away: the change's row or
+  // the first one, the fields of a new change, the button that adds one.
+  const rowOf = (measure: number) =>
+    list?.querySelector<HTMLElement>(`[data-measure="${measure}"]`) ??
+    list?.querySelector<HTMLElement>(".row");
+  const remove = (measure: number) =>
+    keepFocus(
+      () => defs.remove(measure),
+      () => block?.querySelector<HTMLElement>(".selactions .btn"),
+    );
+  const add = (measure: number) =>
+    keepFocus(
+      () => defs.add(measure),
+      () => keyField(values),
+    );
+  const use = (measure: number) =>
+    keepFocus(
+      () => defs.use(measure),
+      () => rowOf(measure),
+    );
+  const shown = $derived(selected && `${selected.measure} ${!!current}`);
+  $effect(() => {
+    if (shown && !docked) block?.scrollIntoView({ block: "nearest" });
+  });
   const textOf = ({ before, after }: ChangeState) => changeText(before, after);
 
   const originText = (change: ChangeState) =>
@@ -217,7 +236,6 @@
           name={`Staff ${n}`}
           onchange={(key) => {
             fields.setStaffKey(n, key);
-            oncommit();
           }}
         />
       {:else}
@@ -232,7 +250,6 @@
             name={`Staff ${n}`}
             onchange={(time) => {
               fields.setStaffTime(n, time);
-              oncommit();
             }}
           />
         {:else}
@@ -249,10 +266,10 @@
 
 <!-- The selected measure: its change, or the key and time signature in force
      at it. -->
-{#snippet block(place: DefinitionPlace)}
+{#snippet measure(place: DefinitionPlace)}
   {@const starts = defs.movements.some((m) => m.measure === place.measure)}
   {@const change = current}
-  <div class="block" class:flat={docked}>
+  <div class="block" bind:this={block}>
     <SelectionPanel
       glyph="measure"
       tone="var(--ink-measure)"
@@ -265,24 +282,15 @@
       actions={canEdit && !starts && !(docked && change) ? actions : undefined}
       oncomment={docked && change ? undefined : oncompose}
       commentTitle={`Comment on measure ${place.label}`}
-      {ondeselect}
+      ondeselect={ondeselect &&
+        (() => {
+          const { measure } = place;
+          void keepFocus(ondeselect, () => rowOf(measure));
+        })}
       deselectTitle="Deselect the measure"
-      details={change ? details : undefined}
+      {details}
     >
       {#snippet name()}Measure {place.label}{/snippet}
-      {#if !change}
-        {@const state = defs.inForceAt(place.measure)}
-        <p class="since">
-          {#if starts}
-            The movement starts here. Its key and time signature are set in <b
-              >Staves</b
-            >.
-          {:else}
-            <b>{keysigText(state.keysig)} · {timesText(state)}</b> since measure
-            {state.since.label}
-          {/if}
-        </p>
-      {/if}
     </SelectionPanel>
   </div>
 
@@ -292,7 +300,7 @@
       class="btn btn-icon btn-danger"
       aria-label={`Remove the change at measure ${place.label}`}
       title="Remove the change. Undo brings it back."
-      onclick={() => defs.remove(place.measure)}><Icon name="trash" /></button
+      onclick={() => remove(place.measure)}><Icon name="trash" /></button
     >
   {/snippet}
   {#snippet actions()}
@@ -301,7 +309,7 @@
         type="button"
         class="btn btn-small btn-danger"
         title="Remove the change. Undo brings it back."
-        onclick={() => defs.remove(place.measure)}
+        onclick={() => remove(place.measure)}
         ><Icon name="trash" />Remove</button
       >
     {:else}
@@ -309,7 +317,7 @@
         type="button"
         class="btn btn-small"
         title="The key or time signature changes at this measure"
-        onclick={() => defs.add(place.measure)}
+        onclick={() => add(place.measure)}
         ><Icon name="plus" />Add change</button
       >
     {/if}
@@ -317,25 +325,15 @@
   {#snippet details()}
     {#if change}
       {#if canEdit && fields}
-        <!-- An entered value is one undoable step once its field is left. -->
-        <fieldset onchange={oncommit} bind:this={values}>
+        <fieldset bind:this={values}>
           <KeyTimeFields
             bind:keysig={fields.keysig}
-            bind:meterType={
-              () => fields.meterType,
-              (type) => {
-                fields.meterType = type;
-                oncommit();
-              }
-            }
+            bind:meterType={fields.meterType}
             bind:meterCount={fields.meterCount}
             bind:meterUnit={fields.meterUnit}
             meterValid={fields.meterValid}
           />
         </fieldset>
-        {#if proposedText(change)}
-          <p class="origin">{Word}: {proposedText(change)}</p>
-        {/if}
       {:else}
         <dl>
           <dt>Key signature</dt>
@@ -355,15 +353,27 @@
         </dl>
       {/if}
       {@render foldLine(change)}
-      {#if defs.origin && !docked}
-        <p class="origin">{originText(change)}</p>
+      {#if canEdit && proposedText(change)}
+        <p class="origin">{Word}: {proposedText(change)}</p>
       {/if}
+    {:else}
+      {@const state = defs.inForceAt(place.measure)}
+      <p class="since">
+        {#if starts}
+          The movement starts here. Its key and time signature are set in <b
+            >Staves</b
+          >.
+        {:else}
+          <b>{keysigText(state.keysig)} · {timesText(state)}</b> since measure
+          {state.since.label}
+        {/if}
+      </p>
     {/if}
   {/snippet}
 {/snippet}
 
 {#if docked && selected}
-  {@render block(selected)}
+  {@render measure(selected)}
 {:else if compact}
   <div class="line">
     <b>Changes</b>
@@ -380,34 +390,35 @@
     {/if}
   </div>
 {:else}
-  <div class="changes">
-    <p class="setup-grouphead">
-      Changes{#if !changes.length}<span>none set</span>{/if}
+  {#if selected}
+    {@render measure(selected)}
+  {:else}
+    <p class="selnone">
+      {tapWord}
+      {canEdit
+        ? "the measure where the key or time signature changes"
+        : "a change or a measure to see its key and time signature"}.
     </p>
-    {#if !selected}
-      <p class="selnone">
-        {tapWord}
-        {canEdit
-          ? "the measure where the key or time signature changes"
-          : "a change or a measure to see its key and time signature"}.
-      </p>
-    {/if}
-    {#each rows as row (row.measure)}
-      {#if row.measure === selected?.measure}
-        {@render block(selected)}
-      {:else if isChange(row)}
-        <button
-          type="button"
-          class="row press-docked"
-          class:bad={changesNothing(row)}
-          onclick={() => onselect(row)}
-          ><span
-            ><b>{row.label} · {textOf(row)}</b>{#if defs.origin}<small
-                >{originText(row)}</small
-              >{/if}</span
-          ><Icon name="chevron-right" /></button
-        >
-      {/if}
+  {/if}
+  <div class="sellists changes" bind:this={list}>
+    <p class="setup-grouphead">
+      Key and time changes{#if !changes.length}<span>none set</span>{/if}
+    </p>
+    {#each changes as change (change.measure)}
+      <button
+        type="button"
+        class="row press-docked"
+        class:bad={changesNothing(change)}
+        class:on={change.measure === selected?.measure}
+        data-measure={change.measure}
+        aria-current={change.measure === selected?.measure || undefined}
+        onclick={() => onselect(change)}
+        ><span
+          ><b>{change.label} · {textOf(change)}</b>{#if defs.origin}<small
+              >{originText(change)}</small
+            >{/if}</span
+        ><Icon name="chevron-right" /></button
+      >
     {/each}
   </div>
   {#if unused.length}
@@ -421,7 +432,7 @@
               <button
                 type="button"
                 class="btn btn-small press-docked"
-                onclick={() => defs.use(place.measure)}
+                onclick={() => use(place.measure)}
                 aria-label={`Use the change at measure ${place.label}`}
                 title="Put this change back into the list">Use</button
               >
@@ -476,6 +487,12 @@
     flex: 1;
     min-width: 0;
   }
+  /* The selected measure's. */
+  .row.on {
+    background: var(--st-wash);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--st) 24%, var(--st-wash));
+  }
   .row b {
     font: 600 13px var(--font);
     font-variant-numeric: tabular-nums;
@@ -492,15 +509,6 @@
   .row :global(svg) {
     flex: none;
     color: var(--ink-faint);
-  }
-  /* The selected measure, unfolded in its place in the list. */
-  .block:not(.flat) {
-    margin: 4px -8px;
-    padding: 8px 8px 10px;
-    border-radius: 12px;
-    background: var(--st-wash);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--st) 24%, var(--st-wash));
   }
   .block :global(.selpanel) {
     gap: 9px;

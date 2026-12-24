@@ -4,14 +4,23 @@
 // what comes next until every part and page was shown.
 
 import { tick, untrack } from "svelte";
-import type { SetupPart } from "../components/setup/SetupSteps.svelte";
+import type {
+  SetupPart,
+  SetupPartState,
+} from "../components/setup/SetupSteps.svelte";
 import type { ParsedFacsimile } from "../mei-facsimile.ts";
 import { SegmentSteps, type StepsStart } from "../segment-steps.svelte.ts";
-import { segmentScopes, type SegmentScope } from "../zones/segments.ts";
+import {
+  segmentAt,
+  segmentScopes,
+  type SegmentScope,
+} from "../zones/segments.ts";
 import type { ChangesView } from "./changes-view.svelte.ts";
 import type { DefinitionStarts } from "./definition-starts.svelte.ts";
 import type { DefinitionPlace } from "./segment-definitions.ts";
 import type { SetupEditor } from "./setup-editor.svelte.ts";
+import type { EditedPlace } from "./setup-history.svelte.ts";
+import { stavesNamed } from "./setup-text.ts";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const pageName = (no: number) => `page ${no}`;
@@ -22,6 +31,14 @@ const pagesOf = (s: SegmentScope) =>
   Array.from({ length: s.pages[1] - s.pages[0] + 1 }, (_, i) =>
     pageName(s.pages[0] + i + 1),
   );
+
+/** What comes next. */
+export interface SetupStep {
+  label: string;
+  /** What it is called in a sentence, where the label is no name. */
+  name?: string;
+  go: () => void;
+}
 
 export interface SetupWalkHost {
   /** The loaded score; null before. */
@@ -46,13 +63,13 @@ export class SetupWalk {
     // its own, also where that is the part open before.
     $effect(() => {
       void this.steps.current;
-      const { view } = host.changes().pages;
+      const changes = host.changes();
       const shown = !host.model()
         ? []
         : !this.inChanges
           ? [this.part]
-          : view.desk
-            ? view.shownPages.map((p) => pageName(p + 1))
+          : changes.pages.view.desk
+            ? changes.shownPages.map((p) => pageName(p + 1))
             : [];
       untrack(() => this.steps.show(shown));
     });
@@ -107,8 +124,7 @@ export class SetupWalk {
   /** Turn to page `no` (from 1) of the open segment. */
   goPage = async (no: number) => {
     this.goPart("changes");
-    await tick();
-    this.#host.changes().pages.view.showPage(no - 1);
+    await this.#host.changes().showPage(no - 1);
   };
 
   // The open segment from its start: the staves of the movement it opens until
@@ -124,13 +140,14 @@ export class SetupWalk {
       .openPage((this.#missingPages[0] ?? segment.pages[0] + 1) - 1);
   }
   openSegment = (i: number) => {
+    if (i === this.steps.open) return;
     this.steps.go(i);
     this.#showSegment();
   };
 
   /** What follows until every part and page of every segment was shown; null
       then. */
-  next = $derived.by((): { label: string; go: () => void } | null => {
+  next = $derived.by((): SetupStep | null => {
     if (this.#missing.length) {
       const { lastPage } = this.#host.changes();
       const pages = this.#missingPages;
@@ -139,8 +156,16 @@ export class SetupWalk {
         return { label: pageName(no), go: () => void this.goPage(no) };
       const [first] = this.#missing;
       if (first === "staves" || first === "groups")
-        return { label: first, go: () => this.goPart(first) };
-      return { label: "changes", go: () => void this.goPage(pages[0]) };
+        return {
+          label: first,
+          name: `the ${first}`,
+          go: () => this.goPart(first),
+        };
+      return {
+        label: "changes",
+        name: "the key and time changes",
+        go: () => void this.goPage(pages[0]),
+      };
     }
     const i = this.steps.next;
     return i === null
@@ -158,11 +183,93 @@ export class SetupWalk {
     await this.#host.changes().select(place);
   };
 
+  /** Show what an undo or redo changed: its part, at the staff or the
+      measure. */
+  showEdit = async (edit: EditedPlace) => {
+    if (edit.part === "changes") {
+      const place = this.#host.defs().placeAt(edit.measure);
+      const selected = this.#host.changes().selected?.measure;
+      if (place && selected !== edit.measure) await this.select(place);
+      return;
+    }
+    if (this.part !== edit.part) this.goPart(edit.part);
+    if (edit.part !== "staves") return;
+    await tick();
+    this.#host.editor().preview.pickedStaff = edit.staff;
+  };
+
+  /** The first segment of a movement with music on page `page` (from 1): of the
+      open segment's movement if it is one, else of the first; undefined for
+      none. */
+  #openingOn(page: number): SegmentScope | undefined {
+    const { opens } = this.#host.defs();
+    const { scopes } = this;
+    const openingOf = (i: number) =>
+      scopes.findLast((s, k) => k <= i && opens(s.id));
+    const found = scopes.flatMap((s, i) =>
+      s.pages[0] < page && page <= s.pages[1] + 1 ? [openingOf(i)] : [],
+    );
+    const own = openingOf(scopes.indexOf(this.segment!));
+    return found.includes(own) ? own : found[0];
+  }
+
+  /** The segment a comment is about: the one that sets the staves its text names
+      (showStaves), else that of its measure or page; null for none. */
+  segmentFor = (c: {
+    page: string;
+    measure_start: string;
+    body: string;
+  }): SegmentScope | null => {
+    const staves = !c.measure_start && stavesNamed(c.body);
+    return (
+      (staves && this.#openingOn(Number(c.page))) ||
+      segmentAt(this.scopes, this.#host.model()?.pages ?? [], c)
+    );
+  };
+
+  /** Show a staff or a group's staves (from 1), which a request on page `page`
+      (from 1) names, in the part that sets them. */
+  showStaves = async ([start, end]: [number, number], page: number) => {
+    const opening = this.#openingOn(page);
+    if (!opening) return;
+    this.openSegment(this.scopes.indexOf(opening));
+    const { model, marking, preview } = this.#host.editor();
+    const group =
+      end > start &&
+      model.groups.find((g) => g.start === start && g.end === end);
+    this.goPart(group ? "groups" : "staves");
+    await tick();
+    if (group) marking.openGroup = group;
+    else preview.pickedStaff = start - 1;
+  };
+
+  /** Why the submission is refused. A change just added is not named while it is
+      selected and other steps are left. */
+  problem = $derived.by(() => {
+    const at = this.#host.changes().selected?.measure;
+    return (
+      this.#host
+        .defs()
+        .problems.find(
+          (p) => !(this.next && p.part === "changes" && p.measure === at),
+        ) ?? null
+    );
+  });
+  /** The segments with something the submission is refused for, by their ids. */
+  wrong = $derived.by(() => {
+    const { problems } = this.#host.defs();
+    return this.scopes
+      .filter((s) =>
+        problems.some((p) => p.measure >= s.from && p.measure < s.to),
+      )
+      .map(({ id }) => id);
+  });
+
   /** Goes to what the submission is refused for; undefined while it is
       shown. */
   showProblem = $derived.by((): (() => void) | undefined => {
     const defs = this.#host.defs();
-    const { problem } = defs;
+    const { problem } = this;
     if (!problem) return undefined;
     const i = this.scopes.findIndex(
       (s) => problem.measure >= s.from && problem.measure < s.to,
@@ -183,27 +290,47 @@ export class SetupWalk {
     };
   });
 
-  /** What a segment holds, or how many of its pages were shown. */
+  /** What a segment holds, or what of it was not shown yet. */
   content = (id: string): string => {
     const i = this.steps.steps.findIndex((s) => s.id === id);
     if (this.steps.done(i)) return this.#host.defs().summary(id);
-    const pages = this.steps.steps[i]?.parts?.filter(isPage) ?? [];
-    const left = this.steps.missing(i).filter(isPage);
-    return `${pages.length - left.length} of ${count(pages.length, "page")}`;
+    return `${this.steps.missing(i)[0]} not seen yet`;
   };
 
-  /** The parts of the open segment with their counts. */
-  parts = $derived.by((): { part: SetupPart; count: number }[] => {
+  /** The parts of the open segment with their counts, whether they were shown
+      and whether the submission is refused for one. */
+  parts = $derived.by((): SetupPartState[] => {
     const { model } = this.#host.editor();
-    const changes = this.#host.defs().changesIn(this.segment?.id ?? "").length;
+    const defs = this.#host.defs();
+    const { segment } = this;
+    const missing = this.#missing;
+    const wrong = (part: SetupPart) =>
+      !!segment &&
+      defs.problems.some(
+        (p) =>
+          p.part === part &&
+          p.measure >= segment.from &&
+          p.measure < segment.to,
+      );
+    const opening = (part: "staves" | "groups", count: number) => ({
+      part,
+      count,
+      shown: !missing.includes(part),
+      wrong: wrong(part),
+    });
     return [
       ...(this.opens
         ? [
-            { part: "staves" as const, count: model.staves.length },
-            { part: "groups" as const, count: model.groups.length },
+            opening("staves", model.staves.length),
+            opening("groups", model.groups.length),
           ]
         : []),
-      { part: "changes", count: changes },
+      {
+        part: "changes",
+        count: defs.changesIn(segment?.id ?? "").length,
+        shown: !missing.some(isPage),
+        wrong: wrong("changes"),
+      },
     ];
   });
 

@@ -4,7 +4,7 @@
   import { commentAnchor } from "$lib/campaign-tables.ts";
   import PageState from "$lib/components/PageState.svelte";
   import { page } from "$app/state";
-  import { tick, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
@@ -36,17 +36,22 @@
   import ChangesPart from "$lib/components/setup/ChangesPart.svelte";
   import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import { ChangesView } from "$lib/setup/changes-view.svelte.ts";
+  import AddStaff from "$lib/components/setup/AddStaff.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import { commands, invoke } from "$lib/commands.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
+  import { SetupHistory } from "$lib/setup/setup-history.svelte.ts";
+  import { setupHelp } from "$lib/setup/setup-help.ts";
+  import EditorHelp from "$lib/components/EditorHelp.svelte";
   import { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import PageNav from "$lib/components/PageNav.svelte";
   import StaffPick from "$lib/components/setup/StaffPick.svelte";
   import { withoutNames } from "$lib/setup/score-def.ts";
+  import { stavesNamed } from "$lib/setup/setup-text.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
   import { SetupWalk } from "$lib/setup/setup-walk.svelte.ts";
-  import { scopeText, segmentAt } from "$lib/zones/segments.ts";
+  import { scopeText } from "$lib/zones/segments.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -68,13 +73,13 @@
           session.openRequests.length === 0;
         changes.load(d);
         defs.load(d, d.proposal, d.encoding, fresh);
-        changes.pages.ed.resetHistory();
+        history.reset();
         walk.load({ ...session.stepsRecord(), noted: requested });
         // A request on the staves names no measure.
         if (
           walk.opens &&
           session.openRequests.some(
-            (r) => !r.measure_start && segmentFor(r)?.id === openId,
+            (r) => !r.measure_start && walk.segmentFor(r)?.id === openId,
           )
         )
           walk.goPart("staves");
@@ -102,6 +107,7 @@
       staves.place ??
       defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.at ??
       null,
+    opening: () => changes.opening,
     changeDef: () => {
       if (!changes.at) return undefined;
       const def = defs.defAt(changes.at.measure);
@@ -113,17 +119,13 @@
       void (changes.at ? changesPart : form)?.edit(i, field),
     music: () => staves.music,
     tall: () => docked,
-    restaffed: (from) => {
-      defs.restaff(from);
-      changes.pages.ed.resetHistory();
-    },
+    restaffed: (from) => defs.restaff(from),
   });
   const { model, preview, marking, staffList } = editor;
   // The changes of key and time signature are held by the measures of the
-  // pages, whose undo history takes them back.
+  // pages.
   const defs: DefinitionStarts = new DefinitionStarts(model, {
     pages: () => changes.pages.model.pages,
-    commit: () => changes.pages.ed.commit(),
   });
   // The staves of the piece's uploaded encoding, checked with the measure
   // shown and its music.
@@ -149,6 +151,8 @@
     opened: (measure) => {
       staves.shown = measure;
       staves.picked = null;
+      // Undo changes nothing of another segment.
+      history.reset();
     },
     closeSheet: () => {
       if (docked) sheetOpen = false;
@@ -172,16 +176,24 @@
     () => defs,
     () => editor,
   );
+  const history: SetupHistory = new SetupHistory({
+    canEdit: () => canEdit,
+    state: () => defs.snapshot(),
+    restore: (state) => editor.restore(() => defs.restore(state)),
+    busy: () => staffList.reorder.dragging !== null,
+    show: (edit) => {
+      panelTab = "selection";
+      void walk.showEdit(edit);
+    },
+  });
   const extentOf = (id: string) => {
     const s = scopes.find((s) => s.id === id);
     return s && data ? scopeText(s, data.model.pages) : "";
   };
   // The segments the change request names, and those with a note in the
   // reviewer's open form.
-  const segmentFor = (anchor: { page: string; measure_start: string }) =>
-    data && segmentAt(scopes, data.model.pages, anchor);
   const requested = $derived(
-    session.openRequests.flatMap((r) => segmentFor(r)?.id ?? []),
+    session.openRequests.flatMap((r) => walk.segmentFor(r)?.id ?? []),
   );
   let writing = $state<string[]>([]);
   const noted = $derived(session.footerMode === "review" ? writing : requested);
@@ -207,16 +219,21 @@
   // The side panel beside the tool. Posting and resolving refresh the tables
   // only: a full reload would discard unsubmitted form values.
   let sidePanel = $state(readSidePanel());
-  // A comment on a measure shows it in the part "Changes"; one on a page alone
-  // shows the page whole in the open part until the fit button returns.
+  // A comment on a measure shows it in the part "Changes", a request on staves
+  // shows them in the part that sets them; one on a page alone shows the page
+  // whole in the open part until the fit button returns.
   async function showAnchorFor(c: CommentRow) {
-    const id = segmentFor(c)?.id;
+    const staves = !c.measure_start && stavesNamed(c.body);
+    if (staves) {
+      await walk.showStaves(staves, Number(c.page));
+      return;
+    }
+    const id = walk.segmentFor(c)?.id;
     const i = segSteps.steps.findIndex((s) => s.id === id);
     if (i >= 0 && i !== segSteps.open) walk.openSegment(i);
     if (inChanges || c.measure_start) {
       walk.goPart("changes");
-      await tick();
-      changes.pages.sel.showAnchorFor(c);
+      await changes.showAnchorFor(c);
       return;
     }
     const p = commentAnchor(c).page - 1;
@@ -292,6 +309,7 @@
 <svelte:window
   onpointerdown={changes.pages.closeViewOutside}
   onkeydown={(e) => {
+    if (history.keydown(e)) return;
     if (inChanges) changes.pages.keydown(e);
     else if (e.key === "Escape") editor.escape();
   }}
@@ -367,9 +385,25 @@
           {toolbar}
         />
       {:else}
-        {#if !docked}
-          <div class="setupbar">{@render setupBar()}</div>
-        {/if}
+        <!-- In a sheet the toolbar stands there, and only the help here. -->
+        <div class="setupbar" class:bare={docked}>
+          <div class="barbox">
+            {#if !docked}{@render setupBar()}{/if}
+            {#if editor.helpOpen}
+              <EditorHelp
+                id="setup-help"
+                groups={setupHelp({
+                  groups: part === "groups",
+                  canEdit,
+                  coarse: coarseQuery.current,
+                  encoded,
+                  stavesFixed: !!data.stavesFixed,
+                })}
+                onclose={() => (editor.helpOpen = false)}
+              />
+            {/if}
+          </div>
+        </div>
         <div class="desk" bind:this={desk}>
           {#if firstMeasure && data.imageUrls[shownPage]}
             <SetupSourcePane
@@ -433,6 +467,7 @@
         {editor}
         coarse={coarseQuery.current}
         {docked}
+        history={canEdit ? history : undefined}
         end={encoded ? measureNav : undefined}
       />
     {/snippet}
@@ -443,7 +478,7 @@
     <!-- The page toolbar of the part "Changes": above the pages, or on a phone
          at the top of the sheet. -->
     {#snippet toolbar(narrow: boolean)}
-      {@const { ed, view, sel, coarse, boxName } = changes.pages}
+      {@const { ed, view, coarse, boxName } = changes.pages}
       <ZoneViewerToolbar
         {narrow}
         editor={ed}
@@ -454,8 +489,10 @@
         {boxName}
         step4={false}
         locked
-        onundo={sel.undo}
-        onredo={sel.redo}
+        onundo={history.undo}
+        onredo={history.redo}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
         bind:helpOpen={changes.pages.helpOpen}
         bind:viewOpen={changes.pages.viewOpen}
       />
@@ -483,11 +520,10 @@
           canStep={(dir) =>
             dir < 0 ? changes.pages.sel.hasPrev : changes.pages.sel.hasNext}
           onlist={(open) => (sheetOpen = open)}
-          oncommit={() => changes.pages.ed.commit()}
           oncompose={auth.user ? () => compose++ : undefined}
-          ondeselect={coarseQuery.current && !(docked && canEdit)
-            ? () => changes.pages.ed.select(0, null)
-            : undefined}
+          ondeselect={docked && canEdit
+            ? undefined
+            : () => changes.pages.ed.select(0, null)}
         />
       {:else if !holds && encoding && compact && !reviewAsking}
         <StaffPick
@@ -551,6 +587,8 @@
         extent={extentOf}
         content={walk.content}
         {noted}
+        wrong={walk.wrong}
+        wrongText="to correct"
         {docked}
         summary={!sheetOpen}
         onopen={walk.openSegment}
@@ -567,6 +605,16 @@
       />
     {/snippet}
 
+    {#snippet addStaff()}
+      <AddStaff
+        count={model.staves.length}
+        editor={staffList}
+        stavesFixed={data?.stavesFixed}
+        encoded={!!encoding}
+        onopen={() => (panelTab = "selection")}
+      />
+    {/snippet}
+
     {#snippet footer()}
       <SetupFooter
         {status}
@@ -577,8 +625,9 @@
         checking={submittingDefs && runner.busy && !runner.overlay}
         next={walk.next}
         pages={walk.pageLine}
+        tool={part === "staves" && canEdit && !docked ? addStaff : undefined}
         onsubmit={submitDefinitions}
-        problem={defs.problem?.text ?? null}
+        problem={walk.problem?.text ?? null}
         onshow={walk.showProblem}
       />
     {/snippet}
@@ -589,7 +638,7 @@
         <SegmentNext
           segment={walk.next}
           action="Approve"
-          until="page has been shown"
+          until="part and page was shown"
         />
       {/if}
     {/snippet}
@@ -665,7 +714,9 @@
         minWidth={PANEL_MIN_TOOLS}
         {taskBox}
         tools={docked && changes.change ? undefined : tools}
-        requestHere={nested ? (r) => segmentFor(r)?.id === openId : undefined}
+        requestHere={nested
+          ? (r) => walk.segmentFor(r)?.id === openId
+          : undefined}
         selection={setupForm}
         selectionLabel="Setup"
         selectionActive={canEdit || inChanges || (docked && encoded)}
@@ -718,6 +769,14 @@
     flex: none;
     padding: 12px 16px 0;
     container-type: inline-size;
+  }
+  .setupbar.bare {
+    padding-top: 0;
+  }
+  /* The help opens below the toolbar, over the page and the preview. */
+  .barbox {
+    position: relative;
+    z-index: 2;
   }
   /* The page toolbar at the top of the sheet, as in the measure correction:
      its padding holds the buttons' 44px press areas. */

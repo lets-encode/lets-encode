@@ -1,12 +1,13 @@
 <!--
   The score definition editor's action at the side panel's bottom: a summary
-  line, the draft's state, and the button that goes on to the next part, page or
-  segment, or, once all were shown, "Submit score definition" with the reason the
-  submission is refused.
+  line with the open part's button at its right end, the draft's state, and the
+  button that goes on to the next part, page or segment, or, once all were shown,
+  "Submit score definition" with the reason the submission is refused.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
+  import type { SetupStep } from "$lib/setup/setup-walk.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
   import { meterText } from "$lib/setup/setup-text.ts";
@@ -20,6 +21,7 @@
     checking,
     next = null,
     pages = "",
+    tool,
     onsubmit,
     problem = null,
     onshow,
@@ -35,10 +37,12 @@
     /** The submitted setup is being checked. */
     checking: boolean;
     /** The next part, page or segment not shown yet; null after the last. */
-    next?: { label: string; go: () => void } | null;
+    next?: SetupStep | null;
     /** In the part "Changes", the page shown and the number of changes; ''
         else. */
     pages?: string;
+    /** The open part's button, e.g. "Add staff". */
+    tool?: Snippet;
     onsubmit: () => void;
     /** Why the submission is refused; null when it is not. */
     problem?: string | null;
@@ -47,14 +51,12 @@
   } = $props();
 
   const activeProblem = $derived(
-    next
-      ? null
-      : (problem ??
-          (!model.meterValid
-            ? "Enter a valid time signature (at least 1 beat per measure)."
-            : !model.groupsValid
-              ? "Fix the staff groups before submitting."
-              : null)),
+    problem ??
+      (!model.meterValid
+        ? "Enter a valid time signature (at least 1 beat per measure)."
+        : !model.groupsValid
+          ? "Fix the staff groups before submitting."
+          : null),
   );
 </script>
 
@@ -62,22 +64,25 @@
   class="presses-docked setupfoot"
   {status}
   problem={canEdit ? activeProblem : null}
-  onshow={problem && !next ? onshow : undefined}
+  onshow={problem ? onshow : undefined}
 >
   {#snippet summary()}
-    {#if pages}
-      {pages}
-    {:else}
-      {model.staves.length}
-      {model.staves.length === 1 ? "staff" : "staves"}
-      · {meterText(model.scoreDef)}
-    {/if}
+    <span
+      >{#if pages}
+        {pages}
+      {:else}
+        {model.staves.length}
+        {model.staves.length === 1 ? "staff" : "staves"}
+        · {meterText(model.scoreDef)}
+      {/if}</span
+    >
+    {@render tool?.()}
   {/snippet}
   {#if next}
     <SegmentNext
       segment={next}
       action="Submission"
-      until="page has been shown"
+      until="part and page was shown"
     />
   {:else}
     <button
@@ -100,6 +105,11 @@
 </WorkspaceFooter>
 
 <style>
+  :global(.setupfoot .wsum) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
   /* A phone's sheet has the page in its toolbar and the counts above. */
   @media (orientation: portrait) and (max-width: 559px) {
     :global(.setupfoot .wsum) {

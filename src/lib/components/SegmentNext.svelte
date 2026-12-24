@@ -8,9 +8,9 @@
   let {
     segment,
     action,
-    until = "page has been shown",
+    until = "page was shown",
   }: {
-    segment: { label: string; go: () => void };
+    segment: { label: string; name?: string; go: () => void };
     /** What waits for the last segment. */
     action: "Submission" | "Approve";
     /** What it waits for: every … */
@@ -23,7 +23,7 @@
   class="btn segnext"
   aria-label={`Next: ${segment.label}`}
   onclick={segment.go}
-  title={`Go on to ${segment.label}. ${action} is available once every ${until}.`}
+  title={`Go on to ${segment.name ?? segment.label}. You can ${action === "Approve" ? "approve" : "submit"} once every ${until}.`}
   ><span>{action === "Approve" ? "Next" : `Next: ${segment.label}`}</span
   ></button
 >

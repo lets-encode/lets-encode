@@ -43,6 +43,8 @@ export interface SetupPreviewHost {
   definition: () => ScoreDefModel | null;
   /** The source's measure, where the piece has one. */
   firstMeasure: () => FirstMeasure | null;
+  /** The measure the sizes are computed by, where it is not the source's. */
+  sizedBy: () => FirstMeasure | null;
   /** The page a comment anchor shows whole; null while the first measure is shown. */
   anchorPage: () => number | null;
   /** How many staves the definition has, and the places (0-based) of those
@@ -65,6 +67,9 @@ export interface StaffLevel {
   top: number;
   bottom: number;
 }
+
+const showRow = (e: Event) =>
+  (e.currentTarget as HTMLElement).scrollIntoView({ block: "nearest" });
 
 export class SetupPreview {
   #host: SetupPreviewHost;
@@ -115,7 +120,7 @@ export class SetupPreview {
     height: Math.max(0, this.sheetH - SHEET_PAD.y),
   });
   #source = $derived.by((): SourceRoom | null => {
-    const frame = this.#host.firstMeasure();
+    const frame = this.#host.sizedBy() ?? this.#host.firstMeasure();
     const data = this.#host.data();
     return frame && data?.imageUrls[frame.page] && this.facsW && this.facsH
       ? {
@@ -175,12 +180,6 @@ export class SetupPreview {
   pageWidth = $derived.by(() =>
     this.#source && this.#auto ? this.zoom * this.#basis : 0,
   );
-  /** Take over the size another view of the page was given: its page's width. */
-  takePageWidth(width: number, fit: "width" | null) {
-    if (!this.#basis) return;
-    this.zoom = width / this.#basis;
-    this.fit = fit;
-  }
 
   /** The scale of the source in CSS pixels per image pixel: that of the framed
       measure's page, or of a comment anchor's page shown whole. */
@@ -246,13 +245,14 @@ export class SetupPreview {
     if (!r || !auto) return null;
     // In the part "Changes" the page beside the preview has its own zoom.
     const page = this.#host.level();
-    const { anchor } = source?.frame ?? {};
+    const frame = this.#host.firstMeasure();
+    const { anchor } = frame ?? {};
     const scale =
       page && anchor
         ? (page.bottom - page.top) / (anchor.lry - anchor.uly)
         : this.sourceScale;
-    if (this.levelled && source && anchor) {
-      const width = scale / scalePerWidth(r, source.frame);
+    if (this.levelled && source && frame && anchor) {
+      const width = scale / scalePerWidth(r, frame);
       const top = page ? page.top : this.pageTop + anchor.uly * scale;
       return {
         width: Math.floor(width),
@@ -266,9 +266,14 @@ export class SetupPreview {
     const own = this.#complete
       ? auto
       : this.#sizeOf(r, null, { ...this.#room, height });
+    // The pages' images may differ in size, their widths on screen do not.
+    const pageWidth =
+      page && frame && this.#host.data()!.model.pages[frame.page].width * scale;
     const width =
       own.width *
-      (page && auto.scale ? scale / auto.scale : this.zoom / this.fitZoom);
+      (pageWidth && source && auto.scale
+        ? pageWidth / (auto.scale * source.pageWidth)
+        : this.zoom / this.fitZoom);
     const room = Math.max(0, height - width * r.aspect);
     return {
       width: Math.floor(width),
@@ -476,7 +481,8 @@ export class SetupPreview {
   };
 
   /** The handlers that make a row point at staff `i`; a staff picked in the
-      preview gives way to the row that takes the focus. */
+      preview gives way to the row that takes the focus. A row reached with Tab
+      or by a click into a text field comes wholly into view. */
   pointAt = (i: number) => ({
     onmouseenter: () => (this.hoveredStaff = i),
     onmouseleave: () => (this.hoveredStaff = null),
@@ -488,6 +494,12 @@ export class SetupPreview {
       const row = e.currentTarget as HTMLElement;
       if (!row.contains(e.relatedTarget as Node | null))
         this.focusedStaff = null;
+    },
+    onkeyup: (e: KeyboardEvent) => {
+      if (e.key === "Tab") showRow(e);
+    },
+    onclick: (e: MouseEvent) => {
+      if (e.target instanceof HTMLInputElement) showRow(e);
     },
   });
 }

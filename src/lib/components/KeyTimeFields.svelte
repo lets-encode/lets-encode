@@ -75,7 +75,7 @@
         inputmode="numeric"
         bind:value={meterCount}
         class:bad={!meterValid}
-        title="The number of beats in a bar — the upper number of the time signature."
+        title="Beats per measure: the upper number."
       />
     </label>
     <label class="mfield">
@@ -83,7 +83,7 @@
       <select
         class="ctl"
         bind:value={meterUnit}
-        title="The note value that counts as one beat — the lower number of the time signature."
+        title="The note value of a beat: the lower number."
       >
         {#each METER_UNITS as unit (unit)}
           <option value={String(unit)}>{unit}</option>

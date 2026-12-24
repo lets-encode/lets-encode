@@ -72,3 +72,13 @@ test("the first staff stands where the source has it, but stays in view", () => 
     assert.ok(at(width, -5000) + (r.bottom - r.top) * width > 0);
   }
 });
+
+test("beside a narrow measure the preview is still lined up", () => {
+  const at = (lrx: number) => ({
+    ...source,
+    frame: { ...frame, frame: { ...frame.frame, lrx } },
+  });
+  const flat = { ...at(180), height: 2000 };
+  assert.equal(automaticSize(rendering(5), room, flat).level, true);
+  assert.equal(automaticSize(rendering(1), room, flat).level, false);
+});

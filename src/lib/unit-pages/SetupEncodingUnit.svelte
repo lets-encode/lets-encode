@@ -20,6 +20,7 @@
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
   import ChangesDesk from "$lib/components/setup/ChangesDesk.svelte";
   import ChangesPart from "$lib/components/setup/ChangesPart.svelte";
+  import AddStaff from "$lib/components/setup/AddStaff.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import SetupForm from "$lib/components/setup/SetupForm.svelte";
   import SetupPreviewPane from "$lib/components/setup/SetupPreviewPane.svelte";
@@ -32,6 +33,9 @@
   import { parseFacsimileMei } from "$lib/mei-facsimile.ts";
   import { ChangesView } from "$lib/setup/changes-view.svelte.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
+  import { SetupHistory } from "$lib/setup/setup-history.svelte.ts";
+  import { setupHelp } from "$lib/setup/setup-help.ts";
+  import EditorHelp from "$lib/components/EditorHelp.svelte";
   import { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupInput } from "$lib/setup/host.ts";
   import { withoutNames } from "$lib/setup/score-def.ts";
@@ -77,6 +81,7 @@
       encoding.place ??
       defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.at ??
       null,
+    opening: () => changes.opening,
     changeDef: () => {
       if (!changes.at) return undefined;
       const def = defs.defAt(changes.at.measure);
@@ -93,7 +98,6 @@
   const { model, preview, marking, staffList } = editor;
   const defs: DefinitionStarts = new DefinitionStarts(model, {
     pages: () => changes.pages.model.pages,
-    commit: () => changes.pages.ed.commit(),
   });
   const encoding: EncodingStaves = new EncodingStaves(model, defs, staffList, {
     data: () => data,
@@ -110,6 +114,7 @@
     opened: (measure) => {
       encoding.shown = measure;
       encoding.picked = null;
+      history.reset();
     },
     closeSheet: () => (sheetOpen = false),
   });
@@ -125,6 +130,13 @@
     () => defs,
     () => editor,
   );
+  const history: SetupHistory = new SetupHistory({
+    canEdit: () => !review,
+    state: () => defs.snapshot(),
+    restore: (state) => editor.restore(() => defs.restore(state)),
+    busy: () => staffList.reorder.dragging !== null,
+    show: (edit) => void walk.showEdit(edit),
+  });
   const nested = $derived(walk.steps.steps.length > 1);
   function show(measure: number) {
     encoding.shown = measure;
@@ -166,7 +178,7 @@
       from === "encoding" ? { upload, record, staves } : null,
       true,
     );
-    changes.pages.ed.resetHistory();
+    history.reset();
     walk.load({ key: null, stamp: "" });
   });
 </script>
@@ -174,6 +186,7 @@
 <svelte:window
   onpointerdown={changes.pages.closeViewOutside}
   onkeydown={(e) => {
+    if (history.keydown(e)) return;
     if (walk.inChanges) changes.pages.keydown(e);
     else if (e.key === "Escape") editor.escape();
   }}
@@ -194,6 +207,7 @@
     {editor}
     coarse={coarseQuery.current}
     {docked}
+    history={review ? undefined : history}
     end={encoded ? nav : undefined}
   />
 {/snippet}
@@ -202,7 +216,7 @@
 {/snippet}
 
 {#snippet toolbar(narrow: boolean)}
-  {@const { ed, view, sel, coarse, boxName } = changes.pages}
+  {@const { ed, view, coarse, boxName } = changes.pages}
   <ZoneViewerToolbar
     {narrow}
     editor={ed}
@@ -213,8 +227,10 @@
     {boxName}
     step4={false}
     locked
-    onundo={sel.undo}
-    onredo={sel.redo}
+    onundo={history.undo}
+    onredo={history.redo}
+    canUndo={history.canUndo}
+    canRedo={history.canRedo}
     bind:helpOpen={changes.pages.helpOpen}
     bind:viewOpen={changes.pages.viewOpen}
   />
@@ -240,7 +256,24 @@
           {toolbar}
         />
       {:else}
-        {#if !docked}<div class="setupbar">{@render setupBar()}</div>{/if}
+        <div class="setupbar" class:bare={docked}>
+          <div class="barbox">
+            {#if !docked}{@render setupBar()}{/if}
+            {#if editor.helpOpen}
+              <EditorHelp
+                id="setup-help"
+                groups={setupHelp({
+                  groups: walk.part === "groups",
+                  canEdit: !review,
+                  coarse: coarseQuery.current,
+                  encoded,
+                  stavesFixed: from === "transcription",
+                })}
+                onclose={() => (editor.helpOpen = false)}
+              />
+            {/if}
+          </div>
+        </div>
         <div class="desk" bind:this={desk}>
           {#if editor.firstMeasure}
             <SetupSourcePane
@@ -295,6 +328,8 @@
         }}
         content={walk.content}
         noted={[]}
+        wrong={walk.wrong}
+        wrongText="to correct"
         {docked}
         summary={!sheetOpen}
         onopen={walk.openSegment}
@@ -319,8 +354,10 @@
           canStep={(dir) =>
             dir < 0 ? changes.pages.sel.hasPrev : changes.pages.sel.hasNext}
           onlist={(open) => (sheetOpen = open)}
-          oncommit={() => changes.pages.ed.commit()}
           oncompose={() => {}}
+          ondeselect={docked && !review
+            ? undefined
+            : () => changes.pages.ed.select(0, null)}
         />
       {:else if review && encoded && compact}
         <StaffPick
@@ -364,6 +401,14 @@
       {/if}
     {/snippet}
     {#snippet status()}{/snippet}
+    {#snippet addStaff()}
+      <AddStaff
+        count={model.staves.length}
+        editor={staffList}
+        stavesFixed={from === "transcription"}
+        {encoded}
+      />
+    {/snippet}
     {#snippet footer()}
       {#if !review}
         <SetupFooter
@@ -375,8 +420,9 @@
           checking={false}
           next={walk.next}
           pages={walk.pageLine}
+          tool={walk.part === "staves" && !docked ? addStaff : undefined}
           onsubmit={() => (submitted = JSON.stringify(defs.values, null, 2))}
-          problem={defs.problem?.text ?? null}
+          problem={walk.problem?.text ?? null}
           onshow={walk.showProblem}
         />
         {#if submitted}<pre class="submitted">{submitted}</pre>{/if}
@@ -384,7 +430,7 @@
         <SegmentNext
           segment={walk.next}
           action="Approve"
-          until="page has been shown"
+          until="part and page was shown"
         />
       {:else}
         <button type="button" class="btn btn-primary btn-finish">Approve</button
@@ -426,6 +472,14 @@
     flex: none;
     padding: 12px 16px 0;
     container-type: inline-size;
+  }
+  .setupbar.bare {
+    padding-top: 0;
+  }
+  /* The help opens below the toolbar, over the page and the preview. */
+  .barbox {
+    position: relative;
+    z-index: 2;
   }
   .desk {
     flex: 1;

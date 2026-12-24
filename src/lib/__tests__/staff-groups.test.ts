@@ -41,9 +41,18 @@ test("a span may hold or sit inside whole groups, two levels deep", () => {
   const groups = [group(1, 4), group(1, 2, "brace")];
   assert.equal(spanProblem(groups, 6, 8), null);
   assert.equal(spanProblem(groups, 3, 4), null);
-  assert.equal(spanProblem(groups, 1, 6), "Groups nest at most 2 levels deep.");
-  assert.equal(spanProblem(groups, 1, 1), "Groups nest at most 2 levels deep.");
-  assert.equal(spanProblem(groups, 3, 6), "A group must contain whole groups.");
+  assert.equal(
+    spanProblem(groups, 1, 6),
+    "A group can lie inside one other group, not deeper.",
+  );
+  assert.equal(
+    spanProblem(groups, 1, 1),
+    "A group can lie inside one other group, not deeper.",
+  );
+  assert.equal(
+    spanProblem(groups, 3, 6),
+    "Groups cannot overlap: one has to lie inside the other.",
+  );
   assert.equal(spanProblem([group(1, 2, "brace")], 1, 4), null);
 });
 

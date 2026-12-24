@@ -135,13 +135,13 @@
     </fieldset>
 
     <fieldset disabled={!canEdit} class="sec-staves">
-      <p class="setup-grouphead">Staves</p>
       <StaffList
         {model}
         editor={staffList}
         {preview}
         {canEdit}
         {stavesFixed}
+        {docked}
         {encoding}
       />
     </fieldset>

@@ -536,7 +536,6 @@ function open(file: string, count: number, signs = false) {
   const pages = proxy(structuredClone(model.pages)) as unknown as EditPage[];
   const defs = new DefinitionStarts(form, {
     pages: () => pages,
-    commit() {},
   });
   const list = new StaffListEditor(
     form,
@@ -598,7 +597,7 @@ test("an encoding's time signatures of single staves are proposed and reach the 
     "3/4, staff 2: 6/8",
     "6/8",
   ];
-  assert.equal(defs.problem, null);
+  assert.deepEqual(defs.problems, []);
   assert.deepEqual(
     defs.changes.map((c) => c.measure),
     [2, 3, 4, 5],
@@ -661,7 +660,7 @@ test("a change back holds where the change before it is missing", () => {
   );
   const taken = open(file, 3);
   taken.defs.remove(1);
-  assert.equal(taken.defs.problem, null);
+  assert.deepEqual(taken.defs.problems, []);
   assert.deepEqual(timesOf(taken.submit()), [
     "3/4, staff 2: 6/8",
     "3/4, staff 2: 6/8",
@@ -785,7 +784,7 @@ test("a staff set to the score's time signature stays with it", () => {
   assert.equal(now(), "2/4");
   fields.meterCount = "3";
   assert.equal(now(), "3/4, staff 2: 6/8");
-  assert.match(defs.problem?.text ?? "", /are the same as before/);
+  assert.match(defs.problems[0]?.text ?? "", /are the same as before/);
 });
 
 test("a change's fields give a staff its time signature, and give it back", () => {
@@ -797,12 +796,12 @@ test("a change's fields give a staff its time signature, and give it back", () =
   defs.add(1);
   flushSync();
   const fields = defs.fieldsAt(1);
-  assert.match(defs.problem?.text ?? "", /are the same as before/);
+  assert.match(defs.problems[0]?.text ?? "", /are the same as before/);
   // It follows what it had, 6/8, and not the score's.
   assert.equal(meterText(fields.followedTime(2)), "6/8");
   fields.setStaffTime(2, fields.scoreTime);
   flushSync();
-  assert.equal(defs.problem, null);
+  assert.deepEqual(defs.problems, []);
   assert.equal(timesText(defs.inForceAt(2)), "3/4");
   assert.equal(timesText(keyMeterOf(defs.defAt(2)!)), "3/4");
   // With a change of the score's it follows that one.

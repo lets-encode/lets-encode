@@ -13,6 +13,7 @@
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import { symbolGlyph, symbolName } from "$lib/setup/setup-text.ts";
   import { groupDepth } from "$lib/staff-groups.ts";
+  import { keepFocus } from "$lib/keep-focus.ts";
 
   let {
     model,
@@ -32,6 +33,13 @@
     /** "Tap" on a touch screen, else "Click". */
     tapWord: string;
   } = $props();
+
+  // The open group's line, else that of the first group, else "Add group".
+  let list = $state<HTMLElement>();
+  const nextFocus = () =>
+    list?.querySelector<HTMLElement>(".gitem.open .gline, .gline") ??
+    list?.parentElement?.querySelector<HTMLElement>(".addbtn");
+  const kept = (action: () => void) => keepFocus(action, nextFocus);
 </script>
 
 <p class="vh" aria-live="polite">{marking.liveText}</p>
@@ -53,13 +61,13 @@
         <button
           type="button"
           class="btn btn-small"
-          onclick={() => marking.clearMark()}>Cancel</button
+          onclick={() => kept(() => marking.clearMark())}>Cancel</button
         >
         {#each marking.containing(marking.markFrom + 1) as g (g)}
           <button
             type="button"
             class="btn btn-small"
-            onclick={() => marking.toggleRow(g)}
+            onclick={() => kept(() => marking.toggleRow(g))}
             title="Open this group"
             ><MusicGlyph name={symbolGlyph(g.symbol)} />{symbolName(g.symbol)}
             {g.start}–{g.end}</button
@@ -77,14 +85,14 @@
         <button
           type="button"
           class="btn btn-small"
-          onclick={() => marking.clearMark()}>Cancel</button
+          onclick={() => kept(() => marking.clearMark())}>Cancel</button
         >
         {#if marking.sameGroup}
           {@const sameGroup = marking.sameGroup}
           <button
             type="button"
             class="btn btn-small"
-            onclick={() => marking.toggleRow(sameGroup)}
+            onclick={() => kept(() => marking.toggleRow(sameGroup))}
             title="Open this group"
             ><MusicGlyph name={symbolGlyph(sameGroup.symbol)} />{symbolName(
               sameGroup.symbol,
@@ -95,14 +103,14 @@
           <button
             type="button"
             class="btn btn-small"
-            onclick={() => marking.addMarked("brace")}
+            onclick={() => kept(() => marking.addMarked("brace"))}
             title="Join the staves with a brace: the staves of one instrument, like a piano, or of a pair, like Horn 1 and 2."
             ><MusicGlyph name="brace" />Brace</button
           >
           <button
             type="button"
             class="btn btn-small"
-            onclick={() => marking.addMarked("bracket")}
+            onclick={() => kept(() => marking.addMarked("bracket"))}
             title="Join the staves with a bracket: a section, like the woodwinds or the strings."
             ><MusicGlyph name="bracket" />Bracket</button
           >
@@ -116,7 +124,7 @@
       marking.openG,
     )}{/if}
 {:else}
-  <ul class="glist">
+  <ul class="glist" bind:this={list}>
     {#each model.ordered as g (g)}
       <li>{@render groupRow(g)}</li>
     {:else}
@@ -127,7 +135,7 @@
     <button
       type="button"
       class="btn addbtn"
-      onclick={() => marking.addGroup()}
+      onclick={() => kept(() => marking.addGroup())}
       title="Join two neighbouring staves with a brace. Its staves and symbol can be changed below."
       ><Icon name="plus" />Add group</button
     >
@@ -135,7 +143,8 @@
 {/if}
 {#if !model.groupsValid}
   <p class="groupwarn">
-    Groups must fit the staves and must contain whole groups.
+    Groups cannot overlap: one has to lie inside the other, and not deeper than
+    one level.
   </p>
 {/if}
 
@@ -149,6 +158,9 @@
     aria-label={`${symbolName(g.symbol)}, staves ${g.start} to ${g.end}`}
     onmouseenter={() => (marking.hoveredGroup = g)}
     onmouseleave={() => (marking.hoveredGroup = null)}
+    {@attach (item) => {
+      if (marking.openG === g) item.scrollIntoView({ block: "nearest" });
+    }}
   >
     <button
       type="button"
@@ -192,7 +204,7 @@
           oneInstrument={g.oneInstrument}
           ononeinstrument={(v) => model.setOneInstrument(g, v)}
           disabled={!canEdit}
-          onremove={() => marking.removeGroup(g)}
+          onremove={() => kept(() => marking.removeGroup(g))}
           removeLabel={`Remove the ${symbolName(g.symbol).toLowerCase()} over staves ${g.start}–${g.end}`}
         />
       </div>

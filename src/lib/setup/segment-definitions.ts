@@ -462,9 +462,10 @@ export function withProposedValues(
   });
 }
 
-/** The refusal of a change that changes nothing. */
-export const emptyChangeProblem = (label: string): string =>
-  `Measure ${label}: the key and time signature are the same as before it. Enter what changes here, or remove the change.`;
+/** The refusal of a change that changes nothing, at measure `label` of the
+    movement `movement`; '' where that needs no name. */
+export const emptyChangeProblem = (label: string, movement = ""): string =>
+  `Measure ${label}${movement && ` of ${movement}`}: the key and time signature are the same as before it. Enter what changes here, or remove the change.`;
 
 /**
  * The number of the first measure of `model` marked as a change of key or time

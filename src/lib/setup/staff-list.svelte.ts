@@ -2,6 +2,7 @@
 // the groups following each move. Reordering is by a staff's handle, its number
 // (HandleReorder).
 
+import { tick } from "svelte";
 import { HandleReorder } from "../handle-reorder.svelte.ts";
 import type { StaffModel } from "../mei-facsimile.ts";
 import { removeStaffFromGroups, StaffMove } from "../staff-groups.ts";
@@ -73,6 +74,21 @@ export class StaffListEditor {
     this.moveStaff(places.length, place);
     this.#steps = null;
   }
+
+  /** The name field of the last staff. */
+  lastName = (): HTMLInputElement | null | undefined =>
+    [...(this.list?.querySelectorAll(".staffrow") ?? [])]
+      .at(-1)
+      ?.querySelector("input");
+  /** Add a staff below the last one, bring its row into view and put the cursor
+      into its name. */
+  addToEdit = async () => {
+    this.addStaff();
+    await tick();
+    const name = this.lastName();
+    name?.closest(".staffrow")?.scrollIntoView({ block: "nearest" });
+    name?.focus({ preventScroll: true });
+  };
 
   // Removing or moving a staff by other means drops a staff picked to move.
   removeStaff(i: number) {

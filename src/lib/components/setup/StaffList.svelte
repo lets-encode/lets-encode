@@ -1,9 +1,12 @@
 <!--
-  The score definition editor's staves, step 1: a row per staff with its handle
-  and number, the instrument, the eye that hides it in the preview, the clef and
-  the transposition or the line count, and "Add staff" below. The staves of a grand staff (a brace of one instrument)
-  stand in one box with a brace before them. In a piece with an uploaded
-  encoding each row also says which staff of it its music comes from.
+  The score definition editor's staves, step 1: the heading, in the docked sheet
+  with "Add staff" and staying at its top while the list is scrolled (beside the
+  pages the button stands in the panel's footer), and a row per staff with its
+  handle and number, the instrument, the eye that hides it in the preview, the
+  clef and the transposition or the line count. The staves of a grand staff (a
+  brace of one instrument) stand in one box with a brace before them. In a piece
+  with an uploaded encoding each row also says which staff of it its music comes
+  from.
 -->
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
@@ -12,8 +15,10 @@
   import StepGlyph from "$lib/components/StepGlyph.svelte";
   import StaffPitchSelects from "$lib/components/StaffPitchSelects.svelte";
   import StaffCustomPitch from "$lib/components/StaffCustomPitch.svelte";
-  import StaffEye from "./StaffEye.svelte";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import { MAX_STAVES } from "$lib/setup/score-def.ts";
+  import AddStaff from "./AddStaff.svelte";
+  import StaffEye from "./StaffEye.svelte";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import type { SetupPreview } from "$lib/setup/setup-preview.svelte.ts";
@@ -35,6 +40,7 @@
     preview,
     canEdit,
     stavesFixed,
+    docked,
     encoding = null,
   }: {
     model: SetupModel;
@@ -44,6 +50,8 @@
     canEdit: boolean;
     /** Whether the piece's staves are fixed (FacsimileTaskData.stavesFixed). */
     stavesFixed: boolean | undefined;
+    /** Whether the panel is docked below the score as a sheet. */
+    docked: boolean;
     /** The staves of the piece's uploaded encoding; null without one. */
     encoding?: EncodingStaves | null;
   } = $props();
@@ -61,8 +69,28 @@
         g.end <= model.staves.length,
     ),
   );
+
+  // Enter in the last name adds the next staff.
+  function addNext(name: HTMLElement, i: number) {
+    const { length } = model.staves;
+    if (stavesFixed || i < length - 1 || length >= MAX_STAVES) return;
+    // The name is a step of its own in the undo history.
+    name.blur();
+    void editor.addToEdit();
+  }
 </script>
 
+<div class="staffhead" class:docked>
+  <p class="setup-grouphead">Staves</p>
+  {#if docked && canEdit}
+    <AddStaff
+      count={model.staves.length}
+      {editor}
+      {stavesFixed}
+      encoded={!!encoding}
+    />
+  {/if}
+</div>
 <ol class="staves" class:braced={grands.length > 0} bind:this={editor.list}>
   {#each model.staves as staff, i (i)}
     <li
@@ -106,6 +134,12 @@
           type="text"
           bind:value={staff.label}
           oninput={() => pitch.fillFromLabel(staff)}
+          onkeydown={(e) => {
+            // In Safari the Enter that confirms composed text comes after the
+            // composition, with the key code of one.
+            if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229)
+              addNext(e.currentTarget, i);
+          }}
           placeholder="Instrument"
           aria-label={`Staff ${i + 1}: instrument`}
           title="The instrument or voice name printed in front of this staff. Leave empty for none. A name with a pitch, like Clarinetto in B, sets the transposition."
@@ -115,11 +149,12 @@
           <button
             type="button"
             class="btn btn-icon btn-small btn-danger"
-            onclick={() => editor.removeStaff(i)}
+            onclick={() =>
+              keepFocus(() => editor.removeStaff(i), editor.lastName)}
             disabled={model.staves.length <= 1 || stavesFixed}
             aria-label={`Remove staff ${i + 1}`}
             title={stavesFixed
-              ? "The staff count of this piece is fixed"
+              ? "The staves come from the staff naming. They cannot be added or removed here."
               : encoding && staff.source
                 ? "Leave this staff out; it stays under Not used"
                 : "Remove this staff"}><Icon name="trash" /></button
@@ -200,23 +235,30 @@
     </li>
   {/each}
 </ol>
-{#if canEdit}
-  <button
-    type="button"
-    class="btn addbtn"
-    onclick={() => editor.addStaff()}
-    disabled={model.staves.length >= MAX_STAVES || stavesFixed}
-    title={stavesFixed
-      ? "The staff count of this piece is fixed"
-      : encoding
-        ? "Add an empty staff below the last one: one the encoding lacks."
-        : "Add a staff below the last one."}
-    ><Icon name="plus" />Add staff</button
-  >
-{/if}
 
 <style>
+  .staffhead {
+    padding-inline: 8px;
+  }
+  /* In the sheet it stays at the top of the view as long as a row is in it, over
+     the rows and below the panel's footer. */
+  .staffhead.docked {
+    position: sticky;
+    top: var(--spmode-h, 0px);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+    margin: -8px -8px 0;
+    padding: 4px 16px;
+    background: var(--band);
+  }
+  .staffhead .setup-grouphead {
+    margin: 0;
+  }
   .staves {
+    isolation: isolate;
     list-style: none;
     margin: 0 0 12px;
     padding: 0;
@@ -323,6 +365,10 @@
   :global(.setup.docked) .ctl {
     min-height: 32px;
   }
+  /* Clear of the heading over the rows. */
+  :global(.setup.docked) .staffrow {
+    scroll-margin-top: 40px;
+  }
   :global(.setup.docked) .staffline + .staffline {
     flex-wrap: wrap;
   }
@@ -346,8 +392,5 @@
   }
   .staffline > .ctl.lines {
     flex: 0 0 96px;
-  }
-  .addbtn {
-    align-self: flex-start;
   }
 </style>

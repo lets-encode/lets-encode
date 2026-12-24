@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import AddStaff from "$lib/components/setup/AddStaff.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
   import SetupForm from "$lib/components/setup/SetupForm.svelte";
   import SetupPreviewPane from "$lib/components/setup/SetupPreviewPane.svelte";
@@ -79,8 +80,18 @@
     <aside class="panel">
       <SetupSteps
         parts={[
-          { part: "staves", count: model.staves.length },
-          { part: "groups", count: model.groups.length },
+          {
+            part: "staves",
+            count: model.staves.length,
+            shown: true,
+            wrong: false,
+          },
+          {
+            part: "groups",
+            count: model.groups.length,
+            shown: true,
+            wrong: false,
+          },
         ]}
         part={editor.step === 1 ? "staves" : "groups"}
         onpick={(part) => editor.goStep(part === "groups" ? 2 : 1)}
@@ -100,6 +111,14 @@
         tapWord="Click"
       />
       {#snippet status()}{/snippet}
+      {#snippet addStaff()}
+        <AddStaff
+          count={model.staves.length}
+          editor={staffList}
+          stavesFixed={false}
+          encoded={false}
+        />
+      {/snippet}
       <SetupFooter
         {status}
         {model}
@@ -110,6 +129,7 @@
         next={editor.step === 1
           ? { label: "groups", go: () => editor.goStep(2) }
           : null}
+        tool={editor.step === 1 ? addStaff : undefined}
         onsubmit={() => (submitted = JSON.stringify(model.scoreDef, null, 2))}
       />
       {#if submitted}<pre class="submitted">{submitted}</pre>{/if}

@@ -2,10 +2,10 @@
 // measure editor of the repeats and endings (Corrector) with its boxes locked,
 // whose undo history holds the changes; the selected measure and the one whose
 // key and time signature the preview shows; and where that measure's staves
-// stand on the page, which the preview is drawn level with. On a phone the page
-// is alone until a change is selected, then enlarged at its measure beside the
-// preview; elsewhere it opens at the size the other parts have, and they take
-// over the size it is given.
+// stand on the page, which the preview is drawn level with. The part opens with
+// the whole page in view, and a selected measure enlarges the page there to the
+// size the other parts have. On a phone the page is alone at its width until a
+// change is selected, then enlarged at its measure beside the preview.
 
 import { tick, untrack } from "svelte";
 import type { UnitWork } from "../editor-units.ts";
@@ -27,6 +27,9 @@ import { changeText } from "./setup-text.ts";
 const STAFF_PITCH = 44;
 const MEASURE_SHARE = 0.75;
 const LEAD = 24;
+// Elsewhere a selected measure enlarges the page only by at least this factor:
+// the one system of an orchestral page fills the view as it is.
+const ENLARGE_LEAST = 1.25;
 
 export interface ChangesViewHost {
   /** The open segment. */
@@ -49,11 +52,14 @@ export class ChangesView {
   #input = $state.raw<CorrectorInput | null>(null);
   // On a phone, the page is enlarged at a change; a zoom of the viewer's own is
   // left as it is.
-  #enlarged = false;
-  // The width a page had in the other parts, and the zoom the pages were opened
-  // with for it; null while they are closed.
-  #pageWidth = 0;
-  #opened = $state.raw<number | null>(null);
+  #enlarged = $state(false);
+  // Elsewhere the zoom the page was enlarged to at the selected measure; null
+  // while it is not.
+  #zoomedTo = $state.raw<number | null>(null);
+  // A measure is being selected on a page turned to for it, or the pages are
+  // laid out anew: what the desk shows meanwhile was not looked at.
+  #turning = $state(0);
+  #docked = false;
   /** Where the shown measure's staves stand on the page. */
   level = $state.raw<StaffLevel | null>(null);
 
@@ -92,33 +98,60 @@ export class ChangesView {
       return () => desk.removeEventListener("scroll", measure);
     });
 
-    // One size in every part (SetupPreview.pageWidth).
+    // PageView gives newly loaded pages a size of its own, in an effect before
+    // this one.
     $effect(() => {
-      const { preview } = editor();
-      if (!host.open()) {
-        this.#pageWidth = preview.pageWidth;
-        untrack(() => this.#close());
-      } else if (
-        !host.docked() &&
-        pages.view.deskW &&
-        (this.#pageWidth || preview.pageWidth)
-      )
-        untrack(() => void this.#open(this.#pageWidth || preview.pageWidth));
+      void [host.docked(), this.#input];
+      if (host.open()) untrack(() => this.#showWhole());
     });
 
-    // On a phone a selected change enlarges the page at its measure; without
-    // one the page has its width again.
+    // A selected measure enlarges the page there; without one the page is whole
+    // again. On a phone a selected change does, and without one the page has
+    // its width.
     $effect(() => {
-      const beside = this.beside;
-      void this.selected?.measure;
-      untrack(() => {
-        if (!host.docked() || !host.open()) return;
-        if (beside) void this.#enlarge();
-        else if (this.#enlarged) pages.view.fit = "width";
-        this.#enlarged = beside;
-      });
+      void [host.open(), this.beside, this.#selectedMeasure];
+      const docked = host.docked();
+      const turned = docked !== this.#docked;
+      this.#docked = docked;
+      untrack(() => void (turned ? this.#layOut() : this.#showSelected()));
     });
   }
+
+  #showSelected() {
+    const { beside } = this;
+    if (!this.#host.open()) return;
+    if (!this.#host.docked()) {
+      void (this.selected ? this.#zoomIn() : this.#zoomOut());
+      return;
+    }
+    if (beside) void this.#enlarge();
+    else if (this.#enlarged) this.pages.view.fit = "width";
+    this.#enlarged = beside;
+  }
+  // The panel became a sheet or stands beside the pages again: their size is
+  // known a frame after the layout.
+  async #layOut() {
+    this.#turning++;
+    await tick();
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    this.#enlarged = false;
+    this.#showSelected();
+    await tick();
+    this.#turning--;
+  }
+
+  /** The pages that count as shown: not one enlarged at a measure, of which only
+      a part is in view, until it is shown whole or at a size of the viewer's
+      own. */
+  shownPages = $derived.by((): number[] => {
+    const { view } = this.pages;
+    const enlarged = this.#host.docked()
+      ? this.#enlarged
+      : this.#zoomedTo !== null &&
+        view.fit === null &&
+        view.zoom >= this.#zoomedTo;
+    return this.#turning || enlarged ? [] : view.shownPages;
+  });
 
   /** Take a loaded task's pages; the changes are put on them after it
       (DefinitionStarts.load). */
@@ -137,6 +170,7 @@ export class ChangesView {
     const at = this.pages.sel.selectedItem;
     return at && this.#host.open() ? this.#placeOf(at.p, at.z) : null;
   });
+  #selectedMeasure = $derived(this.selected?.measure ?? null);
   /** The change at the selected measure. */
   change = $derived.by(() =>
     this.selected ? this.#defs().changeAt(this.selected.measure) : null,
@@ -175,6 +209,13 @@ export class ChangesView {
     return pages[this.page].zones[z] ? this.#placeOf(this.page, z) : null;
   });
 
+  /** The first measure of the movement the shown measure lies in; null while
+      the part is closed. */
+  opening = $derived.by(() => {
+    const defs = this.#defs();
+    return this.at && defs.movements[defs.movementAt(this.at.measure)].at;
+  });
+
   #placeOf(p: number, z: number): DefinitionPlace {
     const pages = this.pages.model.pages;
     const before = pages
@@ -202,16 +243,32 @@ export class ChangesView {
     this.#texts.get(`${p} ${z}`) ?? null;
 
   /** Select a measure and show it. */
-  async select({ at }: DefinitionPlace) {
-    const { view, sel } = this.pages;
-    await tick();
-    if (!view.shownPages.includes(at.page)) view.showPage(at.page);
-    sel.showMeasure({ p: at.page, z: at.zone }, !this.#host.docked());
-    if (this.#host.docked() && !this.beside)
-      void view.revealBox(
-        at.page,
-        this.pages.model.pages[at.page].zones[at.zone].box,
-      );
+  select = ({ at }: DefinitionPlace) =>
+    this.#turnTo(() => {
+      const { view, sel } = this.pages;
+      if (!view.shownPages.includes(at.page)) view.showPage(at.page);
+      sel.showMeasure({ p: at.page, z: at.zone }, !this.#host.docked());
+      if (this.#host.docked() && !this.beside)
+        void view.revealBox(
+          at.page,
+          this.pages.model.pages[at.page].zones[at.zone].box,
+        );
+    });
+  /** Show the page of a comment and select its measure. */
+  showAnchorFor = (c: { page: string; measure_start: string }) =>
+    this.#turnTo(() => this.pages.sel.showAnchorFor(c));
+  async #turnTo(select: () => void) {
+    this.#turning++;
+    try {
+      // The part has been opened.
+      await tick();
+      select();
+      await tick();
+      // The measure may have been the selected one before.
+      if (this.selected && !this.#host.docked()) void this.#zoomIn();
+    } finally {
+      this.#turning--;
+    }
   }
   /** Select the measure before or after the selected one, turning to its
       page. */
@@ -220,9 +277,52 @@ export class ChangesView {
   /** Another segment was opened: its page `page`, nothing selected. */
   async openPage(page: number) {
     this.pages.segmentOpened(page);
+    await this.showPage(page);
+  }
+  /** Turn to a page (0-based) and show it whole. */
+  async showPage(page: number) {
+    this.#showWhole();
     await tick();
     this.pages.view.showPage(page);
-    if (this.#opened) await this.#showSystem();
+  }
+
+  // The size at which the part opens; a narrow tool column and a phone give the
+  // page its width (PageView).
+  #showWhole() {
+    this.#zoomedTo = null;
+    this.pages.view.fit = this.#host.docked() ? "width" : "page";
+  }
+  // The page is shown whole, or in a narrow tool column at its width.
+  get #whole() {
+    const { view } = this.pages;
+    return view.fit === "page" || (view.narrow && view.fit === "width");
+  }
+  // From the whole page to the size of the other parts, at the selected
+  // measure. At a size of the viewer's own the measure is only brought into view.
+  async #zoomIn() {
+    const { view, model } = this.pages;
+    const { selected } = this;
+    if (!selected) return;
+    const { page, zone } = selected.at;
+    const { pageWidth } = this.#editor().preview;
+    const zoom = Math.min(ZOOM_MAX, pageWidth / this.#pageBasis());
+    const whole = view.narrow ? 1 : view.fitZoom();
+    if (!this.#whole || zoom < whole * ENLARGE_LEAST) {
+      void view.revealBox(page, model.pages[page].zones[zone].box);
+      return;
+    }
+    view.zoom = this.#zoomedTo = zoom;
+    view.fit = null;
+    await this.#showSystem();
+  }
+  async #zoomOut() {
+    const { view } = this.pages;
+    const enlarged = view.fit === null && view.zoom === this.#zoomedTo;
+    this.#zoomedTo = null;
+    if (!enlarged) return;
+    view.fit = "page";
+    await tick();
+    view.showPage(view.anchor.page);
   }
 
   // The width of a page at the zoom 1: the desk's inside its padding
@@ -231,29 +331,6 @@ export class ChangesView {
     const { view } = this.pages;
     const inner = view.deskW - (view.deskW < NARROW_TOOL ? 16 : 48);
     return view.shownView === "double" ? (inner - 4) / 2 : inner;
-  }
-  async #open(width: number) {
-    if (this.#opened !== null) return;
-    this.#opened = 0;
-    const { view } = this.pages;
-    // The desk is laid out, and the page asked for is shown.
-    await tick();
-    if (this.#opened !== 0) return;
-    // Beyond the viewer's own largest zoom where the other parts are.
-    view.zoom = Math.max(ZOOM_MIN, width / this.#pageBasis());
-    view.fit = null;
-    this.#opened = view.zoom;
-    await this.#showSystem();
-  }
-  #close() {
-    const opened = this.#opened;
-    this.#opened = null;
-    const { view } = this.pages;
-    if (!opened || (view.fit === null && view.zoom === opened)) return;
-    this.#editor().preview.takePageWidth(
-      view.zoom * this.#pageBasis(),
-      view.fit === "width" ? "width" : null,
-    );
   }
   /** The zoom of a gesture (zoomGestures). */
   readonly gesture = {
@@ -265,8 +342,8 @@ export class ChangesView {
     },
   };
 
-  /** Scroll to the start of the system of the shown measure where it is out of
-      view, and on to the measure if it is selected. */
+  /** Scroll to the start of the system of the selected measure where it is out
+      of view, and on to the measure. */
   async #showSystem() {
     await tick();
     await new Promise(requestAnimationFrame);

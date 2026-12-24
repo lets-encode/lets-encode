@@ -39,7 +39,7 @@ export function spanProblem(
   const crosses = groups.some(
     (g) => overlaps(g, span) && !contains(g, span) && !contains(span, g),
   );
-  if (crosses) return "A group must contain whole groups.";
+  if (crosses) return "Groups cannot overlap: one has to lie inside the other.";
   // The new group sits one level below the groups containing it, and the
   // groups inside it one level below it.
   const above = groups.filter((g) => contains(g, span)).length;
@@ -53,7 +53,7 @@ export function spanProblem(
       )
     : 0;
   if (above + 1 + below > MAX_GROUP_DEPTH)
-    return `Groups nest at most ${MAX_GROUP_DEPTH} levels deep.`;
+    return "A group can lie inside one other group, not deeper.";
   return null;
 }
 

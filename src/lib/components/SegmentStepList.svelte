@@ -20,6 +20,7 @@
     content,
     noted,
     wrong = [],
+    wrongText = "ending to correct",
     checked = true,
     docked,
     summary,
@@ -36,6 +37,8 @@
     noted: string[];
     /** The segments with an error that blocks the submission, by their ids. */
     wrong?: string[];
+    /** What the list says of them. */
+    wrongText?: string;
     /** A step whose parts were all shown is checked off; false marks it as
         opened only. */
     checked?: boolean;
@@ -82,7 +85,7 @@
             : "opened";
   const textOf = (id: string) =>
     wrong.includes(id)
-      ? "ending to correct"
+      ? wrongText
       : noted.includes(id)
         ? "change request"
         : steps.opened(id)

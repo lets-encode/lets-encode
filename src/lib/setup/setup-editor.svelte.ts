@@ -26,6 +26,9 @@ export interface SetupEditorHost {
   /** The measure the source side shows; absent or null for the source's first
       measure. */
   measure?(): { page: number; zone: number } | null;
+  /** In the part "Changes", the first measure of the movement, by which the sizes
+      are computed; null in the others. */
+  opening?(): { page: number; zone: number } | null;
   /** What the preview renders in the part "Changes": the definition in force at
       a measure, null while its values are invalid; undefined while the form's
       definition is shown. */
@@ -60,6 +63,8 @@ export class SetupEditor {
   // A page shown whole in place of the first measure's; null for the first
   // measure's page, framed on the measure.
   anchorPage = $state<number | null>(null);
+  /** The help of the parts "Staves" and "Groups" is open. */
+  helpOpen = $state(false);
   #host: SetupEditorHost;
 
   constructor(host: SetupEditorHost) {
@@ -72,6 +77,7 @@ export class SetupEditor {
       data: () => host.data(),
       definition: () => this.previewDef,
       firstMeasure: () => this.firstMeasure,
+      sizedBy: () => this.#opening,
       anchorPage: () => this.anchorPage,
       staves: () => ({
         count: model.staves.length,
@@ -83,7 +89,7 @@ export class SetupEditor {
     }));
     const marking = (this.marking = new GroupMarking(model, preview, {
       markable: () => this.markable,
-      step: () => this.step,
+      step: () => (this.#inChanges ? 1 : this.step),
       picking: () => host.picking(),
       pickStaff: (i) => host.pickStaff(i),
     }));
@@ -109,7 +115,10 @@ export class SetupEditor {
     // Another part, or a change let go, has another list or none.
     $effect(() => {
       void [this.step, this.#inChanges, this.pickable];
-      untrack(() => (preview.pickedStaff = null));
+      untrack(() => {
+        preview.pickedStaff = null;
+        marking.hoveredGroup = null;
+      });
     });
   }
 
@@ -141,10 +150,23 @@ export class SetupEditor {
     if (at.field && this.#host.canEdit())
       this.#host.openField?.(at.staff, at.field);
   };
-  /** Escape: drops a group's first marked staff and the picked staff. */
+  /** Escape: closes the help, else drops a group's first marked staff and the
+      picked staff. */
   escape = () => {
+    if (this.helpOpen) {
+      this.helpOpen = false;
+      return;
+    }
     this.marking.clearMark();
     this.preview.pickedStaff = null;
+  };
+
+  /** Run `restore`, which puts back an earlier state of the form. */
+  restore = (restore: () => void) => {
+    this.staffList.reorder.drop();
+    this.marking.clearMark();
+    this.preview.pickedStaff = null;
+    restore();
   };
 
   // The source side of the work area: the page of the first measure, or of
@@ -156,6 +178,11 @@ export class SetupEditor {
     return pages && at && pages[at.page]?.zones[at.zone]
       ? measureFrameOf(pages, at, this.#host.music?.() !== undefined)
       : firstMeasureOf(pages);
+  });
+  #opening = $derived.by(() => {
+    const pages = this.#host.data()?.model.pages;
+    const at = this.#host.opening?.();
+    return pages && at ? measureFrameOf(pages, at) : null;
   });
   // The definition the preview renders, without the staves hidden in it; null
   // while its values are invalid.

@@ -34,7 +34,6 @@ function open() {
   const list = new StaffListEditor(form, marking);
   const defs = new DefinitionStarts(form, {
     pages: () => model.pages as unknown as EditPage[],
-    commit() {},
   });
   let encoding!: InstanceType<typeof EncodingStaves>;
   const stop = effect_root(() => {
@@ -67,7 +66,7 @@ test("hiding staves changes nothing that is submitted or counted", () => {
       encoding.unused,
       encoding.empty,
       encoding.sourceText(form.staves[3]),
-      defs.problem,
+      defs.problems,
     ]);
   const before = state();
   const music = encoding.music!;

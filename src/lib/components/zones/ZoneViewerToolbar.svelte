@@ -32,6 +32,8 @@
     locked = false,
     onundo = () => ed.undo(),
     onredo = () => ed.redo(),
+    canUndo = ed.canUndo,
+    canRedo = ed.canRedo,
     helpOpen = $bindable(),
     viewOpen = $bindable(),
   }: {
@@ -53,6 +55,8 @@
     /** Undo and redo; the editor's own by default. */
     onundo?: () => void;
     onredo?: () => void;
+    canUndo?: boolean;
+    canRedo?: boolean;
     helpOpen: boolean;
     viewOpen: boolean;
   } = $props();
@@ -84,7 +88,7 @@
       type="button"
       class="tbtn tbtn-icon"
       onclick={onundo}
-      disabled={!ed.canUndo}
+      disabled={!canUndo}
       aria-label="Undo"
       title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
     >
@@ -92,7 +96,7 @@
       type="button"
       class="tbtn tbtn-icon"
       onclick={onredo}
-      disabled={!ed.canRedo}
+      disabled={!canRedo}
       aria-label="Redo"
       title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
     >

@@ -5,6 +5,12 @@ parentheses.
 
 ## 2026-12-24
 
+- In the score definition every edit can be undone and redone, in all of its parts.
+- The score definition names an unfinished change at once, with its movement, and has a help for the staves and groups.
+- In the score definition Enter in the last staff's name adds the next staff.
+- In the score definition the changes of key and time signature open with the whole page, and a click on a measure enlarges it there.
+- In the score definition the selected measure stands above the list of changes, and Add staff keeps its place while staves are added.
+- The preview of the score definition keeps its size beside narrow measures.
 - The controls of a selected measure stay in view in every editor, whatever the number of segments and change requests.
 - A segmentation, the repeats and endings and every review of a setup task wait until every page was shown.
 - The encoding alignment says rightly what to do with a measure the encoding lacks.
@@ -17,7 +23,7 @@ parentheses.
 - In the score definition a staff can have its own time signature, and those of an uploaded encoding are kept.
 - A key written for one of two staves in an uploaded encoding no longer changes the key of the whole score.
 - In the score definition an eye hides a staff in the preview, a click on a staff there marks its row and a double click opens its field.
-- In the score definition the page and the preview are zoomed together and keep one size in every part, and staves are readable on a phone.
+- In the score definition the page and the preview are zoomed together, and staves are readable on a phone.
 - The encoding alignment has undo, redo and a help, and the score viewer shows measure numbers of a readable size.
 - In the staff naming one button says that all names marked with a warning are right.
 - The segment list marks a refused ending at once and no longer checks off a segment that was only opened.

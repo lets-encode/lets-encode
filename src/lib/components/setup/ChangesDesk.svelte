@@ -49,6 +49,19 @@
   const pages = $derived(changes.pages);
   const { sel, view } = $derived(pages);
   let desk = $state<HTMLDivElement>();
+  // The first click of a double click selects a measure and enlarges the page;
+  // the second would land on what lies there then.
+  const DOUBLE = { ms: 500, px: 6 };
+  let last = { time: -Infinity, x: 0, y: 0 };
+  function dropSecondClick(e: MouseEvent) {
+    const { time, x, y } = last;
+    last = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (
+      e.timeStamp - time < DOUBLE.ms &&
+      Math.hypot(e.clientX - x, e.clientY - y) < DOUBLE.px
+    )
+      e.stopPropagation();
+  }
   // The preview draws no time signature without a whole number of beats.
   const meterValid = $derived(
     movementValid &&
@@ -72,8 +85,10 @@
     bind:viewOpen={pages.viewOpen}
   />
   <div class="desk" bind:this={desk}>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <section
       class="pagecol"
+      onclickcapture={dropSecondClick}
       style:flex-basis={changes.beside
         ? docked
           ? "50%"

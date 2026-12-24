@@ -65,7 +65,8 @@ import {
   type KeyMeter,
   type MovementStart,
 } from "./segment-definitions.ts";
-import type { SetupModel } from "./setup-model.svelte.ts";
+import { comparable as textOf } from "./setup-history.svelte.ts";
+import type { FormState, SetupModel } from "./setup-model.svelte.ts";
 
 const METER_PROBLEM =
   "enter a valid time signature (at least 1 beat per measure).";
@@ -237,8 +238,16 @@ interface DefinitionProblem {
 export interface DefinitionStartsHost {
   /** The edit pages, whose measures hold the changes. */
   pages: () => EditPage[];
-  /** Record the changes as one undoable step. */
-  commit: () => void;
+}
+
+/** What is entered for the movement in the form and in the changes, as the undo
+    history keeps it. */
+export interface DefinitionState {
+  form: FormState;
+  /** Per measure with a change, the values stated. */
+  changes: [number, DefChangeModel][];
+  /** The state as text, to tell whether something was changed. */
+  key: string;
 }
 
 export class DefinitionStarts {
@@ -430,21 +439,47 @@ export class DefinitionStarts {
       ...(staffKeys && score.keysig === undefined ? { staffKeys } : {}),
       ...(staffMeters && !statesTime(score) ? { staffMeters } : {}),
     });
-    this.#host.commit();
   }
   remove(measure: number) {
     this.#write(measure, undefined);
-    this.#host.commit();
   }
   /** Put the change of the encoding or transcription at `measure` back. */
   use(measure: number) {
     const change = this.#proposedAt(measure);
-    if (!change) return;
-    this.#write(measure, change);
-    this.#host.commit();
+    if (change) this.#write(measure, change);
   }
-  /** The fields of the change at `measure`, which has one; a value they set
-      becomes an undoable step with the host's commit. */
+  snapshot(): DefinitionState {
+    const form = this.#model.snapshot();
+    const changes = this.#stated.map(
+      ({ measure, own }): [number, DefChangeModel] => [
+        measure,
+        $state.snapshot(own),
+      ],
+    );
+    const { staves, groups, keysig, time } = form;
+    const key = textOf([
+      staves.map(({ value, custom }) => [value, custom]),
+      groups.map(({ value }) => value),
+      keysig,
+      time,
+      changes,
+    ]);
+    return { form, changes, key };
+  }
+  /** Put back what `snapshot` gave, while the same movement is in the form. */
+  restore({ form, changes }: DefinitionState) {
+    this.#model.restore(form);
+    const own = new Map(changes);
+    this.#measures.forEach(({ zone, place }) => {
+      zone.change = structuredClone(own.get(place.measure));
+    });
+  }
+
+  /** Measure `measure` with its zone on the pages. */
+  placeAt = (measure: number): DefinitionPlace | undefined =>
+    this.#measures[measure]?.place;
+
+  /** The fields of the change at `measure`, which has one. */
   fieldsAt = (measure: number): ChangeFields =>
     new ChangeFields(
       () => this.changeAt(measure)!,
@@ -566,13 +601,23 @@ export class DefinitionStarts {
     }
   }
 
-  /** Why the submission is refused, and the measure to go to: the first value
-      no renderer can read, or change that changes nothing; null when there is
-      none. `part` is what to open there. */
-  problem = $derived.by((): DefinitionProblem | null => {
+  /** The name of movement `i`. */
+  #nameOf(i: number): string {
+    const at = this.movements[i]?.measure;
+    const first = this.segments.find(({ from }) => from === at);
+    return (
+      first?.movement ||
+      (first?.kind === "mdiv" && first.label) ||
+      `Movement ${i + 1}`
+    );
+  }
+  /** Why the submission is refused, in score order, each with the measure to go
+      to: the values no renderer can read, and the changes that change nothing.
+      `part` is what to open there. */
+  problems = $derived.by((): DefinitionProblem[] => {
     const problems = this.movements.flatMap(({ measure }, i) => {
       const def = this.#definitionOf(i);
-      const name = `Movement ${i + 1}`;
+      const name = this.#nameOf(i);
       const refuse = (
         part: "staves" | "groups",
         text: string,
@@ -585,16 +630,16 @@ export class DefinitionStarts {
     });
     const changes = this.changes.flatMap((change): DefinitionProblem[] => {
       const { measure, label } = change;
+      const movement =
+        this.movements.length > 1 ? this.#nameOf(change.movement) : "";
       const text = !meterValid(change)
-        ? `Measure ${label}: ${METER_PROBLEM}`
+        ? `Measure ${label}${movement && ` of ${movement}`}: ${METER_PROBLEM}`
         : changesNothing(change)
-          ? emptyChangeProblem(label)
+          ? emptyChangeProblem(label, movement)
           : null;
       return text ? [{ measure, part: "changes", text }] : [];
     });
-    return (
-      [...problems, ...changes].sort((a, b) => a.measure - b.measure)[0] ?? null
-    );
+    return [...problems, ...changes].sort((a, b) => a.measure - b.measure);
   });
 
   /** The segment with the xml:id `id`. */
