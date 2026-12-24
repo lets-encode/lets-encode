@@ -14,6 +14,7 @@ import { BoxSelection } from "./box-selection.svelte.ts";
 import {
   boxNameOf,
   STEP_LAYERS,
+  STEP_NAMES,
   toPageModels,
   type Layer,
 } from "./edit-pages.ts";
@@ -28,7 +29,7 @@ import {
   draftInput,
   firstUnseen,
   layoutSubmission,
-  pagesWord,
+  lookAt,
   submitBlock as submitBlockOf,
   unseenPages,
   type SubmitState,
@@ -296,26 +297,23 @@ export class Corrector {
       null,
   );
 
-  // Why the task cannot be submitted yet, or null when it can. No state
-  // blocks a segmentation; repeats and endings are blocked by a segment's
-  // problem.
+  // Why the task cannot be submitted yet, or null when it can. A segmentation
+  // waits only for its pages to be shown, and needs no division; repeats and
+  // endings are blocked by a segment's problem.
   submitBlock = $derived.by(() => {
-    if (this.#segmentation()) return null;
+    if (this.#segmentation()) return lookAt(unseenPages(this.work, "measures"));
     return this.segment
       ? (this.segmentProblem?.text ?? null)
       : submitBlockOf(this.work);
   });
 
   // The first page still to be looked at; null when none blocks the
-  // submission.
-  #pending = $derived.by(() =>
-    this.segment || this.#segmentation() ? null : firstUnseen(this.work),
-  );
+  // submission. In the repeats and endings the steps hold their pages.
+  #pending = $derived.by(() => (this.segment ? null : firstUnseen(this.work)));
   /** Why the step in view cannot be left yet: its pages were not all shown. */
-  stepBlock = $derived.by(() => {
-    const pages = unseenPages(this.work, this.steps.tool);
-    return pages.length ? `Look at ${pagesWord(pages)} before going on.` : null;
-  });
+  stepBlock = $derived.by(() =>
+    lookAt(unseenPages(this.work, this.steps.tool), "going on"),
+  );
   /** Goes to the page the submission or the next step waits for; undefined
       when it waits for something else. */
   showPending = $derived.by((): (() => void) | undefined => {
@@ -326,6 +324,26 @@ export class Corrector {
         this.setLayoutStep(at.step as LayoutStep, at.page);
       else this.view.showPage(at.page);
     };
+  });
+
+  /** What a review still has to look at before the approval, with the way
+      there: the first page not shown, by its step where that is another one,
+      then a step not opened; null when all was shown. */
+  reviewNext = $derived.by((): { label: string; go: () => void } | null => {
+    const { steps, showPending } = this;
+    const at = this.#pending;
+    if (at && showPending)
+      return {
+        label:
+          at.step === null || at.step === steps.layoutStep
+            ? `page ${at.page + 1}`
+            : STEP_NAMES[at.step - 1],
+        go: showPending,
+      };
+    const step = steps.nextMissing;
+    return step
+      ? { label: STEP_NAMES[step - 1], go: () => this.setLayoutStep(step) }
+      : null;
   });
 
   // What one box of the active layer is called.

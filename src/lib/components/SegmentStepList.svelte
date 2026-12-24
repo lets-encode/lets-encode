@@ -1,17 +1,16 @@
 <!--
   The steps of a setup task that covers a piece segment by segment
-  (SegmentSteps), in the side panel's tools: the step list with each segment's
-  content, the open one with its measures and its parts below it. Docked as a
-  sheet it has one row with the open segment and its place, a bar with a part
-  per segment and the parts; its name and Segments open the sheet with the
-  list of the segments in their place, until one is chosen or the sheet is
-  closed. With one segment only the parts are shown. A step that has parts to
-  show is checked off once all were shown; one that only has to be opened is
-  marked as opened, in a neutral tone. A step with an error (`wrong`) says so at
-  once.
+  (SegmentSteps), in the side panel's tools: one row with the open segment and
+  its place, a bar with a part per segment and the segment's parts, of the same
+  height however many segments there are. Its name and Segments open the list of
+  the segments in their place, until one is chosen, something outside the list
+  is clicked or, docked as a sheet, the sheet is closed. With one segment only
+  the parts are shown. A step that has parts to show is checked off once all
+  were shown (`checked`), else marked as opened, in a neutral tone. A step with
+  an error (`wrong`) says so at once.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import type { SegmentSteps } from "$lib/segment-steps.svelte.ts";
 
@@ -21,6 +20,7 @@
     content,
     noted,
     wrong = [],
+    checked = true,
     docked,
     summary,
     onopen,
@@ -36,6 +36,9 @@
     noted: string[];
     /** The segments with an error that blocks the submission, by their ids. */
     wrong?: string[];
+    /** A step whose parts were all shown is checked off; false marks it as
+        opened only. */
+    checked?: boolean;
     /** The side panel is docked as a sheet. */
     docked: boolean;
     /** The sheet is closed. */
@@ -48,14 +51,24 @@
   } = $props();
 
   const many = $derived(steps.steps.length > 1);
-  // The sheet lists the segments.
+  // The segments are listed.
   let listing = $state(false);
+  let root = $state<HTMLElement>();
   $effect(() => {
-    if (summary) listing = false;
+    if (docked && summary) listing = false;
   });
-  function list() {
+  // The keyboard focus goes to the open segment's row, and back to its name.
+  async function list() {
     listing = true;
-    onlist(true);
+    if (docked) onlist(true);
+    await tick();
+    root?.querySelector<HTMLElement>(".segrow.on")?.focus();
+  }
+  async function close() {
+    listing = false;
+    if (docked) onlist(false);
+    await tick();
+    root?.querySelector<HTMLElement>(".segname")?.focus();
   }
   const stateOf = (i: number, id: string) =>
     wrong.includes(id)
@@ -64,7 +77,7 @@
         ? "note"
         : i === steps.open || !steps.done(i)
           ? ""
-          : steps.steps[i].parts
+          : checked && steps.steps[i].parts
             ? "done"
             : "opened";
   const textOf = (id: string) =>
@@ -94,8 +107,24 @@
   >
 {/snippet}
 
-{#if many && docked && !listing && steps.current}
-  <div class="segnow">
+<!-- A click outside the list and Escape close it. Both are taken before their
+     own effect, so the click that opens the list does not close it and Escape
+     keeps the selected measure. -->
+<svelte:window
+  onclickcapture={(e) => {
+    if (listing && !docked && !root?.contains(e.target as Node))
+      listing = false;
+  }}
+  onkeydowncapture={(e) => {
+    if (!listing || docked || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    void close();
+  }}
+/>
+
+{#if many && !listing && steps.current}
+  <div class="segnow" bind:this={root}>
     <div class="segnowrow">
       <button
         type="button"
@@ -112,8 +141,11 @@
           ></span
         >
       </button>
-      <button type="button" class="btn btn-small press-docked" onclick={list}
-        >Segments</button
+      <button
+        type="button"
+        class="btn btn-small press-docked"
+        aria-expanded="false"
+        onclick={list}>Segments</button
       >
     </div>
     <div class="segbar" aria-hidden="true">
@@ -121,16 +153,16 @@
         <i class={stateOf(i, s.id)} class:on={i === steps.open}></i>
       {/each}
     </div>
-    {@render parts?.()}
+    {#if parts}<div class="segparts">{@render parts()}</div>{/if}
   </div>
-{:else if many && docked}
+{:else if many}
   <div class="seghead">
     <b>Segments</b><span
       >{steps.count} of {steps.steps.length}
       {steps.steps.some((s) => s.parts) ? "looked through" : "opened"}</span
     >
   </div>
-  <div class="segrows" role="group" aria-label="Segments">
+  <div class="segrows" role="group" aria-label="Segments" bind:this={root}>
     {#each steps.steps as s, i (s.id)}
       <button
         type="button"
@@ -139,8 +171,7 @@
         aria-current={i === steps.open ? "step" : undefined}
         onclick={() => {
           onopen(i);
-          listing = false;
-          onlist(false);
+          void close();
         }}
       >
         {@render disc(i, s.id)}
@@ -153,37 +184,6 @@
           class:wrong={wrong.includes(s.id)}>{textOf(s.id)}</span
         >
       </button>
-    {/each}
-  </div>
-{:else if many}
-  <div
-    class="steps segsteps"
-    role="group"
-    aria-label="Segments"
-    title="The segments of the piece, in score order. Each is one step of this task."
-  >
-    {#each steps.steps as s, i (s.id)}
-      <button
-        type="button"
-        class="step"
-        class:on={i === steps.open}
-        aria-current={i === steps.open ? "step" : undefined}
-        onclick={() => onopen(i)}
-      >
-        {@render disc(i, s.id)}
-        <span class="steplong">{s.label}</span>
-        <span
-          class="segcontent"
-          class:note={noted.includes(s.id)}
-          class:wrong={wrong.includes(s.id)}>{textOf(s.id)}</span
-        >
-      </button>
-      {#if i === steps.open}
-        <div class="segparts">
-          <p class="segextent">{extent(s.id)}</p>
-          {@render parts?.()}
-        </div>
-      {/if}
     {/each}
   </div>
 {:else}
@@ -223,23 +223,7 @@
     background: var(--warn-wash);
     border-color: var(--warn);
   }
-  /* The open segment's measures and parts, in the column of the names. */
-  .segparts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 0 0 6px 38px;
-  }
-  .segextent {
-    margin: 0;
-    font-size: 12px;
-    color: var(--ink-faint);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* The closed sheet's row. */
+  /* The open segment's row. */
   .segnow {
     display: flex;
     flex-direction: column;
@@ -319,7 +303,7 @@
     border-radius: 4px;
     background: var(--st-solid);
   }
-  /* The open sheet's list; its rows are 44px high. */
+  /* The list; its rows are 44px high in a sheet, 36px beside the pages. */
   .seghead {
     display: flex;
     justify-content: space-between;
@@ -344,6 +328,18 @@
   }
   .segrow.on {
     background: var(--st-tint);
+  }
+  @media not all and (orientation: portrait) and (max-width: 1100px) {
+    /* The parts stand in the column of the name. */
+    .segparts {
+      margin-left: 38px;
+    }
+    .segrow {
+      min-height: 36px;
+    }
+    .segrow:not(.on):hover {
+      background: var(--soft-hover);
+    }
   }
   /* The number keeps its full size in the sheet, where ui.css makes the
      step track's smaller. */

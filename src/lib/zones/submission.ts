@@ -61,6 +61,10 @@ export const pageList = (ps: number[]) => ps.map((p) => p + 1).join(", ");
 export const pagesWord = (ps: number[]) =>
   `${ps.length === 1 ? "page" : "pages"} ${pageList(ps)}`;
 
+/** What is still to be looked at before `what`; null for no page. */
+export const lookAt = (ps: number[], what = "submitting"): string | null =>
+  ps.length ? `Look at ${pagesWord(ps)} before ${what}.` : null;
+
 /** The pages with boxes in a layer that were not on screen in its step. */
 export const unseenPages = (
   { pages, seen }: Pick<SubmitState, "pages" | "seen">,
@@ -99,10 +103,7 @@ export function submitBlock(s: SubmitState): string | null {
       : null;
   };
   if (!s.omr) {
-    const pending = unseen("measures");
-    return pending.length
-      ? `Look at ${pagesWord(pending)} before submitting.`
-      : outside("measures");
+    return lookAt(unseen("measures")) ?? outside("measures");
   }
   for (const [i, step] of s.steps.entries()) {
     const layer = STEP_LAYERS[step - 1];

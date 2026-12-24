@@ -1,10 +1,10 @@
 // The steps of the correction of an OMR-prepared piece: the staff boxes, the
 // grand-staff boxes, the measures and the instruments, of which a task has one
 // or two (LAYOUT_TASK_STEPS). Each step edits one layer; a review is
-// approved once every step was opened.
+// approved once every step was opened and its pages were shown.
 
 import { untrack } from "svelte";
-import { STEP_LAYERS, STEP_NAMES, type Layer } from "./edit-pages.ts";
+import { STEP_LAYERS, type Layer } from "./edit-pages.ts";
 
 export type LayoutStep = 1 | 2 | 3 | 4;
 
@@ -64,12 +64,5 @@ export class LayoutSteps {
   );
   nextMissing = $derived(
     this.stepsMissing.find((n) => n > this.layoutStep) ?? this.stepsMissing[0],
-  );
-  /** A step's number as shown: its place among the task's steps. */
-  numberOf = (step: number) => this.steps.indexOf(step as LayoutStep) + 1;
-  approveBlock = $derived(
-    this.stepsMissing.length
-      ? `Open ${this.stepsMissing.map((n) => `step ${this.numberOf(n)} (${STEP_NAMES[n - 1]})`).join(", ")} before approving.`
-      : null,
   );
 }

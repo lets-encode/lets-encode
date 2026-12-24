@@ -3,6 +3,12 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-24
+
+- The controls of a selected measure stay in view in every editor, whatever the number of segments and change requests.
+- A segmentation, the repeats and endings and every review of a setup task wait until every page was shown.
+- The encoding alignment says rightly what to do with a measure the encoding lacks.
+
 ## 2026-12-23
 
 - In the score definition a staff can have its own time signature, and those of an uploaded encoding are kept.

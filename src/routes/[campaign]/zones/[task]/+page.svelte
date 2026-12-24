@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageState from "$lib/components/PageState.svelte";
-  import { onDestroy, tick, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { page } from "$app/state";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import { auth, forge } from "$lib/auth.svelte.ts";
@@ -29,7 +29,6 @@
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
   import { createOmrClient } from "$lib/omr-client.ts";
   import { provider, omr as omrModels } from "$lib/forge/config.ts";
-  import { STEP_NAMES } from "$lib/zones/edit-pages.ts";
   import { Corrector } from "$lib/zones/corrector.svelte.ts";
   import {
     LAYOUT_TASK_STEPS,
@@ -46,7 +45,12 @@
   import ShortStaves from "$lib/components/zones/ShortStaves.svelte";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
-  import { SegmentSteps } from "$lib/segment-steps.svelte.ts";
+  import {
+    pagePart,
+    partPage,
+    SegmentSteps,
+  } from "$lib/segment-steps.svelte.ts";
+  import { lookAt, pagesWord } from "$lib/zones/submission.ts";
   import { markNames } from "$lib/zones/measures.ts";
   import { scopeText, segmentAt } from "$lib/zones/segments.ts";
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
@@ -64,7 +68,12 @@
     {
       loaded(d) {
         segSteps.load({
-          steps: d.segments ?? [],
+          steps: (d.segments ?? []).map((s) => ({
+            ...s,
+            parts: Array.from({ length: s.pages[1] - s.pages[0] + 1 }, (_, i) =>
+              pagePart(s.pages[0] + i),
+            ),
+          })),
           ...session.stepsRecord(),
           noted: requested,
         });
@@ -136,6 +145,8 @@
   // Docked as a sheet, whether the side panel is open: closed, the outline
   // is one line.
   let sheetOpen = $state(false);
+  // The segmentation's list below the selected measure, beside the pages.
+  let segmentList = $state<ReturnType<typeof SegmentOutline>>();
   const naming = $derived(layoutSteps.includes(4));
   const c: Corrector = new Corrector({
     data: () => data,
@@ -154,7 +165,14 @@
   const { steps, model, ed, view, sel, instruments, transcriber, detection } =
     c;
   const coarse = $derived(c.coarse);
-  const submitBlock = $derived(c.submitBlock);
+  // The pages of the open segment in view; and those not shown yet, 0-based.
+  $effect(() => {
+    void segSteps.current;
+    const shown = view.shownPages.map(pagePart);
+    untrack(() => segSteps.show(shown));
+  });
+  const unseen = $derived(segSteps.missing(segSteps.open).map(partPage));
+  const submitBlock = $derived(c.submitBlock ?? lookAt(unseen));
   // The instruments step's two parts, switched in the side panel and from
   // the footer by an editor.
   const systems = $derived(
@@ -208,6 +226,7 @@
     segSteps.go(i);
     c.segmentOpened();
   }
+  const showUnseen = () => view.showPage(unseen[0]);
   const nextSegment = $derived.by(() => {
     const i = segSteps.next;
     return i === null
@@ -236,8 +255,18 @@
   const wrong = $derived(
     c.segmentProblems.map(({ segment }) => segSteps.steps[segment]?.id),
   );
-  // What a segment holds, for the step list.
+  // What a review still has to look at before the approval.
+  const reviewStep = $derived(
+    unseen.length
+      ? { label: pagePart(unseen[0]), go: showUnseen }
+      : (nextSegment ?? c.reviewNext),
+  );
+  // What a segment holds, or the pages of it not shown yet, for the step list.
   const marksIn = (id: string) => {
+    const left = segSteps.missing(
+      segSteps.steps.findIndex((step) => step.id === id),
+    );
+    if (left.length) return `${pagesWord(left.map(partPage))} not seen yet`;
     const s = segments?.find((s) => s.id === id);
     const n = model.pages
       .flatMap((pg) => pg.zones)
@@ -455,9 +484,19 @@
       />
     {/snippet}
 
+    <!-- What the pages of the measure correction and the staff layout offer or
+         warn of; it comes and goes with the boxes. -->
+    {#snippet boxNotes()}
+      {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}
+      {#if layoutSteps.includes(1) && steps.layoutStep === 1}
+        <ShortStaves editor={ed} {model} {view} {canEdit} />
+      {/if}
+    {/snippet}
+
     <!-- The task tools in the side panel: the segments (a segmentation), the
          segments as steps (the repeats and endings), the layout steps (an
-         OMR-prepared piece) or the counts. -->
+         OMR-prepared piece) or the counts. Beside the pages they keep their
+         height, and what grows with the work stands below the selection. -->
     {#snippet tools()}
       {#if repeats}
         <SegmentStepList
@@ -466,6 +505,7 @@
           content={marksIn}
           {noted}
           {wrong}
+          checked={false}
           docked={view.docked}
           summary={!sheetOpen}
           onopen={openSegment}
@@ -477,8 +517,10 @@
           {model}
           {sel}
           {canEdit}
-          summary={view.docked && !sheetOpen}
-          onlist={() => (sheetOpen = true)}
+          line={!view.docked}
+          summary={!sheetOpen}
+          onlist={() =>
+            view.docked ? (sheetOpen = true) : segmentList?.show()}
           tasks={segmentTasks}
         />
       {:else}<ZoneSteps
@@ -488,10 +530,7 @@
           onstep={setLayoutStep}
           {systems}
         />
-        {#if canEdit}<EncodingBoxes editor={ed} {model} {view} />{/if}
-        {#if layoutSteps.includes(1) && steps.layoutStep === 1}
-          <ShortStaves editor={ed} {model} {view} {canEdit} />
-        {/if}{/if}
+        {#if view.docked}{@render boxNotes()}{/if}{/if}
     {/snippet}
 
     {#snippet selection()}
@@ -515,8 +554,20 @@
         {repeats}
         several={segSteps.steps.length > 1}
       />
-      {#if repeats && !view.docked}
-        <div class="sellists">{@render marksList()}</div>
+      {#if !view.docked}
+        <div class="sellists">
+          {#if repeats}{@render marksList()}
+          {:else if segmentation}
+            <SegmentOutline
+              bind:this={segmentList}
+              {model}
+              {sel}
+              {canEdit}
+              summary={false}
+              below
+            />
+          {:else}{@render boxNotes()}{/if}
+        </div>
       {/if}
     {/snippet}
 
@@ -547,23 +598,21 @@
         {segmentation}
         {repeats}
         nextSegment={canEdit ? nextSegment : null}
-        onshow={repeats ? showProblem : c.showPending}
+        refused={!!c.segmentProblem}
+        onshow={c.segmentProblem
+          ? showProblem
+          : unseen.length
+            ? showUnseen
+            : c.showPending}
       />
     {/snippet}
 
-    <!-- Approve's place until every step was opened: the next step or segment
-         not opened yet. -->
+    <!-- Approve's place until every page was shown: the next page, step or
+         segment. -->
     {#snippet reviewNext()}
-      {#if nextSegment}
-        <SegmentNext segment={nextSegment} action="Approve" />
-      {:else}<SegmentNext
-          segment={{
-            label: STEP_NAMES[steps.nextMissing - 1],
-            go: () => setLayoutStep(steps.nextMissing as LayoutStep),
-          }}
-          action="Approve"
-          until="step has been opened"
-        />{/if}
+      {#if reviewStep}
+        <SegmentNext segment={reviewStep} action="Approve" />
+      {/if}
     {/snippet}
 
     <!-- Before a claim. -->
@@ -583,9 +632,9 @@
       {#if session.card && session.reviewSub !== undefined}
         <ReviewActions
           {repoId}
-          approveBlock={nextSegment
-            ? "Open every segment before approving."
-            : steps.approveBlock}
+          approveBlock={reviewStep
+            ? "Look at every page before approving."
+            : null}
           instead={reviewNext}
           task={session.card.task}
           sub={session.reviewSub}
@@ -701,6 +750,10 @@
     .corrector :global(.spsel) {
       padding-block: 8px 10px;
     }
+  }
+  /* Nothing is listed. */
+  .corrector :global(.sellists:not(:has(> *))) {
+    display: none;
   }
   /* Banner styles are shared app-wide in ui.css. */
   /* The desk column beside the sidebar: the paging and zoom toolbar on top,

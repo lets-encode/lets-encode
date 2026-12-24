@@ -1,6 +1,6 @@
 // The steps of a setup task that covers a piece segment by segment: which
-// segment is open, which have been opened and, where a step has parts (the
-// score definition's staves, groups and pages), which of them were shown. A
+// segment is open, which have been opened and, where a step has parts (its
+// pages, the score definition's staves and groups), which of them were shown. A
 // submission or an approval waits until every step is done. The state is kept
 // in the browser for the claim or submission it belongs to, so a reload goes on
 // where it was.
@@ -15,6 +15,10 @@ export interface SegmentStep {
   /** What has to be shown in it, in order; absent where opening it is enough. */
   parts?: string[];
 }
+
+/** A page (0-based) as a part of a step, and back. */
+export const pagePart = (p: number) => `page ${p + 1}`;
+export const partPage = (part: string) => Number(part.replace("page ", "")) - 1;
 
 /** A part of a step as the browser keeps it. */
 const partKey = (id: string, part: string) => `${id} ${part}`;

@@ -7,6 +7,7 @@ import {
   draftInput,
   firstUnseen,
   layoutSubmission,
+  lookAt,
   pagesWord,
   rawLayoutRecord,
   submitBlock,
@@ -76,6 +77,15 @@ const work = (w: Partial<ZoneWork>): ZoneWork => ({
 test("pagesWord names one page or several", () => {
   assert.equal(pagesWord([0]), "page 1");
   assert.equal(pagesWord([1, 3]), "pages 2, 4");
+});
+
+test("lookAt names what is still to be looked at", () => {
+  assert.equal(lookAt([]), null);
+  assert.equal(lookAt([1]), "Look at page 2 before submitting.");
+  assert.equal(
+    lookAt([1, 2], "going on"),
+    "Look at pages 2, 3 before going on.",
+  );
 });
 
 test("a measure correction waits for every page with measures to be shown", () => {

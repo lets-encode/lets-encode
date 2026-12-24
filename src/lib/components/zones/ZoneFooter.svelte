@@ -4,8 +4,8 @@
   claim or the draft state and give back, then the next step, the other
   systems after the first system's instruments, or the submission; in the
   segmentation the submission of the division; in the repeats and endings the
-  next segment not opened yet, then the submission, below the error of the
-  endings, which is shown at once.
+  next segment not opened yet or with a page not shown, then the submission,
+  below the error of the endings, which is shown at once.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -24,6 +24,7 @@
     reviewed,
     busy,
     submitBlock,
+    refused = false,
     stepBlock = null,
     onstep,
     onsubmit,
@@ -47,6 +48,8 @@
     busy: boolean;
     /** Why the task cannot be submitted yet; null when it can. */
     submitBlock: string | null;
+    /** `submitBlock` names an error, not what is still to be looked at. */
+    refused?: boolean;
     /** Why the next step cannot be opened yet; null when it can. */
     stepBlock?: string | null;
     onstep: (step: LayoutStep) => void;
@@ -101,8 +104,8 @@
 <WorkspaceFooter
   class="presses-docked"
   {status}
-  todo={repeats ? null : block}
-  problem={repeats ? block : null}
+  todo={refused ? null : block}
+  problem={refused ? block : null}
   onshow={toOthers || !block ? undefined : onshow}
   {lines}
 >

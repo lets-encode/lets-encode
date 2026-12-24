@@ -111,50 +111,41 @@ export function submitQuestion(
   return text ? `${text[0].toUpperCase()}${text.slice(1)}. Submit?` : null;
 }
 
-/** Why the layout measure `box` holds no measure of the encoding. */
-const emptyCause = (box: number, pins: Pin[]) =>
-  pins.some((pin) => pin.box === box)
-    ? "anchored"
-    : pins.some((pin) => pin.box > box && pin.slot)
-      ? "held"
-      : "none";
-
 /**
- * Why the layout measures `boxes` hold no measure of the encoding, `pins`
- * being the anchored ones, a line per cause; with `ways` also what can be done
- * about it.
+ * Why the layout measures `boxes` hold no measure of the encoding, by the
+ * measures all of them hold (`matches`) and the anchored ones (`pins`), a line
+ * per cause; with `ways` also what is to be done with them, by what the page
+ * shows there. No encoding measure is to be chosen for them: that takes it from
+ * the measure it belongs to.
  */
 export function emptyTexts(
   boxes: number[],
   layout: MeasureInfo[],
+  matches: AlignedEncoding["alignment"]["matches"],
   pins: Pin[],
   ways: boolean,
 ): string[] {
+  const fixed = new Set(pins.map((pin) => pin.box));
+  // The next measure that holds one keeps an empty measure from being filled
+  // where it is anchored.
+  const next = (box: number) => matches.findIndex((m, i) => i > box && m);
+  const causeOf = (box: number) =>
+    fixed.has(box) ? "anchored" : fixed.has(next(box)) ? "held" : "none";
   return (["anchored", "held", "none"] as const).flatMap((cause) => {
-    const own = boxes.filter((box) => emptyCause(box, pins) === cause);
+    const own = boxes.filter((box) => causeOf(box) === cause);
     if (!own.length) return [];
     const one = own.length === 1;
     const [it, its] = one ? ["it", "its box"] : ["them", "their boxes"];
-    const after = pins.filter((pin) => pin.slot && pin.box > own[0]).length;
+    const anchors = new Set(own.map(next)).size;
     const why = {
       anchored: `${one ? "it is" : "they are"} anchored without an encoding measure`,
-      held: `the anchored ${after === 1 ? "measure" : "measures"} after ${it} ${after === 1 ? "does" : "do"} not move up`,
-      none: "no encoding measure fits there",
+      held: `the anchored ${anchors === 1 ? "measure" : "measures"} after ${it} ${anchors === 1 ? "does" : "do"} not move up`,
+      none: "no encoding measure fits",
     }[cause];
-    const other = {
-      anchored: "",
-      held: `release the anchored ${after === 1 ? "measure" : "measures"} after ${it}`,
-      none: `choose an encoding measure for ${it}`,
-    }[cause];
-    const name = `${measuresWord(own)} ${labelRanges(layout, own)}`;
-    if (ways && cause === "anchored")
-      return [
-        `${name} ${one ? "holds" : "hold"} no encoding measure. If the page has music there, leave ${it}: the notes are entered in the encoding task. If not, remove ${its} with "Correct boxes".`,
-      ];
     return [
-      `${name} ${one ? "is" : "are"} empty because ${why}.` +
+      `${measuresWord(own)} ${labelRanges(layout, own)} ${one ? "is" : "are"} empty: ${why}.` +
         (ways
-          ? ` Remove ${its} with "Correct boxes" if the page has no measure there, or ${other}.`
+          ? ` If the page has music there, leave ${it}: the notes are entered in the encoding task. If not, remove ${its} with "Correct boxes".`
           : ""),
     ];
   });

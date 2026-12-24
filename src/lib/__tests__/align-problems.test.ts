@@ -133,26 +133,48 @@ test("leftOutText names what is left out", () => {
   assert.equal(leftOutText(["dynam"]), "1 mark left out: 1 dynamic");
 });
 
-test("emptyTexts says why a measure is empty and what can be done", () => {
+test("emptyTexts says why a measure is empty and what is to be done", () => {
   const layout = measures(8) as unknown as MeasureInfo[];
   const pin = (box: number, measure: number | null): Pin => ({
     box,
     slot: measure === null ? null : { measure, part: 0 },
   });
-  const texts = (boxes: number[], pins: Pin[], ways = true) =>
-    emptyTexts(boxes, layout, pins, ways);
-  assert.deepEqual(texts([2], [pin(3, 3), pin(4, 4)]), [
-    'Measure 3 is empty because the anchored measures after it do not move up. Remove its box with "Correct boxes" if the page has no measure there, or release the anchored measures after it.',
+  // Every other measure holds one of the encoding.
+  const texts = (boxes: number[], pins: Pin[], ways = true, empty = boxes) =>
+    emptyTexts(
+      boxes,
+      layout,
+      layout.map((_, i) =>
+        empty.includes(i) ? null : { measure: i, part: 0 },
+      ),
+      pins,
+      ways,
+    );
+  const advice =
+    'If the page has music there, leave it: the notes are entered in the encoding task. If not, remove its box with "Correct boxes".';
+  assert.deepEqual(texts([5], []), [
+    `Measure 6 is empty: no encoding measure fits. ${advice}`,
   ]);
-  assert.deepEqual(texts([2], [pin(3, 3)], false), [
-    "Measure 3 is empty because the anchored measure after it does not move up.",
+  assert.deepEqual(texts([2], [pin(3, 3), pin(4, 4)]), [
+    `Measure 3 is empty: the anchored measure after it does not move up. ${advice}`,
+  ]);
+  // An anchored measure further on is not the reason.
+  assert.deepEqual(texts([2], [pin(4, 4)], false), [
+    "Measure 3 is empty: no encoding measure fits.",
+  ]);
+  // The next measure is empty as well; the one after it is anchored.
+  assert.deepEqual(texts([2], [pin(4, 4)], false, [2, 3]), [
+    "Measure 3 is empty: the anchored measure after it does not move up.",
+  ]);
+  assert.deepEqual(texts([1, 5], [pin(2, 2), pin(6, 6)], false), [
+    "Measures 2, 6 are empty: the anchored measures after them do not move up.",
   ]);
   assert.deepEqual(texts([2, 7], [pin(2, null)]), [
-    'Measure 3 holds no encoding measure. If the page has music there, leave it: the notes are entered in the encoding task. If not, remove its box with "Correct boxes".',
-    'Measure 8 is empty because no encoding measure fits there. Remove its box with "Correct boxes" if the page has no measure there, or choose an encoding measure for it.',
+    `Measure 3 is empty: it is anchored without an encoding measure. ${advice}`,
+    `Measure 8 is empty: no encoding measure fits. ${advice}`,
   ]);
-  assert.deepEqual(texts([6, 7], [pin(0, 0)], false), [
-    "Measures 7–8 are empty because no encoding measure fits there.",
+  assert.deepEqual(texts([6, 7], [pin(0, 0)]), [
+    'Measures 7–8 are empty: no encoding measure fits. If the page has music there, leave them: the notes are entered in the encoding task. If not, remove their boxes with "Correct boxes".',
   ]);
   assert.deepEqual(texts([], [pin(3, 3)]), []);
 });

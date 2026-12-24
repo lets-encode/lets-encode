@@ -144,6 +144,7 @@
   {selection}
   {selectionLabel}
   {selectionActive}
+  {selected}
   bind:tab
   {compose}
   {requestHere}

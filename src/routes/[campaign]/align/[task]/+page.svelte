@@ -50,6 +50,7 @@
   import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import RunnerBanner from "$lib/components/RunnerBanner.svelte";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
   import RepoScorePreview from "$lib/components/RepoScorePreview.svelte";
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
   import TaskRunState from "$lib/components/TaskRunState.svelte";
@@ -454,6 +455,17 @@
       {/if}
     {/snippet}
 
+    <!-- Approve's place until every page was shown. -->
+    {#snippet reviewNext()}
+      <SegmentNext
+        segment={{
+          label: `page ${unseen[0] + 1}`,
+          go: () => preview?.showPage(unseen[0]),
+        }}
+        action="Approve"
+      />
+    {/snippet}
+
     {#snippet reviewFooter()}
       {#if session.card && session.reviewSub !== undefined}
         <ReviewActions
@@ -464,6 +476,10 @@
           prefill={() => measurePick ?? { page: "", m1: "", m2: "" }}
           {measurePick}
           bind:asking={reviewAsking}
+          approveBlock={unseen.length && !previewFailed
+            ? "Look at every page before approving."
+            : null}
+          instead={reviewNext}
           onvalidate={(sub, verdict, comments) =>
             session.validate(sub, verdict, comments)}
           onreviewedit={(sub, comment) => session.reviewEdit(sub, comment)}
@@ -507,7 +523,10 @@
         {selection}
         selectionLabel="Alignment"
         selectionActive
-        selected={boxing ? c.sel.selected : undefined}
+        selected={boxing
+          ? c.sel.selected
+          : editor.selectedMeasure !== null &&
+            `${editor.selectedAt} ${editor.selectedMeasure}`}
         bar={boxing && c.view.inSheet ? sheetBar : undefined}
         bind:tab={panelTab}
         {compose}

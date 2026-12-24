@@ -13,7 +13,8 @@
 
   A score workspace (a task's own view) adds its task tools below the task
   box, the selected item's controls in place of the comments (with the open
-  change requests above them), and the task's
+  change requests above them, folded to one line once one was shown or
+  something was selected), and the task's
   action in a footer pinned to the panel's bottom; a Comments button at the
   task box heading's right end switches between the two. Docked as a sheet
   it shows only the view's bar, the tools (while something is selected, its
@@ -86,6 +87,7 @@
     selection,
     selectionLabel = "Selection",
     selectionActive = false,
+    selected = null,
     tab = $bindable("selection"),
     compose = 0,
     footer,
@@ -145,6 +147,9 @@
     /** Something is selected: a closed sheet shows the selection's
         controls below the tools. */
     selectionActive?: boolean;
+    /** The selected item: each new one is scrolled into view, and the first
+        one folds the change requests. */
+    selected?: unknown;
     /** What the panel shows when it has a selection. */
     tab?: "selection" | "comments";
     /** Each change asks for the comment field: the panel opens on the
@@ -184,12 +189,22 @@
   // Docked or on a touch screen the comment field opens on request.
   const coarseQuery = new MediaQuery("(pointer: coarse)", false);
   const fieldOnRequest = $derived(docked || coarseQuery.current);
-  // A new selection scrolls its controls into view when their top is out of
-  // the panel's view; a top already in view leaves what is above it (the
-  // task box) in view too.
+  // A new selection scrolls its controls (.selpanel) into view between the
+  // panel's first line and the footer; controls in view stay where they are.
+  // Without a selected item the section scrolls only when its top is out of
+  // view, which leaves what is above it (the task box) in view too.
   let selEl = $state<HTMLElement>();
   $effect(() => {
     if (!selectionActive || !selEl || !aside) return;
+    if (selected) {
+      const el = selEl;
+      void tick().then(() =>
+        (el.querySelector(".selpanel") ?? el).scrollIntoView({
+          block: "nearest",
+        }),
+      );
+      return;
+    }
     const top = selEl.getBoundingClientRect().top;
     const view = aside.getBoundingClientRect();
     if (top < view.top + modeHeight || top > view.bottom - 40)
@@ -311,6 +326,24 @@
           .map((t) => t.root)
           .filter((c) => c.kind === "fail" && c.resolved !== "true"),
   );
+  // Above a view's controls they fold to one line, with the text of the one
+  // last shown, and open again on a press. In a sheet, which is opened to read
+  // them, a selection does not fold them.
+  let folded = $state(false);
+  let lastShown = $state("");
+  const foldedRequest = $derived(
+    requests.find((c) => c.comment_id === lastShown) ?? requests[0],
+  );
+  let foldButton = $state<HTMLButtonElement>();
+  const hasSelected = $derived(!!selected);
+  $effect(() => {
+    if (hasSelected && !docked) folded = true;
+  });
+  function showRequest(c: CommentRow) {
+    onanchor?.(c);
+    lastShown = c.comment_id;
+    folded = true;
+  }
   // Those a closed sheet's line names.
   const requestsHere = $derived(
     requestHere ? requests.filter(requestHere) : requests,
@@ -334,6 +367,7 @@
     draft = "";
     open = false;
     fieldOpen = false;
+    folded = false;
   });
 
   // An unsent comment is kept across a reload the app makes (unsent-text.ts);
@@ -575,9 +609,27 @@
   {#if toggleInHead && (open || !selection)}{@render dockToggle()}{/if}
 {/snippet}
 
-<!-- The open change requests. -->
+<!-- The open change requests. Above a view's controls the line at their top
+     folds them. -->
 {#snippet openRequests()}
-  {#if requests.length}
+  {#if requests.length && selection}
+    <button
+      bind:this={foldButton}
+      type="button"
+      class="requestline"
+      aria-expanded={!folded}
+      title={folded ? "Read what was requested" : undefined}
+      onclick={() => (folded = !folded)}
+      ><b
+        >{requests.length === 1
+          ? "Change request"
+          : `${requests.length} change requests`}</b
+      ><span>{folded ? foldedRequest.body : ""}</span><Icon
+        name={folded ? "chevron-right" : "chevron-down"}
+      /></button
+    >
+  {/if}
+  {#if requests.length && !(selection && folded)}
     <div class="requests on-tint">
       {#each requests as request (request.comment_id)}
         <CommentCard
@@ -589,7 +641,12 @@
           {runner}
           {inScore}
           {anchorShown}
-          {onanchor}
+          onanchor={onanchor &&
+            (async (c) => {
+              showRequest(c);
+              await tick();
+              foldButton?.focus();
+            })}
           {onresolve}
         />
       {/each}
@@ -734,7 +791,10 @@
         type="button"
         class="requestline"
         title="Open the panel to read what was requested"
-        onclick={() => (open = true)}
+        onclick={() => {
+          open = true;
+          folded = false;
+        }}
         ><b
           >{requestsHere.length === 1
             ? "Change request"
@@ -798,7 +858,7 @@
               settled={done}
               {inScore}
               {anchorShown}
-              {onanchor}
+              onanchor={onanchor && showRequest}
               onreply={t.root.kind === "comment" ? startReply : undefined}
               replying={replyTo?.comment_id === t.root.comment_id}
               {onresolve}
@@ -1040,6 +1100,7 @@
     color: var(--danger);
   }
   .requestline span {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

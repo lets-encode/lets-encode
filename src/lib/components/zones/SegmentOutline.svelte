@@ -4,6 +4,10 @@
   in a movement with sections, a row per section; each segment with a dot in
   its colour on the page, its pages, a bar of its size against the largest and
   its measures.
+  Beside the pages the list stands below the selected measure's controls and a
+  line above them (`line`) gives the measure's segment and its place among the
+  segments, else how many there are, with the number of tasks and the button
+  that leads to the list.
   The segment of the selected measure is tinted and, but for the first,
   removable; a row selects its first measure, and A and D step on from
   it. Removing a segment moves the focus to the row of the segment its
@@ -36,6 +40,8 @@
     sel,
     canEdit,
     summary,
+    line = false,
+    below = false,
     onlist,
     repeats = false,
     several = false,
@@ -47,8 +53,12 @@
     canEdit: boolean;
     /** One line in place of the list (a closed sheet). */
     summary: boolean;
+    /** The one line above the selected measure's controls. */
+    line?: boolean;
+    /** The list below them: the line has the number of segments. */
+    below?: boolean;
     /** Opens the list. */
-    onlist: () => void;
+    onlist?: () => void;
     /** The list of the marks of the open segment. */
     repeats?: boolean;
     /** The piece has several segments. */
@@ -60,6 +70,15 @@
   } = $props();
 
   let list = $state<HTMLDivElement>();
+  /** Scroll the list into view and focus the segment of the selected measure,
+      else the first. */
+  export function show() {
+    list?.scrollIntoView({ block: "nearest" });
+    (
+      list?.querySelector<HTMLElement>(".olrow.on .olmain") ??
+      list?.querySelector<HTMLElement>(".olmain")
+    )?.focus();
+  }
   // Removing a division keeps the selected measure, which then belongs to
   // the segment before; that segment's row takes the focus.
   async function remove(s: Segment) {
@@ -87,6 +106,8 @@
       ? `measures ${labelAt(scoped[0])}–${labelAt(scoped[scoped.length - 1])} · ${measures(scoped.length)}`
       : "",
   );
+  const TASKS =
+    "Each segment gets an encoding task. The piece gets one task for its repeats and endings and one for its score definition, with the segments as steps.";
   // Each marked measure: "110 · Ending 1 · Repeat end".
   const marked = $derived(
     scoped.flatMap((at) => {
@@ -135,7 +156,7 @@
 {/snippet}
 
 <div class="outline" bind:this={list}>
-  {#if canEdit && model.proposed}
+  {#if canEdit && model.proposed && !line}
     <div class="olenc">
       <span>In the uploaded encoding: {model.proposed}</span>
       <button
@@ -149,7 +170,24 @@
       >
     </div>
   {/if}
-  {#if nested && summary}
+  {#if line}
+    {@const s = outline.segments[current]}
+    <div class="olhead olline">
+      {#if s}<span class="piecedot" style:--zone={pieceColour(current)}
+        ></span>{/if}
+      <b title={s?.label}
+        >{s && n > 1
+          ? `${current + 1} of ${n} · ${s.label}`
+          : `${n} segment${n === 1 ? "" : "s"}`}</b
+      >
+      {#if tasks !== null}<span title={TASKS}
+          >{tasks} task{tasks === 1 ? "" : "s"}</span
+        >{/if}
+      <button type="button" class="btn btn-small" onclick={onlist}
+        >Segments</button
+      >
+    </div>
+  {:else if nested && summary}
     <div class="olsum">
       <b>Marks</b><span class="olmarks"
         >{marked.map((m) => m.text).join(", ") || "No marks set"}</span
@@ -191,10 +229,8 @@
     </div>
   {:else}
     <div class="olhead">
-      <b>Segments</b><span
-        title="Each segment gets an encoding task. The piece gets one task for its repeats and endings and one for its score definition, with the segments as steps."
-        >{taskCount(n, tasks)}</span
-      >
+      <b>Segments</b>{#if !below}<span title={TASKS}>{taskCount(n, tasks)}</span
+        >{/if}
     </div>
     {#each outline.movements as mv (mv.n)}
       {#if mv.divided}
@@ -253,9 +289,24 @@
     color: var(--ink-soft);
     font-variant-numeric: tabular-nums;
   }
-  .olsum {
+  .olsum,
+  .olline {
     align-items: center;
     margin-bottom: 0;
+  }
+  /* One height, with or without a segment to name. */
+  .olline {
+    min-height: 26px;
+  }
+  .olline b {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .olline :is(span, .btn) {
+    flex: none;
   }
   .olmarks {
     min-width: 0;

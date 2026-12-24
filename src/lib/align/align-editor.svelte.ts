@@ -268,6 +268,7 @@ export class AlignEditor {
     return emptyTexts(
       at.filter((box) => !matches[box]),
       aligned.layout,
+      matches,
       this.pins,
       this.#host.canEdit(),
     );

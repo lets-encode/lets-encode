@@ -8,7 +8,7 @@
   let {
     segment,
     action,
-    until = "segment has been opened",
+    until = "page has been shown",
   }: {
     segment: { label: string; go: () => void };
     /** What waits for the last segment. */
