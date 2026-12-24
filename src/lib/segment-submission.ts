@@ -374,15 +374,19 @@ function differing<S extends ScoreSegment>(
   b: string,
   segments: S[],
 ): S[] {
-  const contentOf = (xml: string, id: string) => {
-    const found = divisionContents(xml, id);
-    return found.length === 1
-      ? comparable(xml.slice(found[0].from, found[0].to))
-      : null;
+  const contentsOf = (xml: string) => {
+    const contents = divisionContents(xml);
+    return (id: string) => {
+      const found = contents.get(id);
+      return found?.length === 1
+        ? comparable(xml.slice(found[0].from, found[0].to))
+        : null;
+    };
   };
+  const [inA, inB] = [contentsOf(a), contentsOf(b)];
   return segments.filter(({ content }) => {
-    const own = contentOf(a, content);
-    return own === null || own !== contentOf(b, content);
+    const own = inA(content);
+    return own === null || own !== inB(content);
   });
 }
 

@@ -17,7 +17,8 @@
   import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
-  import { commands, invoke, type CommentAnchorInput } from "$lib/commands.ts";
+  import { invoke, type CommentAnchorInput } from "$lib/commands.ts";
+  import { setupCommands } from "$lib/setup-commands.ts";
   import {
     commentAnchor,
     marksComment,
@@ -205,7 +206,7 @@
     session.commands.run(
       (c) =>
         invoke(
-          commands.submitEncodingAlignment,
+          setupCommands.submitEncodingAlignment,
           { task_id: taskId, ...editor.edits() },
           c,
         ),

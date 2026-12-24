@@ -86,6 +86,7 @@ import {
 } from "../src/lib/coordinator-operations.ts";
 import type {
   BoundPullRequest,
+  TableCommit,
   Verdict,
 } from "../src/lib/coordinator-operations.ts";
 import {
@@ -440,6 +441,22 @@ async function cleanupHeadBranch(): Promise<void> {
   }
 }
 
+// Commit a decision on the head its `tables` were read at. Fails when the
+// default branch has moved since; the caller then decides again.
+async function commitDecision(
+  tables: Promise<Tables>,
+  { files, message }: TableCommit,
+): Promise<void> {
+  const { branch, sha, treeSha } = await tables;
+  const startedAt = Date.now();
+  await commitToBranch(token, owner, repo, files, message, {
+    baseSha: sha,
+    baseTreeSha: treeSha,
+    branch,
+  });
+  logPhase("commit", startedAt);
+}
+
 // ---------------------------------------------------------------------------
 // Claim (a PR adding one row to lock.csv)
 
@@ -449,7 +466,7 @@ async function attemptClaim(
   intent: { task_id: string; subtask_id: string; kind: string } | null,
   envelope: CommandEnvelope | null,
 ): Promise<Verdict & { lock?: LockRow }> {
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [taskCsv, stateCsv, lockCsv, historyCsv, configText] = [
     TASK_PATH,
     STATE_PATH,
@@ -487,15 +504,7 @@ async function attemptClaim(
     envelope,
   });
   if (!commit) return verdict;
-  const { files, message } = commit;
-  // The commit fails if `main` moved since `sha` → we retry.
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
+  await commitDecision(tables, commit);
   return verdict;
 }
 
@@ -538,7 +547,7 @@ async function attemptRelease(
   intent: { task_id: string; subtask_id: string; kind: string },
   envelope: CommandEnvelope | null,
 ): Promise<Verdict & { lock?: LockRow }> {
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [lockCsv, historyCsv] = [LOCK_PATH, HISTORY_PATH].map(
     (path) => tableFiles[path],
   );
@@ -558,7 +567,7 @@ async function attemptRelease(
     expired,
   });
   if (isAuditFree(verdict)) return verdict;
-  const { files, message } = releaseCommit({
+  const commit = releaseCommit({
     pr: boundPr(),
     intent,
     verdict,
@@ -569,13 +578,7 @@ async function attemptRelease(
     now,
     envelope,
   });
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
+  await commitDecision(tables, commit);
   return verdict;
 }
 
@@ -607,7 +610,7 @@ async function attemptReviewEdit(
   envelope: CommandEnvelope | null,
 ): Promise<Verdict & { task?: string }> {
   const changedPaths = prFiles.map((f) => f.filename);
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [stateCsv, lockCsv, commentCsv, historyCsv, configText] = [
     STATE_PATH,
     LOCK_PATH,
@@ -643,7 +646,7 @@ async function attemptReviewEdit(
   });
   if (isAuditFree(verdict)) return verdict;
 
-  const { files, message } = reviewEditCommit({
+  const commit = reviewEditCommit({
     pr: boundPr(),
     intent,
     added,
@@ -658,13 +661,7 @@ async function attemptReviewEdit(
     envelope,
     newId: shortId(),
   });
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
+  await commitDecision(tables, commit);
   return { ...verdict, task: intent.task_id };
 }
 
@@ -905,7 +902,7 @@ async function attemptSubmit(
   envelope: CommandEnvelope | null,
 ): Promise<Verdict> {
   const changedPaths = prFiles.map((f) => f.filename);
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [taskCsv, stateCsv, lockCsv, historyCsv, commentCsv, configText] = [
     TASK_PATH,
     STATE_PATH,
@@ -956,7 +953,7 @@ async function attemptSubmit(
   logPhase("decide", decideStart);
   if (isAuditFree(outcome)) return outcome;
 
-  const { files, message, history } = submitCommit({
+  const commit = submitCommit({
     pr: boundPr(),
     kind,
     outcome,
@@ -975,20 +972,14 @@ async function attemptSubmit(
       headSha
   )
     throw new HeadMoved();
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
+  await commitDecision(tables, commit);
   // The work kept from expired claims is part of the accepted submission.
   if (kind === "encoding" && outcome.ok) {
     await deleteBranch(
       token,
       owner,
       repo,
-      keptWorkBranch(history.task_id),
+      keptWorkBranch(commit.history.task_id),
     ).catch((e: Error) =>
       console.warn(`Kept-work branch cleanup skipped: ${e.message}`),
     );
@@ -1023,7 +1014,7 @@ async function attemptComment(
   envelope: CommandEnvelope | null,
 ): Promise<Verdict & { action: string }> {
   const changedPaths = prFiles.map((f) => f.filename);
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [stateCsv, commentCsv, historyCsv] = [
     STATE_PATH,
     COMMENT_PATH,
@@ -1052,20 +1043,14 @@ async function attemptComment(
   if (!verdict.ok && isAuditFree(verdict)) {
     return { ok: false, reason: verdict.reason, action };
   }
-  const { files, message } = commentCommit({
+  const commit = commentCommit({
     pr: boundPr(),
     decision,
     historyCsv,
     now,
     envelope,
   });
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
+  await commitDecision(tables, commit);
   return {
     ok: verdict.ok,
     reason: verdict.ok ? undefined : verdict.reason,
@@ -1093,7 +1078,7 @@ async function runComment(
 // Reaper (scheduled / manually dispatched)
 
 async function attemptReap(tables: Promise<Tables>): Promise<void> {
-  const { branch, sha, treeSha, files: tableFiles } = await tables;
+  const { branch, sha, files: tableFiles } = await tables;
   const [lockCsv, historyCsv, stateCsv, configText] = [
     LOCK_PATH,
     HISTORY_PATH,
@@ -1111,7 +1096,7 @@ async function attemptReap(tables: Promise<Tables>): Promise<void> {
     return;
   }
 
-  const { files, message } = reapCommit({
+  const commit = reapCommit({
     kept,
     removed,
     reached,
@@ -1119,14 +1104,8 @@ async function attemptReap(tables: Promise<Tables>): Promise<void> {
     historyCsv,
     now,
   });
-  const commitStart = Date.now();
-  await commitToBranch(token, owner, repo, files, message, {
-    baseSha: sha,
-    baseTreeSha: treeSha,
-    branch,
-  });
-  logPhase("commit", commitStart);
-  console.log(message);
+  await commitDecision(tables, commit);
+  console.log(commit.message);
 }
 
 async function runReap(): Promise<void> {

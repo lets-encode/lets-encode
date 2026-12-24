@@ -5,9 +5,12 @@
   import { anchorCell, MAX_ANCHOR_LENGTH } from "$lib/campaign-submit.ts";
   import { correctorServices } from "$lib/corrector-services.ts";
   import type { ForgeClient } from "$lib/forge/types.ts";
-  import type { FacsimileTaskData } from "$lib/commands.ts";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
-  import { commands, invoke } from "$lib/commands.ts";
+  import { invoke } from "$lib/commands.ts";
+  import {
+    setupCommands,
+    type FacsimileTaskData,
+  } from "$lib/setup-commands.ts";
   import {
     isReviewed,
     isSegmentTask,
@@ -317,16 +320,16 @@
       (ctx) =>
         omr
           ? invoke(
-              commands.submitOmrLayout,
+              setupCommands.submitOmrLayout,
               { task_id: taskId, ...c.layoutSubmission() },
               ctx,
             )
           : invoke(
               segmentation
-                ? commands.submitSegmentation
+                ? setupCommands.submitSegmentation
                 : repeats
-                  ? commands.submitRepeats
-                  : commands.submitZones,
+                  ? setupCommands.submitRepeats
+                  : setupCommands.submitZones,
               { task_id: taskId, pages: c.pageModels() },
               ctx,
             ),

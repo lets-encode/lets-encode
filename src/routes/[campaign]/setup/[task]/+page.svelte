@@ -28,7 +28,8 @@
   import { ChangesView } from "$lib/setup/changes-view.svelte.ts";
   import AddStaff from "$lib/components/setup/AddStaff.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
-  import { commands, invoke } from "$lib/commands.ts";
+  import { invoke } from "$lib/commands.ts";
+  import { setupCommands } from "$lib/setup-commands.ts";
   import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import { SetupHistory } from "$lib/setup/setup-history.svelte.ts";
   import { setupHelp } from "$lib/setup/setup-help.ts";
@@ -272,7 +273,7 @@
       await session.commands.run(
         (c) =>
           invoke(
-            commands.submitScoreDefinition,
+            setupCommands.submitScoreDefinition,
             { task_id: taskId, definitions: defs.values },
             c,
           ),

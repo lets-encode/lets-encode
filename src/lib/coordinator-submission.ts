@@ -4,7 +4,6 @@
 // scripts/coordinator.ts does the GitHub reads and writes around them.
 
 import {
-  appendHistory,
   parseCommentCsv,
   passThresholdOf,
   serializeCommentCsv,
@@ -13,7 +12,6 @@ import {
   serializeTaskCsv,
   COMMENT_PATH,
   CONFIG_PATH,
-  HISTORY_PATH,
   LOCK_PATH,
   STATE_PATH,
   TASK_PATH,
@@ -56,15 +54,17 @@ import {
   coAuthored,
   explainReason,
   historyColumns,
+  historyFile,
+  lockFile,
 } from "./coordinator-operations.ts";
 import type {
   BoundPullRequest,
   ChangedFile,
+  DecisionTables,
   TableCommit,
   TableFile,
   Verdict,
 } from "./coordinator-operations.ts";
-import { expiryRows } from "./coordinator-maintenance.ts";
 
 /**
  * A submission's decision: for an accepted one the files it commits and the
@@ -647,26 +647,14 @@ export function decideValidation({
  * decision recorded.
  */
 export function submitCommit({
-  pr,
   kind,
   outcome,
-  locks,
-  removed,
-  keptWork,
-  historyCsv,
-  now,
-  envelope,
-}: {
-  pr: BoundPullRequest;
+  ...tables
+}: DecisionTables & {
   kind: "encoding" | "validation";
   outcome: SubmitDecision;
-  locks: LockRow[];
-  removed: LockRow[];
-  keptWork: Set<LockRow>;
-  historyCsv: string | null;
-  now: string;
-  envelope: CommandEnvelope | null;
 }): TableCommit & { history: HistoryRow } {
+  const { pr, envelope } = tables;
   // Every decision other than an audit-free rejection carries its history
   // row, naming the task.
   const history: HistoryRow = {
@@ -674,19 +662,15 @@ export function submitCommit({
     ...historyColumns(envelope),
     pr: String(pr.number),
   };
-  const files: TableFile[] = [
-    ...(outcome.files ?? []),
-    {
-      path: HISTORY_PATH,
-      content: appendHistory(historyCsv ?? "", [
-        ...expiryRows(removed, now, keptWork),
-        history,
-      ]),
-    },
+  const decided = outcome.files ?? [];
+  const files = [
+    ...decided,
+    historyFile(tables, [history]),
+    // An accepted outcome writes the lock table itself, from the kept locks.
+    ...(decided.some((f) => f.path === LOCK_PATH)
+      ? []
+      : lockFile(tables, null)),
   ];
-  // An accepted outcome writes the lock table itself, from the kept locks.
-  if (removed.length && !files.some((f) => f.path === LOCK_PATH))
-    files.push({ path: LOCK_PATH, content: serializeLockCsv(locks) });
   const message = outcome.ok
     ? coAuthored(outcome.message!, pr)
     : `Reject ${kind} submission by ${authorLabelOf(pr)} (${outcome.reason})`;

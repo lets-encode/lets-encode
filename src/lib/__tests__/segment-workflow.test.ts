@@ -219,7 +219,7 @@ function encoded(mei: string, id: string): string {
   const read = scoreSegments(mei);
   assert.ok(read.ok);
   const content = read.segments.find((s) => s.id === id)!.content;
-  const [found] = divisionContents(mei, content);
+  const [found] = divisionContents(mei).get(content) ?? [];
   const fork =
     mei.slice(0, found.from) +
     mei

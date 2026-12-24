@@ -128,7 +128,7 @@ const ownHead = (mei: string) =>
   mei.includes(">Segments<") && !mei.includes(">Other<");
 /** The content of the element `id` in `mei`. */
 const contentOf = (mei: string, id: string) => {
-  const [found] = divisionContents(mei, id);
+  const [found] = divisionContents(mei).get(id) ?? [];
   return mei.slice(found.from, found.to);
 };
 /** The content of segment `id` of `mei`. */

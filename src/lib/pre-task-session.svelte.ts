@@ -17,11 +17,14 @@ import { commands, invoke } from "./commands.ts";
 import type {
   CampaignTables,
   CommandContext,
-  DraftInput,
-  FacsimileTaskData,
   FailComment,
   Result,
 } from "./commands.ts";
+import {
+  setupCommands,
+  type DraftInput,
+  type FacsimileTaskData,
+} from "./setup-commands.ts";
 import {
   buildBoard,
   buildRecord,
@@ -481,7 +484,7 @@ export class PreTaskSession {
     const { task_id: _, ...state } = input;
     this.draftState = "saving";
     const result = await invoke(
-      commands.saveDraft,
+      setupCommands.saveDraft,
       { ...input, base: this.#draftBase, tried: this.#draftTried },
       { ...this.ctx(f), progress: () => {} },
     );
@@ -534,7 +537,7 @@ export class PreTaskSession {
     this.loadError = null;
     try {
       const [d, t] = await Promise.all([
-        invoke(commands.readFacsimile, { task_id: task }, this.ctx(f)),
+        invoke(setupCommands.readFacsimile, { task_id: task }, this.ctx(f)),
         invoke(commands.readTables, {}, this.ctx(f)),
       ]);
       this.data = d;
@@ -569,7 +572,7 @@ export class PreTaskSession {
     if (!f) return;
     await this.runner.run(async () => {
       const result = await invoke(
-        commands.claimTask,
+        setupCommands.claimTask,
         { task_id: this.#taskId() },
         this.ctx(f),
       );

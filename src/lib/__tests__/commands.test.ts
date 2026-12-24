@@ -9,6 +9,7 @@ import {
   setVerdictSink,
   type CommandContext,
 } from "../commands.ts";
+import { setupCommands } from "../setup-commands.ts";
 import { envelopeFromPrBody } from "../command-envelope.ts";
 import { OLD_CAMPAIGN } from "../campaign-graph.ts";
 import { contractMarker } from "../coordinator-policy.ts";
@@ -230,7 +231,7 @@ test("a verdict from a coordinator on another contract is reported as an error, 
 
     const result = await withImmediateTimeouts(() =>
       invoke(
-        commands.claimTask,
+        setupCommands.claimTask,
         { task_id: "P0001" },
         context(withDecision(forge, 31)),
       ),
@@ -325,7 +326,7 @@ async function repeatZones(
     const verdict = captureVerdict();
     return withImmediateTimeouts(async () => {
       await invoke(
-        commands.submitZones,
+        setupCommands.submitZones,
         { task_id: "P0001", pages: parseFacsimileMei(score).pages },
         context(withDecision(forge, 41)),
       );
@@ -462,7 +463,7 @@ test("a layout correction submits the detection saved in an earlier session, loo
       },
     });
     void invoke(
-      commands.submitOmrLayout,
+      setupCommands.submitOmrLayout,
       { task_id: "P0001", pages: parseFacsimileMei(score).pages },
       context(forge),
     );
@@ -541,7 +542,8 @@ test("a campaign of an earlier version is refused in one sentence", async () => 
     refusal,
   );
   await assert.rejects(
-    () => invoke(commands.readFacsimile, { task_id: "T0001" }, context(forge)),
+    () =>
+      invoke(setupCommands.readFacsimile, { task_id: "T0001" }, context(forge)),
     refusal,
   );
   const opened = await invoke(
@@ -634,7 +636,7 @@ test("a headless claim carries its envelope and cleans its fork branches after a
 
   const result = await withImmediateTimeouts(() =>
     invoke(
-      commands.claimTask,
+      setupCommands.claimTask,
       { task_id: "P0001" },
       context(withDecision(forge, 12)),
     ),
@@ -674,7 +676,7 @@ test("a failed automation run surfaces as an error while the PR stays open", asy
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.match(result.error ?? "", /^Submission #21 could not be processed/);
@@ -706,7 +708,7 @@ test("one failed read of the run does not end the watching", async () => {
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.match(result.error ?? "", /^Submission #24 could not be processed/);
@@ -733,7 +735,7 @@ test("a run from before the PR was opened is not taken for its own", async () =>
 
   const result = await withImmediateTimeouts(() =>
     invoke(
-      commands.claimTask,
+      setupCommands.claimTask,
       { task_id: "P0001" },
       context(withDecision(forge, 25)),
     ),
@@ -764,7 +766,7 @@ test("the run is looked for from the PR's creation on GitHub, not the browser's 
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.match(result.error ?? "", /example\.test\/run\/13/);
@@ -790,7 +792,7 @@ test("a cancelled run is followed by the run for the PR's new head", async () =>
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.match(result.error ?? "", /example\.test\/run\/new-head/);
@@ -807,7 +809,7 @@ test("a decided PR stands when its comment cannot be read", async () => {
 
   const result = await withImmediateTimeouts(() =>
     invoke(
-      commands.claimTask,
+      setupCommands.claimTask,
       { task_id: "P0001" },
       context(withDecision(forge, 27)),
     ),
@@ -834,7 +836,7 @@ test("a decision recorded before its run failed stands", async () => {
 
   const result = await withImmediateTimeouts(() =>
     invoke(
-      commands.claimTask,
+      setupCommands.claimTask,
       { task_id: "P0001" },
       context(withDecision(forge, 23)),
     ),
@@ -867,7 +869,7 @@ test("a skipped automation run is explained and its PR closed by the console", a
   });
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.match(
@@ -902,7 +904,7 @@ test("an accepted PR whose record is read late counts as accepted", async () => 
   });
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(lagging)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(lagging)),
   );
 
   assert.equal(result.error, undefined);
@@ -946,7 +948,7 @@ test("tables read after a decision hold it, also where the batch read lags behin
   assert.equal(before.headSha, "before");
 
   await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, ctx),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, ctx),
   );
   const after = await invoke(commands.readTables, {}, ctx);
   assert.equal(after.headSha, "head1");
@@ -964,7 +966,7 @@ test("an accepted PR without a readable record is still being processed, not rej
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.equal(result.error, undefined);
@@ -986,7 +988,7 @@ test("a closed PR without a recorded decision fails closed", async () => {
   });
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.equal(result.error, "Submission #13 was rejected.");
@@ -1081,7 +1083,7 @@ test("a poll failure leaves a claim as still-processing, not rejected", async ()
   const followed = captureVerdict();
 
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
 
   assert.equal(result.error, undefined);
@@ -1110,7 +1112,7 @@ test("a claim still pending is followed and its accepted verdict deletes the tas
 
   const result = await withImmediateTimeouts(() =>
     invoke(
-      commands.claimTask,
+      setupCommands.claimTask,
       { task_id: "T0001" },
       context(withDecision(forge, 18)),
     ),
@@ -1361,7 +1363,7 @@ test("saveDraft saves nothing while the viewer holds no claim on the task", asyn
   });
 
   const result = await invoke(
-    commands.saveDraft,
+    setupCommands.saveDraft,
     { task_id: "T0001", pins: [] },
     context(forge),
   );
@@ -1720,7 +1722,7 @@ test("saveDraft refuses to overwrite a draft saved from another tab", async () =
   });
 
   const result = await invoke(
-    commands.saveDraft,
+    setupCommands.saveDraft,
     { task_id: "T0001", pins: [], base: "draft1" },
     context(forge),
   );
@@ -1774,7 +1776,7 @@ async function firstDraft(
     commitFiles: commit,
   });
   return invoke(
-    commands.saveDraft,
+    setupCommands.saveDraft,
     { task_id: "P0001", pages: [], base: null, tried },
     context(forge),
   );
@@ -1837,7 +1839,7 @@ test("an accepted claim whose old task branch stays reports it", async () => {
     21,
   );
   const result = await withImmediateTimeouts(() =>
-    invoke(commands.claimTask, { task_id: "P0001" }, context(forge)),
+    invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
   );
   assert.match(
     result.error ?? "",

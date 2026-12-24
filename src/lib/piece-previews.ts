@@ -15,8 +15,6 @@ import { resolveFacsimileImageUrls } from "./facsimile-images.ts";
 import { createToolkit, renderPage } from "./verovio-render.ts";
 import { segmentPlaces, type SegmentPlace } from "./segment-places.ts";
 
-export { scoreVersion } from "./campaign-tables.ts";
-
 export interface PagePreview {
   /** Download URL of the page image; '' = none reachable. */
   url: string;

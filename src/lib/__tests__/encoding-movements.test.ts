@@ -174,7 +174,7 @@ async function assertValid(mei: string) {
 const segmentText = (mei: string, i: number) => {
   const read = scoreSegments(mei);
   assert.ok(read.ok);
-  const [at] = divisionContents(mei, read.segments[i].content);
+  const [at] = divisionContents(mei).get(read.segments[i].content) ?? [];
   return mei.slice(at.from, at.to);
 };
 

@@ -93,7 +93,7 @@ const noted = (mei: string) =>
   mei.replace(/<mRest\b[^>]*\/>/g, '<note dur="4" oct="4" pname="c"/>');
 /** The content of the element `id` in `mei`. */
 const contentOf = (mei: string, id: string) => {
-  const [found] = divisionContents(mei, id);
+  const [found] = divisionContents(mei).get(id) ?? [];
   return mei.slice(found.from, found.to);
 };
 /** The `<scoreDef>` element with the xml:id `id` in `mei`. */

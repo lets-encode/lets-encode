@@ -6,7 +6,8 @@
 // component's lifetime.
 
 import { readForge } from "../command-runner.svelte.ts";
-import { piecePreview, scoreVersion } from "../piece-previews.ts";
+import { scoreVersion } from "../campaign-tables.ts";
+import { piecePreview } from "../piece-previews.ts";
 import type { PiecePreview } from "../piece-previews.ts";
 import type { CampaignData } from "./campaign-data.svelte.ts";
 import type { BoardModel } from "./board-model.svelte.ts";

@@ -9,7 +9,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { auth } from "$lib/auth.svelte.ts";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
-  import type { FacsimileTaskData } from "$lib/commands.ts";
+  import type { FacsimileTaskData } from "$lib/setup-commands.ts";
   import type { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
   import LoadingOverlay from "./LoadingOverlay.svelte";
   import PageState from "./PageState.svelte";

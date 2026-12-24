@@ -21,6 +21,7 @@ parentheses.
 - The progress window closes by itself when all went well, and a task submitted in one browser tab becomes read-only in the others.
 - Reviews show more of the work, a comment's measure is selected in the score, and texts on the campaign page and in the wizard are true for every kind of piece.
 - Submitting a measure correction, a staff layout or a staff naming of a piece prepared by OMR takes about half the time.
+- The page stands still for a shorter time when an encoding, the repeats and endings or the score definition of a large score is submitted.
 - The campaign list keeps its pictures and no longer downloads the scores again on every visit.
 - After logging out an open campaign or review stays in view without the owner's controls, and giving back a review always leads to the campaign page.
 - The score definition counts the encoding's staff changes it leaves out, and a long press in the alignment opens no menu.

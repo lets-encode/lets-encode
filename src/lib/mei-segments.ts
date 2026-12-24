@@ -372,16 +372,20 @@ export function segmentRanges(
   return { ok: true, segments };
 }
 
+/** An `<mdiv>` or `<section>` by its name and its content, from just after its
+    start tag to its end tag. */
+export interface DivisionContent {
+  name: string;
+  from: number;
+  to: number;
+}
+
 /**
- * Each `<mdiv>` or `<section>` of `mei` with the xml:id `id`, one inside
- * another included: its name and its content, from just after its start tag
- * to its end tag. A well-formed score has at most one.
+ * The `<mdiv>` and `<section>` elements of `mei` by their xml:ids. A
+ * well-formed score has one for each.
  */
-export function divisionContents(
-  mei: string,
-  id: string,
-): { name: string; from: number; to: number }[] {
-  const contents: { name: string; from: number; to: number }[] = [];
+export function divisionContents(mei: string): Map<string, DivisionContent[]> {
+  const contents = new Map<string, DivisionContent[]>();
   const open: { name: string; id: string; from: number }[] = [];
   for (const tag of tagsIn(mei)) {
     if ((tag.name !== "mdiv" && tag.name !== "section") || tag.kind === "empty")
@@ -395,8 +399,11 @@ export function divisionContents(
       continue;
     }
     const closed = open.pop();
-    if (closed?.id === id)
-      contents.push({ name: closed.name, from: closed.from, to: tag.start });
+    if (!closed) continue;
+    const content = { name: closed.name, from: closed.from, to: tag.start };
+    const same = contents.get(closed.id);
+    if (same) same.push(content);
+    else contents.set(closed.id, [content]);
   }
-  return contents.sort((a, b) => a.from - b.from);
+  return contents;
 }

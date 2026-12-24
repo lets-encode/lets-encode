@@ -18,40 +18,21 @@ export type { CommandContext, Result } from "./commands/core.ts";
 export type { FileSource } from "./commands/task-branch.ts";
 export {
   RUN_REQUIREMENTS,
-  sameKey,
   setVerdictSink,
   resumeFollowing,
-} from "./commands/change-request.ts";
-export type {
-  PendingKey,
-  FollowedPr,
-  PendingVerdictSink,
-  SentComment,
 } from "./commands/change-request.ts";
 export type { CampaignTables } from "./commands/tables.ts";
 export type { FailComment } from "./commands/review.ts";
 export { commentInput } from "./commands/comments.ts";
 export type { CommentAnchorInput } from "./commands/comments.ts";
-export type { FacsimileTaskData } from "./commands/pre-task.ts";
-export type { DraftInput } from "./commands/drafts.ts";
 import { readTables } from "./commands/tables.ts";
-import { claimValidation, abandon, claimTask } from "./commands/claim.ts";
+import { claimValidation, abandon } from "./commands/claim.ts";
 import { openEditor } from "./commands/editor.ts";
 import { submitEncoding } from "./commands/encoding.ts";
 import { reviewEdit, submitValidation } from "./commands/review.ts";
 import { submitComment, resolveComment } from "./commands/comments.ts";
-import {
-  readFacsimile,
-  submitZones,
-  submitOmrLayout,
-  submitSegmentation,
-  submitRepeats,
-  submitEncodingAlignment,
-} from "./commands/pre-task.ts";
-import { saveDraft } from "./commands/drafts.ts";
-import { submitScoreDefinition } from "./commands/score-definition.ts";
 
-/** The app command registry. */
+/** The app command registry; the setup tasks' pages add setup-commands.ts. */
 export const commands = {
   readTables,
   claimValidation,
@@ -62,13 +43,4 @@ export const commands = {
   submitValidation,
   submitComment,
   resolveComment,
-  readFacsimile,
-  claimTask,
-  submitZones,
-  submitOmrLayout,
-  submitSegmentation,
-  submitRepeats,
-  submitScoreDefinition,
-  submitEncodingAlignment,
-  saveDraft,
 };

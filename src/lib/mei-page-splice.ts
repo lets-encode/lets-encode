@@ -29,6 +29,7 @@ import {
   scoreSegments,
   segmentName,
   segmentTitle,
+  type DivisionContent,
   type ScoreSegment,
 } from "./mei-segments.ts";
 import {
@@ -46,36 +47,37 @@ import {
  */
 export class BaseScoreError extends Error {}
 
-/**
- * The `<pb>` tags of `xml` from offset `from`, outside comments, with the
- * surface each names ("surface-N" from facs="#surface-N"), or null when it
- * names none or its attributes cannot be read.
- */
-function* pageBreaks(
-  xml: string,
-  from = 0,
-): Generator<{ start: number; end: number; surface: string | null }> {
-  for (const tag of tagsIn(xml, from)) {
-    if (tag.name !== "pb" || tag.kind === "end") continue;
-    const facs = tag.attributes?.get("facs") ?? "";
-    yield {
-      start: tag.start,
-      end: tag.end,
-      surface: facs.startsWith("#") ? facs.slice(1) : null,
-    };
+/** The page breaks and measures of a score that a splice checks. */
+interface ScoreMarks {
+  /** Per surface a `<pb>` names ("surface-N" from facs="#surface-N"), where
+      its `<pb>` tags stand, in document order. */
+  breaks: Map<string, number[]>;
+  /** How many `<pb>` tags name no surface, or cannot be read. */
+  unplaced: number;
+  /** The measures; `id` is undefined without an xml:id, null where the tag
+      cannot be read. */
+  measures: { start: number; id: string | null | undefined }[];
+}
+
+/** The page breaks and measures of `mei`, outside comments. */
+function scoreMarks(mei: string): ScoreMarks {
+  const marks: ScoreMarks = { breaks: new Map(), unplaced: 0, measures: [] };
+  for (const { name, kind, start, attributes } of tagsIn(mei)) {
+    if (kind === "end") continue;
+    if (name === "measure") {
+      const id = attributes && attributes.get("xml:id");
+      marks.measures.push({ start, id });
+    } else if (name === "pb") {
+      const facs = attributes?.get("facs") ?? "";
+      if (!facs.startsWith("#")) marks.unplaced++;
+      else {
+        const starts = marks.breaks.get(facs.slice(1));
+        if (starts) starts.push(start);
+        else marks.breaks.set(facs.slice(1), [start]);
+      }
+    }
   }
-}
-
-/** Every `<pb>` facs target ("surface-N") in `xml`, in document order. */
-function pbSurfaces(xml: string): string[] {
-  return [...pageBreaks(xml)].flatMap((pb) =>
-    pb.surface === null ? [] : [pb.surface],
-  );
-}
-
-/** How many `<pb>` tags of `xml` name no surface. */
-function unplacedPageBreaks(xml: string): number {
-  return [...pageBreaks(xml)].filter((pb) => pb.surface === null).length;
+  return marks;
 }
 
 /**
@@ -109,8 +111,8 @@ const pageName = (surface: string): string => {
  * rejection. The messages name what is joined by `words`.
  */
 function assertSpliceIntegrity(
-  baseMei: string,
-  splicedMei: string,
+  base: ScoreMarks,
+  spliced: ScoreMarks,
   forkPart: { from: number; to: number },
   words: SegmentWords,
 ): void {
@@ -123,14 +125,8 @@ function assertSpliceIntegrity(
     forkPart.to > forkPart.from
       ? `the score with ${words.title} taken from ${words.other}`
       : "the score";
-  const baseSurfaces = new Set(pbSurfaces(baseMei));
-  const breaks = new Map<string, number[]>();
-  for (const pb of pageBreaks(splicedMei)) {
-    if (pb.surface === null) continue;
-    breaks.set(pb.surface, [...(breaks.get(pb.surface) ?? []), pb.start]);
-  }
-  for (const [surface, starts] of breaks) {
-    if (!baseSurfaces.has(surface)) {
+  for (const [surface, starts] of spliced.breaks) {
+    if (!base.breaks.has(surface)) {
       throw new Error(
         `${capital(words.other)} adds a page break to ${words.title} for ${pageName(surface)}, which is not a page of the score.`,
       );
@@ -141,35 +137,33 @@ function assertSpliceIntegrity(
       );
     }
   }
-  for (const surface of baseSurfaces) {
-    if (!breaks.has(surface)) {
+  for (const surface of base.breaks.keys()) {
+    if (!spliced.breaks.has(surface)) {
       throw new Error(
         `The page break for ${pageName(surface)} is missing from ${score}.`,
       );
     }
   }
 
-  if (unplacedPageBreaks(splicedMei) > unplacedPageBreaks(baseMei)) {
+  if (spliced.unplaced > base.unplaced) {
     throw new Error(
       `${capital(words.other)} adds a page break to ${words.title} that names no page.`,
     );
   }
 
   const measureIds = new Map<string, number>();
-  for (const tag of tagsIn(splicedMei)) {
-    if (tag.name !== "measure" || tag.kind === "end") continue;
-    if (tag.attributes === null) {
-      throw new (fault(tag.start))(`A measure of ${score} cannot be read.`);
+  for (const { start, id } of spliced.measures) {
+    if (id === null) {
+      throw new (fault(start))(`A measure of ${score} cannot be read.`);
     }
-    const id = tag.attributes.get("xml:id");
     if (id === undefined) continue;
     const first = measureIds.get(id);
     if (first !== undefined) {
-      throw new (fault(first, tag.start))(
+      throw new (fault(first, start))(
         `Two measures of ${score} have the same identifier (${id}).`,
       );
     }
-    measureIds.set(id, tag.start);
+    measureIds.set(id, start);
   }
 }
 
@@ -187,8 +181,8 @@ export function segmentSpan(
   if (!read.ok) return null;
   const content = read.segments.find((s) => s.id === segmentId)?.content;
   if (content === undefined) return null;
-  const found = divisionContents(mei, content);
-  return found.length === 1 ? { from: found[0].from, to: found[0].to } : null;
+  const found = divisionContents(mei).get(content);
+  return found?.length === 1 ? { from: found[0].from, to: found[0].to } : null;
 }
 
 /**
@@ -450,7 +444,7 @@ const signName = (element: string): string => {
 
 /**
  * The content of segment `segment` (of the base's segments) in the base
- * and in `otherMei`, with their marks (segmentMarks), after the checks that
+ * and in `otherMei`, whose divisions are `contents`, with their marks (segmentMarks), after the checks that
  * the other score holds the segment's element under the same name, and the
  * base's measures (same xml:ids in the same order with the same `@facs`)
  * and markers (same xml:ids at the same measures, with the same element as
@@ -465,6 +459,7 @@ const signName = (element: string): string => {
 function segmentParts(
   baseMei: string,
   otherMei: string,
+  contents: Record<"base" | "other", Map<string, DivisionContent[]>>,
   segment: ScoreSegment,
   other: string,
   strict: boolean,
@@ -477,11 +472,11 @@ function segmentParts(
 } {
   const title = segmentTitle(segment);
   const contentOf = (
-    mei: string,
+    divisions: Map<string, DivisionContent[]>,
     side: string,
     Fault: new (message: string) => Error,
   ) => {
-    const found = divisionContents(mei, segment.content);
+    const found = divisions.get(segment.content) ?? [];
     if (found.length !== 1)
       throw new Fault(
         found.length
@@ -490,8 +485,8 @@ function segmentParts(
       );
     return found[0];
   };
-  const base = contentOf(baseMei, "the score", BaseScoreError);
-  const fork = contentOf(otherMei, other, Error);
+  const base = contentOf(contents.base, "the score", BaseScoreError);
+  const fork = contentOf(contents.other, other, Error);
   const kind = (name: string) => (name === "mdiv" ? "movement" : name);
   if (fork.name !== base.name)
     throw new Error(
@@ -673,12 +668,14 @@ export function spliceSegment(
     other: "the submission",
   };
   // With nothing taken from a fork, every violation is the base's.
-  assertSpliceIntegrity(baseMei, baseMei, { from: 0, to: 0 }, words);
+  const marks = scoreMarks(baseMei);
+  assertSpliceIntegrity(marks, marks, { from: 0, to: 0 }, words);
   if (!segment)
     throw new BaseScoreError(`The score has no ${segmentName(segmentId)}.`);
   const { base, fork, baseMarks, forkMarks } = segmentParts(
     baseMei,
     forkMei,
+    { base: divisionContents(baseMei), other: divisionContents(forkMei) },
     segment,
     words.other,
     true,
@@ -688,8 +685,8 @@ export function spliceSegment(
     forkMei.slice(fork.from, fork.to) +
     baseMei.slice(base.to);
   assertSpliceIntegrity(
-    baseMei,
-    spliced,
+    marks,
+    scoreMarks(spliced),
     { from: base.from, to: base.from + fork.to - fork.from },
     words,
   );
@@ -744,14 +741,27 @@ export function spliceSegments(
       .join(", "),
     other: "the rebuilt score",
   };
-  assertSpliceIntegrity(baseMei, baseMei, { from: 0, to: 0 }, words);
+  const marks = scoreMarks(baseMei);
+  assertSpliceIntegrity(marks, marks, { from: 0, to: 0 }, words);
+  const contents = {
+    base: divisionContents(baseMei),
+    other: divisionContents(builtMei),
+  };
   const parts = ids.map((segmentId) => {
     const segment = before.segments.find((s) => s.id === segmentId);
     if (!segment)
       throw new BaseScoreError(`The score has no ${segmentName(segmentId)}.`);
     return {
       segment,
-      ...segmentParts(baseMei, builtMei, segment, words.other, false, changes),
+      ...segmentParts(
+        baseMei,
+        builtMei,
+        contents,
+        segment,
+        words.other,
+        false,
+        changes,
+      ),
     };
   });
   const replacements = parts.map(({ base, fork }) => ({
@@ -811,8 +821,8 @@ export function spliceSegments(
   spliced += baseMei.slice(last);
   // The base passed the checks on its own, so a violation is the fork's.
   assertSpliceIntegrity(
-    baseMei,
-    spliced,
+    marks,
+    scoreMarks(spliced),
     { from: 0, to: spliced.length },
     words,
   );

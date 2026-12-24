@@ -315,6 +315,30 @@ export function checkEncoding({
   return { ok: true, state: next, locks: nextLocks };
 }
 
+/** Whether `lock` is `author`'s claim on the review `intent` names. */
+const isReviewClaim = (
+  lock: LockRow,
+  { task_id, subtask_id }: { task_id: string; subtask_id: string },
+  author: string,
+): boolean =>
+  lock.task_id === task_id &&
+  lock.subtask_id === subtask_id &&
+  lock.kind === "validation" &&
+  lock.user_id === author;
+
+/** Why `author` may not decide the review `intent` names: their claim is
+    among the `expired` ones, or they hold none; null when they hold it. */
+function reviewClaimRefusal(
+  locks: LockRow[],
+  expired: LockRow[],
+  intent: { task_id: string; subtask_id: string },
+  author: string,
+): string | null {
+  const held = (lock: LockRow) => isReviewClaim(lock, intent, author);
+  if (locks.some(held)) return null;
+  return expired.some(held) ? "claim_expired" : "not_lock_holder";
+}
+
 /**
  * Validation outcome. The PR may change only state.csv (as the verdict
  * vehicle) — plus comment.csv on a fail, whose added rows carry the
@@ -367,19 +391,8 @@ export function checkValidation({
   }
   if (row.status !== "validation_required") return reject("wrong_state");
 
-  const holdsLock = locks.some(
-    (l) =>
-      l.task_id === intent.task_id &&
-      l.subtask_id === intent.subtask_id &&
-      l.kind === "validation" &&
-      l.user_id === author,
-  );
-  if (!holdsLock)
-    return reject(
-      claimRanOut(expired, { ...intent, kind: "validation" }, author)
-        ? "claim_expired"
-        : "not_lock_holder",
-    );
+  const refusal = reviewClaimRefusal(locks, expired, intent, author);
+  if (refusal) return reject(refusal);
 
   const slot = state.validationColumns.find((c) => (row[c] ?? "") === "");
   if (!slot) return reject("no_open_validation_slot");
@@ -397,16 +410,11 @@ export function checkValidation({
   nextRow[slot] = `${intent.verdict}|${author}|${now}`;
   completeIfPassed(next, nextRow, passThreshold);
 
-  const nextLocks = locks.filter(
-    (l) =>
-      !(
-        l.task_id === intent.task_id &&
-        l.subtask_id === intent.subtask_id &&
-        l.kind === "validation" &&
-        l.user_id === author
-      ),
-  );
-  return { ok: true, state: next, locks: nextLocks };
+  return {
+    ok: true,
+    state: next,
+    locks: locks.filter((l) => !isReviewClaim(l, intent, author)),
+  };
 }
 
 /** Edit-from-review intent: the subtask whose review switches to editing. */
@@ -468,19 +476,8 @@ export function checkReviewEdit({
   const cells = commentCellsError(failComment);
   if (cells) return reject(cells);
   if (row.status !== "validation_required") return reject("wrong_state");
-  const holdsLock = locks.some(
-    (l) =>
-      l.task_id === intent.task_id &&
-      l.subtask_id === intent.subtask_id &&
-      l.kind === "validation" &&
-      l.user_id === author,
-  );
-  if (!holdsLock)
-    return reject(
-      claimRanOut(expired, { ...intent, kind: "validation" }, author)
-        ? "claim_expired"
-        : "not_lock_holder",
-    );
+  const refusal = reviewClaimRefusal(locks, expired, intent, author);
+  if (refusal) return reject(refusal);
 
   const next = cloneState(state);
   resetTaskRows(next.rows, next.validationColumns, intent.task_id);

@@ -108,6 +108,60 @@ export const historyColumns = (
     : columns;
 };
 
+/** What the commit of every decision is made from. */
+export interface DecisionTables {
+  pr: BoundPullRequest;
+  /** The locks lock.csv keeps. */
+  locks: LockRow[];
+  /** The locks dropped as expired. */
+  removed: LockRow[];
+  /** The expired locks whose unsubmitted work was kept. */
+  keptWork: Set<LockRow>;
+  historyCsv: string | null;
+  now: string;
+  envelope: CommandEnvelope | null;
+}
+
+/** The history row of a decision on `action`. */
+const historyRow = (
+  { pr, now, envelope }: Pick<DecisionTables, "pr" | "now" | "envelope">,
+  action: string,
+  target: { task_id: string; subtask_id: string } | null,
+  verdict: Verdict,
+): HistoryRow => ({
+  timestamp: now,
+  task_id: target?.task_id ?? "",
+  subtask_id: target?.subtask_id ?? "",
+  user_id: pr.author,
+  action,
+  outcome: verdict.ok ? "accepted" : "rejected",
+  detail: verdict.ok ? "" : verdict.reason!,
+  ...historyColumns(envelope),
+  pr: String(pr.number),
+});
+
+/** history.csv with the rows of the expired locks and the decision's `rows`. */
+export const historyFile = (
+  { removed, keptWork, historyCsv, now }: DecisionTables,
+  rows: HistoryRow[],
+): TableFile => ({
+  path: HISTORY_PATH,
+  content: appendHistory(historyCsv ?? "", [
+    ...expiryRows(removed, now, keptWork),
+    ...rows,
+  ]),
+});
+
+/** lock.csv as an accepted decision leaves it (`accepted`), else without the
+    expired locks; none when it does not change. */
+export const lockFile = (
+  { locks, removed }: DecisionTables,
+  accepted: LockRow[] | null,
+): TableFile[] =>
+  accepted || removed.length
+    ? [{ path: LOCK_PATH, content: serializeLockCsv(accepted ?? locks) }]
+    : [];
+
 // Rejections of pull requests that do not parse as any operation. They leave
 // no history row: the closed pull request and its comment are the record, and
 // the tables are not committed to for them. Every rejection of a well-formed
@@ -263,58 +317,24 @@ export function decideClaim({
  * for an audit-free rejection when no lock expired.
  */
 export function claimCommit({
-  pr,
   intent,
   verdict,
-  locks,
-  removed,
-  keptWork,
-  historyCsv,
-  now,
-  envelope,
-}: {
-  pr: BoundPullRequest;
+  ...tables
+}: DecisionTables & {
   intent: ClaimIntent | null;
   verdict: ClaimResult;
-  /** The locks lock.csv keeps. */
-  locks: LockRow[];
-  /** The locks dropped as expired. */
-  removed: LockRow[];
-  /** The expired locks whose unsubmitted work was kept. */
-  keptWork: Set<LockRow>;
-  historyCsv: string | null;
-  now: string;
-  envelope: CommandEnvelope | null;
 }): TableCommit | null {
-  const reapedHistory = expiryRows(removed, now, keptWork);
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id: intent?.task_id ?? "",
-    subtask_id: intent?.subtask_id ?? "",
-    user_id: pr.author,
-    action: `claim_${intent?.kind || "unknown"}`,
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: verdict.ok ? "" : verdict.reason!,
-    ...historyColumns(envelope),
-    pr: String(pr.number),
-  };
+  const { pr, locks, removed } = tables;
   const auditFree = isAuditFree(verdict);
   if (auditFree && removed.length === 0) return null;
-  const files: TableFile[] = [
-    {
-      path: HISTORY_PATH,
-      content: appendHistory(
-        historyCsv ?? "",
-        auditFree ? reapedHistory : [...reapedHistory, history],
-      ),
-    },
+  const action = `claim_${intent?.kind || "unknown"}`;
+  const files = [
+    historyFile(
+      tables,
+      auditFree ? [] : [historyRow(tables, action, intent, verdict)],
+    ),
+    ...lockFile(tables, verdict.ok ? [...locks, verdict.lock!] : null),
   ];
-  if (verdict.ok || removed.length) {
-    files.push({
-      path: LOCK_PATH,
-      content: serializeLockCsv(verdict.ok ? [...locks, verdict.lock!] : locks),
-    });
-  }
   const authorLabel = authorLabelOf(pr);
   const message = verdict.ok
     ? coAuthored(
@@ -341,54 +361,23 @@ export function claimComment(
 
 /** What an accepted or non-audit-free rejected release commits. */
 export function releaseCommit({
-  pr,
   intent,
   verdict,
-  locks,
-  removed,
-  keptWork,
-  historyCsv,
-  now,
-  envelope,
-}: {
-  pr: BoundPullRequest;
+  ...tables
+}: DecisionTables & {
   intent: ClaimIntent;
   verdict: ClaimResult;
-  locks: LockRow[];
-  removed: LockRow[];
-  keptWork: Set<LockRow>;
-  historyCsv: string | null;
-  now: string;
-  envelope: CommandEnvelope | null;
 }): TableCommit {
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id: intent.task_id,
-    subtask_id: intent.subtask_id,
-    user_id: pr.author,
-    action: `release_${intent.kind}`,
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: verdict.ok ? "" : verdict.reason!,
-    ...historyColumns(envelope),
-    pr: String(pr.number),
-  };
-  const files: TableFile[] = [
-    {
-      path: HISTORY_PATH,
-      content: appendHistory(historyCsv ?? "", [
-        ...expiryRows(removed, now, keptWork),
-        history,
-      ]),
-    },
+  const { pr, locks } = tables;
+  const files = [
+    historyFile(tables, [
+      historyRow(tables, `release_${intent.kind}`, intent, verdict),
+    ]),
+    ...lockFile(
+      tables,
+      verdict.ok ? locks.filter((l) => l !== verdict.lock) : null,
+    ),
   ];
-  if (verdict.ok || removed.length) {
-    files.push({
-      path: LOCK_PATH,
-      content: serializeLockCsv(
-        verdict.ok ? locks.filter((l) => l !== verdict.lock) : locks,
-      ),
-    });
-  }
   const authorLabel = authorLabelOf(pr);
   const message = verdict.ok
     ? coAuthored(
@@ -475,64 +464,32 @@ export function decideReviewEdit({
 
 /** What a review edit's decision commits. `newId` names the fail comment. */
 export function reviewEditCommit({
-  pr,
   intent,
   added,
   verdict,
-  locks,
-  removed,
   openingExpired,
-  keptWork,
-  historyCsv,
   commentCsv,
-  now,
-  envelope,
   newId,
-}: {
-  pr: BoundPullRequest;
+  ...tables
+}: DecisionTables & {
   intent: { task_id: string; subtask_id: string };
   added: CommentRow[] | null;
   verdict: ReturnType<typeof checkReviewEdit>;
-  locks: LockRow[];
-  removed: LockRow[];
   /** The author's locks kept in lock.csv but expired at the PR's opening. */
   openingExpired: LockRow[];
-  keptWork: Set<LockRow>;
-  historyCsv: string | null;
   commentCsv: string | null;
-  now: string;
-  envelope: CommandEnvelope | null;
   newId: string;
 }): TableCommit {
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id: intent.task_id,
-    subtask_id: intent.subtask_id,
-    user_id: pr.author,
-    action: "review_edit",
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: verdict.ok ? "" : verdict.reason,
-    ...historyColumns(envelope),
-    pr: String(pr.number),
-  };
-  const files: TableFile[] = [
-    {
-      path: HISTORY_PATH,
-      content: appendHistory(historyCsv ?? "", [
-        ...expiryRows(removed, now, keptWork),
-        history,
-      ]),
-    },
+  const { pr, now } = tables;
+  const files = [
+    historyFile(tables, [historyRow(tables, "review_edit", intent, verdict)]),
   ];
   if (verdict.ok) {
     // The fail comment carries the edit's own timestamp, as a fail verdict's
     // comment does.
     files.push(
       { path: STATE_PATH, content: serializeStateCsv(verdict.state) },
-      {
-        path: LOCK_PATH,
-        content: serializeLockCsv([...verdict.locks, ...openingExpired]),
-      },
+      ...lockFile(tables, [...verdict.locks, ...openingExpired]),
       {
         path: COMMENT_PATH,
         content: serializeCommentCsv([
@@ -548,9 +505,7 @@ export function reviewEditCommit({
         ]),
       },
     );
-  } else if (removed.length) {
-    files.push({ path: LOCK_PATH, content: serializeLockCsv(locks) });
-  }
+  } else files.push(...lockFile(tables, null));
   const authorLabel = authorLabelOf(pr);
   const target = `${intent.task_id}/${intent.subtask_id}`;
   const message = verdict.ok
@@ -669,17 +624,8 @@ export function commentCommit({
 }): TableCommit {
   const { action, verdict, nextComments } = decision;
   const row = verdict.ok ? verdict.row : null;
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id: row?.task_id ?? "",
-    subtask_id: row?.subtask_id ?? "",
-    user_id: pr.author,
-    action,
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: verdict.ok ? row!.kind : verdict.reason,
-    ...historyColumns(envelope),
-    pr: String(pr.number),
-  };
+  const history = historyRow({ pr, now, envelope }, action, row, verdict);
+  if (row) history.detail = row.kind;
   const files: TableFile[] = [
     { path: HISTORY_PATH, content: appendHistory(historyCsv ?? "", [history]) },
   ];

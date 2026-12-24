@@ -3,7 +3,7 @@
 // the staff transcription through the broker's relay, the detected layouts kept
 // in this browser per task.
 
-import type { FacsimileTaskData } from "./commands.ts";
+import type { FacsimileTaskData } from "./setup-commands.ts";
 import { resolveRepoRelativeTarget } from "./facsimile-images.ts";
 import { omr as omrModels } from "./forge/config.ts";
 import type { ForgeClient } from "./forge/types.ts";
