@@ -12,6 +12,8 @@ import type {
   RepoFiles,
   WorkflowRunInfo,
   WorkflowJobInfo,
+  OpenPullRequest,
+  PullRequestComment,
 } from "./github-rest.ts";
 
 export type {
@@ -21,6 +23,7 @@ export type {
   RepoSummary,
   WorkflowRunInfo,
   WorkflowJobInfo,
+  PullRequestComment,
 };
 
 /** A repo's default branch, its head commit SHA, and whether the user can push. */
@@ -243,6 +246,25 @@ export interface ForgeClient {
     repo: string,
     number: number,
   ): Promise<{ owner: string; repo: string } | null>;
+  /** The repo's open pull/merge requests, newest first. */
+  listOpenChangeRequests(
+    owner: string,
+    repo: string,
+  ): Promise<OpenPullRequest[]>;
+  /** The comments account `userId` made on a pull/merge request, oldest first. */
+  listCommentsBy(
+    owner: string,
+    repo: string,
+    number: number,
+    userId: string,
+  ): Promise<PullRequestComment[]>;
+  /** Post a comment on a pull/merge request. */
+  commentOnPullRequest(
+    owner: string,
+    repo: string,
+    number: number,
+    body: string,
+  ): Promise<PullRequestComment>;
   /** Close a pull/merge request without merging it, after posting `comment`
       on it when given. */
   closePullRequest(
@@ -285,4 +307,11 @@ export interface ForgeClient {
     repo: string,
     runId: number,
   ): Promise<WorkflowJobInfo[]>;
+  /** Start a CI run of `workflow` on `ref`. Needs push access. */
+  dispatchWorkflow(
+    owner: string,
+    repo: string,
+    workflow: string,
+    ref: string,
+  ): Promise<void>;
 }

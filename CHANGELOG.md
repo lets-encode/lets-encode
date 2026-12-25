@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-25
 
+- A submission whose run failed or never started is started again at once, by the app that sent it or by an owner's next visit.
 - The wizard's buttons stand in its card again, at one place in every step.
 - The staves of a rendered page that is not full are spread over the page, as on the facsimile beside it.
 - A change request or comment being written stays when the page is read anew, another view opens or its submission is refused.

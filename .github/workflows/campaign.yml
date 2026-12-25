@@ -1,12 +1,14 @@
 name: Campaign automation
 
 # The campaign repos' task-agnostic workflow, called by each campaign's
-# .github/workflows/caller.yml. It reads the `automation:` block of the
+# .github/workflows/caller.yml for pull requests and by its maintenance.yml for
+# the scheduled clean-up; a campaign without maintenance.yml has the schedule in
+# caller.yml. It reads the `automation:` block of the
 # campaign's config.yaml (from the campaign's base tree, never from a fork),
 # checks out that central automation code and runs it. Claims, submissions and
 # the stale-lock reaper are all routed there.
 #
-# caller.yml calls this file at @main on every campaign. The job guard, the
+# Both files call this one at @main on every campaign. The job guard, the
 # concurrency group, the pointer read and the checkout below therefore run
 # from main; the coordinator step is the composite action
 # .github/actions/coordinator, used from the checkout, so it and the code it
@@ -30,7 +32,8 @@ jobs:
     # different PRs never wait on each other — ordering between them is the
     # coordinator's optimistic concurrency (read the branch head, commit on that
     # parent, retry when it moved). Scheduled and dispatched runs share a group
-    # of their own.
+    # of their own, whichever of the campaign's workflow files calls: a group's
+    # name holds across the repository.
     concurrency:
       group: ${{ github.event_name == 'pull_request_target' && format('campaign-{0}-pr-{1}', github.repository, github.event.pull_request.number) || format('campaign-{0}-maintenance', github.repository) }}
       cancel-in-progress: false

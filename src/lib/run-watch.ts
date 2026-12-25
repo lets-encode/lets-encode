@@ -54,9 +54,10 @@ export class WorkflowRunWatch {
   ) {}
 
   /**
-   * One poll: advance whatever the run has done since the last tick. Throws on
-   * an API failure — the caller decides whether that ends the command or only
-   * the watching.
+   * One poll: advance whatever the run has done since the last tick. Throws
+   * when the run cannot be read — the caller decides whether that ends the
+   * command or only the watching. Steps that cannot be read are not reported:
+   * GitHub can answer 404 for the jobs of a run that is under way.
    */
   async tick(): Promise<void> {
     if (this.state.phase === "completed") return;
@@ -91,7 +92,14 @@ export class WorkflowRunWatch {
       this.announce({ detail: `run ${run.status} on GitHub` });
       return;
     }
-    await this.announceCurrentStep(run.id);
+    try {
+      await this.announceCurrentStep(run.id);
+    } catch (e) {
+      console.warn(
+        "[run-watch] could not read the run's steps:",
+        (e as Error).message,
+      );
+    }
   }
 
   private async find(): Promise<WorkflowRunInfo | null> {

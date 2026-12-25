@@ -601,6 +601,11 @@ class BrokerTest(unittest.TestCase):
             ("GET", "repos/o/r/pulls/7/files?page=2"),
             ("GET", "repos/o/r/issues/7/comments?per_page=100"),
             ("GET", "repos/o/r/actions/workflows/caller.yml/runs?event=push"),
+            (
+                "GET",
+                "repos/o/r/actions/workflows/maintenance.yml/runs"
+                "?per_page=30&event=workflow_dispatch",
+            ),
             ("GET", "repos/o/r/actions/runs/9"),
             ("GET", "repos/o/r/actions/runs/9/jobs"),
             ("GET", "repos/o/r/subscription"),
@@ -630,6 +635,11 @@ class BrokerTest(unittest.TestCase):
             (
                 "POST",
                 "repos/o/r/actions/workflows/caller.yml/dispatches",
+                {"ref": "main"},
+            ),
+            (
+                "POST",
+                "repos/o/r/actions/workflows/maintenance.yml/dispatches",
                 {"ref": "main"},
             ),
             ("PATCH", "repos/o/r/pulls/7"),
@@ -670,6 +680,12 @@ class BrokerTest(unittest.TestCase):
                 "repos/o/r/actions/workflows/caller.yml/dispatches",
                 {"ref": "main", "inputs": {"x": "1"}},
             ),
+            (
+                "POST",
+                "repos/o/r/actions/workflows/maintenance.yml/dispatches",
+                {"ref": "main", "inputs": {"x": "1"}},
+            ),
+            ("PUT", "repos/o/r/actions/workflows/maintenance.yml/enable"),
             (
                 "POST",
                 "repos/o/r/actions/policies",

@@ -33,6 +33,7 @@
   import VolunteerHeader from "$lib/components/board/VolunteerHeader.svelte";
   import { CampaignAddress } from "$lib/campaign-page/campaign-address.svelte.ts";
   import { AutomationPolicy } from "$lib/campaign-page/automation-policy.svelte.ts";
+  import { CleanUpStart } from "$lib/campaign-page/clean-up-start.svelte.ts";
   import { BranchHint } from "$lib/campaign-page/branch-hint.svelte.ts";
   import {
     CampaignData,
@@ -83,6 +84,11 @@
     () => owner,
     () => repo,
     () => data.canPush && !data.isPrivate,
+  );
+  new CleanUpStart(
+    () => owner,
+    () => repo,
+    () => data.canPush,
   );
 
   // UI-only state — the board, with the score view (?score=) over it, and the

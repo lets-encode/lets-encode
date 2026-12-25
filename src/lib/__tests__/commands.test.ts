@@ -108,6 +108,12 @@ const finishedRun = (
   created_at,
   html_url: `https://example.test/run/${id}`,
 });
+/** The comment that marks a pull request's one restart (commands/restart.ts). */
+const restartMark = (created_at: string) => ({
+  id: 1,
+  body: "Restarted.\n\n<!-- lets-encode-restart -->",
+  created_at,
+});
 const claimP0001 = (forge: ForgeClient) =>
   withImmediateTimeouts(() =>
     invoke(setupCommands.claimTask, { task_id: "P0001" }, context(forge)),
@@ -165,6 +171,7 @@ function claimForge(
       ...forkPr(number, "claim-P0001-abcd"),
       ...pr,
     }),
+    getPullRequestHead: async () => pr?.headSha ?? "",
     ...overrides,
   });
 }
@@ -581,6 +588,10 @@ test("a failed automation run surfaces as an error while the PR stays open", asy
       assert.equal(filter?.headSha, "abc123");
       return [finishedRun(7, "failure")];
     },
+    // The one restart was made for an earlier run.
+    listCommentsBy: async () => [restartMark("2026-01-01T00:00:00Z")],
+    getLastIssueComment: async () =>
+      polls > 1 ? bot("❌ Claim rejected.") : null,
   });
 
   const followed = captureVerdict();
@@ -820,6 +831,7 @@ test("a closed PR without a recorded decision fails closed", async () => {
     },
     getPullRequestState: async () => "closed",
     getLastIssueComment: async () => null,
+    listCommentsBy: async () => [],
   });
 
   const result = await claimP0001(forge);

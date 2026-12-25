@@ -20,6 +20,12 @@
 // - prMissing: the pull request read answers 404.
 // - prClosed: the pull request is closed.
 // - slowGraphql: GraphQL answers after 300 ms.
+// - ownRun: PR #5 was opened ten minutes ago and is in the list of open pull
+//   requests; its own run, a run of caller.yml, has this status.
+// - oldBranches: the campaign has four claim branches with commits of
+//   2026-01-01: `a` whose pull request was closed an hour ago, `b` whose was
+//   closed eight days ago, `c` that never had one, `d` whose was reopened
+//   after the open ones were listed.
 
 const scenario: {
   kind?: "claim" | "validation" | "encoding";
@@ -35,6 +41,8 @@ const scenario: {
   prMissing?: boolean;
   prClosed?: boolean;
   slowGraphql?: boolean;
+  oldBranches?: boolean;
+  ownRun?: "queued" | "in_progress" | "completed";
 } = JSON.parse(process.env.MOCK_SCENARIO ?? "{}");
 
 if (scenario.movedAlways) Math.random = () => 0;
@@ -85,6 +93,10 @@ const PR_FILES = {
     { filename: "sources/score.mei", status: "modified", patch: "@@ -1 +1 @@" },
   ],
 }[scenario.kind ?? "claim"];
+
+const openedAt = scenario.ownRun
+  ? new Date(Date.now() - 10 * 60_000).toISOString()
+  : "2026-11-18T10:00:00Z";
 
 let graphqlReads = 0;
 let branchReads = 0;
@@ -210,14 +222,78 @@ function answer(method: string, url: URL, body: unknown): Response {
           body: null,
           changed_files: 1,
           commits: 1,
-          created_at: "2026-11-18T10:00:00Z",
+          created_at: openedAt,
           state: scenario.prClosed ? "closed" : "open",
           head: { sha: "head5", repo: { full_name: "bob/r" } },
           base: { sha: "base5" },
         });
   if (method === "GET" && path === "/repos/o/r/pulls/5/files")
     return Response.json(PR_FILES);
-  if (method === "GET" && path === "/repos/o/r/pulls") return Response.json([]);
+  if (scenario.oldBranches) {
+    if (method === "GET" && path === "/repos/o/r/git/matching-refs/heads/")
+      return Response.json(
+        ["a", "b", "c", "d"].map((id) => ({
+          ref: `refs/heads/claim-${id}-0123abcd`,
+          object: { sha: id },
+        })),
+      );
+    if (method === "GET" && /^\/repos\/o\/r\/git\/commits\/[abcd]$/.test(path))
+      return Response.json({ committer: { date: "2026-01-01T00:00:00Z" } });
+    const branch = /^o:claim-(.)-/.exec(
+      url.searchParams.get("head") ?? "",
+    )?.[1];
+    if (branch) {
+      const closed = (hours: number) => [
+        {
+          state: "closed",
+          closed_at: new Date(Date.now() - hours * 3.6e6).toISOString(),
+        },
+      ];
+      return Response.json(
+        {
+          a: closed(1),
+          b: closed(8 * 24),
+          d: [{ state: "open", closed_at: null }],
+        }[branch] ?? [],
+      );
+    }
+    if (method === "DELETE") return new Response(null, { status: 204 });
+  }
+  if (method === "GET" && path === "/repos/o/r/pulls")
+    return Response.json(
+      scenario.ownRun
+        ? [
+            {
+              number: 5,
+              created_at: openedAt,
+              draft: false,
+              user: { id: 42, login: "bob", type: "User" },
+              head: {
+                sha: "head5",
+                ref: "claim-T0001",
+                repo: { full_name: "bob/r" },
+              },
+              body: null,
+            },
+          ]
+        : [],
+    );
+  if (
+    method === "GET" &&
+    path === "/repos/o/r/actions/workflows/caller.yml/runs" &&
+    url.searchParams.get("head_sha") === "head5"
+  )
+    return Response.json({
+      workflow_runs: [
+        {
+          id: 1,
+          status: scenario.ownRun,
+          conclusion: scenario.ownRun === "completed" ? "failure" : null,
+          created_at: openedAt,
+          html_url: "",
+        },
+      ],
+    });
   if (method === "POST" && path === "/repos/o/r/git/trees") {
     console.log(`[mock] tree ${(body as { base_tree: string }).base_tree}`);
     return Response.json({ sha: "newtree" });

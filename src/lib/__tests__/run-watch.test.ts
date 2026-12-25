@@ -114,3 +114,25 @@ test("a run found already completed reports its conclusion without reading jobs"
   assert.equal(phaseOf(watch), "completed");
   assert.equal(conclusionOf(watch), "failure");
 });
+
+test("steps that cannot be read do not end the watching", async () => {
+  let current = run({ status: "in_progress" });
+  const watch = new WorkflowRunWatch(
+    fakeForge({
+      listWorkflowRuns: async () => [current],
+      getWorkflowRun: async () => current,
+      getWorkflowRunJobs: async () => {
+        throw new Error("Not Found");
+      },
+    }),
+    "owner",
+    "campaign",
+    { workflow: "caller.yml", event: "pull_request_target" },
+    () => {},
+  );
+  for (let i = 0; i < 4; i++) await watch.tick();
+  assert.equal(phaseOf(watch), "running");
+  current = run({ status: "completed", conclusion: "failure" });
+  await watch.tick();
+  assert.equal(phaseOf(watch), "completed");
+});

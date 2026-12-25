@@ -373,6 +373,53 @@ export async function getLastIssueComment(
   return newestByBot(probe.data);
 }
 
+/** One comment on a pull request. */
+export interface PullRequestComment {
+  id: number;
+  body: string;
+  created_at: string;
+}
+
+/** The comments account `userId` (numeric) made on a pull request, oldest first. */
+export async function listCommentsBy(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  userId: string,
+): Promise<PullRequestComment[]> {
+  const comments: PullRequestComment[] = [];
+  for (let page = 1; ; page++) {
+    const data = await ghSend<
+      (PullRequestComment & { user?: { id?: number } | null })[]
+    >(
+      "GET",
+      `/repos/${owner}/${repo}/issues/${number}/comments?per_page=100&page=${page}`,
+      token,
+    );
+    for (const { id, body, created_at, user } of data)
+      if (String(user?.id) === userId) comments.push({ id, body, created_at });
+    if (data.length < 100) return comments;
+  }
+}
+
+/** Post a comment on a pull request. */
+export async function commentOnPr(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  body: string,
+): Promise<PullRequestComment> {
+  const { id, created_at } = await ghSend<PullRequestComment>(
+    "POST",
+    `/repos/${owner}/${repo}/issues/${number}/comments`,
+    token,
+    { body },
+  );
+  return { id, body, created_at };
+}
+
 /** Close a pull request without merging it. */
 export async function closePullRequest(
   token: string,
@@ -405,12 +452,7 @@ export async function commentAndClosePr(
   number: number,
   body: string,
 ): Promise<void> {
-  await ghSend(
-    "POST",
-    `/repos/${owner}/${repo}/issues/${number}/comments`,
-    token,
-    { body },
-  );
+  await commentOnPr(token, owner, repo, number, body);
   await closePullRequest(token, owner, repo, number);
 }
 
@@ -581,6 +623,24 @@ export async function openChangePr(
     }
     throw error;
   }
+}
+
+/**
+ * The newest pull request from `branch` of the repository itself: its state,
+ * and when it was closed (ISO); null when there is none.
+ */
+export async function pullRequestFrom(
+  token: string,
+  owner: string,
+  repo: string,
+  branch: string,
+): Promise<{ state: string; closed_at: string | null } | null> {
+  const prs = await ghSend<Array<{ state: string; closed_at: string | null }>>(
+    "GET",
+    `/repos/${owner}/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=1`,
+    token,
+  );
+  return prs[0] ?? null;
 }
 
 // The open pull request whose head is `head` ("owner:branch"), or null.

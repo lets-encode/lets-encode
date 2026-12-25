@@ -1,17 +1,18 @@
 // Points a campaign repo's automation at a branch of the central repository,
 // for testing a feature branch on a test campaign without merging it.
 //
-// Two files of the campaign's default branch are changed, one commit each:
-//   config.yaml                      automation.ref — the coordinator's code
-//   .github/workflows/caller.yml     campaign.yml@<ref> — the workflow around it
-//                                    (job guard, pointer read, checkout)
+// These files of the campaign's default branch are changed, one commit each:
+//   config.yaml                         automation.ref — the coordinator's code
+//   .github/workflows/caller.yml        campaign.yml@<ref> — the workflow around
+//   .github/workflows/maintenance.yml   it (job guard, pointer read, checkout)
+// A campaign without maintenance.yml has its schedule in caller.yml.
 // The branch defaults to the one checked out in this repository, the
 // workflow ref to the branch. The campaign runs the branch as pushed; local
 // commits not on GitHub are reported. To return a campaign to its instance,
-// give the instance branch and `main` (caller.yml's ref for every campaign the
+// give the instance branch and `main` (the workflow ref of every campaign the
 // app creates): `... <owner>/<repo> develop main`.
 //
-// Writing caller.yml needs a token with the `workflow` scope.
+// Writing a workflow file needs a token with the `workflow` scope.
 //
 // Env: GH_TOKEN — a token that can write the campaign repo and its workflows.
 // Usage: GH_TOKEN=... node scripts/use-branch.ts <owner>/<repo> [<branch> [<workflow-ref>]]
@@ -23,6 +24,7 @@ import { encodeRepoPath } from "../src/lib/forge/github-rest.ts";
 const API = "https://api.github.com";
 const CONFIG = "config.yaml";
 const CALLER = ".github/workflows/caller.yml";
+const MAINTENANCE = ".github/workflows/maintenance.yml";
 
 const token = process.env.GH_TOKEN ?? "";
 const [owner, repo] = (process.argv[2] ?? "").split("/");
@@ -115,10 +117,10 @@ function withAutomationRef(yaml: string, ref: string): string {
   return lines.join("\n");
 }
 
-/** caller.yml with the ref of its campaign.yml call set. */
-function withWorkflowRef(yaml: string, ref: string): string {
+/** The workflow file at `path` with the ref of its campaign.yml call set. */
+function withWorkflowRef(path: string, yaml: string, ref: string): string {
   const call = /(uses:\s*\S+\/\.github\/workflows\/campaign\.yml@)\S+/;
-  if (!call.test(yaml)) throw new Error(`${CALLER} calls no campaign.yml.`);
+  if (!call.test(yaml)) throw new Error(`${path} calls no campaign.yml.`);
   return yaml.replace(call, `$1${ref}`);
 }
 
@@ -146,7 +148,13 @@ if (!process.argv[3]) {
     );
 }
 
-const caller = await readFile(CALLER);
+const workflows = await api<{ path: string }[]>(
+  "GET",
+  `/repos/${owner}/${repo}/contents/.github/workflows`,
+);
+const callers = [CALLER, MAINTENANCE].filter(
+  (path) => path === CALLER || workflows.some((file) => file.path === path),
+);
 const changes: [string, { sha: string; text: string }, string, string][] = [
   [
     CONFIG,
@@ -154,13 +162,16 @@ const changes: [string, { sha: string; text: string }, string, string][] = [
     withAutomationRef(config.text, branch),
     `automation.ref ${branch}`,
   ],
-  [
-    CALLER,
-    caller,
-    withWorkflowRef(caller.text, workflowRef),
-    `campaign.yml@${workflowRef}`,
-  ],
 ];
+for (const path of callers) {
+  const file = await readFile(path);
+  changes.push([
+    path,
+    file,
+    withWorkflowRef(path, file.text, workflowRef),
+    `campaign.yml@${workflowRef}`,
+  ]);
+}
 for (const [path, file, text, what] of changes) {
   if (text === file.text) {
     console.error(`${path}: already ${what}`);

@@ -5,18 +5,25 @@
   did not land, which must not be missable.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { modal } from "$lib/components/LoadingOverlay.svelte";
   import { auth, forge } from "$lib/auth.svelte.ts";
   import { commandContext, viewerId } from "$lib/command-runner.svelte.ts";
+  import { reopenLeftClosed } from "$lib/commands/restart.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
 
   // Submissions this tab was following before a reload are followed again
-  // once the session is known.
+  // once the session is known, and those a restart left closed are reopened.
   $effect(() => {
     const f = auth.status === "authenticated" ? forge() : null;
-    if (f)
-      pendingVerdicts.resume(viewerId(), (target) => commandContext(f, target));
+    if (!f) return;
+    const viewer = viewerId();
+    // resume() reads and writes the entries, which must not re-run this effect.
+    untrack(() => {
+      pendingVerdicts.resume(viewer, (target) => commandContext(f, target));
+      void reopenLeftClosed(viewer, (target) => commandContext(f, target));
+    });
   });
 
   // The card's title for one entry: its run failed, its PR never opened, or it

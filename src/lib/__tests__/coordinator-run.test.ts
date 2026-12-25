@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MOCK = new URL("./coordinator-fetch-mock.ts", import.meta.url).href;
 
-function runCoordinator(scenario: Record<string, boolean | string> = {}): {
+function runCoordinator(
+  scenario: Record<string, boolean | string> = {},
+  event = "pull_request_target",
+): {
   status: number | null;
   mock: string[];
   /** The endpoints of the run's `[github-api-requests]` log. */
@@ -26,7 +29,7 @@ function runCoordinator(scenario: Record<string, boolean | string> = {}): {
         PATH: process.env.PATH,
         GH_TOKEN: "token",
         BASE_REPO: "o/r",
-        EVENT_NAME: "pull_request_target",
+        EVENT_NAME: event,
         PR_NUMBER: "5",
         PR_AUTHOR: "42",
         PR_AUTHOR_LOGIN: "bob",
@@ -189,6 +192,31 @@ test("the table read of a pull request left alone is in the run's request log", 
   });
   assert.equal(status, 0);
   assert.ok(logged.includes("POST /graphql"));
+});
+
+// The clean-up starts from maintenance.yml or caller.yml; the runs it looks
+// for are the pull requests' own, which only caller.yml has.
+test("the clean-up leaves a pull request to its own run in caller.yml and decides it once that has ended", () => {
+  for (const event of ["schedule", "workflow_dispatch"])
+    for (const ownRun of ["queued", "in_progress", "completed"]) {
+      const { mock } = runCoordinator({ ownRun }, event);
+      assert.deepEqual(started(mock, "GET /repos/o/r/actions"), [
+        "start GET /repos/o/r/actions/workflows/caller.yml/runs",
+      ]);
+      assert.equal(
+        mock.filter((line) => line.startsWith("comment ✅")).length,
+        ownRun === "completed" ? 1 : 0,
+        `${event} ${ownRun}`,
+      );
+    }
+});
+
+test("the clean-up keeps the branch of a pull request closed within a week", () => {
+  const { mock } = runCoordinator({ oldBranches: true }, "schedule");
+  assert.deepEqual(started(mock, "DELETE"), [
+    "start DELETE /repos/o/r/git/refs/heads/claim-b-0123abcd",
+    "start DELETE /repos/o/r/git/refs/heads/claim-c-0123abcd",
+  ]);
 });
 
 test("a review verdict takes config and comments from the table read", () => {

@@ -50,6 +50,7 @@ import {
   classifyPullRequest,
   isAutomaticCommit,
   contractMarker,
+  CLOSED_BRANCH_GRACE_MS,
   isLeftoverOperationBranch,
   isOperationBranch,
   keptWorkBranch,
@@ -123,6 +124,7 @@ import {
   getPullRequest,
   getUserLogin,
   listOpenPullRequests,
+  pullRequestFrom,
   listBranchCommitTimes,
   getCollaboratorCanPush,
   commitFiles,
@@ -1281,7 +1283,8 @@ function bindOpenPullRequest(pr: OpenPullRequest): void {
 }
 
 // Whether a run of the pull request's own (on its current head) is under way;
-// that run decides it.
+// that run decides it. Pull requests are answered by caller.yml alone;
+// maintenance.yml holds only the clean-up.
 async function runUnderWay(pr: OpenPullRequest): Promise<boolean> {
   const runs = await listWorkflowRuns(token, owner, repo, "caller.yml", {
     event: "pull_request_target",
@@ -1355,7 +1358,8 @@ async function closeUndecided(
 
 // An operation branch whose pull request was never opened (a request that
 // failed after GitHub created the branch) or whose cleanup failed stays in
-// the campaign repo; the scheduled pass deletes those (isLeftoverOperationBranch).
+// the campaign repo; the scheduled pass deletes those (isLeftoverOperationBranch),
+// the branch of a closed pull request after CLOSED_BRANCH_GRACE_MS.
 async function sweepOperationBranches(): Promise<void> {
   const [branches, open] = await Promise.all([
     listBranchCommitTimes(token, owner, repo, isOperationBranch),
@@ -1366,6 +1370,13 @@ async function sweepOperationBranches(): Promise<void> {
   for (const branch of branches) {
     if (!isLeftoverOperationBranch(branch, openHeads, now)) continue;
     try {
+      const pr = await pullRequestFrom(token, owner, repo, branch.name);
+      if (
+        pr?.state === "open" ||
+        (pr?.closed_at &&
+          now - Date.parse(pr.closed_at) < CLOSED_BRANCH_GRACE_MS)
+      )
+        continue;
       await deleteBranch(token, owner, repo, branch.name);
       console.log(`Deleted the leftover branch ${branch.name}.`);
     } catch (e) {

@@ -86,6 +86,12 @@ export function createGitHubForge(token: string): ForgeClient {
         ? { owner: headOwner, repo: headName }
         : null;
     },
+    listOpenChangeRequests: (owner, repo) =>
+      gh.listOpenPullRequests(token, owner, repo),
+    listCommentsBy: (owner, repo, number, userId) =>
+      gh.listCommentsBy(token, owner, repo, number, userId),
+    commentOnPullRequest: (owner, repo, number, body) =>
+      gh.commentOnPr(token, owner, repo, number, body),
     closePullRequest: (owner, repo, number, comment) =>
       comment
         ? gh.commentAndClosePr(token, owner, repo, number, comment)
@@ -100,6 +106,8 @@ export function createGitHubForge(token: string): ForgeClient {
       gh.getWorkflowRun(token, owner, repo, runId),
     getWorkflowRunJobs: (owner, repo, runId) =>
       gh.getWorkflowRunJobs(token, owner, repo, runId),
+    dispatchWorkflow: (owner, repo, workflow, ref) =>
+      gh.dispatchWorkflow(token, owner, repo, workflow, ref),
     getRepoSubscription: (owner, repo) =>
       gh.getRepoSubscription(token, owner, repo),
     ignoreRepoNotifications: (owner, repo) =>

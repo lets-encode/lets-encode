@@ -6,7 +6,7 @@
 // commit, the source's files as of its default branch:
 //   config.yaml             new name, title, repo id and instigator;
 //                           `preparation` set on every piece;
-//   caller.yml, page images, uploaded encodings
+//   workflow files, page images, uploaded encodings
 //                           as they are
 //   README.md               new title and address
 //   sources/<piece>/        the piece's score with the source's corrected
@@ -28,8 +28,8 @@
 // a session of the app; the script prints the call that registers the name.
 //
 // Env: GH_TOKEN — a token that can read the source and create repositories
-// under the owner, with the `workflow` scope when the source's caller.yml
-// differs from the template's.
+// under the owner, with the `workflow` scope when the source's workflow files
+// differ from the template's.
 // --dry-run <dir> writes the copy's files to <dir> instead, with repo id 0,
 // and creates nothing.
 //

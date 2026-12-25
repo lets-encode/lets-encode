@@ -9,9 +9,9 @@ import { RUN_REQUIREMENTS } from "../commands.ts";
 // or expand it into a command. These checks pin that invariant, which the
 // workflow otherwise states only in comments. The steps live in this repo's
 // campaign.yml and the coordinator action it uses from the central checkout;
-// each campaign's caller.yml carries only the triggers and is
-// read from the template repository on GitHub, so the test does not depend on
-// a local checkout of the template.
+// each campaign's caller.yml and maintenance.yml carry only the triggers and
+// are read from the template repository on GitHub, so the test does not depend
+// on a local checkout of the template.
 const workflow = readFileSync(
   new URL("../../../.github/workflows/campaign.yml", import.meta.url),
   "utf8",
@@ -24,11 +24,17 @@ const setupNode = readFileSync(
   new URL("../../../.github/actions/setup-node/action.yml", import.meta.url),
   "utf8",
 );
-const callerUrl =
-  "https://raw.githubusercontent.com/lets-encode/campaign-template/main/.github/workflows/caller.yml";
-const response = await fetch(callerUrl);
-assert.ok(response.ok, `fetching ${callerUrl}: ${response.status}`);
-const caller = await response.text();
+// The template's workflow file, or null when the template has none of the name.
+async function templateWorkflow(name: string): Promise<string | null> {
+  const url = `https://raw.githubusercontent.com/lets-encode/campaign-template/main/.github/workflows/${name}`;
+  const response = await fetch(url);
+  if (response.status === 404) return null;
+  assert.ok(response.ok, `fetching ${url}: ${response.status}`);
+  return response.text();
+}
+const [caller, maintenance] = await Promise.all(
+  ["caller.yml", "maintenance.yml"].map(templateWorkflow),
+);
 const files = {
   "campaign.yml": workflow,
   "action.yml": action,
@@ -63,7 +69,45 @@ function steps(): string[][] {
 }
 
 test("caller.yml runs on pull_request_target, so the invariant applies", () => {
-  assert.match(caller, /^\s*pull_request_target:/m);
+  assert.match(caller ?? "", /^\s*pull_request_target:/m);
+});
+
+// GitHub disables a workflow file with a schedule after 60 days without
+// activity in the repository, and with it the file's other events.
+test(
+  "the schedule is in a file of its own, and both files start the clean-up",
+  {
+    skip:
+      maintenance === null &&
+      "the template on GitHub has its schedule in caller.yml",
+  },
+  () => {
+    const triggers = (text: string | null) =>
+      [...(text ?? "").matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]);
+    const events = ["pull_request_target", "schedule", "workflow_dispatch"];
+    const eventsOf = (text: string | null) =>
+      triggers(text).filter((t) => events.includes(t));
+    assert.deepEqual(eventsOf(caller), [
+      "pull_request_target",
+      "workflow_dispatch",
+    ]);
+    assert.deepEqual(eventsOf(maintenance), ["schedule", "workflow_dispatch"]);
+    const call = (text: string | null) =>
+      /^permissions:[\s\S]*$/m.exec(text ?? "")?.[0];
+    assert.ok(call(caller));
+    assert.equal(call(maintenance), call(caller));
+  },
+);
+
+// Runs without a pull request share one group, which GitHub applies across the
+// workflow files of a repository.
+test("clean-up runs share a concurrency group, whichever file starts them", () => {
+  const group = /^\s*group: (.*)$/m.exec(workflow)?.[1] ?? "";
+  assert.match(
+    group,
+    /\|\| format\('campaign-\{0\}-maintenance', github\.repository\)/,
+  );
+  assert.doesNotMatch(group, /github\.workflow/);
 });
 
 test("the PR head is passed to the coordinator only as env data", () => {

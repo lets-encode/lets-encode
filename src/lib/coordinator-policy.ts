@@ -332,6 +332,13 @@ export function isReviewEdit(
  */
 const OPERATION_BRANCH_GRACE_MS = 60 * 60_000;
 
+/**
+ * How long the branch of a closed pull request is kept: a pull request that
+ * the app closed to start its run again may still have to be reopened, which
+ * needs its branch.
+ */
+export const CLOSED_BRANCH_GRACE_MS = 7 * 24 * 60 * 60_000;
+
 // The branches the app opens operation pull requests from, each ending in a
 // random suffix of eight hex digits.
 const OPERATION_BRANCH =

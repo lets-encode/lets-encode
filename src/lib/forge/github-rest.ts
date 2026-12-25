@@ -82,16 +82,24 @@ export {
   listOpenPullRequests,
   getPullRequestState,
   getLastIssueComment,
+  listCommentsBy,
+  commentOnPr,
   closePullRequest,
   reopenPullRequest,
   commentAndClosePr,
   createPullRequest,
+  pullRequestFrom,
   openChangePr,
 } from "./github-rest/pulls.ts";
-export type { PullRequestFile, OpenPullRequest } from "./github-rest/pulls.ts";
+export type {
+  PullRequestFile,
+  OpenPullRequest,
+  PullRequestComment,
+} from "./github-rest/pulls.ts";
 export {
   listWorkflowRuns,
   getWorkflowRun,
   getWorkflowRunJobs,
+  dispatchWorkflow,
 } from "./github-rest/runs.ts";
 export type { WorkflowRunInfo, WorkflowJobInfo } from "./github-rest/runs.ts";

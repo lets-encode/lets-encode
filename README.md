@@ -126,7 +126,7 @@ Open <http://localhost:5173>. The routes:
 out when it starts as `automation.ref` into the campaigns it creates, so they
 run the coordinator from that branch as pushed. The workflow around the
 coordinator (`campaign.yml`) comes from the ref in each campaign's
-`caller.yml`, `main` for every campaign the app creates; the app cannot
+`caller.yml` and `maintenance.yml`, `main` for every campaign the app creates; the app cannot
 change workflow files. To run a test campaign entirely on the checked-out
 branch, push the branch and point the campaign at it, with a token that has
 the `workflow` scope:
@@ -147,7 +147,7 @@ workflow runs as CSV; its header comment gives the usage.
 ```bash
 npm run build     # static site → ./website (the document root: website index.html at /, SPA fallback spa.html)
 npm run preview   # serve the built site locally
-npm test          # unit tests; caller-workflow.test.ts fetches the template's caller.yml from GitHub
+npm test          # unit tests; caller-workflow.test.ts fetches the template's workflow files from GitHub
 npm run test:encodings   # the upload check on the ten encodings of segmentation-test-set/, which lies beside the repository
 npm run check     # svelte-check for the app, tsc for scripts/ (check:app, check:scripts)
 ```

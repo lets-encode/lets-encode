@@ -21,7 +21,18 @@ import {
   withoutReasonCode,
 } from "../coordinator-policy.ts";
 import { WorkflowRunWatch } from "../run-watch.ts";
+import type { WorkflowRunInfo } from "../forge/types.ts";
 import type { CommandContext, Result } from "./core.ts";
+import {
+  closedByRestart,
+  forgetReopening,
+  REOPEN_AFTER_MS,
+  reopen,
+  restartOnce,
+  RUN_MISSING_MS,
+  seenOpen,
+  toReopen,
+} from "./restart.ts";
 import { deleteTaskBranch, staleBranchError } from "./task-branch.ts";
 
 // Mute the repo's notifications for this user before they author their first PR
@@ -75,6 +86,8 @@ type PrProcessingResult =
   /** `notStarted`: GitHub ended the run before any job (startup_failure). */
   | { state: "run_failed"; runUrl: string; notStarted: boolean }
   | { state: "run_skipped" }
+  /** The app closed the PR to start its run again and could not reopen it. */
+  | { state: "not_reopened" }
   /** The coordinator that decided the PR runs on another contract
       (AUTOMATION_CONTRACT); `automation` is its number, null for one older
       than the contract marker. */
@@ -92,6 +105,8 @@ export const RUN_REQUIREMENTS =
 // the wait, or the watching, ends.
 const POLL_FAILURES = 3;
 const WATCH_FAILURES = 3;
+// The longest pause between two attempts to reopen a PR.
+const REOPEN_PAUSE_MAX_MS = 10 * 60_000;
 // Reads of history.csv, 2 s apart, for a closed PR the bot accepted.
 const HISTORY_READS = 15;
 // How the campaign automation's comment on an accepted PR begins.
@@ -116,6 +131,7 @@ async function followPr(
     head?: { owner: string; repo: string; branch: string };
     cleanup?: "always" | "accepted";
     createdAt?: string;
+    openedAt?: number;
   },
   { waitMs = 90_000, maxDelayMs = 1_000 } = {},
 ): Promise<PrProcessingResult> {
@@ -198,18 +214,19 @@ async function followPr(
     verdict,
   });
   // GitHub starts no run for a pull request in a repository without the
-  // Actions policy that allows the event. A user who may add the policy gets
-  // it added, and the pull request closed and reopened, which triggers a new
-  // run. False when the policy is there, the user may not read the
-  // repository's policies, or adding the policy failed.
-  let restarted = false;
-  const restartRun = async (): Promise<boolean> => {
+  // Actions policy that allows the event: the run ends in startup_failure. A
+  // user who may add the policy gets it added. Whether a new run can start:
+  // false when the user may not read the repository's policies, since a
+  // missing one is then the likely cause, or when adding it failed.
+  const automationAllowed = async (): Promise<boolean> => {
     try {
-      if ((await f.hasAutomationPolicy(owner, repo)) !== false) return false;
+      const allowed = await f.hasAutomationPolicy(owner, repo);
+      if (allowed !== false) return allowed === true;
       ctx.progress({
         step: "Allowing GitHub to start the campaign automation for submissions…",
       });
       await f.ensureAutomationPolicy(owner, repo);
+      return true;
     } catch (e) {
       console.warn(
         "[pr] could not add the Actions policy:",
@@ -217,26 +234,71 @@ async function followPr(
       );
       return false;
     }
-    await f.closePullRequest(owner, repo, pr.number);
-    try {
-      await f.reopenPullRequest(owner, repo, pr.number);
-    } catch (e) {
-      throw new Error(
-        `Submission #${pr.number} was closed to start its run again and could not be reopened: ${(e as Error).message}`,
-      );
+  };
+  // Start the PR's run again after `failed`, or after none appeared, unless a
+  // decision is recorded or the one restart was before `failed`. A PR with a
+  // newer push has a run for that push, which is followed instead. A result
+  // ends the wait; true: another run is to be expected; false: nothing was
+  // restarted.
+  const startAgain = async (
+    failed: WorkflowRunInfo | null,
+  ): Promise<PrProcessingResult | boolean> => {
+    const [row, verdict] = await Promise.all([decision(), comment()]);
+    if (row) return decided(row, null);
+    // The automation has answered; the record or the closing is to come.
+    if (verdict !== null) return false;
+    if (
+      failed?.conclusion === "startup_failure" &&
+      !(await automationAllowed())
+    )
+      return false;
+    const head = await f.getPullRequestHead(owner, repo, pr.number);
+    if (head && head !== watchedSha) {
+      watch = runWatch(head, failed ? Date.parse(failed.created_at) : since);
+      watchedSha = head;
+      searchedFrom = Date.now();
+      return true;
     }
-    restarted = true;
+    const restart = await restartOnce(ctx, pr.number);
+    if (restart === "failed") return false;
+    const { at } = restart;
+    if (failed && at <= Date.parse(failed.created_at)) return false;
+    ctx.progress({
+      step: `${failed ? `The run for submission #${pr.number} failed` : `No run has started for submission #${pr.number}`}. It is being tried again now.`,
+    });
+    if (failed) watch = runWatch(watchedSha, at, failed.id);
+    missed = true;
+    deadline = Date.now() + waitMs;
     return true;
   };
+  // Since when the run is looked for.
+  let searchedFrom = pr.openedAt ?? Date.now();
+  // Whether the wait for a run that did not appear has been acted on, or the
+  // run was started again after a failure.
+  let missed = false;
+  // startAgain's failures; POLL_FAILURES end the wait.
+  let startFailures = 0;
+  const startFailed = (e: unknown) => {
+    if (++startFailures >= POLL_FAILURES) throw e;
+    console.warn("[pr] could not start again:", (e as Error).message);
+  };
+  // Since when this wait sees the PR closed by a restart; null while it is
+  // open. A tab that was left in between, or whose reopening failed, leaves it
+  // closed, so it is reopened here once, after REOPEN_AFTER_MS.
+  let closedAt: number | null = null;
+  let reopening: "done" | "failed" | null = null;
+  // Doubled, up to REOPEN_PAUSE_MAX_MS, with each reopening that got no answer.
+  let reopenAfter = REOPEN_AFTER_MS;
   let deadline = Date.now() + waitMs;
   // The pause between polls starts at one second and grows to `maxDelayMs`.
   // The PR-state and run reads are ETag-cached, so an unchanged poll answers
   // 304 and does not count against the API rate limit.
   let delayMs = 1_000;
-  // Consecutive polls that failed; POLL_FAILURES in a row end the wait.
+  // Consecutive polls that failed; POLL_FAILURES in a row end the wait, but
+  // not while the app has a PR to reopen.
   let pollFailures = 0;
   const pollFailed = (e: unknown) => {
-    if (++pollFailures >= POLL_FAILURES) throw e;
+    if (++pollFailures >= POLL_FAILURES && !toReopen(ctx, pr.number)) throw e;
     console.warn("[pr] poll failed, retrying:", (e as Error).message);
   };
   while (Date.now() < deadline) {
@@ -248,7 +310,8 @@ async function followPr(
     const tick = watch?.tick().then(
       () => (watchFailures = 0),
       (e) => {
-        if (++watchFailures < WATCH_FAILURES) return;
+        if (++watchFailures < WATCH_FAILURES || toReopen(ctx, pr.number))
+          return;
         console.warn(
           "[pr] stopped watching the Actions run:",
           (e as Error).message,
@@ -274,6 +337,7 @@ async function followPr(
       // was rejected without a record (a malformed operation).
       let row: Awaited<ReturnType<typeof decision>> = null;
       let verdict: string | null = null;
+      let restarting = false;
       try {
         for (let read = 0; read < HISTORY_READS; read++) {
           if (read > 0) await sleep(2_000);
@@ -282,9 +346,31 @@ async function followPr(
           if (otherContract(verdict)) break;
           if (read > 0 && !verdict?.startsWith(ACCEPTED_MARK)) break;
         }
+        if (!row && verdict === null)
+          restarting = await closedByRestart(ctx, pr.number);
       } catch (e) {
         await tick;
         pollFailed(e);
+        continue;
+      }
+      // Closed for a moment, by this account in another tab or before a
+      // reload: the PR is neither decided nor withdrawn. When it is still or
+      // again closed after a reopening, the wait ends.
+      if (restarting) {
+        await tick;
+        pollFailures = 0;
+        if (closedAt === null) {
+          closedAt = Date.now();
+          deadline = closedAt + Math.max(waitMs, 4 * REOPEN_AFTER_MS);
+        } else if (Date.now() - closedAt >= reopenAfter) {
+          if (reopening === "failed") return { state: "not_reopened" };
+          if (reopening === "done") return decided(null, null);
+          const open = await reopen(ctx, pr.number);
+          if (open !== null) reopening = open ? "done" : "failed";
+          else reopenAfter = Math.min(2 * reopenAfter, REOPEN_PAUSE_MAX_MS);
+          if (open !== false) closedAt = Date.now();
+        }
+        closed = false;
         continue;
       }
       // A coordinator on another contract may record its decision
@@ -325,8 +411,28 @@ async function followPr(
     }
     await tick;
     pollFailures = 0;
-    // A failed run never closes the PR — report the failure rather than
-    // letting the wait time out as if the run were merely slow. A skipped
+    closedAt = null;
+    seenOpen(ctx, pr.number);
+    // GitHub has started no run: the last look for one succeeded and found
+    // none. A run that waits for a runner is found.
+    if (
+      !missed &&
+      watch?.state.phase === "searching" &&
+      watchFailures === 0 &&
+      Date.now() - searchedFrom >= RUN_MISSING_MS
+    ) {
+      try {
+        const again = await startAgain(null);
+        if (typeof again === "object") return again;
+        if (!again) missed = true;
+      } catch (e) {
+        startFailed(e);
+        continue;
+      }
+    }
+    // A failed run never closes the PR: it is started again once, and a
+    // second failure is reported rather than letting the wait time out as if
+    // the run were merely slow. A skipped
     // run means the workflow's guard refused the PR before a runner started;
     // the PR is closed here so its branch can be corrected and resubmitted
     // at once, instead of waiting for the scheduled catch-up to close it. A
@@ -335,7 +441,8 @@ async function followPr(
     // workflow, so a refused PR can also show as a successful run whose jobs
     // were all skipped; until its jobs are read, the run is not judged.
     if (watch?.state.phase === "completed") {
-      const { conclusion, html_url, id, created_at } = watch.state.run;
+      const { run } = watch.state;
+      const { conclusion, html_url, id, created_at } = run;
       let jobs: { conclusion: string | null }[] = [];
       if (conclusion === "success") {
         try {
@@ -367,6 +474,7 @@ async function followPr(
         }
         watch =
           head !== watchedSha ? runWatch(head, Date.parse(created_at)) : null;
+        searchedFrom = Date.now();
         watchedSha = head;
       } else if (skipped) {
         // The comment carries no ✅ or ❌: it is the app's, not a verdict of
@@ -378,28 +486,31 @@ async function followPr(
           `Not processed: the campaign automation did not run for this pull request, since ${RUN_REQUIREMENTS}. Closed by the app.`,
         );
         return { state: "run_skipped" };
-      } else if (
-        conclusion === "startup_failure" &&
-        !restarted &&
-        (await restartRun())
-      ) {
-        watch = runWatch(watchedSha, Date.parse(created_at), id);
-        deadline = Date.now() + waitMs;
       } else {
         // A decision recorded before the run failed stands.
-        const row = await decision();
-        return row
-          ? decided(row, null)
-          : {
-              state: "run_failed",
-              runUrl: html_url,
-              notStarted: conclusion === "startup_failure",
-            };
+        let again: PrProcessingResult | boolean;
+        try {
+          again = await startAgain(run);
+        } catch (e) {
+          startFailed(e);
+          continue;
+        }
+        if (typeof again === "object") return again;
+        if (!again)
+          return {
+            state: "run_failed",
+            runUrl: html_url,
+            notStarted: conclusion === "startup_failure",
+          };
       }
     }
   }
-  const row = await decision();
-  if (row) return decided(row, null);
+  try {
+    const row = await decision();
+    if (row) return decided(row, null);
+  } catch (e) {
+    if (!toReopen(ctx, pr.number)) throw e;
+  }
   console.log(
     "[pr] PR",
     pr.number,
@@ -416,7 +527,9 @@ async function waitForPrProcessed(
 ): Promise<PrProcessingResult> {
   ctx.progress({ note: "This usually takes about half a minute." });
   try {
-    return await followPr(ctx, pr, wait);
+    const result = await followPr(ctx, pr, wait);
+    if (result.state !== "timeout") forgetReopening(ctx, pr.number);
+    return result;
   } finally {
     ctx.progress({ note: "" });
   }
@@ -488,6 +601,12 @@ function verdictResult(
   if (result.state === "contract_mismatch") {
     return {
       error: `The result of submission #${prNumber} cannot be read, because the campaign uses another version of the platform. Reload the page. If the message returns, report a bug.`,
+      prUrl,
+    };
+  }
+  if (result.state === "not_reopened") {
+    return {
+      error: `Submission #${prNumber} was closed to try it again and could not be reopened. It was not processed. Submit again.`,
       prUrl,
     };
   }

@@ -1,5 +1,6 @@
 // Run profiler for a campaign repo's Actions — dumps per-step timings of every
-// caller.yml workflow run as CSV on stdout (progress and errors go to stderr).
+// caller.yml and maintenance.yml run as CSV on stdout (progress and errors go
+// to stderr). A campaign without maintenance.yml has all its runs in caller.yml.
 //
 // One row per workflow step, from the jobs API's own step timestamps:
 //   run_id, event, pr_number, pr_kind, queue_s, step_name, step_s, conclusion, detail
@@ -22,7 +23,7 @@ import { classifyPullRequest } from "../src/lib/coordinator-policy.ts";
 import { csvRow } from "../src/lib/campaign-tables.ts";
 
 const API = "https://api.github.com";
-const WORKFLOW = "caller.yml";
+const WORKFLOWS = ["caller.yml", "maintenance.yml"];
 
 const token = process.env.GH_TOKEN ?? "";
 const [owner, repo] = (process.argv[2] ?? "").split("/");
@@ -77,15 +78,25 @@ interface RunInfo {
   pull_requests: Array<{ number: number }>;
 }
 
+/** The runs of the campaign's workflows, newest first. */
 async function listRuns(): Promise<RunInfo[]> {
+  const { workflows } = await api<{ workflows: { path: string }[] }>(
+    `/repos/${owner}/${repo}/actions/workflows?per_page=100`,
+  );
   const runs: RunInfo[] = [];
-  for (let page = 1; ; page++) {
-    const data = await api<{ workflow_runs: RunInfo[] }>(
-      `/repos/${owner}/${repo}/actions/workflows/${WORKFLOW}/runs?per_page=100&page=${page}`,
-    );
-    runs.push(...data.workflow_runs);
-    if (data.workflow_runs.length < 100) return runs;
+  for (const workflow of WORKFLOWS) {
+    if (!workflows.some((w) => w.path.endsWith(`/${workflow}`))) continue;
+    for (let page = 1; ; page++) {
+      const data = await api<{ workflow_runs: RunInfo[] }>(
+        `/repos/${owner}/${repo}/actions/workflows/${workflow}/runs?per_page=100&page=${page}`,
+      );
+      runs.push(...data.workflow_runs);
+      if (data.workflow_runs.length < 100) break;
+    }
   }
+  return runs.sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
 }
 
 interface PullInfo {
@@ -178,9 +189,7 @@ const seconds = (
 
 async function main(): Promise<void> {
   const [runs, pulls] = await Promise.all([listRuns(), listPulls()]);
-  console.error(
-    `${owner}/${repo}: ${runs.length} ${WORKFLOW} runs, ${pulls.length} PRs`,
-  );
+  console.error(`${owner}/${repo}: ${runs.length} runs, ${pulls.length} PRs`);
   const pullByHeadSha = new Map(pulls.map((pr) => [pr.head.sha, pr]));
   const pullByNumber = new Map(pulls.map((pr) => [pr.number, pr]));
 
