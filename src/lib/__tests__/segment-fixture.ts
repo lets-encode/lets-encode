@@ -7,6 +7,8 @@ import type { ParsedFacsimile, ZoneModel } from "../mei-facsimile.ts";
 import { tidyMei } from "../mei-format.ts";
 import { spliceSegment } from "../mei-page-splice.ts";
 import { divisionContents, scoreSegments } from "../mei-segments.ts";
+import { definitionLocator } from "../campaign-graph.ts";
+import { mergeScoreDefinition } from "../segment-submission.ts";
 import { assembleSubmission } from "../submission-assembly.ts";
 import { taskTable } from "./tables-fixture.ts";
 
@@ -27,6 +29,35 @@ export const accepted = (
     contributions: [],
     encoding,
   });
+
+/** The xml:ids of the movements of `mei`, in score order. */
+export const movementsOf = (mei: string): string[] => {
+  const read = scoreSegments(mei);
+  assert.ok(read.ok);
+  return [...new Set(read.segments.map((s) => s.mdiv))];
+};
+/** The definitions of every movement of `forkMei` merged into `baseMei`, one
+    movement after the other as their tasks are accepted. */
+export const mergeDefinitions = (
+  baseMei: string,
+  forkMei: string,
+  encoding: Parameters<typeof mergeScoreDefinition>[3] = null,
+): string =>
+  movementsOf(baseMei).reduce(
+    (mei, id) => mergeScoreDefinition(mei, forkMei, id, encoding),
+    baseMei,
+  );
+/** The campaign score after the coordinator accepts `forkMei` for the score
+    definition of every movement, one after the other. */
+export const acceptedDefinitions = (
+  baseMei: string,
+  forkMei: string,
+  encoding: Parameters<typeof accepted>[3] = null,
+): string =>
+  movementsOf(baseMei).reduce(
+    (mei, id) => accepted(mei, forkMei, definitionLocator(id), encoding),
+    baseMei,
+  );
 
 /** Throws unless `mei` passes the MEI schema check (loadMeiValidator first) and holds each xml:id once. */
 export async function assertValid(mei: string, label: string): Promise<void> {

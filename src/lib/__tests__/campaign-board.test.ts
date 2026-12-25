@@ -41,8 +41,8 @@ test("cardTitle is the task's name, then its piece: config name, else piece dire
     "Encode · Movement 3 · Sonata in C",
   );
   assert.equal(
-    cardTitle("sources/piece-1/score.mei", "scoredef", names),
-    "Score definition · Sonata in C",
+    cardTitle("sources/piece-1/score.mei", "scoredef-mdiv-1", names),
+    "Score definition · Movement 1 · Sonata in C",
   );
   assert.equal(
     cardTitle("sources/piece-1/score.mei", "segment-mdiv-2", names),
@@ -55,8 +55,8 @@ test("cardTitle is the task's name, then its piece: config name, else piece dire
     "Segmentation · Piece 2",
   );
   assert.equal(
-    cardTitle("sources/piece-01/score.mei", "scoredef", {}),
-    "Score definition · Piece 1",
+    cardTitle("sources/piece-01/score.mei", "scoredef-mdiv-1", {}),
+    "Score definition · Movement 1 · Piece 1",
   );
   assert.equal(
     cardTitle("sources/sonata/score.mei", "segmentation", {}),
@@ -73,11 +73,11 @@ test("cardTitle is the task's name, then its piece: config name, else piece dire
   );
 });
 
-test("taskName and taskScope: the segment is the scope; pre-tasks cover the whole piece", () => {
+test("taskName and taskScope: the segment or movement is the scope; the other pre-tasks cover the whole piece", () => {
   assert.equal(taskScope("segment-mdiv-12"), "Movement 12");
   assert.equal(taskScope("measure-zones"), "");
   assert.equal(taskName("measure-zones"), "Measure correction");
-  assert.equal(taskName("scoredef"), "Score definition");
+  assert.equal(taskName("scoredef-mdiv-1"), "Score definition · Movement 1");
   assert.equal(taskName("segment-mdiv-4"), "Encode · Movement 4");
 });
 
@@ -301,7 +301,7 @@ test("cardSummary describes the task by kind and stage", () => {
     cardSummary({
       ...card,
       column: "validation",
-      locator: "scoredef",
+      locator: "scoredef-mdiv-1",
       pre: true,
     }),
     "Check that the staves, clefs, key signatures and time signatures are those of the pages.",
@@ -405,8 +405,8 @@ test("blocked card waitsFor lists all unmet dependencies and drops completed one
           [
             "P0003,,sources/a.mei,repeats",
             "P0003,S0001,sources/a.mei,repeats",
-            "P0006,,sources/a.mei,scoredef",
-            "P0006,S0001,sources/a.mei,scoredef",
+            "P0006,,sources/a.mei,scoredef-mdiv-1",
+            "P0006,S0001,sources/a.mei,scoredef-mdiv-1",
             "T0002,,sources/a.mei,segment-section-1-2,,,P0003 P0006",
             "T0002,S0001,sources/a.mei,segment-section-1-2",
           ],
@@ -427,10 +427,10 @@ test("blocked card waitsFor lists all unmet dependencies and drops completed one
     ).waitsFor;
   assert.equal(
     waitsFor("encoding_required", "validation_required"),
-    `${taskName("repeats")}, ${taskName("scoredef")}`,
+    `${taskName("repeats")}, ${taskName("scoredef-mdiv-1")}`,
   );
   assert.equal(
     waitsFor("completed", "validation_required"),
-    taskName("scoredef"),
+    taskName("scoredef-mdiv-1"),
   );
 });

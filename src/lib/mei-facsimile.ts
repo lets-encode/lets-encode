@@ -992,8 +992,8 @@ export function buildFacsimileMei(
   );
   let measureNo = 0;
   let defChangeNo = 0;
-  // System breaks are numbered in document order; a page break's @n records its
-  // page number (the surface ordinal), per the MEI guidelines for <pb>.
+  // System breaks are numbered within their movement; a page break's @n records
+  // its page number (the surface ordinal), per the MEI guidelines for <pb>.
   let sbNo = 0;
   // The meters in force at the measure being written.
   let times = openingTimes(scoreDef);
@@ -1052,6 +1052,7 @@ export function buildFacsimileMei(
         movements[movements.length - 1].name = zone.mdivName ?? "";
         movements[movements.length - 1].firstSection = !!zone.firstSection;
         times = openingTimes(movements[movements.length - 1].def);
+        sbNo = 0;
         current().name = zone.sectionName ?? "";
       } else if (division === "section") {
         movements[movements.length - 1].sections.push({
@@ -1063,7 +1064,7 @@ export function buildFacsimileMei(
       // A page break ties the flow to the page surface and, per the MEI
       // guidelines, implies a system break — so a measure that starts a page
       // emits only the <pb/>, never a redundant <sb/>. A page break's @n is
-      // its page number; a system break's @n counts system breaks in order.
+      // its page number; a system break's @n counts those of its movement.
       if (zone.pb) {
         parts.push(
           `               <pb xml:id="pb-${p}" n="${p}" facs="#${surfaceId}"/>`,
@@ -1603,6 +1604,8 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
     } else if (token.startsWith("<mdiv")) {
       if (seenMdiv) pendingMdiv = true;
       seenMdiv = true;
+      // A system break behind the last measure of a movement is not the next's.
+      pendingSb = false;
       pendingSection = false;
       pendingMdivName = tagAttribute(token, "label") ?? "";
       pendingSectionName = "";

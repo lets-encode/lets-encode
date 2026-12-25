@@ -35,12 +35,11 @@ import {
 import { alignMeasures, readMeasures } from "../encoding-align.ts";
 import { mergeEncoding } from "../encoding-merge.ts";
 import { skeleton, upload } from "./encoding-fixture.ts";
-import { mergeScoreDefinition } from "../segment-submission.ts";
 import {
   loadMeiValidator,
   validateMei,
 } from "../../../scripts/mei-validate.ts";
-import { assertValid } from "./segment-fixture.ts";
+import { assertValid, mergeDefinitions } from "./segment-fixture.ts";
 
 await loadMeiValidator();
 
@@ -207,7 +206,7 @@ test("a change of key restating the key of a transposing staff validates", async
   await assertValid(mei, "key change with a transposing staff");
 
   // A score definition task's score keeps every xml:id once.
-  const merged = mergeScoreDefinition(
+  const merged = mergeDefinitions(
     mei,
     buildFacsimileMei(
       {

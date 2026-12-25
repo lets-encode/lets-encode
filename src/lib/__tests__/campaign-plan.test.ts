@@ -7,6 +7,7 @@ import {
   nextTaskId,
   planSegmentTasks,
   taskStarted,
+  type PlannedSegment,
 } from "../campaign-plan.ts";
 import { historyRow } from "./coordinator-fixture.ts";
 import { lockTable, stateTable, taskTable } from "./tables-fixture.ts";
@@ -216,11 +217,15 @@ const S2 = "section-2-1";
 const S3 = "section-2-2";
 const S4 = "section-2-3";
 const segs = (...list: [string, boolean][]) =>
-  list.map(([id, definition]) => ({ id, definition }));
+  list.map(([id, definition]) => ({
+    id,
+    mdiv: id.replace(/^section-(\d+)-\d+$/, "mdiv-$1"),
+    definition,
+  }));
 const threeSegments = segs([S1, true], [S2, true], [S3, false]);
 const planPiece = (
   tasks: TaskRow[],
-  segments: { id: string; definition: boolean }[],
+  segments: PlannedSegment[],
   started: string[] = [],
   segmentation = "P0002",
   history: HistoryRow[] = [],
@@ -235,7 +240,7 @@ const planPiece = (
     segmentation,
   );
 
-test("planSegmentTasks: one repeats and endings task, one score definition task, and per segment an encoding task that waits for both", () => {
+test("planSegmentTasks: one repeats and endings task, per movement a score definition task that waits for the one before it, and per segment an encoding task that waits for its movement's", () => {
   const r = planPiece(segmentedTasks, threeSegments, ["P0001", "P0002"]);
   assert.ok(r.ok);
   // The other piece's rows are as they were.
@@ -243,10 +248,11 @@ test("planSegmentTasks: one repeats and endings task, one score definition task,
     "P0001:measure-zones:",
     "P0002:segmentation:P0001",
     "P0005:repeats:P0002",
-    "P0006:scoredef:P0002",
+    "P0006:scoredef-mdiv-1:P0002",
+    "P0007:scoredef-mdiv-2:P0006",
     `T0004:segment-${S1}:P0005 P0006`,
-    `T0005:segment-${S2}:P0005 P0006`,
-    `T0006:segment-${S3}:P0005 P0006`,
+    `T0005:segment-${S2}:P0005 P0007`,
+    `T0006:segment-${S3}:P0005 P0007`,
     "P0004:measure-zones:",
     "T0003:segment-mdiv-1:P0004",
   ]);
@@ -258,7 +264,7 @@ test("planSegmentTasks: one repeats and endings task, one score definition task,
   assert.deepEqual(
     r.tasks.filter((t) => t.task_id === "T0005"),
     [
-      row("T0005", "", `segment-${S2}`, "P0005 P0006"),
+      row("T0005", "", `segment-${S2}`, "P0005 P0007"),
       row("T0005", "S0001", `segment-${S2}`, ""),
     ],
   );
@@ -293,7 +299,7 @@ test("planSegmentTasks: ids the history names are not given out again", () => {
   assert.ok(r.ok);
   assert.deepEqual(planned(r.tasks).slice(2, 5), [
     "P0010:repeats:P0002",
-    "P0011:scoredef:P0002",
+    "P0011:scoredef-A:P0002",
     "T0021:segment-A:P0010 P0011",
   ]);
 });
@@ -312,14 +318,15 @@ test("planSegmentTasks: after a changed segmentation a started task is carried o
   const four = segs([S1, true], [S2, true], [S3, false], [S4, false]);
   const r = planPiece(edited, four, ["P0005"]);
   assert.ok(r.ok);
-  assert.deepEqual(planned(r.tasks).slice(2, 9), [
+  assert.deepEqual(planned(r.tasks).slice(2, 10), [
     // Started: the row as it stood.
     "P0005:repeats:P0001",
-    "P0006:scoredef:P0002",
+    "P0006:scoredef-mdiv-1:P0002",
+    "P0007:scoredef-mdiv-2:P0006",
     `T0004:segment-${S1}:P0005 P0006`,
-    `T0005:segment-${S2}:P0005 P0006`,
-    `T0006:segment-${S3}:P0005 P0006`,
-    `T0007:segment-${S4}:P0005 P0006`,
+    `T0005:segment-${S2}:P0005 P0007`,
+    `T0006:segment-${S3}:P0005 P0007`,
+    `T0007:segment-${S4}:P0005 P0007`,
     "P0004:measure-zones:",
   ]);
   assert.equal(
@@ -336,15 +343,15 @@ test("planSegmentTasks: after a changed segmentation a started task is carried o
   );
   const dropped = planPiece(edited, without);
   assert.ok(dropped.ok);
-  assert.deepEqual(planned(dropped.tasks).slice(4, 6), [
+  assert.deepEqual(planned(dropped.tasks).slice(5, 7), [
     `T0004:segment-${S1}:P0005 P0006`,
-    `T0006:segment-${S3}:P0005 P0006`,
+    `T0006:segment-${S3}:P0005 P0007`,
   ]);
 });
 
 test("planSegmentTasks refuses no segments, a segment twice, a first segment without a score definition and an unknown task", () => {
   const plan = (
-    segments: { id: string; definition: boolean }[],
+    segments: PlannedSegment[],
     started: string[] = [],
     segmentation = "P0002",
   ) => planPiece(segmentedTasks, segments, started, segmentation);
@@ -389,9 +396,10 @@ test("planSegmentTasks: the score definition of a piece prepared by OMR waits fo
     "P0003:staff-layout:P0002",
     "P0004:staff-naming:P0003",
     "P0005:repeats:P0002",
-    "P0006:scoredef:P0004",
+    "P0006:scoredef-mdiv-1:P0004",
+    "P0007:scoredef-mdiv-2:P0006",
     `T0001:segment-${S1}:P0005 P0006`,
-    `T0002:segment-${S2}:P0005 P0006`,
-    `T0003:segment-${S3}:P0005 P0006`,
+    `T0002:segment-${S2}:P0005 P0007`,
+    `T0003:segment-${S3}:P0005 P0007`,
   ]);
 });

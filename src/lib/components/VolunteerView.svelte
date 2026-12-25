@@ -31,7 +31,7 @@
   import {
     isReviewed,
     taskAction,
-    segmentOfLocator,
+    partOfLocator,
     type TaskAction,
   } from "$lib/campaign-graph.ts";
   import type { BoardCard } from "$lib/campaign-board.ts";
@@ -212,14 +212,15 @@
     loadPreview(path, scoreVersion(history, taskDefs, path));
   };
 
-  /** Where the segment of an encoding task lies, from its piece's preview;
-      null for any other task and while the preview loads. */
+  /** Where the segment of an encoding task or the movement of a score definition
+      lies, from its piece's preview; null for any other task and while the
+      preview loads. */
   const segmentOf = (c: BoardCard): SegmentPlace | null => {
-    const id = segmentOfLocator(c.locator);
+    const id = partOfLocator(c.locator);
     const path = pieces[pieceIndex.get(c.task) ?? 0]?.path;
     return id === null || !path ? null : (previews[path]?.segments[id] ?? null);
   };
-  /** The page a task starts on: its segment's first. */
+  /** The page a task starts on: the first of its part of the piece. */
   const startPage = (c: BoardCard): number | null =>
     segmentOf(c)?.pages[0]?.page ?? null;
 
@@ -237,15 +238,15 @@
   );
 
   // The next-task card's context line: for an open encoding of a piece prepared
-  // by OMR, that it starts from a draft; for a preparation task, the piece's pages; for an encoding
-  // task, the segment's size.
+  // by OMR, that it starts from a draft; for a task on a part of the piece, that
+  // part's size; for any other preparation task, the piece's pages.
   const nextContext = $derived.by(() => {
     if (!featured) return "";
     const parts: string[] = [];
     if (featured.column === "ready" && featured.omr && !featured.hasNotes)
       parts.push("starts from a draft");
     const pageCount = nextPreview?.pages.length ?? 0;
-    if (featured.pre && pageCount)
+    if (featured.pre && pageCount && !nextSegment)
       parts.push(`${pageCount} page${pageCount === 1 ? "" : "s"}`);
     if (nextSegment) parts.push(segmentSize(nextSegment));
     return parts.join(" · ");

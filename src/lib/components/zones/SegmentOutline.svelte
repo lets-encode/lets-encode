@@ -106,7 +106,7 @@
       : "",
   );
   const TASKS =
-    "Each segment gets an encoding task. The piece gets one task for its repeats and endings and one for its score definition, with the segments as steps.";
+    "Each segment gets an encoding task and each movement a score definition task. The piece gets one task for its repeats and endings, with the segments as steps.";
   const marked = $derived(repeats ? markEntries(model.pages, scoped) : []);
   // An entry's measures: "110", an ending's "110–112".
   const placeOf = ({ first, last }: MarkEntry) =>

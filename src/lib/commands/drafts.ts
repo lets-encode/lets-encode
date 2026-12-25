@@ -47,7 +47,7 @@ export type DraftInput = {
   rawLayout?: LayoutRecord;
   /** The instruments a layout correction named. */
   instruments?: LayoutInstruments;
-  /** A score definition task's values of its definition starts. */
+  /** A score definition task's values. */
   definitions?: DefinitionValue[];
   /** A staff naming's recognition record, when recognition ran in this session. */
   omr?: string;

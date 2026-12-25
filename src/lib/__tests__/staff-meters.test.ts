@@ -48,13 +48,14 @@ import {
   keyMeterOf,
   proposedChanges,
   settledChange,
-  withDefinitions,
+  withDefinition,
   type KeyMeter,
 } from "../setup/segment-definitions.ts";
 import { meterText, ownTimesText, timesText } from "../setup/setup-text.ts";
 import { stitchPage } from "../omr-stitch.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import type { EditPage } from "../zones/edit-pages.ts";
+import { mergeDefinitions } from "./segment-fixture.ts";
 import {
   loadMeiValidator,
   validateMei,
@@ -310,10 +311,10 @@ test("the merges of definitions and repeats give the same score in either order"
       model.pages[0].zones[Number(i)].defChange = true;
   });
   const one = tidyMei(
-    mergeRepeats(tidyMei(mergeScoreDefinition(base, definitions)), repeats),
+    mergeRepeats(tidyMei(mergeDefinitions(base, definitions)), repeats),
   );
   const other = tidyMei(
-    mergeScoreDefinition(tidyMei(mergeRepeats(base, repeats)), definitions),
+    mergeDefinitions(tidyMei(mergeRepeats(base, repeats)), definitions),
   );
   assert.equal(one, other);
   assert.deepEqual(timesOf(one), timesOf(build(polymetric)));
@@ -327,7 +328,7 @@ test("the merges of definitions and repeats give the same score in either order"
     model.pages[0].zones[1].defChange = true;
   });
   assert.throws(
-    () => mergeScoreDefinition(base, refused),
+    () => mergeDefinitions(base, refused),
     /Measure 2: the key and time signature are the same as before it/,
   );
 });
@@ -536,7 +537,11 @@ function open(file: string, count: number, signs = false) {
     pages: () => pages,
   });
   const list = new StaffListEditor(form, (from) => defs.restaff(from));
-  defs.load(input, null, { upload: file, record, staves: {} }, true);
+  defs.load(input, {
+    movement: "mdiv-1",
+    encoding: { upload: file, record, staves: {} },
+    fresh: true,
+  });
   flushSync();
   const submit = (base = score) => {
     flushSync();
@@ -544,7 +549,7 @@ function open(file: string, count: number, signs = false) {
     const found = definitionStarts(base, parsed.pages);
     assert.ok(!("error" in found));
     const { values } = defs;
-    const defined = withDefinitions(parsed, found.movements, values);
+    const defined = withDefinition(parsed, found.movements, 0, values);
     if ("error" in defined) throw new Error(defined.error);
     const encoding: UploadedEncoding = {
       upload: file,
@@ -561,6 +566,7 @@ function open(file: string, count: number, signs = false) {
       mergeScoreDefinition(
         base,
         buildFacsimileMei(defined, { withBreaks: true }),
+        "mdiv-1",
         encoding,
       ),
     );

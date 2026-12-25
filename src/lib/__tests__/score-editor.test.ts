@@ -78,7 +78,11 @@ async function open(width: number) {
   };
   const load = async () => {
     const d = (held.data = input());
-    editor.load(d, { fresh: true }, () => ({ key: null, stamp: "" }));
+    editor.load(d, { movement: "mdiv-1", fresh: true }, () => ({
+      key: null,
+      stamp: "",
+      shown: false,
+    }));
     await settle();
   };
   await load();

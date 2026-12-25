@@ -180,8 +180,16 @@ test("encoding: side files are accepted only for the locator that owns them", ()
       ["sources/score.mei", "sources/layout-corrected.json", "sources/omr.xml"],
       undefined,
     ],
-    ["scoredef", ["sources/score.mei", "sources/alignment.json"], undefined],
-    ["scoredef", ["sources/score.mei", "sources/omr.xml"], "out_of_bounds"],
+    [
+      "scoredef-mdiv-1",
+      ["sources/score.mei", "sources/alignment.json"],
+      undefined,
+    ],
+    [
+      "scoredef-mdiv-1",
+      ["sources/score.mei", "sources/omr.xml"],
+      "out_of_bounds",
+    ],
     [
       "segment-mdiv-1",
       ["sources/score.mei", "sources/layout.json"],

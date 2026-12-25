@@ -27,6 +27,7 @@ import { tidyMei } from "../mei-format.ts";
 import { scoreSegments } from "../mei-segments.ts";
 import {
   definitionStarts,
+  movementIndex,
   proposedChanges,
   withEncodingStaves,
   type DefinitionValue,
@@ -42,21 +43,46 @@ import {
   upload,
 } from "./encoding-fixture.ts";
 import { LIED_HEAD } from "./score-fixture.ts";
-import { accepted, assertValid, FRAGMENT } from "./segment-fixture.ts";
+import {
+  accepted,
+  assertValid,
+  FRAGMENT,
+  movementsOf,
+} from "./segment-fixture.ts";
 
 await loadMeiValidator();
 
-/** What the score definition editor submits for `score` with the values it
+/** The campaign's score and alignment record after the score definition of every
+    movement of `score`, one after the other, each with the values its editor
     opens with; `edit` changes the changes of key and meter. */
-async function definitionsOf(
+async function defineAll(
   score: string,
   upload: string,
   record: string,
   edit: (changes: Map<number, DefChangeModel>) => void = () => {},
 ) {
+  for (const movement of movementsOf(score)) {
+    const built = await definitionOf(score, upload, record, movement, edit);
+    const files = { upload, record, submitted: built.record };
+    score = accepted(score, built.content, `scoredef-${movement}`, files);
+    record = acceptedRecord(score, movement, files);
+    assert.equal(record, built.record);
+  }
+  return { score, record };
+}
+
+/** What the score definition editor submits for `movement` of `score`. */
+async function definitionOf(
+  score: string,
+  upload: string,
+  record: string,
+  movement: string,
+  edit: (changes: Map<number, DefChangeModel>) => void = () => {},
+) {
   const model = parseFacsimileMei(score);
   const found = definitionStarts(score, model.pages);
   assert.ok(!("error" in found));
+  const own = movementIndex(found, movement);
   const placed = placedEncoding(upload, record);
   const { movements } = withEncodingStaves(
     found.movements,
@@ -64,15 +90,16 @@ async function definitionsOf(
     placed,
     movementStavesOf(record),
   );
-  const proposal = proposalOf(placed);
   const changes = proposedChanges(
-    proposal,
+    proposalOf(placed),
     movements.map(({ measure, scoreDef }) => ({
       measure,
       staves: scoreDef.staves,
     })),
   );
   edit(changes);
+  const from = movements[own].measure;
+  const to = movements[own + 1]?.measure ?? Infinity;
   const files: Record<string, string> = {
     [FRAGMENT]: score,
     "sources/upload.mei": upload,
@@ -89,22 +116,18 @@ async function definitionsOf(
   } as unknown as CommandContext;
   const built = await scoreDefinitionScore(
     ctx,
-    { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    { fragment: FRAGMENT, locator: `scoredef-${movement}` } as TaskRow,
     files["config.yaml"],
     [
-      ...movements.map(
-        ({ measure, scoreDef }): DefinitionValue => ({
-          kind: "movement",
-          measure,
-          scoreDef,
-        }),
-      ),
-      ...[...changes].map(
-        ([measure, change]): DefinitionValue => ({
-          kind: "change",
-          measure,
-          change,
-        }),
+      {
+        kind: "movement",
+        measure: from,
+        scoreDef: movements[own].scoreDef,
+      },
+      ...[...changes].flatMap(([measure, change]): DefinitionValue[] =>
+        measure > from && measure < to
+          ? [{ kind: "change", measure, change }]
+          : [],
       ),
     ],
   );
@@ -191,15 +214,9 @@ test("an uploaded encoding goes through alignment, segmentation, score definitio
     [2, 3, 3],
   );
 
-  const built = await definitionsOf(score, FILE, aligned.record);
-  const files = {
-    upload: FILE,
-    record: aligned.record,
-    submitted: built.record,
-  };
-  score = accepted(score, built.content, "scoredef", files);
-  assert.equal(acceptedRecord(score, files), built.record);
-  assert.deepEqual(movementStavesOf(built.record), {
+  const defined = await defineAll(score, FILE, aligned.record);
+  score = defined.score;
+  assert.deepEqual(movementStavesOf(defined.record), {
     "measure-1": [1, 2],
     "measure-6": [1, 2],
   });
@@ -242,14 +259,8 @@ test("the encoding's barlines are kept unless the repeats and endings take them 
   assert.notEqual(file, FILE);
   const corrected = correctedScore();
   const { score, record } = alignTo(corrected, file);
-  const defined = async (mei: string) => {
-    const built = await definitionsOf(mei, file, record);
-    return accepted(mei, built.content, "scoredef", {
-      upload: file,
-      record,
-      submitted: built.record,
-    });
-  };
+  const defined = async (mei: string) =>
+    (await defineAll(mei, file, record)).score;
   const repeats = (mei: string, barlines: Record<number, Barline>) => {
     const model = parseFacsimileMei(mei);
     model.pages[0].zones.forEach((zone, i) => {
@@ -282,20 +293,23 @@ test("the encoding's barlines are kept unless the repeats and endings take them 
 test("the coordinator takes only the staves from a submitted alignment record", async () => {
   const score = correctedScore();
   const { record } = alignTo(score, FILE);
-  const built = await definitionsOf(score, FILE, record);
+  const built = await definitionOf(score, FILE, record, "mdiv-1");
   const submitted = JSON.stringify({
     ...JSON.parse(built.record),
     matches: [],
     movementStaves: { "measure-1": [2, 1], "measure-4": [1] },
   });
   const files = { upload: FILE, record, submitted };
-  const mei = accepted(score, built.content, "scoredef", files);
-  const saved = acceptedRecord(mei, files);
+  const mei = accepted(score, built.content, "scoredef-mdiv-1", files);
+  const saved = acceptedRecord(mei, "mdiv-1", files);
   assert.deepEqual(movementStavesOf(saved), { "measure-1": [2, 1] });
   assert.deepEqual(JSON.parse(saved).matches, JSON.parse(record).matches);
   assert.throws(
     () =>
-      accepted(score, built.content, "scoredef", { ...files, submitted: null }),
+      accepted(score, built.content, "scoredef-mdiv-1", {
+        ...files,
+        submitted: null,
+      }),
     /does not say which staves of the encoding/,
   );
 });
@@ -316,7 +330,7 @@ test("the approved keys of single staves take the place of the encoding's, its c
     buildFacsimileMei(model, { withBreaks: true }),
     "segmentation",
   );
-  const built = await definitionsOf(score, file, aligned.record);
+  const built = await definitionOf(score, file, aligned.record, "mdiv-1");
   const files = {
     upload: file,
     record: aligned.record,
@@ -334,7 +348,7 @@ test("the approved keys of single staves take the place of the encoding's, its c
       { ...parsed, defChanges: { ...parsed.defChanges, 2: change } },
       { withBreaks: true },
     );
-    const mei = accepted(score, fork, "scoredef", files);
+    const mei = accepted(score, fork, "scoredef-mdiv-1", files);
     const { def } = definitionStates(mei)[2];
     assert.equal(def.staves[0].clefShape, "F");
     return { mei, keys: def.staves.map((s) => staffKeysig(def.keysig, s)) };
@@ -353,12 +367,10 @@ test("a change of the encoding that is removed stays out of the score, with its 
   const defined = async (
     mei: string,
     own: string,
-    edit?: Parameters<typeof definitionsOf>[3],
+    edit?: Parameters<typeof defineAll>[3],
   ) => {
-    const built = await definitionsOf(mei, file, own, edit);
-    const files = { upload: file, record: own, submitted: built.record };
-    const merged = accepted(mei, built.content, "scoredef", files);
-    return { mei: merged, record: acceptedRecord(merged, files) };
+    const all = await defineAll(mei, file, own, edit);
+    return { mei: all.score, record: all.record };
   };
   const keysAt = (mei: string, i: number) => {
     const { def } = definitionStates(mei)[i];
@@ -410,13 +422,8 @@ test("a key of a single staff is a change that reaches the score, and goes only 
     ),
   );
   const { score, record } = alignTo(correctedScore(), file);
-  const defined = async (edit?: Parameters<typeof definitionsOf>[3]) => {
-    const built = await definitionsOf(score, file, record, edit);
-    const mei = accepted(score, built.content, "scoredef", {
-      upload: file,
-      record,
-      submitted: built.record,
-    });
+  const defined = async (edit?: Parameters<typeof defineAll>[3]) => {
+    const { score: mei } = await defineAll(score, file, record, edit);
     await assertScore(mei, notesIn(file), "defined");
     const keys = definitionStates(mei).map(({ def }) =>
       staffKeysig(def.keysig, def.staves[1]),

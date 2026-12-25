@@ -35,7 +35,7 @@ import { BaseScoreError } from "./mei-page-splice.ts";
 import { planSegmentTasks } from "./campaign-plan.ts";
 import { scoreSegments } from "./mei-segments.ts";
 import type { Contribution } from "./mei-provenance.ts";
-import { isPreTask } from "./campaign-graph.ts";
+import { isPreTask, movementOfLocator } from "./campaign-graph.ts";
 import {
   appendedCommentsFromPatch,
   isAutomaticCommit,
@@ -358,7 +358,7 @@ export const submittedSideFiles = (
   task: TaskRow,
   changedPaths: string[],
 ): string[] =>
-  task.locator === "scoredef"
+  movementOfLocator(task.locator) !== null
     ? []
     : sideFilesOf(task).filter((path) => changedPaths.includes(path));
 
@@ -377,8 +377,8 @@ const PLAN_REFUSAL: Record<string, string> = {
 /**
  * The task table and state rows of a campaign once the segmentation `task`
  * of a piece is accepted with the score `mei`: the tasks of the score's
- * larger segments (scoreSegments; a segment in which a score definition
- * starts has `definitions`) as planSegmentTasks plans them. Not ok, with the
+ * larger segments and movements (scoreSegments; a segment in which a score
+ * definition starts has `definitions`) as planSegmentTasks plans them. Not ok, with the
  * reason in words, when the score cannot be divided into segments or the
  * plan is refused.
  */
@@ -409,6 +409,7 @@ export function segmentTaskPlan({
     task.fragment,
     read.segments.map((s) => ({
       id: s.id,
+      mdiv: s.mdiv,
       definition: s.definitions.length > 0,
     })),
     task.task_id,

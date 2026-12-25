@@ -1,7 +1,7 @@
-// The score definitions of a piece, as its score definition task (`scoredef`)
-// edits them, segment by segment: the full definition of a movement where a
-// segment is the first of its movement, and the places where the key signature
-// or time signature changes, with their values. An uploaded encoding or a
+// The score definitions of a piece, as its score definition tasks
+// (`scoredef-<xml:id>`) edit them, one movement each: the movement's full
+// definition, and the places in it where the key signature or time signature
+// changes, with their values. An uploaded encoding or a
 // transcription proposes both. Pure functions: MEI text and models in, plain
 // objects out.
 
@@ -18,6 +18,7 @@ import {
   type DefChangeModel,
   type FacsimileModel,
   type PageModel,
+  type ParsedFacsimile,
   type ZoneModel,
   type ScoreDefModel,
   type StaffModel,
@@ -62,10 +63,9 @@ export type MovementStart = DefinitionPlace & { scoreDef: ScoreDefModel };
     score holds for it; empty while none are entered. */
 export type ChangeStart = DefinitionPlace & { change: DefChangeModel };
 
-/** A definition as the score definition task submits it: that of the movement
-    that starts at `measure`, or a change of key or time signature there. A later
-    movement without one has a copy of the definition before it; the changes are
-    those submitted. */
+/** A definition as the score definition task of a movement submits it: that of
+    the movement, which starts at `measure`, or a change of key or time signature
+    there. */
 export type DefinitionValue = { measure: number } & (
   | { kind: "movement"; scoreDef: ScoreDefModel }
   | { kind: "change"; change: DefChangeModel }
@@ -422,132 +422,126 @@ export function withEncodingStaves(
   };
 }
 
+/** The index in `movements` of the movement with the xml:id `id`, which one of
+    `segments` is or lies in; -1 for none. */
+export function movementIndex(
+  {
+    segments,
+    movements,
+  }: { segments: SegmentRange[]; movements: DefinitionPlace[] },
+  id: string,
+): number {
+  const from = segments.find((s) => s.mdiv === id)?.from;
+  return movements.findIndex(({ measure }) => measure === from);
+}
+
 /** The xml:id of the measure the movement `start` starts at in `model`. */
 export const movementIdOf = (
   { at }: DefinitionPlace,
   model: FacsimileModel,
 ): string => model.pages[at.page].zones[at.zone].id ?? "";
 
-/**
- * `movements` with the values of the piece's transcription (`proposal`, per
- * measure) where the score `model` has none of its own: a movement after the
- * first without a definition of its own opens with the definition read there,
- * its staves keeping their ids. A definition for another number of staves is
- * not taken.
- */
-export function withProposedValues(
-  movements: MovementStart[],
-  model: FacsimileModel,
-  proposal: ProposedMeasure[],
-): MovementStart[] {
-  return movements.map((start) => {
-    const proposed = proposal[start.measure];
-    const { staves } = start.scoreDef;
-    if (
-      !proposed ||
-      start.measure === 0 ||
-      model.movementDefs?.[start.measure] ||
-      proposed.scoreDef.staves.length !== staves.length
-    )
-      return start;
-    return {
-      ...start,
-      scoreDef: {
-        ...proposed.scoreDef,
-        staves: proposed.scoreDef.staves.map((staff, i) =>
-          staves[i].id ? { ...staff, id: staves[i].id } : { ...staff },
-        ),
-      },
-    };
-  });
+/** The refusal of a change that changes nothing, at measure `label`. */
+export const emptyChangeProblem = (label: string): string =>
+  `Measure ${label}: the key and time signature are the same as before it. Enter what changes here, or remove the change.`;
+
+/** The score definition in force at the movement that starts at measure
+    `ordinal` of `model`: its own (movementDefs), else that of the movement
+    before it, the opening one (scoreDef) for the first. */
+export function definitionAt(
+  model: ParsedFacsimile,
+  ordinal: number,
+): ScoreDefModel {
+  const at = Object.keys(model.movementDefs ?? {})
+    .map(Number)
+    .filter((k) => k <= ordinal)
+    .sort((a, b) => b - a)[0];
+  return at === undefined ? model.scoreDef : model.movementDefs![at];
 }
 
-/** The refusal of a change that changes nothing, at measure `label` of the
-    movement `movement`; '' where that needs no name. */
-export const emptyChangeProblem = (label: string, movement = ""): string =>
-  `Measure ${label}${movement && ` of ${movement}`}: the key and time signature are the same as before it. Enter what changes here, or remove the change.`;
-
 /**
- * The number of the first measure of `model` marked as a change of key or time
- * signature at which nothing changes; null for none.
+ * The number of the first measure of the movement of `model` that starts at
+ * measure `from` marked as a change of key or time signature at which nothing
+ * changes; null for none.
  */
-export function emptyChange(model: FacsimileModel): string | null {
-  let def = model.scoreDef ?? null;
-  let inForce = def && keyMeterOf(def);
-  for (const [i, zone] of model.pages.flatMap((page) => page.zones).entries()) {
-    if (i === 0 || zone.division === "mdiv") {
-      def = model.movementDefs?.[i] ?? def;
-      inForce = def && keyMeterOf(def);
-    } else if (zone.defChange && def && inForce) {
-      const after = appliedChange(
-        inForce,
-        settledChange(inForce, model.defChanges?.[i] ?? {}, def.staves),
-      );
-      if (!Object.keys(changeValues(inForce, after)).length) return zone.label;
-      inForce = after;
-    }
+export function emptyChange(model: ParsedFacsimile, from = 0): string | null {
+  const zones = model.pages.flatMap((page) => page.zones);
+  const def = definitionAt(model, from);
+  let inForce = keyMeterOf(def);
+  for (let i = from + 1; i < zones.length; i++) {
+    if (zones[i].division === "mdiv") break;
+    if (!zones[i].defChange) continue;
+    const after = appliedChange(
+      inForce,
+      settledChange(inForce, model.defChanges?.[i] ?? {}, def.staves),
+    );
+    if (!Object.keys(changeValues(inForce, after)).length)
+      return zones[i].label;
+    inForce = after;
   }
   return null;
 }
 
 /**
  * The model of `parsed`, whose movements start at `movements`, with the
- * definitions `values`: a movement's as `scoreDef` for the first movement and
- * in `movementDefs` for a later one, which gets none without a value, and the
- * changes in `defChanges` at the measures they name, in place of the score's
- * own. Every other field is the parsed one. An error when the first movement
- * has no value, a change names no measure within a movement, or changes
+ * definition and the changes `values` of its movement `own` (by its index) in
+ * place of the score's. Every other field is the parsed one, and every other
+ * movement keeps its definition and changes: a later one has its definition as
+ * its own, also where that was a copy of the one before. An error when the
+ * movement has no value, or a change stands at no measure within it or changes
  * nothing; with `allowEmpty`, such a change is left without values instead.
  */
-export function withDefinitions(
-  parsed: FacsimileModel,
-  movements: MovementStart[],
+export function withDefinition(
+  parsed: ParsedFacsimile,
+  movements: { measure: number }[],
+  own: number,
   values: DefinitionValue[],
   allowEmpty = false,
-): FacsimileModel | { error: string } {
-  let scoreDef = parsed.scoreDef;
-  const movementDefs: Record<number, ScoreDefModel> = {};
-  for (const start of movements) {
-    const value = values.find(
-      (v) => v.kind === "movement" && v.measure === start.measure,
-    );
-    if (value?.kind === "movement") {
-      if (start.measure === 0) scoreDef = value.scoreDef;
-      else movementDefs[start.measure] = value.scoreDef;
-    } else if (start.measure === 0)
-      return { error: `The values for measure ${start.label} are missing.` };
-  }
-  const changes = new Map(
+): ParsedFacsimile | { error: string } {
+  const from = movements[own].measure;
+  const zoneCount = parsed.pages.reduce((n, page) => n + page.zones.length, 0);
+  const to = movements[own + 1]?.measure ?? zoneCount;
+  const value = values.find((v) => v.kind === "movement" && v.measure === from);
+  if (value?.kind !== "movement")
+    return { error: "The score definition of the movement is missing." };
+  const within = (measure: number) => measure > from && measure < to;
+  const submitted = new Map(
     values.flatMap((v) => (v.kind === "change" ? [[v.measure, v.change]] : [])),
   );
+  if (![...submitted.keys()].every(within))
+    return {
+      error:
+        "A change of key or time signature stands at no measure within the movement.",
+    };
+  const defs = Object.fromEntries(
+    movements.map(({ measure }, i) => [
+      measure,
+      i === own ? value.scoreDef : definitionAt(parsed, measure),
+    ]),
+  );
+  const { 0: scoreDef, ...movementDefs } = defs;
+  const defChanges = Object.fromEntries([
+    ...Object.entries(parsed.defChanges ?? {}).filter(([i]) => !within(+i)),
+    ...[...submitted].filter(([, change]) => Object.keys(change).length),
+  ]);
   let ordinal = 0;
   const pages = parsed.pages.map((page) => ({
     ...page,
     zones: page.zones.map((zone): ZoneModel => {
+      const i = ordinal++;
+      if (!within(i)) return zone;
       const { defChange: _, ...rest } = zone;
-      return changes.has(ordinal++) ? { ...rest, defChange: true } : rest;
+      return submitted.has(i) ? { ...rest, defChange: true } : rest;
     }),
   }));
-  for (const measure of changes.keys())
-    if (
-      measure < 1 ||
-      measure >= ordinal ||
-      movements.some((start) => start.measure === measure)
-    )
-      return {
-        error:
-          "A change of key or time signature stands at no measure within a movement.",
-      };
-  const defChanges = Object.fromEntries(
-    [...changes].filter(([, change]) => Object.keys(change).length),
-  );
-  const model: FacsimileModel = {
-    headXml: parsed.headXml,
+  const { movementDefs: _, defChanges: __, ...rest } = parsed;
+  const model: ParsedFacsimile = {
+    ...rest,
     scoreDef,
     ...(Object.keys(movementDefs).length ? { movementDefs } : {}),
     ...(Object.keys(defChanges).length ? { defChanges } : {}),
     pages,
   };
-  const empty = allowEmpty ? null : emptyChange(model);
+  const empty = allowEmpty ? null : emptyChange(model, from);
   return empty === null ? model : { error: emptyChangeProblem(empty) };
 }

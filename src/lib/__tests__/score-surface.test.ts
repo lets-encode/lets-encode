@@ -64,7 +64,11 @@ function open(staves?: Partial<StaffModel>[], fixed = false) {
       columnAt: (_: number, def: ScoreDefModel) => ({ def, music: null }),
     });
   });
-  defs.load(input, null, staves ? null : { upload, record, staves: {} }, true);
+  defs.load(input, {
+    movement: "mdiv-1",
+    encoding: staves ? null : { upload, record, staves: {} },
+    fresh: true,
+  });
   flushSync();
   return { form, defs, surface, stop };
 }

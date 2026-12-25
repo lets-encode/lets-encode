@@ -10,7 +10,6 @@
   import { onMount, type ComponentProps } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { page } from "$app/state";
-  import SegmentStepList from "$lib/components/SegmentStepList.svelte";
   import TaskPageSidePanel from "$lib/components/TaskPageSidePanel.svelte";
   import LostMarks from "$lib/components/setup/LostMarks.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
@@ -22,13 +21,12 @@
   import type { SetupInput } from "$lib/setup/host.ts";
   import { ScoreEditor } from "$lib/setup/score-editor.svelte.ts";
   import { DOCKED_QUERY, readSidePanel } from "$lib/side-panels.ts";
-  import { scopeText } from "$lib/zones/segments.ts";
   import { drawnPage, encodedPiece } from "./encoded-piece.ts";
 
   const review = page.url.searchParams.has("review");
   const from = page.url.searchParams.get("from") ?? "encoding";
   const count = Number(page.url.searchParams.get("staves")) || 5;
-  const second = page.url.searchParams.get("movement") === "2";
+  const movement = page.url.searchParams.get("movement") ?? "1";
   const dockedQuery = new MediaQuery(DOCKED_QUERY, false);
   const docked = $derived(dockedQuery.current);
 
@@ -83,14 +81,14 @@
     editor.load(
       input,
       {
+        movement: `mdiv-${movement}`,
         transcription:
           from === "transcription" ? encodingProposal(upload, record) : null,
         encoding: from === "encoding" ? { upload, record, staves: {} } : null,
         fresh: true,
       },
-      () => ({ key: null, stamp: "" }),
+      () => ({ key: null, stamp: "", shown: false }),
     );
-    if (second) walk.open(1);
     if (from === "nothing")
       surface.open({ kind: "name", staff: setup.model.staves[0] });
   });
@@ -106,27 +104,10 @@
 {/snippet}
 {#snippet bar()}<div class="sheetbar">{@render toolbar(true)}</div>{/snippet}
 {#snippet tools()}
-  <SegmentStepList
-    steps={walk.steps}
-    extent={(id) => {
-      const s = walk.scopes.find((s) => s.id === id);
-      return s && data ? scopeText(s, data.model.pages) : "";
-    }}
-    content={walk.content}
-    noted={[]}
-    wrong={walk.wrong}
-    wrongText="to correct"
-    {docked}
-    summary={!sheetOpen}
-    onopen={walk.open}
-    onlist={(open) => (sheetOpen = open)}
+  <LostMarks
+    changes={lost}
+    onshow={(m) => void walk.select(defs.placeAt(m)!)}
   />
-  {#if lost.length}
-    <LostMarks
-      changes={lost}
-      onshow={(m) => void walk.select(defs.placeAt(m)!)}
-    />
-  {/if}
 {/snippet}
 {#snippet taskBox()}
   <p class="unittask">
@@ -177,7 +158,7 @@
       runner={runner as unknown as Runner}
       bind:panel={sidePanel}
       {taskBox}
-      {tools}
+      tools={lost.length ? tools : undefined}
       selected={changes.selected}
       bar={changes.pages.view.inSheet ? bar : undefined}
       {footer}

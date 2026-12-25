@@ -61,8 +61,11 @@ async function open(leave = () => {}) {
   const shown: EditedPlace[] = [];
   let encoding!: InstanceType<typeof EncodingStaves>;
   let history!: InstanceType<typeof SetupHistory>;
-  defs.load(input, null, { upload, record, staves: {} }, true);
-  defs.openMovement(3);
+  defs.load(input, {
+    movement: "mdiv-2",
+    encoding: { upload, record, staves: {} },
+    fresh: true,
+  });
   const stop = effect_root(() => {
     encoding = new EncodingStaves(form, defs, list, {
       data: () => input,
@@ -86,7 +89,6 @@ async function open(leave = () => {}) {
   const state = () =>
     JSON.stringify([
       defs.values,
-      defs.draftValues,
       form.groups,
       form.staves.map((staff) => form.pitch.value(staff)),
       encoding.unused.map(({ n }) => n),

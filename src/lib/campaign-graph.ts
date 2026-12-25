@@ -88,8 +88,8 @@ export interface TaskNode {
  * by OMR, segmentation (`segmentation`) or repeats and endings (`repeats`), all
  * in the zone editor; encoding alignment (`encoding-align`: an uploaded
  * encoding's measures placed in the corrected ones) in the alignment editor;
- * score definition (`scoredef`: the staves, clefs, key signatures and meters)
- * in the setup editor. Encoding tasks (`segment-<xml:id>`) are not pre-tasks
+ * score definition of a movement (`scoredef-<xml:id>`: its staves, clefs, key
+ * signatures and meters) in the setup editor. Encoding tasks (`segment-<xml:id>`) are not pre-tasks
  * and use mei-friend.
  */
 export function isPreTask(locator: string): boolean {
@@ -107,7 +107,8 @@ export type WorkStage =
   | "repeats and endings"
   | "encoding";
 
-/** The kinds of pre-task, each keyed as in PRE_TASKS. */
+/** The kinds of pre-task, each keyed as in PRE_TASKS: the locator itself, or for
+    the score definition of a movement what its locator starts with. */
 export type PreTaskKind =
   | "measure-zones"
   | "staff-layout"
@@ -190,17 +191,20 @@ const PRE_TASKS: Record<
     stage: "score definition",
     name: "Score definition",
     brief:
-      "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
-    full: "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
+      "Check or enter the movement's staves, clefs, key and time signature, and changes of key or time.",
+    full: "Check or enter the movement's staves, clefs, key and time signature, and changes of key or time.",
     review:
       "Check that the staves, clefs, key signatures and time signatures are those of the pages.",
   },
 };
 
-/** The kind of pre-task a locator addresses, which is the locator itself; null
-    for an encoding task's locator or any other. */
+/** The kind of pre-task a locator addresses; null for an encoding task's locator
+    or any other. */
 export function preTaskKind(locator: string): PreTaskKind | null {
-  return Object.hasOwn(PRE_TASKS, locator) ? (locator as PreTaskKind) : null;
+  if (movementOfLocator(locator) !== null) return "scoredef";
+  return locator !== "scoredef" && Object.hasOwn(PRE_TASKS, locator)
+    ? (locator as PreTaskKind)
+    : null;
 }
 
 /** What the app knows of the pre-task a locator addresses; null for any other. */
@@ -403,11 +407,27 @@ export function segmentOfLocator(locator: string): string | null {
   return m ? m[1] : null;
 }
 
+/** The locator of the score definition task of the movement with xml:id `id`. */
+export const definitionLocator = (id: string): string => `scoredef-${id}`;
+
+/** The movement's xml:id (`<mdiv>`) of a score definition task's locator
+    (`scoredef-<xml:id>`); null for any other. */
+export function movementOfLocator(locator: string): string | null {
+  const m = /^scoredef-(.+)$/.exec(locator);
+  return m ? m[1] : null;
+}
+
+/** The xml:id of the part of the piece a task covers: an encoding's segment, or
+    a score definition's movement; null for the whole piece. */
+export const partOfLocator = (locator: string): string | null =>
+  segmentOfLocator(locator) ?? movementOfLocator(locator);
+
 /** Whether a task is planned when its piece's segmentation is accepted: the
-    repeats and endings, the score definition, and a segment's encoding. */
+    repeats and endings, a movement's score definition, and a segment's
+    encoding. */
 export const isSegmentTask = (locator: string): boolean =>
   locator === "repeats" ||
-  locator === "scoredef" ||
+  movementOfLocator(locator) !== null ||
   segmentOfLocator(locator) !== null;
 
 /** A segment's name from its xml:id (mei-segments.ts). */
@@ -438,11 +458,11 @@ export function taskDescription(locator: string): string {
   return preTaskOf(locator)?.name ?? "Encode";
 }
 
-/** The part of the piece a task covers ("Movement 2 · Section 1"); '' for the
-    whole piece. */
+/** The name of the part of the piece a task covers ("Movement 2 · Section 1");
+    '' for the whole piece. */
 export function taskScope(locator: string): string {
-  const segment = segmentOfLocator(locator);
-  return segment === null ? "" : segmentName(segment);
+  const part = partOfLocator(locator);
+  return part === null ? "" : segmentName(part);
 }
 
 /** A task's name without its piece: description, then scope. */

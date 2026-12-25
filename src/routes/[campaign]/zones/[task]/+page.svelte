@@ -177,7 +177,11 @@
       tables.locks,
       tables.history,
       fragment,
-      model.outline.segments,
+      model.outline.segments.map(({ id, movement, definition }) => ({
+        id,
+        mdiv: `mdiv-${movement}`,
+        definition,
+      })),
       taskId,
     );
     return plan.ok

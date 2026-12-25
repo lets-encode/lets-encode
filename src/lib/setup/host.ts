@@ -9,6 +9,4 @@ export interface SetupInput {
   imageUrls: string[];
   /** Whether the score holds notation, or the piece has an uploaded encoding. */
   hasNotation: boolean;
-  /** Where the viewer's saved work was read from; null for the campaign's score. */
-  workSource?: object | null;
 }

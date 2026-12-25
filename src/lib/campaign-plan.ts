@@ -6,7 +6,11 @@
 // rewired; every started task must be carried over verbatim. No GitHub.
 
 import { dependenciesOf, findRow, isPassVerdict } from "./campaign-tables.ts";
-import { isSegmentTask, segmentLocator } from "./campaign-graph.ts";
+import {
+  definitionLocator,
+  isSegmentTask,
+  segmentLocator,
+} from "./campaign-graph.ts";
 import type {
   HistoryRow,
   LockRow,
@@ -180,7 +184,7 @@ export function nextTaskId(
 }
 
 /**
- * The task the score definition of a piece waits for: the staff naming
+ * The task the first score definition of a piece waits for: the staff naming
  * where the piece has one, which gives the score its staves, else the
  * segmentation; '' without either. `tasks` are the piece's task rows.
  */
@@ -193,6 +197,8 @@ const beforeDefinition = (tasks: TaskRow[]): string =>
 export interface PlannedSegment {
   /** The segment's xml:id (scoreSegments, mei-segments.ts). */
   id: string;
+  /** The xml:id of the movement it is or lies in. */
+  mdiv: string;
   /** A score definition starts in the segment. */
   definition: boolean;
 }
@@ -203,10 +209,12 @@ export interface PlannedSegment {
  * `segmentationTask` is the id of the piece's segmentation task.
  *
  * The piece gets a repeats and endings pre-task (locator `repeats`) that
- * depends on the segmentation task, a score definition pre-task (locator
- * `scoredef`) that depends on the staff naming task where the piece has one,
- * else on the segmentation task, and per segment an encoding task (locator
- * `segment-<xml:id>`) that depends on both.
+ * depends on the segmentation task, per movement a score definition pre-task
+ * (locator `scoredef-<xml:id>`), and per segment an encoding task (locator
+ * `segment-<xml:id>`) that depends on the repeats and endings and on the score
+ * definition of its movement. The first score definition depends on the staff
+ * naming task where the piece has one, else on the segmentation task, and each
+ * later one on the one before it, whose staves it opens with.
  *
  * A task the piece already has keeps its id, and a started task is carried
  * over as it stands; a new pre-task gets the next free `P####` id and a new
@@ -216,7 +224,7 @@ export interface PlannedSegment {
  *
  * The encoding tasks of segments that no longer exist are dropped. The tasks
  * stand after the piece's remaining rows: the repeats and endings, the score
- * definition, then the encoding tasks in score order.
+ * definitions, then the encoding tasks, each in score order.
  *
  * Not ok, and the tables stay as they are: `no_segments`;
  * `duplicate_segment`; `no_first_definition` when the first segment has no
@@ -293,13 +301,15 @@ export function planSegmentTasks(
     (r) => r.fragment === fragment && r.subtask_id === "",
   );
   const repeats = build("repeats", "P", segmentationTask);
-  const definition = build(
-    "scoredef",
-    "P",
-    beforeDefinition(setup) || segmentationTask,
-  );
+  const definitions = new Map<string, string>();
+  let before = beforeDefinition(setup) || segmentationTask;
+  for (const { mdiv } of segments) {
+    if (definitions.has(mdiv)) continue;
+    before = build(definitionLocator(mdiv), "P", before);
+    definitions.set(mdiv, before);
+  }
   for (const s of segments)
-    build(segmentLocator(s.id), "T", `${repeats} ${definition}`);
+    build(segmentLocator(s.id), "T", `${repeats} ${definitions.get(s.mdiv)}`);
 
   const last = kept.map((r) => r.fragment).lastIndexOf(fragment);
   const at = last < 0 ? kept.length : last + 1;

@@ -39,7 +39,11 @@ function open() {
       data: () => input,
     });
   });
-  defs.load(input, null, { upload, record, staves: {} }, true);
+  defs.load(input, {
+    movement: "mdiv-1",
+    encoding: { upload, record, staves: {} },
+    fresh: true,
+  });
   flushSync();
   const hidden = () =>
     form.hiddenStaves.map((i: number) => form.staves[i].label);
@@ -56,7 +60,6 @@ test("hiding staves changes nothing that is submitted or counted", () => {
   const state = () =>
     JSON.stringify([
       defs.values,
-      defs.draftValues,
       form.groups,
       encoding.changes,
       encoding.unused,
@@ -95,17 +98,6 @@ test("a hidden staff stays the hidden one when staves move, go or come", () => {
   assert.deepEqual(hidden(), [], "a staff taken back is shown");
   list.addStaff();
   assert.deepEqual(hidden(), []);
-  stop();
-});
-
-test("another movement in the form has no hidden staves", () => {
-  const { form, defs, stop } = open();
-  form.toggleStaff(0);
-  defs.openMovement(3);
-  assert.equal(form.staves.length, 7);
-  assert.deepEqual(form.hiddenStaves, []);
-  defs.openMovement(0);
-  assert.deepEqual(form.hiddenStaves, []);
   stop();
 });
 

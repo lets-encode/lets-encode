@@ -17,7 +17,7 @@ import {
   settledChange,
   definitionStarts,
   emptyChange,
-  withDefinitions,
+  withDefinition,
   type DefinitionValue,
 } from "../setup/segment-definitions.ts";
 
@@ -165,15 +165,16 @@ test("a change writes only the key and the time signature that differ from those
   assert.deepEqual(appliedChange(before, {}), before);
 });
 
-/** The movements' own definitions as values, with the changes `changes`. */
-const valuesWith = (
+/** The definition of movement `i` as it stands, with the changes `changes`. */
+const valuesOf = (
+  i: number,
   changes: Record<number, DefChangeModel>,
 ): DefinitionValue[] => [
-  ...movements.map(({ measure, scoreDef }) => ({
-    kind: "movement" as const,
-    measure,
-    scoreDef,
-  })),
+  {
+    kind: "movement",
+    measure: movements[i].measure,
+    scoreDef: movements[i].scoreDef,
+  },
   ...Object.entries(changes).map(([measure, change]) => ({
     kind: "change" as const,
     measure: Number(measure),
@@ -185,46 +186,48 @@ const changesIn = (built: FacsimileModel) =>
     (s) => (s.kind === "change" ? [[s.measure, s.change]] : []),
   );
 
-test("the submitted model has the changes submitted, at their places, in place of the score's", () => {
-  const model = withDefinitions(
+test("the submitted model has the movement's changes in place of its own, and leaves the other movement's", () => {
+  const model = withDefinition(
     parsed,
     movements,
-    valuesWith({ 1: { keysig: "2f" }, 7: { meterSym: "cut" } }),
+    1,
+    valuesOf(1, { 7: { meterSym: "cut" } }),
   );
   assert.ok(!("error" in model));
   assert.deepEqual(changesIn(model), [
-    [1, { keysig: "2f" }],
+    ...changesIn(parsed).filter(([measure]) => Number(measure) < 4),
     [7, { meterSym: "cut" }],
   ]);
   assert.deepEqual(model.scoreDef, parsed.scoreDef);
   // The score it is made from stays as it is.
   assert.equal(parsed.pages[0].zones[2].defChange, true);
-  const none = withDefinitions(parsed, movements, valuesWith({}));
+  const none = withDefinition(parsed, movements, 0, valuesOf(0, {}));
   assert.ok(!("error" in none));
-  assert.deepEqual(changesIn(none), []);
+  assert.deepEqual(
+    changesIn(none),
+    changesIn(parsed).filter(([measure]) => Number(measure) > 4),
+  );
 });
 
-test("a later movement without a value gets no definition of its own and copies the one before", () => {
-  const [first] = valuesWith({});
-  const model = withDefinitions(parsed, movements, [first]);
+test("a movement that had the same definition as the one before keeps it when that one changes", () => {
+  const { movementDefs: _, ...same } = parsed;
+  const model = withDefinition(same, movements, 0, [
+    { kind: "movement", measure: 0, scoreDef: second },
+  ]);
   assert.ok(!("error" in model));
-  assert.equal(model.movementDefs, undefined);
-  const [, movement2] = scoreDefinitions(
+  const openings = scoreDefinitions(
     buildFacsimileMei(model, { withBreaks: true }),
-  ).filter((s) => s.kind === "movement");
-  assert.equal(
-    movement2.kind === "movement" && movement2.scoreDef.keysig,
-    "1s",
-  );
-  // The first movement needs its value.
-  assert.deepEqual(withDefinitions(parsed, movements, []), {
-    error: "The values for measure 1 are missing.",
+  ).flatMap((s) => (s.kind === "movement" ? [s.scoreDef.staves.length] : []));
+  assert.deepEqual(openings, [2, 1]);
+  // The movement needs its value.
+  assert.deepEqual(withDefinition(parsed, movements, 1, valuesOf(0, {})), {
+    error: "The score definition of the movement is missing.",
   });
 });
 
-test("a submission with a change that changes nothing, or stands at no measure within a movement, is refused", () => {
+test("a submission with a change that changes nothing, or stands at no measure within the movement, is refused", () => {
   const refused = (changes: Record<number, DefChangeModel>) =>
-    withDefinitions(parsed, movements, valuesWith(changes));
+    withDefinition(parsed, movements, 1, valuesOf(1, changes));
   const problem = {
     error:
       "Measure 4: the key and time signature are the same as before it. Enter what changes here, or remove the change.",
@@ -233,25 +236,32 @@ test("a submission with a change that changes nothing, or stands at no measure w
   assert.deepEqual(refused({ 7: { keysig: "0" } }), problem);
   const outside = {
     error:
-      "A change of key or time signature stands at no measure within a movement.",
+      "A change of key or time signature stands at no measure within the movement.",
   };
-  assert.deepEqual(refused({ 4: { keysig: "2f" } }), outside);
-  assert.deepEqual(refused({ 9: { keysig: "2f" } }), outside);
+  for (const measure of [1, 4, 9])
+    assert.deepEqual(refused({ [measure]: { keysig: "2f" } }), outside);
   // A draft keeps the place of a change without values.
-  const draft = withDefinitions(parsed, movements, valuesWith({ 7: {} }), true);
+  const draft = withDefinition(
+    parsed,
+    movements,
+    1,
+    valuesOf(1, { 7: {} }),
+    true,
+  );
   assert.ok(!("error" in draft));
-  assert.deepEqual(changesIn(draft), [[7, {}]]);
-  assert.equal(emptyChange(draft), "4");
+  assert.deepEqual(changesIn(draft).at(-1), [7, {}]);
+  assert.equal(emptyChange(draft, 4), "4");
 });
 
 test("the key of a single staff alone is a change", () => {
-  const model = withDefinitions(
+  const model = withDefinition(
     parsed,
     movements,
-    valuesWith({ 7: { staffKeys: { 2: "3f" } } }),
+    1,
+    valuesOf(1, { 7: { staffKeys: { 2: "3f" } } }),
   );
   assert.ok(!("error" in model));
-  assert.equal(emptyChange(model), null);
+  assert.equal(emptyChange(model, 4), null);
 });
 
 test("the keys of single staves hold until the next change of key, and those a staff has anyway are left out", () => {

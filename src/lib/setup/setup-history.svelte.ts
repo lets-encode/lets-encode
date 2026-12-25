@@ -1,5 +1,5 @@
 // The undo history of the score definition: one for the staves, the groups and
-// the changes of key and time signature of the open segment. It follows the
+// the changes of key and time signature of a movement. It follows the
 // entered state: whatever changes at once is one step, a text field's typing up
 // to the moment it is left or something else is pressed, a drag once it has
 // ended. Undo and redo lead to what they change.

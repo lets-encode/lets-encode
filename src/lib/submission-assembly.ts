@@ -6,16 +6,17 @@ import { knownLocator, segmentOfLocator } from "./campaign-graph.ts";
 import type { TaskRow } from "./campaign-tables.ts";
 import { movementStavesOf, withMovementStaves } from "./encoding-align.ts";
 import { UPLOAD_APPLICATION } from "./encoding-merge.ts";
-import { replaceMeiHead, scoreDefinitions } from "./mei-facsimile.ts";
+import { replaceMeiHead } from "./mei-facsimile.ts";
 import { tidyMei } from "./mei-format.ts";
 import { spliceSegment } from "./mei-page-splice.ts";
+import { divisionContents } from "./mei-segments.ts";
 import {
   applicationsIn,
   recordApplications,
   recordContribution,
   type Contribution,
 } from "./mei-provenance.ts";
-import { firstElementNamed } from "./mei-xml.ts";
+import { firstElementNamed, startTags, tagAttribute } from "./mei-xml.ts";
 import { mergeSetupSubmission } from "./segment-submission.ts";
 
 /** The files a score definition task of a piece with an uploaded encoding is
@@ -31,27 +32,23 @@ export interface EncodingFiles {
 }
 
 /**
- * The alignment record an accepted score definition commits: the campaign's
- * with the staves the submission chose for the movements of the merged score
- * `mei`.
+ * The alignment record the accepted score definition of the movement with xml:id
+ * `movement` commits: the campaign's with the staves the submission chose for
+ * the movement, which the merged score `mei` has.
  */
 export function acceptedRecord(
   mei: string,
+  movement: string,
   { record, submitted }: EncodingFiles,
 ): string {
-  const starts = new Set(
-    scoreDefinitions(mei).flatMap((start) =>
-      start.kind === "movement" ? [start.measureId] : [],
-    ),
-  );
-  return withMovementStaves(
-    record,
-    Object.fromEntries(
-      Object.entries(movementStavesOf(submitted)).filter(([id]) =>
-        starts.has(id),
-      ),
-    ),
-  );
+  const at = divisionContents(mei).get(movement)?.[0];
+  const first = at && startTags(mei.slice(at.from, at.to), "measure").next();
+  const id = (first?.value && tagAttribute(first.value.tag, "xml:id")) ?? "";
+  const chosen = movementStavesOf(submitted)[id];
+  return withMovementStaves(record, {
+    ...movementStavesOf(record),
+    ...(chosen ? { [id]: chosen } : {}),
+  });
 }
 
 /**

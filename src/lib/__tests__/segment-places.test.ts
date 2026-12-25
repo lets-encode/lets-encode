@@ -38,8 +38,17 @@ const mei = buildFacsimileMei(
   { withBreaks: true },
 );
 
-test("segmentPlaces: the pages and measures of each segment, one starting and ending in the middle of a page", () => {
-  assert.deepEqual(segmentPlaces(mei), {
+test("segmentPlaces: the pages and measures of each segment, one starting and ending in the middle of a page, and of a divided movement", () => {
+  const { "mdiv-1": movement, ...segments } = segmentPlaces(mei);
+  assert.equal(movement.measures, 7);
+  assert.deepEqual(
+    movement.pages.map((p) => [p.page, p.measures.length]),
+    [
+      [1, 4],
+      [2, 3],
+    ],
+  );
+  assert.deepEqual(segments, {
     "section-1-1": {
       measures: 2,
       pages: [

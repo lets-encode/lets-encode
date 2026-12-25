@@ -74,7 +74,7 @@ export class EncodingStaves {
     });
   }
 
-  /** What the encoding has in the movement in the form; null in a piece
+  /** What the encoding has in the movement; null in a piece
       without an uploaded encoding. */
   get movement(): EncodingMovement | null {
     return this.#defs.movement;

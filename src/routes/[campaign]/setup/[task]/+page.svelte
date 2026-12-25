@@ -1,6 +1,10 @@
 <script lang="ts">
   import { anchorCell } from "$lib/campaign-submit.ts";
-  import { isReviewed } from "$lib/campaign-graph.ts";
+  import {
+    isReviewed,
+    movementOfLocator,
+    taskScope,
+  } from "$lib/campaign-graph.ts";
   import { page } from "$app/state";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
   import { DOCKED_QUERY, readSidePanel } from "$lib/side-panels.ts";
@@ -19,9 +23,7 @@
   import { invoke } from "$lib/commands.ts";
   import { setupCommands } from "$lib/setup-commands.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
-  import SegmentStepList from "$lib/components/SegmentStepList.svelte";
   import { ScoreEditor } from "$lib/setup/score-editor.svelte.ts";
-  import { scopeText } from "$lib/zones/segments.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
   // name (name → stable repo id → current owner/name) — see resolveCampaign.
@@ -33,18 +35,18 @@
     () => taskId,
     {
       loaded(d) {
-        // An unsaved task starts from the values of the uploaded encoding or
-        // the transcription, also for a person who only reads it; saved work,
-        // and submitted work a change request is open for, holds the values
-        // entered.
-        const fresh =
-          d.status === "encoding_required" &&
-          !d.workSource &&
-          session.openRequests.length === 0;
         editor.load(
           d,
-          { transcription: d.proposal, encoding: d.encoding, fresh },
-          () => ({ ...session.stepsRecord(), noted: requested }),
+          {
+            movement: movementOfLocator(d.locator) ?? "",
+            transcription: d.proposal,
+            encoding: d.encoding,
+            fresh: d.fresh,
+          },
+          () => ({
+            ...session.stepsRecord(),
+            shown: session.openRequests.length > 0,
+          }),
         );
       },
     },
@@ -75,19 +77,12 @@
     },
   });
   const { defs, changes, walk, history } = editor;
-  const { steps } = walk;
   const lost = $derived(editor.encoding?.changes ?? []);
-  const openId = $derived(steps.current?.id ?? "");
-  const several = $derived(steps.steps.length > 1);
-
-  // The movements the change request names, and those with a note in the
-  // reviewer's open form.
-  const requested = $derived(
-    session.openRequests.flatMap((r) => walk.movementFor(r)?.id ?? []),
+  const scope = $derived(
+    [data && taskScope(data.locator), session.pieceName || campaign]
+      .filter(Boolean)
+      .join(" · "),
   );
-  let writing = $state<string[]>([]);
-  const noted = $derived(session.footerMode === "review" ? writing : requested);
-  const scope = $derived(session.pieceName || campaign);
   const busy = $derived(session.busy);
   const repoId = $derived(session.campaign.repoId);
 
@@ -179,33 +174,15 @@
       <div class="sheetbar">{@render toolbar(true)}</div>
     {/snippet}
 
-    <!-- The task tools: the movements as steps where there are several, and what
-         the choice of staves changes. -->
+    <!-- The task tools: what the choice of staves changes. -->
     {#snippet tools()}
-      <SegmentStepList
-        {steps}
-        extent={(id) => {
-          const s = walk.scopes.find((s) => s.id === id);
-          return s ? scopeText(s, data.model.pages) : "";
+      <LostMarks
+        changes={lost}
+        onshow={(m) => {
+          const place = defs.placeAt(m);
+          if (place) void walk.select(place);
         }}
-        content={walk.content}
-        {noted}
-        wrong={walk.wrong}
-        wrongText="to correct"
-        {docked}
-        summary={!sheetOpen}
-        onopen={walk.open}
-        onlist={(open) => (sheetOpen = open)}
       />
-      {#if lost.length}
-        <LostMarks
-          changes={lost}
-          onshow={(m) => {
-            const place = defs.placeAt(m);
-            if (place) void walk.select(place);
-          }}
-        />
-      {/if}
     {/snippet}
 
     <!-- The task's action at the panel's bottom. -->
@@ -253,9 +230,6 @@
           {staffPick}
           {measurePick}
           bind:asking
-          places={steps.steps}
-          place={openId}
-          bind:noted={writing}
           approveBlock={walk.next
             ? "Look at every page before approving."
             : null}
@@ -271,10 +245,7 @@
       {session}
       {taskId}
       bind:panel={sidePanel}
-      tools={several || lost.length ? tools : undefined}
-      requestHere={several
-        ? (r) => walk.movementFor(r)?.id === openId
-        : undefined}
+      tools={lost.length ? tools : undefined}
       instruction={canEdit
         ? "Click what differs from the page. Where the key or time signature changes later, click the measure on the page."
         : null}

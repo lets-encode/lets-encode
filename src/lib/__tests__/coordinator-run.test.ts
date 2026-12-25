@@ -404,7 +404,7 @@ test("a review verdict takes config and comments from the table read", () => {
   assert.deepEqual(commits(mock), ["mutation h1"]);
 });
 
-for (const locator of ["segment-mdiv-1", "scoredef"])
+for (const locator of ["segment-mdiv-1", "scoredef-mdiv-1"])
   test(`a submission of ${locator} reads the two scores and takes the rest from the table read`, () => {
     const { status, mock } = runCoordinator({ kind: "encoding", locator });
     assert.equal(status, 0);

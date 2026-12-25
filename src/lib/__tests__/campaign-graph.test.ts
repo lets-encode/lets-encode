@@ -231,7 +231,7 @@ test("buildGraph: numeric user ids render as logins via the map", () => {
 
 test("claimLabel names mei-friend for an encoding only", () => {
   assert.equal(claimLabel("segment-mdiv-3"), "Claim & open in mei-friend");
-  assert.equal(claimLabel("scoredef"), "Claim & open score definition");
+  assert.equal(claimLabel("scoredef-mdiv-1"), "Claim & open score definition");
   assert.equal(claimLabel("measure-zones"), "Claim & open measure correction");
 });
 
@@ -325,14 +325,14 @@ test("taskHref: the campaign page, with the task open when given", () => {
 test("a segment's locators name it by xml:id and are told apart from the others", () => {
   assert.equal(segmentLocator("Walzer-1"), "segment-Walzer-1");
   assert.equal(segmentOfLocator("segment-Walzer-1"), "Walzer-1");
-  for (const other of ["segmentation", "scoredef", "", "segment-"]) {
+  for (const other of ["segmentation", "scoredef-mdiv-1", "", "segment-"]) {
     assert.equal(segmentOfLocator(other), null);
   }
   assert.equal(segmentOfLocator("repeats"), null);
 });
 
 test("the tasks planned with a segmentation are told apart from the others", () => {
-  for (const locator of ["repeats", "scoredef", "segment-mdiv-1"]) {
+  for (const locator of ["repeats", "scoredef-mdiv-1", "segment-mdiv-1"]) {
     assert.equal(isSegmentTask(locator), true, locator);
   }
   for (const locator of ["segmentation", "measure-zones", "staff-naming", ""])
@@ -340,7 +340,7 @@ test("the tasks planned with a segmentation are told apart from the others", () 
 });
 
 test("knownLocator tells the tasks the app knows from any other", () => {
-  for (const locator of ["measure-zones", "scoredef", "segment-mdiv-1"])
+  for (const locator of ["measure-zones", "scoredef-mdiv-1", "segment-mdiv-1"])
     assert.equal(knownLocator(locator), true, locator);
   for (const locator of ["", "surface-1", "segment-"])
     assert.equal(knownLocator(locator), false, locator);
@@ -364,12 +364,12 @@ test("preTaskKind finds a pre-task by the kind of its locator", () => {
     ["encoding-align", "encoding-align"],
     ["segmentation", "segmentation"],
     ["repeats", "repeats"],
-    ["scoredef", "scoredef"],
+    ["scoredef-mdiv-1", "scoredef"],
     // Encoding tasks and unknown locators are of no pre-task kind.
     ["", null],
     ["segment-mdiv-1", null],
     ["repeats-mdiv-1", null],
-    ["scoredef-mdiv-1", null],
+    ["scoredef", null],
     ["constructor", null],
     ["setup", null],
   ] as const) {
@@ -381,14 +381,14 @@ test("preTaskKind finds a pre-task by the kind of its locator", () => {
 test("the segmentation, repeats and endings, and score definition pre-tasks", () => {
   assert.equal(preTaskRoute("segmentation"), "zones");
   assert.equal(preTaskRoute("repeats"), "zones");
-  assert.equal(preTaskRoute("scoredef"), "setup");
+  assert.equal(preTaskRoute("scoredef-mdiv-1"), "setup");
   assert.equal(workStage("segmentation"), "segmentation");
   assert.equal(workStage("repeats"), "repeats and endings");
-  assert.equal(workStage("scoredef"), "score definition");
+  assert.equal(workStage("scoredef-mdiv-1"), "score definition");
   assert.equal(workStage("segment-mdiv-1"), "encoding");
   assert.equal(taskDescription("segmentation"), "Segmentation");
   assert.equal(taskDescription("repeats"), "Repeats and endings");
-  assert.equal(taskDescription("scoredef"), "Score definition");
+  assert.equal(taskDescription("scoredef-mdiv-1"), "Score definition");
   assert.equal(
     preTaskInstruction("segmentation"),
     "Mark where the movements and sections of the piece start.",
@@ -402,14 +402,14 @@ test("the segmentation, repeats and endings, and score definition pre-tasks", ()
     "Mark the barlines, repeats, endings and signs of the piece.",
   );
   assert.equal(
-    preTaskInstruction("scoredef"),
-    "Check or enter staves, clefs, key and time signature per movement, and changes of key or time.",
+    preTaskInstruction("scoredef-mdiv-1"),
+    "Check or enter the movement's staves, clefs, key and time signature, and changes of key or time.",
   );
   assert.equal(preTaskInstruction("segment-mdiv-1"), "");
   assert.equal(claimLabel("repeats"), "Claim & open repeats and endings");
   assert.equal(claimLabel("segmentation"), "Claim & open segmentation");
   assert.equal(claimLabel("segment-mdiv-1"), "Claim & open in mei-friend");
-  const pre = { locator: "scoredef", pre: true, threshold: 1 };
+  const pre = { locator: "scoredef-mdiv-1", pre: true, threshold: 1 };
   assert.equal(
     taskActionHref("c", { task: "P0007", ...pre }, taskAction(pre, "claim")),
     "/c/setup/P0007",
@@ -425,9 +425,8 @@ test("a segment task's scope and name come from the segment's id", () => {
   assert.equal(segmentName("section-2-1"), "Movement 2 · Section 1");
   assert.equal(segmentName("Walzer-1"), "Walzer-1");
   assert.equal(segmentName("section-2"), "section-2");
-  // The setup tasks cover the whole piece.
   assert.equal(taskName("repeats"), "Repeats and endings");
-  assert.equal(taskName("scoredef"), "Score definition");
+  assert.equal(taskName("scoredef-mdiv-2"), "Score definition · Movement 2");
   assert.equal(
     taskName("segment-section-1-3"),
     "Encode · Movement 1 · Section 3",

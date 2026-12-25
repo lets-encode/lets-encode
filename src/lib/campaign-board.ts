@@ -106,7 +106,7 @@ function cardNaming(
     };
   return {
     description: "Review",
-    scope: isPreTask(locator) ? taskDescription(locator) : taskScope(locator),
+    scope: isPreTask(locator) ? taskName(locator) : taskScope(locator),
   };
 }
 

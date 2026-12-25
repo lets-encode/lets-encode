@@ -12,7 +12,7 @@ import { goto } from "$app/navigation";
 import { tick } from "svelte";
 import type ScoreView from "../components/ScoreView.svelte";
 import type { BoardCard } from "../campaign-board.ts";
-import { taskHref, segmentOfLocator } from "../campaign-graph.ts";
+import { taskHref, partOfLocator } from "../campaign-graph.ts";
 import { commentAnchor, pieceLabel, scoreVersion } from "../campaign-tables.ts";
 import type { CommentRow } from "../campaign-tables.ts";
 import type { MeasureAnchor } from "../editor-units.ts";
@@ -147,7 +147,7 @@ export class ScoreNav {
     if (path) this.openScoreView(path, startPage);
   };
 
-  // The first page of segment `segment` of piece `index`, 0-based, from the
+  // The first page of the segment or movement `segment` of piece `index`, 0-based, from the
   // piece's preview (piecePreview), which the volunteer view and the piece
   // strip load; read when neither has. Undefined when not known.
   #segmentPage = async (index: number, segment: string) => {
@@ -165,11 +165,11 @@ export class ScoreNav {
     const first = preview.segments[segment]?.pages[0]?.page;
     return first ? first - 1 : undefined;
   };
-  // The score view of a segment's encoding task opens at the segment's first
-  // page, once that is read.
+  // The score view of a task on a segment or movement opens at the first page of
+  // that, once it is read.
   viewCardScore = (card: BoardCard) => {
     const index = this.#model.pieceIndexByTask.get(card.task) ?? 0;
-    const segment = segmentOfLocator(card.locator);
+    const segment = partOfLocator(card.locator);
     if (segment === null) return this.viewScorePiece(index);
     void this.#segmentPage(index, segment).then((page) =>
       this.viewScorePiece(index, page),

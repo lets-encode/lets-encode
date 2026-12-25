@@ -17,7 +17,11 @@ import type {
 import type { CommandEnvelope } from "./command-envelope.ts";
 import { envelopeFromPrBody } from "./command-envelope.ts";
 import { MAX_ANCHOR_LENGTH, MAX_COMMENT_LENGTH } from "./campaign-submit.ts";
-import { segmentName, segmentOfLocator } from "./campaign-graph.ts";
+import {
+  movementOfLocator,
+  segmentName,
+  segmentOfLocator,
+} from "./campaign-graph.ts";
 import { reapLocks } from "./campaign-reaper.ts";
 
 export type PullRequestKind =
@@ -47,13 +51,16 @@ export function pieceFieldForPath(
  * The part of a piece a submission of the task at `locator` contributes, as
  * the messages about it name it: a segment by its name (segmentName,
  * "Movement 1 · Section 2"), a setup task merged into the score by its name
- * ("the repeats and endings"), or "the encoding" for any other.
+ * ("the repeats and endings", "the score definition of Movement 1"), or "the
+ * encoding" for any other.
  */
 export function submissionPart(locator: string): string {
   const segment = segmentOfLocator(locator);
   if (segment !== null) return segmentName(segment);
   if (locator === "repeats") return "the repeats and endings";
-  if (locator === "scoredef") return "the score definition";
+  const movement = movementOfLocator(locator);
+  if (movement !== null)
+    return `the score definition of ${segmentName(movement)}`;
   if (locator === "staff-layout") return "the staff layout";
   if (locator === "staff-naming") return "the staff naming";
   return locator === "segmentation" ? "the segmentation" : "the encoding";
@@ -66,13 +73,8 @@ export function submissionPart(locator: string): string {
  */
 export const joinsParts = (locator: string): boolean =>
   segmentOfLocator(locator) !== null ||
-  [
-    "segmentation",
-    "staff-layout",
-    "staff-naming",
-    "repeats",
-    "scoredef",
-  ].includes(locator);
+  movementOfLocator(locator) !== null ||
+  ["segmentation", "staff-layout", "staff-naming", "repeats"].includes(locator);
 
 // The lines of a unified diff from its first hunk on. Before the first "@@" a
 // line starting with "+++" or "---" is a file header; inside a hunk it is an
@@ -375,7 +377,7 @@ export function isLeftoverOperationBranch(
  * other side must know of. The coordinator's verdict comments carry it
  * (contractMarker).
  */
-export const AUTOMATION_CONTRACT = 8;
+export const AUTOMATION_CONTRACT = 9;
 
 const CONTRACT_MARKER = /\n*<!-- lets-encode-contract: (\d+) -->\s*$/;
 

@@ -1,7 +1,7 @@
 <!--
-  The score definition editor's action at the side panel's bottom: what the open
-  movement holds, the draft's state, and the button that goes on to the next page
-  or movement, or, once all were shown, "Submit score definition" with the reason
+  The score definition editor's action at the side panel's bottom: what the
+  movement holds, the draft's state, and the button that goes on to the next page,
+  or, once all were shown, "Submit score definition" with the reason
   the submission is refused.
 -->
 <script lang="ts">
@@ -33,7 +33,7 @@
     checking: boolean;
     /** The next page or movement not shown yet; null after the last. */
     next: ScoreStep | null;
-    /** What the open movement holds: "18 staves · 4 groups · 2 changes". */
+    /** What the movement holds: "18 staves · 4 groups · 2 changes". */
     counts: string;
     onsubmit: () => void;
     /** Why the submission is refused; null when it is not. */

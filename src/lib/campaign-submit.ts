@@ -14,6 +14,7 @@
 import { boundaryCheck } from "./campaign-claim.ts";
 import { claimMissing, encodingOf, isClaim } from "./campaign-reaper.ts";
 import type { ClaimKey } from "./campaign-reaper.ts";
+import { movementOfLocator } from "./campaign-graph.ts";
 import {
   alignmentPath,
   correctedLayoutPath,
@@ -234,7 +235,10 @@ export function sideFilesOf(task: {
     return [correctedLayoutPath(task.fragment)];
   if (task.locator === "staff-naming")
     return [correctedLayoutPath(task.fragment), omrRecordPath(task.fragment)];
-  if (task.locator === "encoding-align" || task.locator === "scoredef")
+  if (
+    task.locator === "encoding-align" ||
+    movementOfLocator(task.locator) !== null
+  )
     return [alignmentPath(task.fragment)];
   return [];
 }

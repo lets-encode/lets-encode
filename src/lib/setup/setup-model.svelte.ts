@@ -70,8 +70,9 @@ export class SetupModel {
   #labelsReadFor = $state<string | null>(null);
   /** Whether the loaded score holds notation (SetupInput). */
   #hasNotation = false;
-  /** Whether the form was filled from the viewer's saved work. */
-  #saved = false;
+  /** Whether the loaded staves have what their labels say of them still to be
+      filled in. */
+  #labelled = false;
   #host: SetupModelHost;
 
   /** The score's time signature; a single staff's own is the score's. */
@@ -120,10 +121,12 @@ export class SetupModel {
     this.#host = host;
   }
 
-  /** Take the loaded task's definition, or `def`, into the form. */
-  load(d: SetupInput, def: ScoreDefModel = d.model.scoreDef) {
+  /** Take the definition `def` of the loaded task into the form. `labelled` tells
+      that nobody decided on its staves yet: their transpositions are filled in
+      from their labels. */
+  load(d: SetupInput, def: ScoreDefModel, labelled: boolean) {
     this.#hasNotation = d.hasNotation;
-    this.#saved = Boolean(d.workSource);
+    this.#labelled = labelled;
     this.#hidden.clear();
     this.staves = def.staves.map((s) => ({ ...s }));
     this.groups = def.groups.map((g) => ({ ...g }));
@@ -195,14 +198,14 @@ export class SetupModel {
     setStaffClef(this.keysig, staff, key);
 
   /** Run inside an `$effect`: labels already in the campaign's score fill the
-      transpositions once the holder opens the task. Where the score holds
-      notation, and in saved work, a staff without a transposition has none. */
+      transpositions once the holder opens the task (load). Where the score holds
+      notation, a staff without a transposition has none. */
   fillLabelsOnce() {
     if (
       !this.#host.canEdit() ||
       this.staves.length === 0 ||
       this.#hasNotation ||
-      this.#saved ||
+      !this.#labelled ||
       this.#labelsReadFor === this.#host.taskId()
     )
       return;

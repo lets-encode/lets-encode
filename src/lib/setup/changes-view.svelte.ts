@@ -25,7 +25,7 @@ const LEAD = 24;
 const ENLARGE_LEAST = 1.25;
 
 export interface ChangesViewHost {
-  /** The open movement. */
+  /** The movement being defined. */
   movement(): SegmentScope | null;
   canEdit(): boolean;
   runner: UnitWork;
@@ -251,8 +251,8 @@ export class ChangesView {
     }
   }
 
-  /** Another movement was opened: its page `page`, with the measure `place`
-      selected, else nothing. */
+  /** The movement was opened: its page `page`, with the measure `place` selected,
+      else nothing. */
   async openPage(page: number, place?: DefinitionPlace) {
     this.#turning++;
     this.pages.segmentOpened(page);

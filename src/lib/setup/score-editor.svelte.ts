@@ -1,14 +1,14 @@
-// The score definition edited in the score as one unit: the setup, the
-// movements with their changes, the encoding's staves, the score as the editing
+// The score definition of a movement edited in the score as one unit: the setup,
+// the movement with its changes, the encoding's staves, the score as the editing
 // surface, the pages beside it, the way through them and the undo history, wired
 // to each other and to the page that hosts them.
 
 import type { UnitWork } from "../editor-units.ts";
-import type { ProposedMeasure } from "../encoding-proposal.ts";
-import type { StepsStart } from "../segment-steps.svelte.ts";
-import type { UploadedEncoding } from "../segment-submission.ts";
 import { ChangesView } from "./changes-view.svelte.ts";
-import { DefinitionStarts } from "./definition-starts.svelte.ts";
+import {
+  DefinitionStarts,
+  type DefinitionSource,
+} from "./definition-starts.svelte.ts";
 import { EncodingStaves } from "./encoding-staves.svelte.ts";
 import type { SetupInput } from "./host.ts";
 import { ScoreSurface } from "./score-surface.svelte.ts";
@@ -53,7 +53,7 @@ export class ScoreEditor {
       taskId: () => host.taskId(),
       draft: () => {
         if (host.draft && this.defs.movements.length)
-          host.draft(this.defs.draftValues);
+          host.draft(this.defs.values);
       },
       // Alone the score has a size of its own.
       measure: () => this.#beside(this.changes.at?.at),
@@ -85,8 +85,6 @@ export class ScoreEditor {
       defs: () => this.defs,
       changes: () => this.changes,
       surface: () => this.surface,
-      // Undo changes nothing of another movement.
-      opened: () => this.history.reset(),
       showPages: () => (this.#scoreAlone = false),
       closeSheet: () => {
         this.#scoreAlone = false;
@@ -160,26 +158,17 @@ export class ScoreEditor {
     this.defs.movement !== null ? this.#staves : null,
   );
 
-  /** Take a loaded score, with what the encoding or the transcription has
-      (DefinitionStarts.load), and open the movement `steps` leads to. */
+  /** Take a loaded score with the movement to define (DefinitionStarts.load), and
+      open it where `steps` says (ScoreWalk.load). */
   load(
     d: SetupInput,
-    from: {
-      transcription?: ProposedMeasure[] | null;
-      encoding?: UploadedEncoding | null;
-      fresh: boolean;
-    },
-    steps: () => Omit<StepsStart, "steps">,
+    from: DefinitionSource,
+    steps: () => Parameters<ScoreWalk["load"]>[0],
   ) {
     // A name being typed is entered into the staves it was typed for.
     this.surface.close();
     this.changes.load(d);
-    this.defs.load(
-      d,
-      from.transcription ?? null,
-      from.encoding ?? null,
-      from.fresh,
-    );
+    this.defs.load(d, from);
     this.history.reset();
     this.walk.load(steps());
   }

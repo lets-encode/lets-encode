@@ -34,8 +34,8 @@ import { BaseScoreError } from "../mei-page-splice.ts";
 import { divisionContents, scoreSegments } from "../mei-segments.ts";
 import {
   mergeRepeats,
-  mergeScoreDefinition,
   type UploadedEncoding,
+  mergeScoreDefinition,
 } from "../segment-submission.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import {
@@ -43,6 +43,7 @@ import {
   validateMei,
 } from "../../../scripts/mei-validate.ts";
 import { HEAD, alignTo, skeleton, upload } from "./encoding-fixture.ts";
+import { mergeDefinitions } from "./segment-fixture.ts";
 
 await loadMeiValidator();
 
@@ -143,11 +144,11 @@ function defined(
   });
   change(model);
   const mei = tidyMei(
-    mergeScoreDefinition(
-      score,
-      buildFacsimileMei(model, { withBreaks: true }),
-      { upload: file, record, staves },
-    ),
+    mergeDefinitions(score, buildFacsimileMei(model, { withBreaks: true }), {
+      upload: file,
+      record,
+      staves,
+    }),
   );
   return { mei, record: withMovementStaves(record, staves) };
 }
@@ -289,6 +290,81 @@ test("the name of a movement's only section stays with an encoding's notation, a
   assert.deepEqual(names(repeated), names(bare.mei));
 });
 
+test("notation entered by hand in one movement stays, and does not keep another from being defined", async () => {
+  const { score, record } = piece(TWO, 4, { 2: { division: "mdiv" } });
+  const both = defined(score, TWO, record, { 0: [1, 2, 3], 2: [1, 2] });
+  const model = parseFacsimileMei(both.mei);
+  const define = (mei: string, movement: string, sources: StaffSources[]) =>
+    tidyMei(
+      mergeScoreDefinition(
+        mei,
+        buildFacsimileMei(model, { withBreaks: true }),
+        movement,
+        {
+          upload: TWO,
+          record,
+          staves: { "measure-1": sources[0], "measure-3": sources[1] },
+        },
+      ),
+    );
+  const chosen: StaffSources[] = [
+    [1, 2, 3],
+    [1, 2],
+  ];
+  // The first movement is defined and then edited; one of its notes has an id
+  // the encoding uses in the second, and a slur names a note it lacks.
+  const first = define(score, "mdiv-1", chosen);
+  assert.deepEqual(octaves(first).slice(2), octaves(score).slice(2));
+  const taken = /<note\b[^>]*xml:id="([^"]*)"/.exec(
+    segmentText(both.mei, 1),
+  )![1];
+  const edited = first
+    .replace(/(<note\b[^>]*xml:id=")[^"]*"/, (_, a) => `${a}${taken}"`)
+    .replace("</measure>", '<slur startid="#gone"/></measure>');
+  assert.notEqual(edited, first);
+  assert.throws(() => define(edited, "mdiv-1", chosen), /Movement 1 holds/);
+
+  const second = define(edited, "mdiv-2", chosen);
+  assert.equal(segmentText(second, 0), segmentText(tidyMei(edited), 0));
+  assert.deepEqual(octaves(second), octaves(both.mei));
+  await assertValid(second);
+});
+
+test("breaks set in one movement's notation do not keep the next from being defined", () => {
+  const { score, record } = piece(TWO, 6, {
+    1: { sb: true },
+    2: { division: "mdiv" },
+    4: { sb: true },
+  });
+  const both = defined(score, TWO, record, { 0: [1, 2, 3], 2: [1, 2] });
+  const fork = buildFacsimileMei(parseFacsimileMei(both.mei), {
+    withBreaks: true,
+  });
+  const files = {
+    upload: TWO,
+    record,
+    staves: { "measure-1": [1, 2, 3], "measure-3": [1, 2] },
+  };
+  const first = tidyMei(mergeScoreDefinition(score, fork, "mdiv-1", files));
+  // The second is defined again after a change request too.
+  const requested = tidyMei(mergeScoreDefinition(first, fork, "mdiv-2", files));
+  for (const mei of [first, requested])
+    for (const edited of [
+      mei.replace(/<sb\b[^>]*\/>/, ""),
+      mei.replace(
+        /(<measure xml:id="measure-2"[\s\S]*?<\/measure>)/,
+        "$1<sb/>",
+      ),
+    ]) {
+      assert.notEqual(edited, mei);
+      const again = mergeScoreDefinition(edited, fork, "mdiv-2", {
+        ...files,
+        record: both.record,
+      });
+      assert.deepEqual(octaves(again), octaves(both.mei));
+    }
+});
+
 test("a movement edited outside the app is refused", () => {
   const { score, record } = piece(TWO, 4, { 2: { division: "mdiv" } });
   const first = defined(score, TWO, record, { 0: [1, 2, 3], 2: [1, 2] });
@@ -316,8 +392,7 @@ test("the staves chosen have to fit the definition and the encoding", () => {
   assert.match(sourcesProblem([1, 1], 2, movement)!, /staff 1 .* twice/);
   assert.match(sourcesProblem(undefined, 1, movement)!, /does not say/);
   assert.throws(
-    () =>
-      mergeScoreDefinition(score, score, { upload: ONE, record, staves: {} }),
+    () => mergeDefinitions(score, score, { upload: ONE, record, staves: {} }),
     /does not say which staves/,
   );
 });
@@ -325,7 +400,7 @@ test("the staves chosen have to fit the definition and the encoding", () => {
 test("a record that does not fit the score or the encoding is the campaign's fault", () => {
   const { score, record } = piece(ONE, 3);
   const merge = (changed: string) => () =>
-    mergeScoreDefinition(score, score, {
+    mergeDefinitions(score, score, {
       upload: ONE,
       record: changed,
       staves: { "measure-1": [1] },
@@ -360,7 +435,7 @@ test("a record that does not fit the score or the encoding is the campaign's fau
   );
   // The score holds the notation, the files are not given.
   const { mei } = defined(score, ONE, record, { 0: [1] });
-  assert.throws(() => mergeScoreDefinition(mei, mei), BaseScoreError);
+  assert.throws(() => mergeDefinitions(mei, mei), BaseScoreError);
 });
 
 test("proposedDefinition: the encoding's staves, and the choice before where they are the same", () => {

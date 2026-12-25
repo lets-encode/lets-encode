@@ -242,7 +242,7 @@ for (const [kind, piece] of Object.entries(PIECES))
         "segmentation",
         ...(kind === "OMR" ? ["staff-layout", "staff-naming"] : []),
         "repeats",
-        "scoredef",
+        "scoredef-mdiv-1",
         "segment-mdiv-1",
       ]);
 

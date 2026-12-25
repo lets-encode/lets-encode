@@ -58,7 +58,12 @@ import {
   layoutRecordPath,
   omrRecordPath,
 } from "../piece-files.ts";
-import { taskDescription } from "../campaign-graph.ts";
+import {
+  isPreTask,
+  movementOfLocator,
+  OLD_CAMPAIGN,
+  taskDescription,
+} from "../campaign-graph.ts";
 import { segmentRanges } from "../mei-segments.ts";
 import { mergeSetupSubmission } from "../segment-submission.ts";
 import { encodingSurfaces } from "../encoding-surfaces.ts";
@@ -85,6 +90,11 @@ import {
   openingTranscriptions,
   staffPlan,
 } from "../instrument-naming.ts";
+import {
+  definitionAt,
+  definitionStarts,
+  movementIndex,
+} from "../setup/segment-definitions.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { workSource } from "./task-branch.ts";
 import type { ClaimTables, FileSource } from "./task-branch.ts";
@@ -130,6 +140,9 @@ export interface FacsimileTaskData {
   /** The commit of the viewer's task branch the editor opens on; null when
       the branch does not exist. A draft is saved on top of it only. */
   draftBase: string | null;
+  /** Whether nothing was entered for the task yet: it was never submitted, and
+      there is no saved work of the viewer's. */
+  fresh: boolean;
   /** The incomplete task this one waits for (task.csv depends_on); '' when none. */
   blockedBy: string;
   /** The instruments the staff naming named (layout-corrected.json); null when none. */
@@ -201,6 +214,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     ].map((path) => files[path]);
     const task = findRow(parseTaskCsv(taskCsv ?? ""), task_id, "");
     if (!task) throw new Error(`Unknown task ${task_id}.`);
+    if (!isPreTask(task.locator)) throw new Error(OLD_CAMPAIGN);
     const preparation =
       pieceFieldForPath(configYaml, task.fragment, "preparation") ??
       "measure-detection";
@@ -215,14 +229,23 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const taskState = findRow(state.rows, task_id, "");
     // The claim holder's editor opens on their saved work, else on the work
     // kept from expired claims, else on the campaign's score.
+    const history = parseHistoryCsv(files[HISTORY_PATH] ?? "");
     const source =
       holdsLock && taskState?.status === "encoding_required"
         ? await workSource(ctx, task, {
-            history: parseHistoryCsv(files[HISTORY_PATH] ?? ""),
+            history,
             locks: lockRows,
             canPush,
           })
         : null;
+    const fresh =
+      !source &&
+      !history.some(
+        (h) =>
+          h.task_id === task_id &&
+          h.action === "submit_encoding" &&
+          h.outcome === "accepted",
+      );
     const from = source ?? { owner, repo, ref: undefined };
     const [mei, corrected] = await Promise.all([
       f.getRepoFile(from.owner, from.repo, task.fragment, from.ref),
@@ -265,20 +288,26 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const [upload, alignment, campaignScore] = aligning
       ? await alignmentInputs(ctx, task, configYaml, from)
       : [null, null, null];
+    const movement = movementOfLocator(task.locator);
     const encodingPath = pieceFieldForPath(
       configYaml,
       task.fragment,
       "encoding",
     );
     const encoding =
-      encodingPath && task.locator === "scoredef"
+      encodingPath && movement !== null
         ? await readEncoding(ctx, task, encodingPath, from)
         : null;
     const proposal =
       encodingPath && ["segmentation", "repeats"].includes(task.locator)
         ? await readProposal(ctx, task, encodingPath)
-        : instruments && task.locator === "scoredef"
-          ? await readTranscribed(ctx, task, model, instruments)
+        : instruments && movement !== null
+          ? await readTranscribed(
+              ctx,
+              task,
+              readUpTo(model, mei, movement, fresh),
+              instruments,
+            )
           : null;
     const encodingBoxes =
       encodingPath &&
@@ -321,6 +350,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       encodingLockExpires: encodingLock?.expires ?? "",
       workSource: source,
       draftBase: source?.sha ?? null,
+      fresh,
       blockedBy,
       instruments,
       upload,
@@ -359,6 +389,28 @@ async function readEncodingBoxes(
       hasMeasures: page.zones.length > 0,
       iiif: addresses[i],
     })),
+  };
+}
+
+/** `model`, read from the score `mei`, for reading the transcription of the
+    movement with xml:id `movement`: the movements before it with their
+    definitions as their own, and the movement with its own unless nothing was
+    entered for it yet (`fresh`). */
+function readUpTo(
+  model: ParsedFacsimile,
+  mei: string,
+  movement: string,
+  fresh: boolean,
+): ParsedFacsimile {
+  const found = definitionStarts(mei, model.pages);
+  if ("error" in found) throw new Error(found.error);
+  const own = movementIndex(found, movement);
+  const defined = found.movements.slice(1, fresh ? own : own + 1);
+  return {
+    ...model,
+    movementDefs: Object.fromEntries(
+      defined.map(({ measure }) => [measure, definitionAt(model, measure)]),
+    ),
   };
 }
 

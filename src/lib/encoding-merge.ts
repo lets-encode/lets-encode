@@ -780,11 +780,13 @@ export interface ScoreProblem {
  * names no staff 1..`staffCount`, and a `#id` in `@startid`, `@endid` or
  * `@plist` that no element of the score carries. The number of staves may be
  * given per measure (its index in score order), as movements can differ; what
- * stands before a measure has that measure's.
+ * stands before a measure has that measure's. With `within` only the measures
+ * from `from` up to but excluding `to` are read, with what stands before each.
  */
 export function checkScore(
   mei: string,
   staffCount: number | ((measure: number) => number),
+  within: { from: number; to: number } | null = null,
 ): ScoreProblem[] {
   const countAt =
     typeof staffCount === "number" ? () => staffCount : staffCount;
@@ -804,9 +806,11 @@ export function checkScore(
       measure = count++;
       label = xmlUnescape(tag.attributes?.get("n") ?? String(count));
     }
+    const at = measure ?? count;
+    if (within && (at < within.from || at >= within.to)) continue;
     const where = measure === null ? "Between measures" : `Measure ${label}`;
     const staves = tag.attributes?.get("staff");
-    const available = countAt(measure ?? count);
+    const available = countAt(at);
     for (const n of staves?.split(/\s+/).filter(Boolean) ?? [])
       if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > available)
         problems.push({

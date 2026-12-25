@@ -19,6 +19,7 @@
 //      (login, for commit messages only), HEAD_REPO ("owner/repo" of the PR head),
 //      HEAD_SHA, HEAD_REF.
 
+import { movementOfLocator } from "../src/lib/campaign-graph.ts";
 import {
   parseTaskCsv,
   parseStateCsv,
@@ -752,7 +753,7 @@ async function decideEncoding(
   // segmentation, repeats and endings, staff layout, staff naming or score
   // definition task is merged through the score's model, the last with the
   // piece's uploaded encoding, which is read from the campaign; of the fork's
-  // alignment record only the chosen staves count. The other pre-tasks take the
+  // alignment record only the staves chosen for its movement count. The other pre-tasks take the
   // fork's file with the campaign's header (assembleSubmission).
   //
   // Failing to assemble the MEI at all and assembling one the schema rejects
@@ -781,7 +782,8 @@ async function decideEncoding(
   const { task } = precheck;
 
   const readStart = Date.now();
-  const definesScore = task.locator === "scoredef";
+  const movement = movementOfLocator(task.locator);
+  const definesScore = movement !== null;
   const configText = definesScore ? tableConfig : null;
   const uploadPath = definesScore
     ? pieceFieldForPath(configText, task.fragment, "encoding")
@@ -890,8 +892,13 @@ async function decideEncoding(
     mei: mei!,
     sideFiles: [
       ...sidePaths.map((path, i) => ({ path, content: sideContents[i] })),
-      ...(encoding
-        ? [{ path: recordPath, content: acceptedRecord(mei!, encoding) }]
+      ...(encoding && definesScore
+        ? [
+            {
+              path: recordPath,
+              content: acceptedRecord(mei!, movement, encoding),
+            },
+          ]
         : []),
     ],
     accepted: judged,

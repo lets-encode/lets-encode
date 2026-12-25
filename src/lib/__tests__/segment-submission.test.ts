@@ -18,7 +18,6 @@ import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import {
   fromBuilt,
   mergeRepeats,
-  mergeScoreDefinition,
   mergeSegmentation,
   mergeSetupSubmission,
   mergeStaffNaming,
@@ -44,6 +43,7 @@ import { liedModel } from "./score-fixture.ts";
 import {
   encoded,
   FRAGMENT,
+  mergeDefinitions,
   segmentContent,
   staffCounts,
   zonesOf,
@@ -162,7 +162,7 @@ test("a segmentation takes the fork's divisions and names and nothing else", () 
 test("a segmentation keeps the score's changes, and the definitions where a movement still starts", () => {
   // Movement 2 has staves of its own and the change at 4 has values.
   const set = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       segmented,
       forkOf(segmented, (_, model) => {
         model.movementDefs = { 9: defOf([staff, staff]) };
@@ -341,7 +341,7 @@ test("a movement's only section goes through every setup task and an encoding, a
   );
   check("repeats");
   score = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       score,
       forkOf(score, (_, model) => (model.scoreDef = defOf([staff, staff]))),
     ),
@@ -456,7 +456,7 @@ test("a score definition task takes every definition and nothing else", () => {
     },
     OTHER_HEAD,
   );
-  const merged = tidyMei(mergeScoreDefinition(segmented, fork));
+  const merged = tidyMei(mergeDefinitions(segmented, fork));
   const model = parseFacsimileMei(merged);
   assert.equal(model.scoreDef.keysig, "2s");
   assert.equal(model.scoreDef.staves[1].label, "Clarinet");
@@ -470,7 +470,7 @@ test("a score definition task takes every definition and nothing else", () => {
   assert.equal(new Set(ids).size, ids.length);
   // A definition or change the submission lacks is taken away.
   const again = parseFacsimileMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       merged,
       forkOf(merged, (_, m) => {
         delete m.movementDefs;
@@ -484,7 +484,7 @@ test("a score definition task takes every definition and nothing else", () => {
 
 test("a key change restates the key of a transposing staff", () => {
   const withClarinet = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       segmented,
       forkOf(segmented, (_, model) => {
         model.scoreDef = defOf([staff, clarinet], "2s");
@@ -492,7 +492,7 @@ test("a key change restates the key of a transposing staff", () => {
     ),
   );
   const merged = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       withClarinet,
       forkOf(withClarinet, (_, model) => {
         setChanges(model, { 4: { keysig: "3f" } });
@@ -525,7 +525,7 @@ test("a key change restates the key of a transposing staff", () => {
   assert.doesNotThrow(() => spliceSegment(merged, respaced, "section-1-2"));
   // The score definition task changes them.
   const again = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       merged,
       forkOf(merged, (_, model) => {
         setChanges(model, { 4: { keysig: "4f" } });
@@ -549,7 +549,7 @@ test("a change of meter moves the signs after it", () => {
       mei,
     )?.[1];
   assert.equal(tstamp(base), "5");
-  const merged = mergeScoreDefinition(
+  const merged = mergeDefinitions(
     base,
     forkOf(base, (_, model) => {
       setChanges(model, { 4: { meterCount: "3" } });
@@ -567,7 +567,7 @@ test("a score definition task is refused when a segment holds notation", () => {
     ["mdiv-2", "Finale"],
   ])
     assert.throws(
-      () => mergeScoreDefinition(encoded(segmented, id), fork),
+      () => mergeDefinitions(encoded(segmented, id), fork),
       new RegExp(
         `${name} already holds notation, so the score definition task can no longer change it`,
       ),
@@ -585,7 +585,7 @@ test("a movement without a definition of its own has a copy of the one before it
     ),
   );
   const merged = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       four,
       forkOf(four, (_, model) => {
         model.scoreDef = defOf([staff, clarinet], "2s");
@@ -694,12 +694,12 @@ test("repeats and definitions made from the same score give the same score in ei
     segmented,
     mergeRepeats,
     repeats,
-    mergeScoreDefinition,
+    mergeDefinitions,
     definitions,
   );
   const other = inOrder(
     segmented,
-    mergeScoreDefinition,
+    mergeDefinitions,
     definitions,
     mergeRepeats,
     repeats,
@@ -707,9 +707,9 @@ test("repeats and definitions made from the same score give the same score in ei
   assert.equal(one, other);
   // Each submission's part is in the result.
   assert.equal(tidyMei(mergeRepeats(one, repeats)), one);
-  assert.equal(tidyMei(mergeScoreDefinition(one, definitions)), one);
+  assert.equal(tidyMei(mergeDefinitions(one, definitions)), one);
   assert.notEqual(one, tidyMei(mergeRepeats(segmented, repeats)));
-  assert.notEqual(one, tidyMei(mergeScoreDefinition(segmented, definitions)));
+  assert.notEqual(one, tidyMei(mergeDefinitions(segmented, definitions)));
   assert.deepEqual(changesOf(one).places, [4, 10]);
   assert.deepEqual(
     zonesOf(parseFacsimileMei(one)).flatMap((z, i) =>
@@ -722,7 +722,7 @@ test("repeats and definitions made from the same score give the same score in ei
 test("a score definition sets, moves and takes away the places of changes, in several movements", () => {
   const define = (base: string, changes: Record<number, DefChangeModel>) =>
     tidyMei(
-      mergeScoreDefinition(
+      mergeDefinitions(
         base,
         forkOf(base, (_, model) => setChanges(model, changes)),
       ),
@@ -763,7 +763,7 @@ test("a score definition sets, moves and takes away the places of changes, in se
 
 test("a score definition with a change that changes nothing is refused", () => {
   const define = (changes: Record<number, DefChangeModel>) => () =>
-    mergeScoreDefinition(
+    mergeDefinitions(
       segmented,
       forkOf(segmented, (_, model) => setChanges(model, changes)),
     );
@@ -782,7 +782,7 @@ test("a score definition with a change that changes nothing is refused", () => {
   // Movement 2 starts with its own key: the change before it does not count.
   assert.doesNotThrow(define({ 8: { keysig: "2s" }, 10: { keysig: "2s" } }));
   // One at a movement start is left out.
-  const start = mergeScoreDefinition(
+  const start = mergeDefinitions(
     segmented,
     forkOf(segmented, (_, model) => setChanges(model, { 9: {} })),
   );
@@ -798,7 +798,7 @@ test("a score with an empty mark of an earlier segmentation can still be read an
   assert.deepEqual(changesOf(marked(' type="unchanged"')).places, [4]);
   const base = marked();
   assert.deepEqual(changesOf(base), { places: [4], values: {} });
-  const merged = mergeScoreDefinition(
+  const merged = mergeDefinitions(
     base,
     forkOf(base, (_, model) => setChanges(model, { 7: { keysig: "1f" } })),
   );
@@ -874,8 +874,8 @@ test("assembleSubmission joins each kind of task by its locator", () => {
     model.movementDefs = { 9: defOf([staff, staff]) };
   });
   assert.equal(
-    assemble("scoredef", segmented, definitionFork),
-    tidyMei(mergeScoreDefinition(segmented, definitionFork)),
+    assemble("scoredef-mdiv-2", segmented, definitionFork),
+    tidyMei(mergeDefinitions(segmented, definitionFork)),
   );
   // An encoding task of a segment takes that segment's content only.
   const noted = encoded(segmented, "mdiv-2");
@@ -884,7 +884,7 @@ test("assembleSubmission joins each kind of task by its locator", () => {
   assert.equal(spliced, tidyMei(spliceSegment(segmented, fork, "mdiv-2")));
   assert.match(spliced, /label="Allegro"/);
   const changed = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       segmented,
       forkOf(segmented, (_, model) =>
         setChanges(model, { 4: { keysig: "2s" } }),
@@ -968,14 +968,15 @@ test("an accepted segmentation plans the tasks of the piece's segments in the sa
     ["P0001", "measure-zones", ""],
     ["P0002", "segmentation", "P0001"],
     ["P0003", "repeats", "P0002"],
-    ["P0004", "scoredef", "P0002"],
+    ["P0004", "scoredef-mdiv-1", "P0002"],
+    ["P0005", "scoredef-mdiv-2", "P0004"],
     ["T0001", "segment-section-1-1", "P0003 P0004"],
     ["T0002", "segment-section-1-2", "P0003 P0004"],
     ["T0003", "segment-section-1-3", "P0003 P0004"],
-    ["T0004", "segment-mdiv-2", "P0003 P0004"],
+    ["T0004", "segment-mdiv-2", "P0003 P0005"],
   ]);
   const state = parseStateCsv(fileOf(files, STATE_PATH)!);
-  assert.equal(state.rows.length, 16);
+  assert.equal(state.rows.length, 18);
   assert.deepEqual(
     state.rows.find((r) => r.task_id === "T0004" && r.subtask_id === "")
       ?.status,
@@ -1091,7 +1092,7 @@ test("the tasks of a segment are named, joined and credited by their kind", () =
   const kinds = [
     ["segmentation", "the segmentation", true, undefined],
     ["repeats", "the repeats and endings", true, undefined],
-    ["scoredef", "the score definition", true, undefined],
+    ["scoredef-mdiv-2", "the score definition of Movement 2", true, undefined],
     ["segment-section-2-1", "Movement 2 · Section 1", true, "mei-friend"],
     ["measure-zones", "the encoding", false, undefined],
   ] as const;
@@ -1140,7 +1141,7 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
   empty(score);
   assert.match(score, /right="rptend"/);
   score = tidyMei(
-    mergeScoreDefinition(
+    mergeDefinitions(
       score,
       forkOf(score, (_, model) => {
         model.scoreDef = defOf([{ ...staff, label: "Flute" }], "2s");
@@ -1153,7 +1154,7 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
   // The staves come from the layout correction.
   assert.throws(
     () =>
-      mergeScoreDefinition(
+      mergeDefinitions(
         score,
         forkOf(score, (_, model) => {
           model.scoreDef = defOf([staff, staff]);

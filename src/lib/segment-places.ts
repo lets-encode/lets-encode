@@ -111,8 +111,8 @@ function readScore(mei: string) {
 }
 
 /**
- * Where each larger segment of `mei` lies, by its xml:id. Empty when the
- * score's segments cannot be read. A segment whose notation element cannot
+ * Where each larger segment of `mei` lies, by its xml:id, and each movement
+ * divided into several. Empty when the score's segments cannot be read. A segment whose notation element cannot
  * be found once is left out; a measure whose surface is not a page counts
  * among the measures but lies on no page.
  */
@@ -121,7 +121,15 @@ export function segmentPlaces(mei: string): Record<string, SegmentPlace> {
   if (!segments.ok) return {};
   const { measures, pageOf, contents } = readScore(mei);
   const places: Record<string, SegmentPlace> = {};
-  for (const segment of segments.segments) {
+  const sections = segments.segments.filter((s) => s.kind === "section");
+  const divided = [...new Set(sections.map((s) => s.mdiv))].map((id) => ({
+    id,
+    content: id,
+    measures: sections
+      .filter((s) => s.mdiv === id)
+      .reduce((n, s) => n + s.measures, 0),
+  }));
+  for (const segment of [...segments.segments, ...divided]) {
     const span = contents.get(segment.content);
     if (!span) continue;
     const pages = new Map<number, MeasureAt[]>();

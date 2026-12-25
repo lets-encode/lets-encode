@@ -32,6 +32,7 @@ import {
   assertValid,
   encoded,
   FRAGMENT,
+  segmentContent,
   staffCounts,
   zonesOf,
 } from "./segment-fixture.ts";
@@ -46,12 +47,13 @@ function forkOf(mei: string, edit: (zones: ZoneModel[]) => void): string {
 }
 
 /**
- * The score definition editor's submission on `current`, its definitions set
- * by `edit` from the starts the editor opens with (scoreDefinitionScore); with
- * `draft`, the draft it saves.
+ * The score definition editor's submission for `movement` (from 1) on
+ * `current`, set by `edit` from the starts of the score (scoreDefinitionScore);
+ * with `draft`, the draft it saves.
  */
 async function scoreDefinition(
   current: string,
+  movement: number,
   edit: (starts: Starts) => DefinitionValue[],
   draft = false,
 ): Promise<string> {
@@ -63,7 +65,7 @@ async function scoreDefinition(
   } as unknown as CommandContext;
   const built = await scoreDefinitionScore(
     ctx,
-    { fragment: FRAGMENT, locator: "scoredef" } as TaskRow,
+    { fragment: FRAGMENT, locator: `scoredef-mdiv-${movement}` } as TaskRow,
     null,
     edit(startsIn(current)),
     draft,
@@ -103,12 +105,10 @@ const definition1 = (start: MovementStart): DefinitionValue => {
 // Movement 2 starts from a copy of movement 1's definition without its ids,
 // as the editor makes it, gets a third staff, and a change to one sharp in 3/4
 // at its third measure.
-const definitions = ({ movements }: Starts): DefinitionValue[] => {
+const definitions2 = ({ movements }: Starts): DefinitionValue[] => {
   const [movement1, movement2] = movements;
-  const one = definition1(movement1);
-  assert.ok(one.kind === "movement");
+  const one = movement1;
   return [
-    one,
     {
       kind: "movement",
       measure: movement2.measure,
@@ -152,35 +152,49 @@ const segmented = tidyMei(
   ),
 );
 
+const defined1 = (current: string) =>
+  scoreDefinition(current, 1, ({ movements }) => [definition1(movements[0])]);
+
 test("a score definition whose added staff has no id is valid", async () => {
   // The parsed staff keeps its id, the added staff gets one from the builder.
   await assertValid(segmented, "segmentation");
-  await assertValid(
-    await scoreDefinition(segmented, definitions),
-    "score definition",
-  );
+  await assertValid(await defined1(segmented), "score definition");
 });
 
-test("a piece walked through its setup tasks in either order is valid after every step", async () => {
+test("a piece walked through its setup tasks in any order is valid after every step, and the first movement is encoded before the second is defined", async () => {
   const steps = {
-    definitions: async (current: string) =>
+    first: async (current: string) =>
+      accepted(current, await defined1(current), "scoredef-mdiv-1"),
+    second: async (current: string) =>
       accepted(
         current,
-        await scoreDefinition(current, definitions),
-        "scoredef",
+        await scoreDefinition(current, 2, definitions2),
+        "scoredef-mdiv-2",
       ),
     repeats: async (current: string) =>
       accepted(current, forkOf(current, repeats), "repeats"),
+    // Section A, notes in every staff of its measures.
+    encoding: async (current: string) => encoded(current, "section-1-1"),
   };
   const finals: string[] = [];
   for (const order of [
-    ["definitions", "repeats"],
-    ["repeats", "definitions"],
+    ["first", "second", "repeats", "encoding"],
+    ["repeats", "first", "encoding", "second"],
+    ["first", "repeats", "encoding", "second"],
   ] as const) {
     let current = segmented;
     for (const name of order) {
+      const before = current;
       current = await steps[name](current);
       await assertValid(current, `${order.join(", ")}: ${name}`);
+      // Defining one movement leaves the text of the other as it is.
+      const others = {
+        first: ["mdiv-2"],
+        second: ["section-1-1", "section-1-2"],
+      };
+      if (name === "first" || name === "second")
+        for (const id of others[name])
+          assert.equal(segmentContent(current, id), segmentContent(before, id));
     }
     finals.push(current);
 
@@ -201,65 +215,64 @@ test("a piece walked through its setup tasks in either order is valid after ever
     assert.equal(zones[5].ending, "2");
     assert.equal(zones[6].rptStart, true);
     assert.deepEqual(zones[11].signs, ["daCapo"]);
+    assert.equal((current.match(/<note\b/g) ?? []).length, 3 * 2);
 
-    // An encoding of section A, notes in every staff of its measures.
-    const withNotes = encoded(current, "section-1-1");
-    await assertValid(withNotes, `${order.join(", ")}: encoding`);
-    assert.equal((withNotes.match(/<note\b/g) ?? []).length, 3 * 2);
-
-    // A submission made before the encoding is refused now that section A
-    // holds notation.
-    const stale = await scoreDefinition(current, definitions);
+    // The definition of the movement that holds notation is refused.
+    const stale = forkOf(current, () => {});
     assert.throws(
-      () => accepted(withNotes, stale, "scoredef"),
+      () => accepted(current, stale, "scoredef-mdiv-1"),
       /already holds notation, so the score definition task can no longer change it/,
     );
   }
   assert.equal(finals[1], finals[0]);
+  assert.equal(finals[2], finals[0]);
 });
 
-test("a score definition draft gives the editor back its definitions, and an unchanged movement still follows", async () => {
-  // Movement 2 was not changed: the draft holds no value for it, and a
-  // change without values yet.
+test("a score definition draft gives the editor back its definition", async () => {
+  // A change without values yet.
   const draft = await scoreDefinition(
     segmented,
+    1,
     ({ movements }) => [
       definition1(movements[0]),
-      { kind: "change", measure: 8, change: {} },
+      { kind: "change", measure: 2, change: {} },
     ],
     true,
   );
   await assertValid(draft, "draft");
-  const reopened = parseFacsimileMei(draft);
-  assert.equal(reopened.movementDefs, undefined);
   const { movements, changes } = startsIn(draft);
-  const [movement1, movement2] = movements;
-  assert.equal(movement1.scoreDef.staves.length, 2);
-  // It shows movement 1's definition as it is now.
+  assert.equal(movements[0].scoreDef.staves.length, 2);
+  // The other movement is as it was.
   assert.deepEqual(
-    withoutIds(movement2.scoreDef),
-    withoutIds(movement1.scoreDef),
+    movements[1].scoreDef.staves.length,
+    startsIn(segmented).movements[1].scoreDef.staves.length,
   );
   assert.deepEqual(
     changes.map((c) => [c.measure, c.change]),
-    [[8, {}]],
+    [[2, {}]],
   );
 
-  // With every definition set, the draft reads back as entered and is
-  // submitted as a valid score.
+  // With its values set, the draft reads back as entered and is submitted as a
+  // valid score.
+  const base = accepted(
+    segmented,
+    await defined1(segmented),
+    "scoredef-mdiv-1",
+  );
   let values: DefinitionValue[] = [];
   const full = await scoreDefinition(
-    segmented,
-    (starts) => (values = definitions(starts)),
+    base,
+    2,
+    (starts) => (values = definitions2(starts)),
     true,
   );
   const read = startsIn(full);
   const reread: DefinitionValue[] = [
-    ...read.movements.map(({ measure, scoreDef }) => ({
-      kind: "movement" as const,
-      measure,
-      scoreDef,
-    })),
+    {
+      kind: "movement",
+      measure: read.movements[1].measure,
+      scoreDef: read.movements[1].scoreDef,
+    },
     ...read.changes.map(({ measure, change }) => ({
       kind: "change" as const,
       measure,
@@ -272,7 +285,89 @@ test("a score definition draft gives the editor back its definitions, and an unc
     );
   assert.deepEqual(plain(reread), plain(values));
   await assertValid(
-    await scoreDefinition(segmented, () => reread),
+    await scoreDefinition(base, 2, () => reread),
     "submission from the draft",
   );
+});
+
+test("breaks an encoder sets or takes away in one movement do not count as notation of the next", async () => {
+  // Movement 2 starts within a system, which the first movement's last measure
+  // is in.
+  // Notes for the rests, or in the empty layers.
+  const noted = (mei: string, id: string) => {
+    const content = segmentContent(mei, id);
+    const note = '<note dur="1" oct="4" pname="c"/>';
+    return mei.replace(content, () =>
+      content
+        .replace(/<mRest\b[^>]*\/>/g, note)
+        .replace(
+          /(<layer\b[^>]*?)\s*\/>/g,
+          (_, tag) => `${tag}>${note}</layer>`,
+        ),
+    );
+  };
+  const seeds = {
+    rests: {},
+    "empty layers": { emptyMeasures: true },
+  };
+  for (const [name, seed] of Object.entries(seeds)) {
+    const model = parseFacsimileMei(segmented);
+    zonesOf(model)[2].sb = true;
+    zonesOf(model)[8].sb = true;
+    Object.assign(zonesOf(model)[6], { sb: false, pb: false });
+    const start = tidyMei(
+      buildFacsimileMei(model, { withBreaks: true, ...seed }),
+    );
+    const own = await scoreDefinition(start, 1, ({ movements }) => [
+      { kind: "movement", measure: 0, scoreDef: movements[0].scoreDef },
+    ]);
+    const base = noted(accepted(start, own, "scoredef-mdiv-1"), "section-1-1");
+    const sb = /<sb\b[^>]*\/>/;
+    const edits: Record<string, string> = {
+      // As scores were numbered before each movement counted its own.
+      "numbered through": base.replace(
+        /(<sb xml:id="sb-2-3" n=")1"/,
+        (_, tag) => `${tag}2"`,
+      ),
+      added: base.replace(/<measure xml:id="measure-2"/, (m) => `<sb/>${m}`),
+      "taken away": base.replace(sb, ""),
+      "after the last measure": base.replace(
+        /(<measure xml:id="measure-6"[\s\S]*?<\/measure>)/,
+        "$1<sb/>",
+      ),
+    };
+    for (const [edit, score] of Object.entries(edits)) {
+      assert.notEqual(score, base, `${name}, ${edit}`);
+      const second = accepted(
+        score,
+        await scoreDefinition(score, 2, ({ movements }) => [
+          {
+            kind: "movement",
+            measure: 6,
+            scoreDef: { ...movements[1].scoreDef, keysig: "3f" },
+          },
+        ]),
+        "scoredef-mdiv-2",
+      );
+      await assertValid(second, `${name}, ${edit}`);
+      const after = parseFacsimileMei(second);
+      assert.equal(after.movementDefs?.[6]?.keysig, "3f");
+      // Its own breaks stay, numbered within it.
+      assert.equal(!!zonesOf(after)[6].sb, false);
+      assert.equal(zonesOf(after)[8].sb, true);
+      assert.deepEqual(
+        segmentContent(second, "mdiv-2").match(/<sb\b[^>]* n="\d+"/g),
+        ['<sb xml:id="sb-2-3" n="1"'],
+      );
+      assert.equal(
+        segmentContent(second, "section-1-1"),
+        segmentContent(tidyMei(score), "section-1-1"),
+      );
+      // Notation in the movement itself is still found.
+      assert.throws(
+        () => accepted(noted(score, "mdiv-2"), score, "scoredef-mdiv-2"),
+        /Movement 2|Andante/,
+      );
+    }
+  }
 });

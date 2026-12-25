@@ -1,8 +1,7 @@
 // The submissions of the setup tasks of a score divided into larger segments
 // (mei-segments.ts): the segmentation (locator `segmentation`), the repeats
-// and endings (`repeats`) and the score definitions (`scoredef`) of all
-// segments. Pure functions: MEI text in,
-// MEI text out. No DOM, filesystem or network access.
+// and endings (`repeats`) of all segments, and the score definition of a
+// movement (`scoredef-<xml:id>`). Pure functions: MEI text in, MEI text out. No DOM, filesystem or network access.
 //
 // Before a segment is encoded, its part of the score is a function of the
 // facsimile model (mei-facsimile.ts). A submission is therefore merged at the
@@ -28,8 +27,9 @@
 // rests until its transcription is drafted; a merge builds them the way the
 // score has them (seedOf).
 //
-// The notation of an uploaded encoding comes into the score with its score
-// definition, which merges it into the built score (mergeMovements). A repeats
+// The notation of an uploaded encoding comes into the score with the score
+// definition of its movement, which merges it into the movement
+// (mergeMovement). A repeats
 // and endings task that follows puts the notation of the score's measures into
 // the score it builds (withNotation), and no segment is refused there.
 
@@ -47,7 +47,7 @@ import {
 } from "./encoding-merge.ts";
 import {
   encodingMovement,
-  mergeMovements,
+  mergeMovement,
   placedEncoding,
   sourcesProblem,
   type PlacedEncoding,
@@ -61,7 +61,6 @@ import {
   scoreDefinitions,
   signOf,
   type ParsedFacsimile,
-  type ScoreDefModel,
   type ZoneModel,
 } from "./mei-facsimile.ts";
 import { tidyMei } from "./mei-format.ts";
@@ -69,6 +68,7 @@ import { BaseScoreError, spliceSegments } from "./mei-page-splice.ts";
 import {
   divisionContents,
   scoreSegments,
+  segmentName,
   segmentRanges,
   segmentTitle,
   type ScoreSegment,
@@ -76,9 +76,11 @@ import {
 } from "./mei-segments.ts";
 import { applicationsIn, recordApplications } from "./mei-provenance.ts";
 import {
-  emptyChange,
-  emptyChangeProblem,
+  definitionAt,
+  withDefinition,
+  type DefinitionValue,
 } from "./setup/segment-definitions.ts";
+import { movementOfLocator } from "./campaign-graph.ts";
 import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
 
 /** The fields of a measure the segmentation sets. */
@@ -88,9 +90,6 @@ const SEGMENTATION_FIELDS = [
   "firstSection",
   "sectionName",
 ] as const;
-
-/** The field of a measure a score definition task sets. */
-const DEFINITION_FIELDS = ["defChange"] as const;
 
 /** The fields of a measure a repeats and endings task sets. */
 const REPEAT_FIELDS = [
@@ -104,7 +103,6 @@ const REPEAT_FIELDS = [
 
 type OwnedField =
   | (typeof SEGMENTATION_FIELDS)[number]
-  | (typeof DEFINITION_FIELDS)[number]
   | (typeof REPEAT_FIELDS)[number];
 
 /** `to` with the `fields` of `from`; a field `from` lacks is removed. */
@@ -349,19 +347,20 @@ function withNotation(built: string, base: string): string {
   return out + built.slice(last);
 }
 
-/** Text compared without its xml:ids and the whitespace between tags. */
+/** Text compared without its xml:ids, the whitespace between tags and the numbers
+    of system breaks, which scores exist with counted through all movements. */
 const comparable = (xml: string): string =>
   xml
     .replace(/\s+xml:id="[^"]*"/g, "")
+    .replace(/(<sb\b[^>]*?)\s+n="[^"]*"/g, "$1")
     .replace(/>\s+</g, "><")
     .trim();
 
 /**
  * The xml:ids of those of `segments` whose content in the campaign's score
  * `mei` is not what the builder writes for it from the score's own model
- * `model` and `seed`, compared without xml:ids and the whitespace between
- * tags: the segments that hold notation or anything else entered into the
- * score.
+ * `model` and `seed` (comparable): the segments that hold notation or anything
+ * else entered into the score.
  */
 export function segmentsWithNotation(
   mei: string,
@@ -581,31 +580,26 @@ export function mergeRepeats(baseMei: string, forkMei: string): string {
   );
 }
 
-/**
- * The score definition in force at the movement that starts at measure
- * `ordinal` of `model`: its own (movementDefs), else that of the movement
- * before it, the opening one (scoreDef) for the first.
- */
-function definitionAt(model: ParsedFacsimile, ordinal: number): ScoreDefModel {
-  const at = Object.keys(model.movementDefs ?? {})
-    .map(Number)
-    .filter((k) => k <= ordinal)
-    .sort((a, b) => b - a)[0];
-  return at === undefined ? model.scoreDef : model.movementDefs![at];
-}
-
 /** An uploaded encoding a score definition task merges. */
 export interface UploadedEncoding {
   /** The uploaded file, as committed. */
   upload: string;
   /** The campaign's alignment record (`alignment.json`). */
   record: string;
-  /** Per movement, the staves of the encoding the submission chooses. */
+  /** Per movement, the staves of the encoding chosen for it. */
   staves: MovementStaves;
 }
 
-/** The movements of a score: their measures and the xml:id of the first. */
-type Movement = SegmentRange & { firstId: string };
+/** A movement of a score: its measures, the xml:id of the first, and its
+    segments. */
+interface Movement {
+  from: number;
+  to: number;
+  firstId: string;
+  /** Its name in messages. */
+  title: string;
+  segments: SegmentRange[];
+}
 
 /** The uploaded encoding of a piece with its placement in the measures of
     `model`; throws a BaseScoreError when they do not fit each other. */
@@ -630,177 +624,162 @@ function placedIn(
 }
 
 /**
- * How a score definition task's merge writes the notation of an uploaded
- * encoding: `base` for the campaign's own score, `merged` for the submitted
- * definitions. Throws when the staves chosen for a movement do not fit its
- * definition or the encoding, and when a segment of the campaign's score holds
- * neither what the builder writes nor what the merge makes with the staves
+ * The notation of an uploaded encoding for a movement of the campaign's score
+ * `baseMei`: what puts it into a score that has the movement without notation.
+ * Throws when the staves chosen for the movement do not fit its definition in
+ * the submission `fork` or the encoding, and when a segment of the movement
+ * holds neither what the builder writes nor what the merge makes with the staves
  * recorded before.
  */
-function encodingWriters(
+function encodingMerge(
   baseMei: string,
   base: ParsedFacsimile,
   fork: ParsedFacsimile,
-  movements: Movement[],
-  segments: SegmentRange[],
+  movement: Movement,
   encoding: UploadedEncoding,
-): Record<"base" | "merged", (model: ParsedFacsimile) => string> {
+  rebuilt: (model: ParsedFacsimile) => string,
+): (mei: string) => string {
+  const { from, to, firstId, title, segments } = movement;
   const placed = placedIn(encoding, base);
   const problemOf = (
-    movement: Movement,
     sources: (number | null)[] | undefined,
     model: ParsedFacsimile,
   ) =>
     sourcesProblem(
       sources,
-      definitionAt(model, movement.from).staves.length,
-      encodingMovement(placed, movement),
+      definitionAt(model, from).staves.length,
+      encodingMovement(placed, { from, to }),
     );
-  for (const movement of movements) {
-    const problem = problemOf(
-      movement,
-      encoding.staves[movement.firstId],
-      fork,
-    );
-    if (problem) throw new Error(`${segmentTitle(movement)}: ${problem}.`);
-  }
-  const writer =
-    (staves: MovementStaves) =>
-    (model: ParsedFacsimile): string =>
-      mergeMovements(
-        build(model),
-        placed,
-        movements.map(({ from, to, firstId }) => ({
-          from,
-          to,
-          sources: staves[firstId],
-        })),
-      );
-  const recorded = movementStavesOf(encoding.record);
-  const noted = differing(baseMei, build(base), segments);
-  const before =
-    noted.length &&
-    movements.every((m) => !problemOf(m, recorded[m.firstId], base))
-      ? writer(recorded)
-      : null;
-  const edited = before
-    ? differing(withPlacedIds(baseMei), withPlacedIds(before(base)), noted)
-    : noted;
+  const chosen = encoding.staves[firstId];
+  const problem = problemOf(chosen, fork);
+  if (problem) throw new Error(`${title}: ${problem}.`);
+  const merge = (mei: string, sources: (number | null)[]) =>
+    mergeMovement(mei, placed, { from, to }, sources).mei;
+  const recorded = movementStavesOf(encoding.record)[firstId];
+  const empty = rebuilt(base);
+  const noted = differing(baseMei, empty, segments);
+  const edited =
+    noted.length && !problemOf(recorded, base)
+      ? differing(
+          withPlacedIds(baseMei),
+          withPlacedIds(merge(empty, recorded)),
+          noted,
+        )
+      : noted;
   if (edited.length)
     throw new Error(
       `${segmentTitle(edited[0])} holds notation that does not come from the uploaded encoding, so the score definition task can no longer change it.`,
     );
-  return { base: before ?? build, merged: writer(encoding.staves) };
+  return (mei) => merge(mei, chosen);
 }
 
 /**
- * The score a score definition task makes. Of the submitted score only the
- * definitions are taken, by the position of their measure: the opening one
- * (`scoreDef`), that of each later movement with one of its own
- * (`movementDefs`; the others have a copy of the one before), and the changes
- * of key or meter with their places (`defChange`) and values (`defChanges`),
- * in place of the score's own. From the score built with them, the campaign's
- * score takes the opening `<scoreDef>` of every movement and the content of
- * every segment, whose staves follow the definitions and whose signs stand at
- * beats of the meter in force.
+ * The score the score definition task of the movement with xml:id `movementId`
+ * makes. Of the submitted score only the movement's definition is taken, and
+ * the changes of key or meter within it with their places (`defChange`) and
+ * values (`defChanges`), by the position of their measures, in place of the
+ * score's own (withDefinition). From the score built with them, the campaign's
+ * score takes the opening `<scoreDef>` of the movement and the content of its
+ * segments, whose staves follow the definition and whose signs stand at beats
+ * of the meter in force. The other movements stay as they are, whatever they
+ * hold.
  *
  * With `encoding` the notation of the piece's uploaded encoding is merged into
- * the built score, movement by movement, from the staves the submission
- * chooses; where the score holds it already, it is merged anew. Throws as
- * parseFork does, when a segment holds other notation (encodingWriters), when
- * the merged score names a staff or an element it does not have, when a change
- * changes nothing (emptyChange), when the staves of a movement prepared by OMR
- * are given and the submission defines another number, and as spliceSegments
- * does (fromBuilt).
+ * the movement, from the staves the submission chooses; where the movement
+ * holds it already, it is merged anew. Throws as parseFork does, when a segment
+ * of the movement holds other notation (encodingMerge), when the movement names
+ * a staff or an element the score does not have, when a change changes nothing,
+ * when the staves of a movement prepared by OMR are given and the submission
+ * defines another number, and as spliceSegments does (fromBuilt).
  */
 export function mergeScoreDefinition(
   baseMei: string,
   forkMei: string,
+  movementId: string,
   encoding: UploadedEncoding | null = null,
 ): string {
   const base = parseBase(baseMei);
   const fork = parseFork(forkMei, base);
-  const segments = segmentsOf(baseMei, base);
+  const all = segmentsOf(baseMei, base);
   if (!encoding && holdsUpload(baseMei))
     throw new BaseScoreError(
       "The score holds the notation of an uploaded encoding, whose files are missing.",
     );
+  // The first segment of each movement.
+  const openings = all.filter((s, i) => i === 0 || s.mdiv !== all[i - 1].mdiv);
+  const own = openings.findIndex((s) => s.mdiv === movementId);
+  if (own < 0)
+    throw new BaseScoreError(`The score has no ${segmentName(movementId)}.`);
+  const segments = all.filter((s) => s.mdiv === movementId);
+  const { from } = segments[0];
+  const { to } = segments.at(-1)!;
   const seed = encoding
     ? {}
     : seedOf(baseMei, base, segments, "the score definition task");
-  // The first segment of each movement, with the measures of the movement.
-  const openings = segments.filter(
-    (s, i) => i === 0 || s.mdiv !== segments[i - 1].mdiv,
-  );
-  const baseZones = zonesOf(base);
-  const movements: Movement[] = openings.map((s, i) => ({
-    ...s,
-    to: openings[i + 1]?.from ?? baseZones.length,
-    firstId: baseZones[s.from].id ?? "",
-  }));
-  if (seed.emptyMeasures)
-    for (const opening of openings) {
-      const staves = definitionAt(base, opening.from).staves.length;
-      const defined = definitionAt(fork, opening.from).staves.length;
-      if (defined !== staves)
-        throw new Error(
-          `The piece's staves come from the naming of its staves, which gives ${staves}; the submission defines ${defined}.`,
-        );
-    }
+  if (seed.emptyMeasures) {
+    const staves = definitionAt(base, from).staves.length;
+    const defined = definitionAt(fork, from).staves.length;
+    if (defined !== staves)
+      throw new Error(
+        `The piece's staves come from the naming of its staves, which gives ${staves}; the submission defines ${defined}.`,
+      );
+  }
 
-  const merged = structuredClone(base);
-  const starts = new Set(openings.map((s) => s.from));
-  const valuesAt = <T>(
-    values: Record<number, T> | undefined,
-    wanted: (ordinal: number) => boolean,
-  ) =>
-    structuredClone(
-      Object.fromEntries(
-        Object.entries(values ?? {}).filter(([i]) => wanted(Number(i))),
-      ),
-    ) as Record<number, T>;
-  merged.scoreDef = structuredClone(fork.scoreDef);
-  merged.movementDefs = valuesAt(
-    fork.movementDefs,
-    (i) => i > 0 && starts.has(i),
-  );
-  const forkZones = zonesOf(fork);
-  zonesOf(merged).forEach((zone, i) => {
-    take(zone, forkZones[i], DEFINITION_FIELDS);
-    if (starts.has(i)) delete zone.defChange;
-  });
-  merged.defChanges = valuesAt(
-    fork.defChanges,
-    (i) => zonesOf(merged)[i]?.defChange ?? false,
-  );
-  const empty = emptyChange(merged);
-  if (empty !== null) throw new Error(emptyChangeProblem(empty));
-  const writers =
-    encoding &&
-    encodingWriters(baseMei, base, fork, movements, segments, encoding);
-  const mei = fromBuilt(
+  const values: DefinitionValue[] = [
+    { kind: "movement", measure: from, scoreDef: definitionAt(fork, from) },
+    ...zonesOf(fork).flatMap(({ defChange }, measure): DefinitionValue[] =>
+      defChange && measure > from && measure < to
+        ? [
+            {
+              kind: "change",
+              measure,
+              change: fork.defChanges?.[measure] ?? {},
+            },
+          ]
+        : [],
+    ),
+  ];
+  const merged = withDefinition(
     base,
-    merged,
-    (built) =>
-      spliceSegments(
-        baseMei,
-        built,
-        segments.map((s) => s.id),
-        openings.map((s) => s.mdiv),
-        true,
-      ),
-    writers
-      ? (model) => writers[model === base ? "base" : "merged"](model)
-      : (model) => build(model, seed),
+    openings.map((s) => ({ measure: s.from })),
+    own,
+    values,
   );
-  if (!encoding) return mei;
-  const [problem] = checkScore(mei, (measure) => {
-    const { from } = movements.filter((m) => m.from <= measure).at(-1)!;
-    return definitionAt(merged, from).staves.length;
-  });
+  if ("error" in merged) throw new Error(merged.error);
+  // `mei` with the movement of `other`.
+  const withMovement = (mei: string, other: string): string =>
+    spliceSegments(
+      mei,
+      other,
+      segments.map((s) => s.id),
+      [movementId],
+      true,
+    );
+  const rebuilt = (model: ParsedFacsimile): string =>
+    withMovement(baseMei, build(model, seed));
+  const movement: Movement = {
+    from,
+    to,
+    firstId: zonesOf(base)[from].id ?? "",
+    title: segments[0].movement || segmentName(movementId),
+    segments,
+  };
+  const merge =
+    encoding &&
+    encodingMerge(baseMei, base, fork, movement, encoding, (model) =>
+      fromBuilt(model, model, (mei) => mei, rebuilt),
+    );
+  const mei = fromBuilt(base, merged, (mei) => mei, rebuilt);
+  if (!merge) return mei;
+  const noted = withMovement(mei, merge(mei));
+  const [problem] = checkScore(
+    noted,
+    definitionAt(merged, from).staves.length,
+    { from, to },
+  );
   if (problem)
     throw new Error(`The merged score has a fault: ${problem.text}.`);
-  return recordApplications(mei, [{ name: UPLOAD_APPLICATION }]);
+  return recordApplications(noted, [{ name: UPLOAD_APPLICATION }]);
 }
 
 /**
@@ -847,7 +826,8 @@ export function mergeSetupSubmission(
   if (locator === "staff-layout") return baseMei;
   if (locator === "staff-naming") return mergeStaffNaming(baseMei, forkMei);
   if (locator === "repeats") return mergeRepeats(baseMei, forkMei);
-  if (locator === "scoredef")
-    return mergeScoreDefinition(baseMei, forkMei, encoding);
+  const movement = movementOfLocator(locator);
+  if (movement !== null)
+    return mergeScoreDefinition(baseMei, forkMei, movement, encoding);
   return null;
 }
