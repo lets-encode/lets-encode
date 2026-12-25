@@ -27,6 +27,10 @@ parentheses.
 - An overloaded image server no longer holds up the loading of all pages.
 - The campaign list counts a change request on several segments once, and Ctrl+Y redoes in the encoding alignment.
 - In the measure correction Undo takes back a typed measure number alone, not also the step before it.
+- Creating a campaign goes on when the wizard is left, and a failure is reported on whichever page is open.
+- Only one browser tab at a time can create, discard or rename a campaign setup, so a discarded one is not published.
+- The reserved name of an unfinished setup stays reserved while the setup is being worked on.
+- Two uploaded encodings with the same file name each keep their own content.
 
 ## 2026-12-24
 

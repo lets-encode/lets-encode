@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import {
+  addToUpload,
   blobToBase64,
   classifyUpload,
   exifOrientation,
@@ -349,6 +350,37 @@ test("converts uploaded encodings to MEI and keeps them out of the pages", async
   assert.deepEqual(encodings, [
     { name: "piece.musicxml", mei: "<mei><!-- piece.musicxml --></mei>" },
   ]);
+});
+
+test("two encodings with the same file name keep their own content", async () => {
+  const mei = (text: string, lastModified: number) =>
+    new File([text], "score.mei", { lastModified });
+  const first = mei("<mei>1</mei>", 1);
+  let files = addToUpload([], [first, mei("<mei>2</mei>", 2)]);
+  files = addToUpload(files, [mei("<mei>3</mei>", 3)]);
+  // Each of them dropped again is left out.
+  files = addToUpload(files, [first, mei("<mei>2</mei>", 2)]);
+  const { encodings } = await prepareCandidates(files, [], undefined, {
+    toMei: (file) => file.text(),
+    checkEncoding: async () => null,
+  });
+  assert.deepEqual(
+    encodings.map(({ name, mei }) => [name, mei]),
+    [
+      ["score.mei", "<mei>1</mei>"],
+      ["score (2).mei", "<mei>2</mei>"],
+      ["score (3).mei", "<mei>3</mei>"],
+    ],
+  );
+});
+
+test("two pages with the same file name keep it", () => {
+  const page = (lastModified: number) =>
+    new File(["a"], "1.jpg", { lastModified });
+  assert.deepEqual(
+    addToUpload([], [page(1), page(2), page(1)]).map((f) => f.name),
+    ["1.jpg", "1.jpg"],
+  );
 });
 
 test("refuses unusable encodings together, before any page is read", async () => {

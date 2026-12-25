@@ -18,6 +18,7 @@ import type {
 import { emptySourceMetadata, type SourceMetadata } from "./source-metadata.ts";
 import type { Piece } from "./pieces.ts";
 import { DEFAULT_LICENSE } from "./licenses.ts";
+import { shortId } from "./util.ts";
 import {
   DRAFT_VERSION,
   discardDraft,
@@ -25,10 +26,18 @@ import {
   resumeStep,
   writeDraft,
   type DraftEntries,
+  withSetup,
   type WizardDraft,
 } from "./wizard-draft.ts";
 import { readDraftImages, storeDraftImages } from "./draft-images.ts";
-import { releaseClaim, releaseFailedNote } from "./campaign-resolve.ts";
+import {
+  claimName,
+  giveNameBack,
+  isRegistered,
+  releaseClaim,
+  releaseFailedNote,
+} from "./campaign-resolve.ts";
+import { forgetCreation } from "./campaign-creations.svelte.ts";
 
 /** The wizard's steps, in order. Drives navigation and the progress header. */
 export const WIZARD_STEPS = [
@@ -88,6 +97,8 @@ export const COPYRIGHT_ACKNOWLEDGEMENT = {
 } as const;
 
 export const wizard = $state<{
+  /** The id its record is stored with (WizardDraft). */
+  id: string;
   step: WizardStepId;
   /**
    * The campaign's name: repo name, registry slug and address at once. Editable
@@ -159,6 +170,7 @@ export const wizard = $state<{
    */
   preparation: Preparation;
 }>({
+  id: shortId(),
   step: "name",
   handle: "",
   claim: null,
@@ -246,6 +258,7 @@ export const currentSetup = (): number => setupCount;
 /** Discard everything collected and return to the first step. */
 export function resetWizard(): void {
   setupCount++;
+  wizard.id = shortId();
   savedHandle = null;
   storedHandle = null;
   storedAt = null;
@@ -366,16 +379,27 @@ export function leaveForDraft(
   } else leaveSetup(owner, "Resume the other setup", go, butName);
 }
 
+/** Whether this tab stored the record last, or has read it since. */
+const isCurrent = (stored: WizardDraft): boolean =>
+  storedHandle === stored.handle && storedAt === stored.updatedAt;
+
 /** Whether the wizard holds the setup of this record as it was stored. */
 const inWizard = (stored: WizardDraft): boolean =>
-  storedHandle === stored.handle &&
-  storedAt === stored.updatedAt &&
+  isCurrent(stored) &&
   wizard.handle.trim() === stored.handle &&
   wizard.repo?.id === stored.repo?.id &&
   wizard.repo?.committed === stored.repo?.committed;
 
-/** Whether the setup in the wizard is the one stored under `name`. */
-export const isOpenSetup = (name: string): boolean => savedHandle === name;
+/** The record stored under `name` when it is not that of the open setup, or has
+    been given that name in another tab. */
+export function otherDraft(owner: string, name: string): WizardDraft | null {
+  const stored = readDraft(owner, name);
+  return stored?.id === wizard.id && savedHandle === name ? null : stored;
+}
+
+/** The name the setup in the wizard is stored under; "" while it is not. Another
+    name can stand in the name field. */
+export const openSetupName = (): string => savedHandle ?? "";
 
 // ---------------------------------------------------------------------------
 // Drafts: the wizard's entries mirrored into the browser, so an interrupted
@@ -397,22 +421,87 @@ export const draftStatus = $state<{
   resumeNotice: null,
 });
 
-/** A discarded setup whose name could not be given back: the note saying so,
-    shown with the drafts once the wizard has been left. */
+/** The note on the last setup discarded, or not: its name could not be given
+    back, or its campaign exists. Shown with the drafts. */
 export const discardedRelease = $state<{ note: string | null }>({ note: null });
 
-/** Discard an unfinished setup: its draft goes, and its name is given back,
-    so it is free again straight away. A name not given back runs out on its
-    own; `discardedRelease` says so. */
+/**
+ * Discard an unfinished setup: its draft goes, and its name is given back,
+ * so it is free again straight away. A name not given back runs out on its
+ * own. A setup whose campaign is being created stays. A committed campaign can
+ * be registered without its setup saying so, when the answer was lost: the
+ * registry is asked first, and the setup of a registered one stays. Returns
+ * whether the setup was discarded; `discardedRelease` says what there is to say.
+ * `held` is called when the name could not be given back.
+ */
 export async function discardSetup(
   owner: string | undefined,
-  handle: string,
-  claim: WizardClaim | null,
-): Promise<void> {
-  if (owner && handle) discardDraft(owner, handle);
+  setup: Pick<WizardDraft, "id" | "handle" | "claim" | "repo">,
+  held = (name: string) =>
+    void (discardedRelease.note = releaseFailedNote(name)),
+): Promise<boolean> {
+  const { id, handle } = setup;
   discardedRelease.note = null;
-  if (claim && !(await releaseClaim(claim.name, claim.token)))
-    discardedRelease.note = releaseFailedNote(claim.name);
+  const refuse = (why: string) => {
+    discardedRelease.note = why;
+    return false;
+  };
+  return withSetup(id, async (free) => {
+    if (!free)
+      return refuse(
+        "The setup was not discarded: its campaign is being created.",
+      );
+    // Its record can say more than this tab knows.
+    const record = owner && handle ? readDraft(owner, handle) : null;
+    const stored = record?.id === id ? record : null;
+    const claim = stored?.claim ?? setup.claim;
+    const repo = stored?.repo ?? setup.repo;
+    if (claim?.registered) return refuse(registeredNote(claim.name));
+    if (claim && (repo?.committed || setup.repo?.committed)) {
+      try {
+        if (repo && (await isRegistered(claim.name, repo.id))) {
+          if (owner)
+            updateSetup(owner, id, claim.name, {
+              claim: { ...claim, registered: true },
+            });
+          return refuse(registeredNote(claim.name));
+        }
+      } catch {
+        return refuse(
+          `The setup was not discarded: whether “${claim.name}” is a campaign already could not be checked. Try again.`,
+        );
+      }
+    }
+    if (owner && handle) discardDraft(owner, handle, id);
+    forgetCreation(id);
+    // A setup started under this name since can hold it under the same token.
+    if (
+      claim &&
+      readDraft(owner ?? "", claim.name)?.claim?.token !== claim.token
+    )
+      void giveNameBack(owner ?? "", claim).then((released) => {
+        if (!released) held(claim.name);
+      });
+    return true;
+  });
+}
+
+/**
+ * Take the reserved name off the open setup, so that another one can be chosen.
+ * The name stays while another tab creates the campaign or discards the setup,
+ * and when another tab has changed the setup since this one read it. Returns
+ * whether it was taken off; the caller gives it back.
+ */
+export async function dropName(owner: string): Promise<boolean> {
+  const { id, claim } = wizard;
+  if (!claim) return false;
+  return withSetup(id, (free) => {
+    if (!free || wizard.id !== id) return false;
+    const stored = readDraft(owner, claim.name);
+    if (stored?.id === id && !isCurrent(stored)) return false;
+    updateSetup(owner, id, claim.name, { claim: null });
+    return true;
+  });
 }
 
 /** Why a setup whose name is registered cannot be discarded: it is a
@@ -448,8 +537,12 @@ let savedHandle: string | null = null;
 let storedHandle: string | null = null;
 let storedAt: string | null = null;
 
+/** The save error of a setup whose record another tab removed. */
+export const GONE_ELSEWHERE = "it was finished or discarded in another tab";
+
 /** Everything a draft record carries, apart from the account it belongs to. */
 export interface DraftSnapshot {
+  id: string;
   handle: string;
   claim: WizardClaim | null;
   repo: WizardRepo | null;
@@ -463,6 +556,7 @@ export interface DraftSnapshot {
  */
 export function draftSnapshot(): DraftSnapshot {
   return {
+    id: wizard.id,
     handle: wizard.handle,
     claim: wizard.claim ? { ...wizard.claim } : null,
     repo: wizard.repo ? { ...wizard.repo } : null,
@@ -487,6 +581,13 @@ export function draftSnapshot(): DraftSnapshot {
   };
 }
 
+/** The time of a write over `stored`, later than that record's: the tabs tell a
+    record's versions apart by it. */
+const timeAfter = (stored: WizardDraft | null): string =>
+  new Date(
+    Math.max(Date.now(), stored ? Date.parse(stored.updatedAt) + 1 : 0),
+  ).toISOString();
+
 /**
  * Store what has been entered, under the campaign's name. On the name step a
  * draft is stored under a name once it is reserved, so a draft always has a
@@ -503,28 +604,30 @@ export function saveDraft(owner: string, snapshot: DraftSnapshot): void {
     savedHandle !== name
   )
     return;
-  // A record stored for this setup and gone since was finished or discarded
-  // in another tab; one stored since by another tab holds that tab's edits.
-  // Neither is overwritten.
-  if (storedHandle === name) {
-    const stored = readDraft(owner, name);
-    if (stored === null) {
-      draftStatus.saveError = "it was finished or discarded in another tab";
-      return;
-    }
-    if (stored.updatedAt !== storedAt) {
-      draftStatus.saveError = "it was changed in another tab";
-      return;
-    }
+  // A record stored for this setup and gone since, or replaced by that of
+  // another setup, was finished or discarded in another tab; one stored since
+  // by another tab holds that tab's edits. Neither is overwritten.
+  const stored = readDraft(owner, name);
+  if (stored ? stored.id !== snapshot.id : storedHandle === name) {
+    draftStatus.saveError = GONE_ELSEWHERE;
+    return;
+  }
+  if (stored && !isCurrent(stored)) {
+    draftStatus.saveError = "it was changed in another tab";
+    return;
   }
   if (savedHandle && savedHandle !== name) {
-    discardDraft(owner, savedHandle);
+    // A record another tab has changed since is a setup of its own there.
+    const left = readDraft(owner, savedHandle);
+    if (left?.id === snapshot.id && !isCurrent(left)) wizard.id = shortId();
+    else discardDraft(owner, savedHandle, snapshot.id);
     if (wizard.images.length) void keepDraftImages(owner, name);
   }
   savedHandle = name;
-  const updatedAt = new Date().toISOString();
+  const updatedAt = timeAfter(stored);
   draftStatus.saveError = writeDraft({
     version: DRAFT_VERSION,
+    id: wizard.id,
     owner,
     handle: name,
     updatedAt,
@@ -537,6 +640,67 @@ export function saveDraft(owner: string, snapshot: DraftSnapshot): void {
     storedAt = updatedAt;
     draftStatus.savedAt = Date.now();
   }
+}
+
+/**
+ * Record on `owner`'s setup `id`, stored under `name`, what the creation of its
+ * campaign reached: in the wizard where the setup is open, and on its record,
+ * whichever tab stored that last. The record gets a new time, so that a tab
+ * which has not read the change does not overwrite it.
+ */
+export function updateSetup(
+  owner: string,
+  id: string,
+  name: string,
+  change: { claim?: WizardClaim | null; repo?: WizardRepo },
+): void {
+  const open = wizard.id === id;
+  if (open) Object.assign(wizard, change);
+  const stored = readDraft(owner, name);
+  if (stored?.id !== id) return;
+  const updatedAt = timeAfter(stored);
+  const error = writeDraft({ ...stored, ...change, updatedAt });
+  if (!open) return;
+  if (error) draftStatus.saveError = error;
+  else if (isCurrent(stored)) storedAt = updatedAt;
+}
+
+// Under this much of a hold left, a visit to its setup extends it.
+const EXTEND_BELOW_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Extend the hold of `owner`'s setup on its name for another day once half of it
+ * has passed. A hold that cannot be extended is left as it is: creating the
+ * campaign claims the name again and says what is wrong.
+ */
+export async function extendHold(
+  owner: string,
+  { id, claim }: Pick<WizardDraft, "id" | "claim">,
+): Promise<void> {
+  if (
+    !claim ||
+    claim.registered ||
+    Date.parse(claim.expiresAt) - Date.now() > EXTEND_BELOW_MS
+  )
+    return;
+  const { name, token } = claim;
+  const result = await claimName(name, token);
+  if (!("token" in result)) return;
+  const { expiresAt } = result;
+  const stored = readDraft(owner, name);
+  const own = stored?.id === id;
+  const claimed = wizard.id === id ? wizard.claim : own ? stored.claim : null;
+  if (claimed?.token !== token) {
+    // The name was given back while it was claimed again. A setup started under
+    // it since can hold it under the same token.
+    if (own || stored?.claim?.token !== token) void releaseClaim(name, token);
+    return;
+  }
+  if (wizard.id === id) wizard.claim = { ...claimed, expiresAt };
+  // The record keeps its time, so that a tab with the setup open goes on
+  // storing its edits.
+  if (own && stored.claim?.token === token)
+    writeDraft({ ...stored, claim: { ...stored.claim, expiresAt } });
 }
 
 /**
@@ -561,6 +725,7 @@ export function applyDraft(draft: WizardDraft, images: PageImage[]): void {
   const entries = draft.entries;
   if (!entries) return;
   setupCount++;
+  wizard.id = draft.id;
   wizard.handle = draft.handle;
   wizard.claim = draft.claim ?? null;
   wizard.title = entries.title;
@@ -622,9 +787,12 @@ export async function resumeDraft(
   owner: string,
   handle: string,
 ): Promise<void> {
-  const stored = readDraft(owner, handle);
-  if (!stored)
+  const record = () => {
+    const stored = readDraft(owner, handle);
+    if (stored) return stored;
     throw new Error("it has since been finished or discarded in this browser");
+  };
+  const stored = record();
   // This tab still holds the setup, with the files picked for it, which a
   // draft does not keep. Work of a step left unfinished ends with the count.
   if (inWizard(stored)) {
@@ -644,7 +812,8 @@ export async function resumeDraft(
         stored.entries.imageSizes,
       )) ?? [])
     : [];
-  applyDraft(stored, images);
+  // The creation of its campaign may have recorded more on it meanwhile.
+  applyDraft(record(), images);
 }
 
 /**
@@ -668,6 +837,6 @@ export function uploadKeyOf(
 }
 
 export function clearFinishedSetup(owner: string): void {
-  discardDraft(owner, wizard.handle.trim());
+  discardDraft(owner, wizard.handle.trim(), wizard.id);
   resetWizard();
 }

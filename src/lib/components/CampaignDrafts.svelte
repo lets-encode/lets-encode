@@ -15,6 +15,10 @@
   import ListPanel from "$lib/components/campaign-list/ListPanel.svelte";
   import Notice, { splitMessage } from "$lib/components/Notice.svelte";
   import {
+    createdElsewhere,
+    creationOf,
+  } from "$lib/campaign-creations.svelte.ts";
+  import {
     readDraft,
     resumableDrafts,
     type WizardDraft,
@@ -24,25 +28,42 @@
     discardSetup,
     discardedRelease,
     draftStatus,
-    isOpenSetup,
+    extendHold,
     leaveForDraft,
     leaving,
     registeredNote,
     resetWizard,
     resumeDraft,
     stepIndex,
+    wizard,
   } from "$lib/wizard.svelte.ts";
 
   let drafts = $state<WizardDraft[]>([]);
-  // The note on a name not given back is shown on this visit only.
-  onDestroy(() => (discardedRelease.note = null));
+  // These notes are shown on this visit only.
+  onDestroy(() => {
+    discardedRelease.note = null;
+    createdElsewhere.length = 0;
+  });
+  const isRunning = (draft: WizardDraft) => creationOf(draft.id)?.busy === true;
   let busy = $state<string | null>(null);
   let confirming = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   $effect(() => {
     const owner = auth.user?.login;
-    drafts = owner ? resumableDrafts(owner) : [];
+    const stored = owner ? resumableDrafts(owner) : [];
+    // Read again when the creation of one of them stops or ends.
+    stored.forEach(isRunning);
+    drafts = stored;
+  });
+
+  // The name of a setup with a repository can no longer be changed, so its
+  // hold is extended here too.
+  $effect(() => {
+    const owner = auth.user?.login;
+    if (!owner) return;
+    for (const draft of resumableDrafts(owner))
+      if (draft.repo) void extendHold(owner, draft);
   });
 
   /** "Step x of y" for the step a draft was left on. */
@@ -78,24 +99,27 @@
   }
 
   async function discard(draft: WizardDraft) {
-    drafts = drafts.filter((d) => d.handle !== draft.handle);
     confirming = null;
-    if (isOpenSetup(draft.handle)) resetWizard();
-    await discardSetup(draft.owner, draft.handle, draft.claim);
+    busy = draft.handle;
+    if ((await discardSetup(draft.owner, draft)) && wizard.id === draft.id)
+      resetWizard();
+    drafts = resumableDrafts(draft.owner);
+    busy = null;
   }
 </script>
 
-{#if drafts.length || discardedRelease.note}
+{#if drafts.length || discardedRelease.note || createdElsewhere.length}
   <ListPanel>
     <h2 class="sectitle">Drafts</h2>
     <div class="items">
       {#each drafts as draft (draft.handle)}
         {@const title = draft.entries.title.trim() || draft.handle}
+        {@const running = isRunning(draft)}
         <div class="item">
           <span class="itext">
             <span class="ititle" {title}>{title}</span>
             <span class="isub" title={draft.handle}
-              >{stepLine(draft)} · {draft.handle}</span
+              >{running ? "Being created…" : stepLine(draft)} · {draft.handle}</span
             >
           </span>
           {#if confirming === draft.handle}
@@ -113,26 +137,41 @@
                 type="button"
                 class="btn btn-icon btn-small btn-danger press-touch"
                 onclick={() => (confirming = draft.handle)}
-                disabled={busy !== null || draft.claim?.registered}
+                disabled={busy !== null || running || draft.claim?.registered}
                 aria-label="Discard the setup of {title}"
                 title={draft.claim?.registered
                   ? registeredNote(draft.claim.name)
-                  : "Discard this setup"}><Icon name="trash" /></button
+                  : running
+                    ? "The campaign is being created. The setup can be discarded if that fails."
+                    : "Discard this setup"}><Icon name="trash" /></button
               >
               <button
                 type="button"
                 class="btn btn-small"
                 onclick={() => continueSetup(draft)}
                 disabled={busy !== null}
-                aria-label="Resume the setup of {title}"
+                aria-label="{running
+                  ? 'Show the progress'
+                  : 'Resume the setup'} of {title}"
               >
-                {busy === draft.handle ? "Working…" : "Resume"}
+                {busy === draft.handle
+                  ? "Working…"
+                  : running
+                    ? "Show progress"
+                    : "Resume"}
               </button>
             </span>
           {/if}
         </div>
       {/each}
     </div>
+    {#each createdElsewhere as { name, title } (name)}
+      <Notice
+        tone="ok"
+        title={`“${title}” was created`}
+        action={{ label: "Open", href: `/${name}` }}
+      />
+    {/each}
     {#if error}
       <Notice tone="err" {...splitMessage(error)} />
     {/if}

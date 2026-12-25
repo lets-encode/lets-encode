@@ -2,7 +2,8 @@
   Background rejections. The quiet states of a background run (opening,
   processing, accepted, timeout) render task-anchored (TaskRunState.svelte);
   a REJECTION takes the viewport over with a modal card — the submitted work
-  did not land, which must not be missable.
+  did not land, which must not be missable. So does the creation of a campaign
+  that stopped while its step was not shown.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
@@ -11,6 +12,7 @@
   import { auth, forge } from "$lib/auth.svelte.ts";
   import { commandContext, viewerId } from "$lib/command-runner.svelte.ts";
   import { reopenLeftClosed } from "$lib/commands/restart.ts";
+  import { stoppedUnseen } from "$lib/campaign-creations.svelte.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
 
   // Submissions this tab was following before a reload are followed again
@@ -38,12 +40,33 @@
     return said.charAt(0).toUpperCase() + said.slice(1);
   };
 
-  const rejected = $derived(
-    pendingVerdicts.entries.filter((e) => e.state === "rejected"),
-  );
+  // What the card lists: the title it takes when all entries share it, and
+  // what Continue does with each.
+  const failures = $derived([
+    ...pendingVerdicts.entries
+      .filter((e) => e.state === "rejected")
+      .map((e) => ({
+        id: e.id,
+        title: titleOf(e),
+        label: e.label,
+        message: text(e.message),
+        prNumber: e.prNumber,
+        prUrl: e.prUrl,
+        dismiss: () => pendingVerdicts.dismiss(e.id),
+      })),
+    ...stoppedUnseen().map((creation) => ({
+      id: `creation-${creation.id}`,
+      title: "Not finished",
+      label: `Campaign “${creation.title}”`,
+      message: creation.problem,
+      prNumber: 0,
+      prUrl: "",
+      dismiss: () => void (creation.unseen = false),
+    })),
+  ]);
 </script>
 
-{#if rejected.length}
+{#if failures.length}
   <dialog
     class="overlay"
     role="alertdialog"
@@ -55,15 +78,15 @@
         <Icon name="warning" size={22} />
       </div>
       <p class="overlay-title failed" id="pending-verdicts-title">
-        {rejected.every((e) => titleOf(e) === titleOf(rejected[0]))
-          ? titleOf(rejected[0])
+        {failures.every((e) => e.title === failures[0].title)
+          ? failures[0].title
           : "Failed"}
       </p>
-      {#each rejected as entry (entry.id)}
+      {#each failures as entry (entry.id)}
         <div class="failure">
           <p class="failure-label">{entry.label}</p>
           <p class="failure-message">
-            {text(entry.message)}
+            {entry.message}
             {#if entry.prNumber}
               <a href={entry.prUrl} target="_blank" rel="noreferrer"
                 >submission #{entry.prNumber}</a
@@ -78,7 +101,7 @@
         type="button"
         class="btn btn-primary"
         autofocus
-        onclick={() => rejected.forEach((e) => pendingVerdicts.dismiss(e.id))}
+        onclick={() => failures.forEach((e) => e.dismiss())}
       >
         Continue
       </button>

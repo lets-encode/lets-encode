@@ -58,6 +58,7 @@ const entries = (over: Partial<DraftEntries> = {}): DraftEntries => ({
 
 const draft = (over: Partial<WizardDraft> = {}): WizardDraft => ({
   version: DRAFT_VERSION,
+  id: "s1",
   owner: "ada",
   handle: "symphony-9",
   updatedAt: "2026-07-28T10:00:00.000Z",
@@ -131,7 +132,7 @@ test("a finished setup leaves nothing to continue", () => {
   // The wizard discards the record once the campaign is committed, so there is
   // no trace of it here afterwards.
   writeDraft(draft());
-  discardDraft("ada", "symphony-9");
+  discardDraft("ada", "symphony-9", "s1");
   assert.equal(readDraft("ada", "symphony-9"), null);
   assert.deepEqual(resumableDrafts("ada"), []);
   assert.deepEqual([...items.keys()], []);

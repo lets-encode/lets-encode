@@ -62,8 +62,13 @@
   import {
     WIZARD_STEPS,
     committedNote,
+    currentSetup,
     discardSetup,
+    discardedRelease,
+    draftSnapshot,
+    draftStatus,
     isSkipped,
+    openSetupName,
     piecesSummary,
     registeredNote,
     resetWizard,
@@ -201,11 +206,22 @@
   // A committed campaign's entries are fixed: the earlier steps stay closed.
   const committed = $derived(committedNote());
   const stepsBlocked = $derived(navBlocked ?? committed);
-  function discardThisSetup() {
+  let discarding = $state(false);
+  async function discardThisSetup() {
     confirmingDiscard = false;
-    // The draft goes at once; the name is given back while the page moves
-    // to the campaign list.
-    void discardSetup(auth.user?.login, wizard.handle.trim(), wizard.claim);
+    const setup = currentSetup();
+    discarding = true;
+    const discarded = await discardSetup(auth.user?.login, {
+      ...draftSnapshot(),
+      handle: openSetupName(),
+    });
+    discarding = false;
+    if (setup !== currentSetup()) return;
+    if (!discarded) {
+      draftStatus.resumeNotice = discardedRelease.note;
+      discardedRelease.note = null;
+      return;
+    }
     resetWizard();
     void goto("/campaigns");
   }
@@ -273,7 +289,7 @@
       {valueOf}
       {short}
       savedAgo={clock.ago}
-      {backDisabled}
+      backDisabled={backDisabled || discarding}
       navBlocked={stepsBlocked}
       {confirmingDiscard}
       {registered}
@@ -293,7 +309,7 @@
       {valueOf}
       {status}
       savedAgo={clock.ago}
-      {backDisabled}
+      backDisabled={backDisabled || discarding}
       navBlocked={stepsBlocked}
       {confirmingDiscard}
       links={popupLinks}
@@ -367,7 +383,7 @@
       resuming={others.resuming}
       resumeError={others.error}
       onResume={(handle) => others.resume(handle)}
-      {backDisabled}
+      backDisabled={backDisabled || discarding}
       {discardQuestion}
       {intro}
       {info}
@@ -400,7 +416,7 @@
       aria-expanded={open}
       onclick={(e) =>
         asPopup ? togglePopup("discard", e, 260) : toggleDiscard()}
-      disabled={backDisabled || registered}
+      disabled={backDisabled || registered || discarding}
       title={registeredTitle}
     >
       <Icon name="trash" />{discardLabel}
@@ -439,13 +455,13 @@
         {footer}
         {footnote}
         {nextReason}
-        {nextDisabled}
+        nextDisabled={nextDisabled || discarding}
         {nextSubmits}
         onBack={committed ? undefined : onBack}
         {onNext}
         {nextLabel}
         {nextIcon}
-        {backDisabled}
+        backDisabled={backDisabled || discarding}
         {navBlocked}
         {finish}
         bind:noteH

@@ -16,6 +16,7 @@ import {
   RATE_LIMIT_HEADLINE,
 } from "./forge/github-rest.ts";
 import type { ForgeClient } from "./forge/types.ts";
+import { readLocal, removeLocal, writeLocal } from "./local-store.ts";
 
 /** A campaign name resolved to its repo's stable id and current owner/name. */
 export interface ResolvedCampaign {
@@ -157,10 +158,69 @@ export async function claimName(
   }
 }
 
+/** Whether `name` is registered as the campaign of repo `repoId`, asked of the
+    registry anew; throws when it does not answer. */
+export async function isRegistered(
+  name: string,
+  repoId: number,
+): Promise<boolean> {
+  const info = await lookupSlug(name);
+  return info?.status === "active" && info.repo_id === repoId;
+}
+
+// The tokens names were asked for under, by account and name, kept in the
+// browser until the name is registered, given back or refused: a name whose
+// claim was not answered, or which could not be given back, can be claimed
+// again under its token.
+const heldKey = (owner: string, name: string) =>
+  `lets-encode:held-name:${owner}/${name}`;
+
+/** The token this browser holds `name` under, or may hold it; null for none. */
+export const heldToken = (owner: string, name: string): string | null =>
+  readLocal(heldKey(owner, name));
+
+export const forgetHeldName = (owner: string, name: string): void =>
+  removeLocal(heldKey(owner, name));
+
+// The names being given back.
+const releases = new Map<string, Promise<boolean>>();
+
+/** Hold `name` for `owner` (claimName), under the token kept for it if any. A
+    release of it under way is waited for, since it could end the new hold. */
+export async function reserveName(
+  owner: string,
+  name: string,
+): Promise<ClaimResult> {
+  await releases.get(heldKey(owner, name));
+  const token = heldToken(owner, name) ?? newClaimToken();
+  writeLocal(heldKey(owner, name), token);
+  const result = await claimName(name, token);
+  if ("error" in result && result.error !== "unreachable")
+    forgetHeldName(owner, name);
+  return result;
+}
+
+/** Give `owner`'s hold of a name back (releaseClaim). Not given back, its token
+    stays kept. */
+export async function giveNameBack(
+  owner: string,
+  { name, token }: { name: string; token: string },
+): Promise<boolean> {
+  const key = heldKey(owner, name);
+  writeLocal(key, token);
+  const release = releaseClaim(name, token);
+  releases.set(key, release);
+  const released = await release;
+  releases.delete(key);
+  if (released) forgetHeldName(owner, name);
+  return released;
+}
+
 /**
  * Give a held name back, so a campaign renamed before its repo exists does not
- * leave its first name held. Best-effort: false means the name stays held until
- * the registry's hold runs out, which frees it without anyone acting.
+ * leave its first name held. True also when the name is not held under this
+ * token any more. Best-effort: false means the name stays held until the
+ * registry's hold runs out, which frees it without anyone acting.
  */
 export async function releaseClaim(
   name: string,
@@ -175,7 +235,7 @@ export async function releaseClaim(
         body: JSON.stringify({ claim_token: token }),
       },
     );
-    return res.ok;
+    return res.ok || res.status === 404;
   } catch {
     return false;
   }

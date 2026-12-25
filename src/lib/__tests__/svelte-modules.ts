@@ -22,6 +22,27 @@ const BROWSER_BUILD: Record<string, string> = {
 // process from ending.
 Reflect.deleteProperty(globalThis, "BroadcastChannel");
 
+// Node has no locks between tabs. One held is refused, as with ifAvailable.
+const heldLocks = new Set<string>();
+Object.defineProperty(navigator, "locks", {
+  configurable: true,
+  value: {
+    request: async (
+      name: string,
+      _options: object,
+      work: (lock: object | null) => unknown,
+    ) => {
+      if (heldLocks.has(name)) return work(null);
+      heldLocks.add(name);
+      try {
+        return await work({ name });
+      } finally {
+        heldLocks.delete(name);
+      }
+    },
+  },
+});
+
 registerHooks({
   resolve(specifier, context, next) {
     if (BROWSER_BUILD[specifier])
@@ -40,7 +61,19 @@ registerHooks({
         url: "data:text/javascript,export const goto = async (to) => void (globalThis.visited ??= []).push(to); export const beforeNavigate = () => {}; export const replaceState = () => {};",
         shortCircuit: true,
       };
-    return next(specifier, context);
+    // The forge client is globalThis.forge where a test sets one beforehand.
+    if (specifier === "./forge/index.ts" && "forge" in globalThis)
+      return {
+        url: "data:text/javascript,export const createForge = () => globalThis.forge",
+        shortCircuit: true,
+      };
+    const resolved = next(specifier, context);
+    // A module imported with "?tab=2" and all it imports from the app are a
+    // second instance of their own, as in another tab of the browser.
+    const tab = /\?tab=.*$/.exec(context.parentURL ?? "")?.[0];
+    return tab && /\/src\/lib\/[^?]*$/.test(resolved.url)
+      ? { ...resolved, url: resolved.url + tab }
+      : resolved;
   },
   load(url, context, next) {
     if (!url.split("?")[0].endsWith(".svelte.ts")) return next(url, context);

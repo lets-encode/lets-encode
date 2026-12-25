@@ -142,6 +142,45 @@ export function classifyUpload(file: {
   return null;
 }
 
+// The names files had when they were added, of those that got another.
+const addedAs = new WeakMap<File, string>();
+
+/**
+ * The files of an upload with `incoming` added. One that is there already is
+ * left out: a repeated drop is a slip, not a second page. A piece names the
+ * encoding it starts from, so an encoding with the name of another gets a
+ * number: "score.mei" and "score (2).mei".
+ */
+export function addToUpload(files: File[], incoming: File[]): File[] {
+  const upload = [...files];
+  const nameOf = (file: File) => addedAs.get(file) ?? file.name;
+  for (const file of incoming) {
+    if (
+      upload.some(
+        (f) =>
+          nameOf(f) === file.name &&
+          f.size === file.size &&
+          f.lastModified === file.lastModified,
+      )
+    )
+      continue;
+    const taken = (name: string) => upload.some((f) => f.name === name);
+    let { name } = file;
+    if (classifyUpload(file) === "encoding")
+      for (let n = 2; taken(name); n++)
+        name = file.name.replace(/(\.[^.]*)?$/, ` (${n})$1`);
+    if (name === file.name) {
+      upload.push(file);
+      continue;
+    }
+    const { type, lastModified } = file;
+    const renamed = new File([file], name, { type, lastModified });
+    addedAs.set(renamed, file.name);
+    upload.push(renamed);
+  }
+  return upload;
+}
+
 /** The committed file extension for a raster: everything but PNG becomes JPEG. */
 function imageExtension(file: { name: string; type?: string }): "jpg" | "png" {
   if (file.type === "image/png") return "png";

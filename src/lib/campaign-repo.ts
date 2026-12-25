@@ -7,14 +7,7 @@
 
 import type { ForgeClient, RepoData } from "./forge/types.ts";
 import { provider } from "./forge/config.ts";
-import {
-  wizard,
-  currentSetup,
-  draftSnapshot,
-  saveDraft,
-  type WizardRepo,
-} from "./wizard.svelte.ts";
-import { readDraft, writeDraft } from "./wizard-draft.ts";
+import type { WizardClaim, WizardRepo } from "./wizard.svelte.ts";
 import { claimName } from "./campaign-resolve.ts";
 import type { ProgressUpdate } from "./run-watch.ts";
 import { CONFIG_PATH } from "./campaign-tables.ts";
@@ -92,62 +85,62 @@ async function createOrAdoptRepo(
 }
 
 /**
- * Ensure the campaign repository exists and is ready to be committed to,
- * recording it on the wizard (and its draft) as soon as it does. Reuses the
- * repository a retry or a continued setup already created. Throws with a
- * user-readable message; progress goes to `log`.
+ * The setup's hold of its name, extended for another day; the hold as it is
+ * when the registry cannot extend it and it has not run out. Throws, for the
+ * user to read, when it ran out and the name is gone or the registry does not
+ * answer. `repo` is the repository made under the name, if there is one.
+ */
+export async function renewedClaim(
+  claim: WizardClaim,
+  repo: WizardRepo | null,
+): Promise<WizardClaim> {
+  const renewed = await claimName(claim.name, claim.token);
+  if ("token" in renewed)
+    return {
+      name: claim.name,
+      token: renewed.token,
+      expiresAt: renewed.expiresAt,
+    };
+  if (renewed.error === "taken")
+    throw new Error(
+      `The reservation of “${claim.name}” ran out and the name was taken by another campaign. ${
+        repo
+          ? `Nothing was saved to ${repo.full_name}. Discard this setup and start again under another name.`
+          : "Go back to the first step and choose another name."
+      }`,
+    );
+  if (Date.parse(claim.expiresAt) > Date.now()) return claim;
+  throw new Error(
+    `The reservation of “${claim.name}” ran out and could not be renewed${"detail" in renewed && renewed.detail ? `: ${renewed.detail}` : ""}. Try again.`,
+  );
+}
+
+/**
+ * Ensure the repository `name` of `setup` exists and is ready to be
+ * committed to, and hand it to `made` as soon as it does. Reuses the repository
+ * a retry or a continued setup already created. Throws with a user-readable
+ * message; progress goes to `log`.
  */
 export async function ensureCampaignRepo(
   f: ForgeClient,
   userLogin: string,
+  name: string,
+  setup: { title: string; description: string; repo: WizardRepo | null },
+  made: (repo: WizardRepo) => void,
   log: (update: ProgressUpdate) => void,
 ): Promise<WizardRepo> {
-  // The held name is the campaign's name, for the repository and the registry
-  // alike. Without it there is nothing to create the repository under.
-  const claim = wizard.claim;
-  if (!claim) {
-    throw new Error(
-      "This campaign has no name reserved yet. Go back to the first step and continue from there.",
-    );
-  }
-
   // The repository may already exist from an earlier attempt that failed
   // after creating it; reuse it rather than creating a second one.
-  let repo = wizard.repo;
+  let { repo } = setup;
   if (!repo) {
-    // Once the repository exists the name is fixed, so a hold that has run
-    // out is renewed first: a name taken meanwhile can still be changed.
-    if (Date.parse(claim.expiresAt) <= Date.now()) {
-      log({ step: `Renewing the reservation of “${claim.name}”` });
-      const setup = currentSetup();
-      const renewed = await claimName(claim.name, claim.token);
-      if (setup !== currentSetup())
-        throw new Error(
-          "another setup was opened while this one was being finished",
-        );
-      if (!("token" in renewed)) {
-        throw new Error(
-          renewed.error === "taken"
-            ? `The reservation of “${claim.name}” ran out and the name was taken by another campaign. Go back to the first step and choose another name.`
-            : `The reservation of “${claim.name}” ran out and could not be renewed${"detail" in renewed && renewed.detail ? `: ${renewed.detail}` : ""}. Try again.`,
-        );
-      }
-      wizard.claim = {
-        name: claim.name,
-        token: renewed.token,
-        expiresAt: renewed.expiresAt,
-      };
-      saveDraft(userLogin, draftSnapshot());
-    }
     // The repository's "About" carries the campaign's title and description
     // together. GitHub rejects a description longer than 350 characters.
-    const about = [wizard.title.trim(), wizard.description.trim()]
+    const about = [setup.title.trim(), setup.description.trim()]
       .filter(Boolean)
       .join(" — ")
       .slice(0, 350);
     log({ step: "Creating the repository" });
-    const setup = currentSetup();
-    const created = await createOrAdoptRepo(f, userLogin, claim.name, about);
+    const created = await createOrAdoptRepo(f, userLogin, name, about);
     repo = {
       owner: created.owner.login,
       name: created.name,
@@ -155,27 +148,9 @@ export async function ensureCampaignRepo(
       html_url: created.html_url,
       id: created.id,
     };
-    // Another setup, or this one again, was opened meanwhile: the repository
-    // is recorded on this setup, in its draft where it is not the one open,
-    // and the finish stops.
-    if (setup !== currentSetup()) {
-      if (wizard.claim?.name === claim.name) {
-        wizard.repo = repo;
-        saveDraft(userLogin, draftSnapshot());
-      } else {
-        const draft = readDraft(userLogin, claim.name);
-        if (draft) writeDraft({ ...draft, repo });
-      }
-      throw new Error(
-        "another setup was opened while this one was being finished",
-      );
-    }
-    wizard.repo = repo;
-    // The repository exists from here on, whatever happens next. The draft is
-    // stored on a debounce as entries change, which is too late for this: a
-    // setup continued without it would try to create a second repository
-    // under a name this one already has.
-    saveDraft(userLogin, draftSnapshot());
+    // Recorded at once: a setup continued without it would try to create a
+    // second repository under a name this one already has.
+    made(repo);
 
     // The listing topic is not stamped here: it marks a campaign, and this
     // repository is not one until the final step has set it up.

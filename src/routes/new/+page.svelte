@@ -6,12 +6,14 @@
   no campaign can shadow this route.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { auth, login } from "$lib/auth.svelte.ts";
   import {
     currentSetup,
     draftSnapshot,
+    extendHold,
     saveDraft,
     startNewSetup,
     wizard,
@@ -63,6 +65,15 @@
     };
   });
   $effect(() => () => pending?.());
+
+  // The reserved name is held for a day; each step opened extends that when
+  // needed.
+  $effect(() => {
+    void wizard.step;
+    void currentSetup();
+    const owner = auth.user?.login;
+    if (owner) untrack(() => void extendHold(owner, wizard));
+  });
 </script>
 
 <svelte:head>

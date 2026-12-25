@@ -12,21 +12,25 @@
   import { provider } from "$lib/forge/config.ts";
   import { searchReposByTopic, repoExists } from "$lib/forge/github-rest.ts";
   import {
-    claimName,
+    giveNameBack,
+    heldToken,
     lookupSlug,
-    newClaimToken,
-    releaseClaim,
     releaseFailedNote,
+    reserveName,
   } from "$lib/campaign-resolve.ts";
-  import { discardDraft, readDraft } from "$lib/wizard-draft.ts";
+  import { creationOf } from "$lib/campaign-creations.svelte.ts";
+  import { readDraft } from "$lib/wizard-draft.ts";
   import { isValidHandle } from "$lib/campaign-handle.ts";
   import {
     wizard,
     currentSetup,
+    discardSetup,
+    discardedRelease,
     draftSnapshot,
-    isOpenSetup,
+    dropName,
     leaveForDraft,
     nextStep,
+    otherDraft,
     resumeDraft,
     saveDraft,
     MAX_DESCRIPTION_LENGTH,
@@ -46,11 +50,6 @@
       .catch(() => (campaignRepos = []));
   });
 
-  // A name the registry may hold for this browser without the setup holding it:
-  // the answer to its claim never arrived, or giving it back failed. Claiming
-  // it again under the same token succeeds.
-  let unsettled = $state.raw<{ name: string; token: string } | null>(null);
-
   // Live availability check: against the campaign repos already fetched (public
   // ones of every user, plus the user's own private matches), and against the
   // user's own account for any other repo of the same name. Debounced; a
@@ -63,9 +62,9 @@
     | { state: "available" }
     | { state: "held" }
     | { state: "taken"; by: string }
-    /** The name of another unfinished setup in this browser, which may have
-        created its repository already. */
-    | { state: "draft"; hasRepo: boolean }
+    /** The name of another unfinished setup in this browser; one whose
+        campaign is being created, or has its repository, is only resumed. */
+    | { state: "draft"; fixed: boolean }
     | { state: "unknown" }
   >({ state: "idle" });
   let handleCheckSeq = 0;
@@ -79,7 +78,6 @@
     const user = auth.user;
     const token = auth.token ?? undefined;
     const repos = campaignRepos;
-    const ownClaim = unsettled?.name === h;
     void recheck;
     // Another setup in the wizard can bear the same name: its own.
     void currentSetup();
@@ -107,9 +105,12 @@
     }
     // Another setup is stored under this name: saving this one under it would
     // replace that one, whether or not its reservation still holds.
-    const draft = isOpenSetup(h) ? null : readDraft(user.login, h);
+    const draft = otherDraft(user.login, h);
     if (draft) {
-      handleCheck = { state: "draft", hasRepo: draft.repo !== null };
+      handleCheck = {
+        state: "draft",
+        fixed: draft.repo !== null || !!creationOf(draft.id)?.busy,
+      };
       return;
     }
     handleCheck = { state: "checking" };
@@ -136,7 +137,10 @@
         } else if (
           slug &&
           slug.status !== "free" &&
-          !(slug.status === "pending" && ownClaim)
+          // The registry may hold the name for this browser without a setup
+          // holding it: the answer to its claim never arrived, or giving it
+          // back failed. It is claimed again under the token kept for it.
+          !(slug.status === "pending" && heldToken(user.login, h))
         ) {
           handleCheck = { state: "taken", by: "an existing campaign" };
         } else if (exists) {
@@ -202,23 +206,27 @@
     claimError = null;
     releaseNote = null;
     const setup = currentSetup();
-    const token = unsettled?.name === name ? unsettled.token : newClaimToken();
-    const result = await claimName(name, token);
+    const owner = auth.user?.login ?? "";
+    const result = await reserveName(owner, name);
     claiming = false;
-    unsettled =
-      "error" in result && result.error === "unreachable"
-        ? { name, token }
-        : null;
-    // A name reserved after another setup was opened belongs to none: it is
-    // given back.
+    // A name reserved after another setup was opened belongs to none, unless
+    // another tab has stored a setup under it: it is given back.
+    const stored = readDraft(owner, name);
     if (setup !== currentSetup()) {
-      if ("token" in result) void releaseClaim(name, result.token);
+      if ("token" in result && stored?.claim?.token !== result.token)
+        void giveNameBack(owner, { name, token: result.token });
+      return;
+    }
+    // Another tab has stored a setup under this name since the check, and the
+    // hold is that one's.
+    if (otherDraft(owner, name)) {
+      recheck++;
       return;
     }
     if ("token" in result) {
       wizard.claim = { name, token: result.token, expiresAt: result.expiresAt };
       // Stored at once, so the reservation is kept with the setup.
-      saveDraft(auth.user?.login ?? "", draftSnapshot());
+      saveDraft(owner, draftSnapshot());
       nextStep();
       return;
     }
@@ -250,7 +258,8 @@
 
   // Discard the other setup of this name and give the name back, after
   // asking. A name not given back can still be reserved here, under the same
-  // token. A setup with a repository is only resumed: its name belongs to it.
+  // token. A setup whose campaign is being created, or has its repository, is
+  // only resumed: its name belongs to it.
   async function discardThat() {
     confirmingDiscard = false;
     const owner = auth.user?.login ?? "";
@@ -258,10 +267,10 @@
     const draft = readDraft(owner, name);
     if (draft && !draft.repo) {
       handleCheck = { state: "checking" };
-      discardDraft(owner, name);
-      const { claim } = draft;
-      if (claim && !(await releaseClaim(claim.name, claim.token)))
-        unsettled = { name: claim.name, token: claim.token };
+      claimError = (await discardSetup(owner, draft, () => {}))
+        ? null
+        : discardedRelease.note;
+      discardedRelease.note = null;
     }
     recheck++;
   }
@@ -269,14 +278,17 @@
   async function changeName() {
     const claim = wizard.claim;
     if (!claim || nameFixed) return;
+    claimError = null;
+    const owner = auth.user?.login ?? "";
+    if (!(await dropName(owner))) {
+      claimError =
+        "The name cannot be changed: this setup is in use, or was changed, in another tab.";
+      return;
+    }
     // The field unlocks either way: a registry that cannot be reached must not
     // trap the campaign under a name. An unreleased hold runs out on its own.
-    wizard.claim = null;
-    claimError = null;
-    saveDraft(auth.user?.login ?? "", draftSnapshot());
-    const released = await releaseClaim(claim.name, claim.token);
+    const released = await giveNameBack(owner, claim);
     releaseNote = released ? null : releaseFailedNote(claim.name);
-    if (!released) unsettled = { name: claim.name, token: claim.token };
   }
 </script>
 
@@ -345,7 +357,7 @@
             >
               {resuming ? "Working…" : "Resume that setup"}
             </button>
-            {#if !handleCheck.hasRepo}
+            {#if !handleCheck.fixed}
               <button
                 type="button"
                 class="btn btn-small btn-danger"

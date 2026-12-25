@@ -63,6 +63,9 @@ export interface DraftEntries {
 
 export interface WizardDraft {
   version: number;
+  /** The setup's own id, which tells it from another one stored under the same
+      name before or after it. */
+  id: string;
   /** Login of the account the setup was started on. */
   owner: string;
   /** The campaign's name, which is also this record's key. */
@@ -127,6 +130,8 @@ export function parseDraft(text: string | null): WizardDraft | null {
   if (!Array.isArray(entries.encodings)) return null;
   if (!Array.isArray(entries.pieces)) return null;
   if (!entries.source || typeof entries.source !== "object") return null;
+  // A record without an id is known by its reservation, in every tab alike.
+  draft.id ??= draft.claim?.token ?? draft.handle;
   return draft;
 }
 
@@ -159,10 +164,31 @@ export function writeDraft(draft: WizardDraft): string | null {
   return writeLocal(draftKey(draft.owner, draft.handle), JSON.stringify(draft));
 }
 
-export function discardDraft(owner: string, handle: string): void {
+/** Remove the record of the setup `id` stored under `handle`; that of another
+    setup stays. */
+export function discardDraft(owner: string, handle: string, id: string): void {
+  const stored = readDraft(owner, handle);
+  if (stored && stored.id !== id) return;
   removeLocal(draftKey(owner, handle));
   discardDraftImages(owner, handle);
 }
+
+/**
+ * Do `work` on the setup `id` while no other tab creates its campaign, discards
+ * it or changes its name. `free` is false, and nothing may be changed, when one
+ * is at it. The browser ends a tab's hold with the tab.
+ */
+export const withSetup = <T>(
+  id: string,
+  work: (free: boolean) => T | Promise<T>,
+): Promise<T> =>
+  navigator.locks
+    ? (navigator.locks.request(
+        `lets-encode:setup:${id}`,
+        { ifAvailable: true },
+        (lock) => work(lock !== null),
+      ) as Promise<T>)
+    : Promise.resolve(work(true));
 
 /**
  * The setups `owner` can continue, most recently changed first. Records of other

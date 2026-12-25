@@ -16,17 +16,18 @@
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { forgetCreation } from "$lib/campaign-creations.svelte.ts";
   import { committedNote, wizard, previousStep } from "$lib/wizard.svelte.ts";
   import { auth } from "$lib/auth.svelte.ts";
   import {
-    CampaignFinisher,
     PREPARATION_LABELS,
+    detectionFailedTitle,
     finishSummary,
+    openFinisher,
     preparationOf,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
   import { campaignPieces, pieceName } from "$lib/pieces.ts";
-  import { formatRanges } from "$lib/util.ts";
   import WizardCard from "./WizardCard.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";
@@ -73,8 +74,15 @@
   // are left to finish.
   const committed = $derived(committedNote());
 
-  const finisher = new CampaignFinisher();
-  onDestroy(() => finisher.cancel());
+  // The creation goes on when this step is left. One that is not running is
+  // forgotten once an earlier step is opened, where its entries can change.
+  const finisher = openFinisher();
+  const hide = finisher.show();
+  onDestroy(() => {
+    hide();
+    if (!finisher.busy && wizard.step !== "preparation")
+      forgetCreation(finisher.id);
+  });
 </script>
 
 {#snippet choice({ id, facts }: (typeof OPTIONS)[number])}
@@ -146,12 +154,12 @@
       <div class="bypiece" role="group" aria-labelledby="bypiece-title">
         <p class="grouplabel" id="bypiece-title">Per piece</p>
         {#each choosable as piece (piece.id)}
-          {@const name = pieceName(wizard.pieces, piece, wizard.source)}
+          {@const label = pieceName(wizard.pieces, piece, wizard.source)}
           <label class="pieceline" title={committed}>
-            <span class="piecename" title={name}>{name}</span>
+            <span class="piecename" title={label}>{label}</span>
             <select
               class="ctl"
-              aria-label={`Preparation of ${name}`}
+              aria-label={`Preparation of ${label}`}
               value={preparationOf(piece)}
               onchange={(e) => {
                 piece.preparation = e.currentTarget.value as Preparation;
@@ -210,13 +218,18 @@
     {:else if finisher.failedPages.length}
       <Notice
         tone="warn"
-        title={`Measure detection failed on ${finisher.failedPages.length === 1 ? "page" : "pages"} ${formatRanges(finisher.failedPages)}`}
+        title={detectionFailedTitle(finisher.failedPages)}
         detail="The campaign is not created yet. A page without music can fail and needs no measures. On a page with music, volunteers draw the measure boxes themselves."
         action={{ label: "Detect again", run: () => finisher.detectAgain() }}
       />
+    {:else if finisher.busy}
+      <p class="finish-note">
+        The campaign is created in this tab. You can open other pages of Let's
+        Encode! meanwhile; keep the tab open.
+      </p>
     {:else if committed}
       <p class="finish-note">{committed}</p>
-    {:else if !finisher.busy && !wizardLayout.short}
+    {:else if !wizardLayout.short}
       {@render summary()}
     {/if}
     <!-- The question names the pages; the list beside it would leave a low

@@ -12,7 +12,7 @@
   sequence, in the order the pages should read.
 -->
 <script lang="ts">
-  import { classifyUpload } from "$lib/prepare-images.ts";
+  import { addToUpload, classifyUpload } from "$lib/prepare-images.ts";
   import { counted } from "$lib/util.ts";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
   import { MediaQuery } from "svelte/reactivity";
@@ -40,12 +40,9 @@
     if (disabled) return;
     const accepted = incoming.filter((f) => classifyUpload(f) !== null);
     const rejected = incoming.length - accepted.length;
-    // A repeated drop of the same file is a slip, not a second page.
-    const fresh = accepted.filter(
-      (f) => !files.some((e) => e.name === f.name && e.size === f.size),
-    );
-    files = [...files, ...fresh];
-    const skippedDuplicates = accepted.length - fresh.length;
+    const before = files.length;
+    files = addToUpload(files, accepted);
+    const skippedDuplicates = accepted.length - (files.length - before);
     note =
       rejected || skippedDuplicates
         ? [
@@ -198,7 +195,7 @@
     <div class="files">
       <div class="files-head">Added files · {files.length}</div>
       <div class="file-list">
-        {#each files as file, i (`${file.name}:${file.size}`)}
+        {#each files as file, i (file)}
           <div class="file-row">
             <div class="kind">{kindOf(file.name)}</div>
             <div class="file-text">

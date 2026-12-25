@@ -2,7 +2,7 @@
 // it, else after the question in `leaving` (wizard.svelte.ts).
 
 import "./svelte-modules.ts";
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 
 import type { PageChoice } from "../wizard.svelte.ts";
@@ -10,10 +10,12 @@ import type { PageImage } from "../prepare-images.ts";
 
 const {
   currentSetup,
+  discardSetup,
+  discardedRelease,
   draftSnapshot,
   draftStatus,
+  extendHold,
   goToStep,
-  isOpenSetup,
   leaveForDraft,
   leaving,
   resetWizard,
@@ -23,7 +25,9 @@ const {
   uploadKeyOf,
   wizard,
 } = await import("../wizard.svelte.ts");
-const { readDraft } = await import("../wizard-draft.ts");
+const { discardDraft, readDraft } = await import("../wizard-draft.ts");
+const { giveNameBack, heldToken, reserveName } =
+  await import("../campaign-resolve.ts");
 
 beforeEach(() => {
   const items = new Map<string, string>();
@@ -123,7 +127,7 @@ test("resuming a setup by its name asks only where something else was entered", 
   leaveForDraft("ada", "beta", resume, true);
   await resumed;
   assert.equal(wizard.title, "Title of beta");
-  assert.equal(isOpenSetup("beta"), true);
+  assert.equal(wizard.id, readDraft("ada", "beta")?.id);
   // The name step checks the name again when the setup changes.
   assert.ok(currentSetup() > before);
 
@@ -185,4 +189,154 @@ test("resuming the setup the wizard still holds keeps its files", async () => {
   await resumed;
   assert.equal(leaving.ask, null);
   assert.equal(wizard.files.length, 1);
+});
+
+/** The registry, answering each request with `answer`; returns the requests. */
+function registry(
+  t: TestContext,
+  answer: (method: string, body: Record<string, string>) => Response,
+) {
+  const requests: [method: string, body: Record<string, string>][] = [];
+  t.mock.method(globalThis, "fetch", async (_: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    requests.push([method, body]);
+    return answer(method, body);
+  });
+  return requests;
+}
+const json = (body: object, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+
+test("a name that could not be given back is reserved again under its token", async (t) => {
+  let answers = true;
+  const requests = registry(t, (method, body) => {
+    if (!answers) throw new TypeError("Failed to fetch");
+    return method === "POST"
+      ? json({ claim_token: body.claim_token, expires_at: "2099-01-01" }, 201)
+      : json({});
+  });
+  const held = await reserveName("ada", "beta");
+  assert.ok("token" in held);
+  answers = false;
+  assert.equal(await giveNameBack("ada", { name: "beta", ...held }), false);
+  assert.equal(heldToken("ada", "beta"), held.token);
+  answers = true;
+  const again = await reserveName("ada", "beta");
+  assert.ok("token" in again && again.token === held.token);
+  assert.equal(await giveNameBack("ada", { name: "beta", ...held }), true);
+  assert.equal(heldToken("ada", "beta"), null);
+  assert.equal(requests.length, 4);
+});
+
+test("a name refused is not kept", async (t) => {
+  registry(t, () => json({ error: "taken" }, 409));
+  assert.deepEqual(await reserveName("ada", "beta"), { error: "taken" });
+  assert.equal(heldToken("ada", "beta"), null);
+});
+
+test("a hold is extended once half of it has passed", async (t) => {
+  const requests = registry(t, (_, body) =>
+    json({ claim_token: body.claim_token, expires_at: "2099-02-02" }, 201),
+  );
+  openSetup("beta");
+  await extendHold("ada", wizard);
+  assert.equal(requests.length, 0);
+  const soon = new Date(Date.now() + 60_000).toISOString();
+  wizard.claim = { name: "beta", token: "t", expiresAt: soon };
+  save();
+  await extendHold("ada", wizard);
+  assert.equal(wizard.claim?.expiresAt, "2099-02-02");
+  assert.equal(readDraft("ada", "beta")?.claim?.expiresAt, "2099-02-02");
+  assert.equal(requests.length, 1);
+});
+
+test("a name given back while its hold is extended is given back again", async (t) => {
+  openSetup("beta");
+  wizard.claim = { name: "beta", token: "t", expiresAt: "2020-01-01" };
+  save();
+  const requests = registry(t, (_, body) => {
+    wizard.claim = null;
+    return json({ claim_token: body.claim_token, expires_at: "2099" }, 201);
+  });
+  await extendHold("ada", wizard);
+  assert.equal(wizard.claim, null);
+  assert.deepEqual(
+    requests.map(([method]) => method),
+    ["POST", "DELETE"],
+  );
+});
+
+const committedRepo = {
+  owner: "ada",
+  name: "beta",
+  full_name: "ada/beta",
+  html_url: "",
+  id: 7,
+  committed: true,
+};
+
+test("a committed campaign that is registered already is not discarded", async (t) => {
+  openSetup("beta");
+  wizard.repo = committedRepo;
+  save();
+  registry(t, () => json({ name: "beta", status: "active", repo_id: 7 }));
+  assert.equal(await discardSetup("ada", draftSnapshot()), false);
+  assert.match(discardedRelease.note ?? "", /already works/);
+  assert.equal(readDraft("ada", "beta")?.claim?.registered, true);
+});
+
+test("a committed campaign is not discarded while the registry does not answer", async (t) => {
+  openSetup("beta");
+  wizard.repo = committedRepo;
+  save();
+  registry(t, () => {
+    throw new TypeError("Failed to fetch");
+  });
+  assert.equal(await discardSetup("ada", draftSnapshot()), false);
+  assert.match(discardedRelease.note ?? "", /not discarded/);
+  assert.ok(readDraft("ada", "beta"));
+});
+
+test("a committed campaign without a registered name is discarded", async (t) => {
+  openSetup("beta");
+  wizard.repo = committedRepo;
+  save();
+  registry(t, () => json({ name: "beta", status: "pending", repo_id: null }));
+  assert.equal(await discardSetup("ada", draftSnapshot()), true);
+  assert.equal(readDraft("ada", "beta"), null);
+});
+
+test("a name reserved again waits for its release", async (t) => {
+  let answer!: () => void;
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_: string, init?: RequestInit) => {
+    const { claim_token } = JSON.parse(String(init?.body));
+    if (init?.method === "DELETE") await slow;
+    asked.push(`${init?.method} ${claim_token}`);
+    return json({ claim_token, expires_at: "2099-01-01" });
+  });
+  const release = giveNameBack("ada", { name: "beta", token: "t" });
+  const again = reserveName("ada", "beta");
+  answer();
+  assert.equal(await release, true);
+  const held = await again;
+  assert.ok("token" in held && held.token !== "t");
+  assert.deepEqual(asked, ["DELETE t", `POST ${held.token}`]);
+  assert.equal(heldToken("ada", "beta"), held.token);
+});
+
+test("discarding a setup leaves a later one of the same name", async (t) => {
+  openSetup("beta");
+  const old = draftSnapshot();
+  discardDraft("ada", "beta", old.id);
+  resetWizard();
+  openSetup("beta");
+  wizard.claim = { name: "beta", token: "later", expiresAt: "2099-01-01" };
+  save();
+  const requests = registry(t, () => json({}));
+  assert.equal(await discardSetup("ada", old), true);
+  assert.equal(readDraft("ada", "beta")?.claim?.token, "later");
+  assert.deepEqual(requests, [["DELETE", { claim_token: "t" }]]);
 });
