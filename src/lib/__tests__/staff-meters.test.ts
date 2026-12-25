@@ -260,10 +260,11 @@ test("a change of one staff, of all, and back to the score's", () => {
     text({ ...time("2/4"), staffMeters: { 2: time("4/8") } }),
     "2/4, staff 2: 4/8",
   );
-  // A change of the key alone, or of another staff, leaves it as it was.
+  // A change of the key alone leaves it as it was.
   assert.equal(text({ keysig: "1s" }), "3/4, staff 2: 6/8");
+  // Once all of them have the same it is the score's.
   const other = { staffMeters: { 1: time("6/8") } };
-  assert.equal(text(other), "3/4, staves 1–2: 6/8");
+  assert.equal(text(other), "6/8");
   // Back to the score's, which the change states for the staff.
   const back = { staffMeters: { 2: time("3/4") } };
   assert.equal(text(back), "3/4");
@@ -745,8 +746,8 @@ test("a single staff's time signature is the score's", () => {
   // Staff 1 taken back has its own again.
   list.addStaff(taken, 0);
   flushSync();
-  assert.equal(timesText(statedTimes(form.scoreDef)), "3/4, staff 2: 6/8");
-  assert.equal(timesText(defs.inForceAt(1)), "3/4, staff 2: 12/16");
+  assert.equal(timesText(statedTimes(form.scoreDef)), "6/8, staff 1: 3/4");
+  assert.equal(timesText(defs.inForceAt(1)), "12/16, staff 1: 3/4");
   list.removeStaff(0);
   flushSync();
   form.setTime(time("2/4"));
@@ -772,12 +773,7 @@ test("a staff set to the score's time signature stays with it", () => {
   assert.equal(now(), "2/4");
   fields.setTime({ ...time("/"), meterSym: "cut" });
   assert.equal(now(), "cut time");
-  fields.setTime(time("3/4"));
-  assert.equal(now(), "3/4");
-  // Without that choice, the one before takes it back to its own.
-  fields.setStaffTime(2, undefined);
-  fields.setTime(time("2/4"));
-  assert.equal(now(), "2/4");
+  // The one before is none stated: the staff has its own of before.
   fields.setTime(time("3/4"));
   assert.equal(now(), "3/4, staff 2: 6/8");
   assert.match(defs.problems[0]?.text ?? "", /are the same as before/);

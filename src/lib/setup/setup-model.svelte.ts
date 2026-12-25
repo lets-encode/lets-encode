@@ -6,6 +6,8 @@ import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { SetupInput } from "./host.ts";
 import {
+  oneTime,
+  sameTime,
   timeOf,
   type ScoreDefModel,
   type StaffGroupModel,
@@ -84,6 +86,14 @@ export class SetupModel {
     if (this.staves.length === 1) this.staves[0].meter = undefined;
     this.#time = timeOf(time);
   }
+  /** The time signature all staves have is the score's, and a staff with the
+      score's has none of its own, as a loaded score has them. */
+  settleTimes() {
+    this.#time =
+      oneTime(this.staves.map((s) => s.meter ?? this.#time)) ?? this.#time;
+    for (const s of this.staves)
+      if (s.meter && sameTime(s.meter, this.#time)) s.meter = undefined;
+  }
 
   // Groups must fit the staves and nest without crossing (staff-groups.ts).
   groupsValid = $derived(groupsFit(this.groups, this.staves.length));
@@ -135,6 +145,7 @@ export class SetupModel {
     this.groups.forEach((g) => this.instrChosen.add(g));
     this.keysig = def.keysig;
     this.#time = timeOf(def);
+    this.settleTimes();
   }
 
   snapshot(): FormState {

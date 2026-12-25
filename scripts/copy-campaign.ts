@@ -65,6 +65,7 @@ import {
 import {
   correctedLayoutJson,
   withCorrectedLayout,
+  withLayoutSystems,
 } from "../src/lib/omr-layout.ts";
 import {
   correctedLayoutPath,
@@ -233,7 +234,7 @@ for (const piece of pieces) {
   const corrected = await read(correctedLayoutPath(piece.path));
   const boxed = parsed.pages.some((pg) => pg.zones.length);
   const pages = corrected
-    ? withCorrectedLayout(parsed.pages, corrected)
+    ? withLayoutSystems(withCorrectedLayout(parsed.pages, corrected), corrected)
     : parsed.pages;
   if (preparation === "measure-detection") {
     if (!boxed) throw new Error(`${piece.path} has no measure zones to copy.`);

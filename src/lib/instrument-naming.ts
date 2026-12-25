@@ -16,7 +16,12 @@ import type {
   StaffModel,
   ZoneModel,
 } from "./mei-facsimile.ts";
-import { sameTime, timeOf, withStaffTimes } from "./mei-facsimile.ts";
+import {
+  isPercussion,
+  sameTime,
+  timeOf,
+  withStaffTimes,
+} from "./mei-facsimile.ts";
 import {
   grandStaffSpans,
   pageSystems,
@@ -979,6 +984,7 @@ export function instrumentScoreDef(
  * from first (proposeScoreDef). What no transcription reads stays, but for the
  * key of a staff whose instrument (`instruments`, one per staff) has other
  * staves: where all of them read one other key than the score's, it takes that.
+ * A percussion staff has the key it had as one.
  */
 export function definitionWithRead(
   def: ScoreDefModel,
@@ -1003,11 +1009,13 @@ export function definitionWithRead(
   };
   const staves = def.staves.map((staff, i) => {
     const xml = xmls[i];
-    const sibling = readsKey[i] ? undefined : siblingKey(i);
+    const sibling =
+      readsKey[i] || isPercussion(staff) ? undefined : siblingKey(i);
     if (!xml) return sibling ? { ...staff, keysig: sibling } : staff;
     const p = proposal.staves[i];
     const key = p.keysig ?? sibling;
     const { keysig: _, ...rest } = staff;
+    const percussion = isPercussion(readAttributes(xml).clef ? p : staff);
     return {
       ...rest,
       ...(readAttributes(xml).clef
@@ -1018,7 +1026,13 @@ export function definitionWithRead(
             clefDisPlace: p.clefDisPlace,
           }
         : {}),
-      ...(key ? { keysig: key } : {}),
+      ...(percussion
+        ? isPercussion(staff) && staff.keysig
+          ? { keysig: staff.keysig }
+          : {}
+        : key
+          ? { keysig: key }
+          : {}),
     };
   });
   const read = [...firstSystem, ...xmls].flatMap((xml) =>

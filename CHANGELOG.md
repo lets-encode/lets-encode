@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-25
 
+- A staff with a percussion clef has no key signature unless one is set for it.
 - Each movement has a score definition task of its own, so it can be encoded while a later one is still open.
 - The score definition is edited in the rendered score itself, and a change of key or time by a click on its measure on the page.
 - A submission whose run failed or never started is started again at once, by the app that sent it or by an owner's next visit.

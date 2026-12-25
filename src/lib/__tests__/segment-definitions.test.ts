@@ -311,7 +311,10 @@ test("a change's keys of single staves are written into the score and read back"
     },
     { withBreaks: true },
   );
-  assert.match(built, /<staffDef [^>]*n="1" keysig="0"\/>/);
+  assert.match(
+    built,
+    /<staffDef [^>]*n="1" keysig="0" keysig.visible="false"\/>/,
+  );
   assert.match(built, /<staffDef [^>]*n="2" keysig="2f"\/>/);
   assert.deepEqual(parseFacsimileMei(built).defChanges, { 7: change });
 });

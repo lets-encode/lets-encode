@@ -333,7 +333,7 @@ test("the changes of an encoding with their places and values, in the staves cho
     [1, 2, 3],
   );
   // The clarinet's key comes with its new transposition.
-  assert.deepEqual(proposedChange(proposal, 6, def.staves), {
+  assert.deepEqual(proposedChange(proposal, 6, def.staves, 4), {
     meterCount: "3",
     meterUnit: "4",
     staffKeys: { 2: "1f" },
@@ -346,15 +346,18 @@ test("the changes of an encoding with their places and values, in the staves cho
     own.staves.map((s) => s.source),
     [2, null, 1],
   );
-  assert.deepEqual(proposedChange(proposal, 6, own.staves)?.staffKeys, {
+  assert.deepEqual(proposedChange(proposal, 6, own.staves, 4)?.staffKeys, {
     1: "1f",
   });
   // Staves without a source take none of the encoding's keys.
-  assert.deepEqual(proposedChange(proposal, 6, movement(4).scoreDef.staves), {
-    meterCount: "3",
-    meterUnit: "4",
-  });
-  assert.equal(proposedChange(proposal, 5, def.staves), null);
+  assert.deepEqual(
+    proposedChange(proposal, 6, movement(4).scoreDef.staves, 4),
+    {
+      meterCount: "3",
+      meterUnit: "4",
+    },
+  );
+  assert.equal(proposedChange(proposal, 5, def.staves, 4), null);
 });
 
 test("a movement of the encoding the score does not start is proposed as a change", () => {

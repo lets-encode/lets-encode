@@ -347,13 +347,28 @@ function withNotation(built: string, base: string): string {
   return out + built.slice(last);
 }
 
-/** Text compared without its xml:ids, the whitespace between tags and the numbers
-    of system breaks, which scores exist with counted through all movements. */
+// The `<scoreDef>` that marks a change of key or meter.
+const MARKER = new RegExp(
+  `<scoreDef\\b[^>]*\\bxml:id="${DEF_CHANGE_PREFIX}[^>]*(?:/>|[^/]>.*?</scoreDef>)`,
+  "gs",
+);
+
+/** Text compared without its xml:ids, the whitespace between tags, the numbers of
+    system breaks, which scores exist with counted through all movements, and the
+    keys and meters the markers of a change state: they are read into the model and
+    written from it, and scores exist that state them otherwise. */
 const comparable = (xml: string): string =>
   xml
+    .replace(MARKER, (marker) =>
+      marker
+        .replace(/ (?:keysig|meter)(?:\.\w+)?="[^"]*"/g, "")
+        .replace(/<staffDef(?: xml:id="[^"]*")? n="\d+"\/>/g, "")
+        .replace(/<staffGrp[^>]*>\s*<\/staffGrp>/, ""),
+    )
     .replace(/\s+xml:id="[^"]*"/g, "")
     .replace(/(<sb\b[^>]*?)\s+n="[^"]*"/g, "$1")
     .replace(/>\s+</g, "><")
+    .replace(/(<scoreDef\b[^>]*)><\/scoreDef>/g, "$1/>")
     .trim();
 
 /**

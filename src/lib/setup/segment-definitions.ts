@@ -7,12 +7,15 @@
 
 import {
   changedTimes,
+  followsKey,
+  isPercussion,
   openingTimes,
   sameTime,
   scoreDefinitions,
   staffKeysig,
   statesTime,
   timeOf,
+  withScoreTime,
   withStaffKeys,
   withStaffTimes,
   type DefChangeModel,
@@ -94,15 +97,17 @@ export const withKeyMeter = (
 });
 
 /** The key staff `n` (from 1) is written in where the score's key is `keysig`
-    after `before`, without a key set for it there. */
+    after `before`, without a key set for it there; one that does not follow the
+    score's (followsKey) keeps the one it has. */
 export const followedStaffKey = (
   before: KeyMeter,
   keysig: string,
   staff: StaffModel,
   n: number,
 ): string =>
-  (keysig === before.keysig ? before.staffKeys?.[n] : undefined) ??
-  staffKeysig(keysig, staff);
+  (keysig === before.keysig || !followsKey(staff)
+    ? before.staffKeys?.[n]
+    : undefined) ?? staffKeysig(keysig, staff);
 
 /** The time signature staff `n` (from 1) has after `change` without one set for
     it there. */
@@ -118,46 +123,75 @@ export function followedStaffTime(
 
 /** `change` without the keys of `staves` that they have there anyway, and
     without the values of staves it does not have. A key it states for the score
-    ends those of single staves, also where it is the one before; the time
-    signature of a single staff is the score's. */
+    ends those of single staves, also where it is the one before, but for a staff
+    that does not follow it (followsKey), whose key is then stated again; the time
+    signatures are those of withScoreTime. */
 export function settledChange(
   before: KeyMeter,
   change: DefChangeModel,
   staves: StaffModel[],
 ): DefChangeModel {
-  const { staffKeys = {}, staffMeters = {}, ...stated } = change;
-  const rest = { ...stated };
-  if (staves.length === 1 && staffMeters[1]) {
-    const { meterCount, meterUnit, meterSym } = staffMeters[1];
-    delete rest.meterSym;
-    Object.assign(rest, meterSym ? { meterSym } : { meterCount, meterUnit });
-  }
-  const times = Object.entries(staffMeters).filter(
-    ([n]) => staves.length > 1 && staves[+n - 1],
-  );
+  const {
+    staffKeys = {},
+    staffMeters = {},
+    ...rest
+  } = withScoreTime(before, change, staves.length);
+  const times = Object.entries(staffMeters).filter(([n]) => staves[+n - 1]);
   const { keysig } = change;
   const keys: Record<number, string> = {};
   if (keysig !== undefined)
     for (const n of Object.keys(before.staffKeys ?? {}).map(Number))
-      if (staves[n - 1]) keys[n] = staffKeysig(keysig, staves[n - 1]);
+      if (staves[n - 1])
+        keys[n] = followsKey(staves[n - 1])
+          ? staffKeysig(keysig, staves[n - 1])
+          : before.staffKeys![n];
   Object.assign(keys, staffKeys);
   const own = Object.entries(keys).filter(([n, key]) => {
     const staff = staves[Number(n) - 1];
+    const restated =
+      staff &&
+      keysig !== undefined &&
+      !followsKey(staff) &&
+      before.staffKeys?.[Number(n)] !== undefined;
     return (
       staff &&
-      key !==
-        followedStaffKey(
-          before,
-          change.keysig ?? before.keysig,
-          staff,
-          Number(n),
-        )
+      (restated ||
+        key !==
+          followedStaffKey(
+            before,
+            change.keysig ?? before.keysig,
+            staff,
+            Number(n),
+          ))
     );
   });
   return {
     ...rest,
     ...(own.length ? { staffKeys: Object.fromEntries(own) } : {}),
     ...(times.length ? { staffMeters: Object.fromEntries(times) } : {}),
+  };
+}
+
+/** `change` without the keys that a change of the score's key only states again
+    for the staves that do not follow it (settledChange). */
+export function withoutRestated(
+  before: KeyMeter,
+  change: DefChangeModel,
+  staves: StaffModel[],
+): DefChangeModel {
+  const { staffKeys, ...others } = change;
+  if (!staffKeys || change.keysig === undefined) return change;
+  const own = Object.entries(staffKeys).filter(([n, key]) => {
+    const staff = staves[+n - 1];
+    return (
+      !staff ||
+      followsKey(staff) ||
+      key !== followedStaffKey(before, before.keysig, staff, +n)
+    );
+  });
+  return {
+    ...others,
+    ...(own.length ? { staffKeys: Object.fromEntries(own) } : {}),
   };
 }
 
@@ -289,14 +323,28 @@ function leavesStaves(
 }
 type KeyAndTime = { key: string; time: TimeSignature };
 
+/** The staves, by number, whose clef an encoding changes to or from percussion at
+    `measure`: the score's key ends or begins there. */
+const turned = (proposal: ProposedMeasure[], measure: number): number[] =>
+  proposal[measure].scoreDef.staves.flatMap((staff, i) => {
+    const before = proposal[measure - 1]?.scoreDef.staves[i];
+    return before && isPercussion(before) !== isPercussion(staff)
+      ? [i + 1]
+      : [];
+  });
+
 /** The keys of single staves of `staves` that an uploaded encoding writes at
     `measure`, where they are not those the staves have there anyway: at a change
-    of the score's key what that gives them, else the key before. A staff takes
-    the key of its source; one without a source has none. */
+    of the score's key what that gives those that follow it (followsKey), else the
+    key before. A staff takes the key of its source; one without a source has
+    none, nor has one that opens the movement, at `from`, with a percussion clef
+    where the source does not, or the other way round: only one of them follows
+    the score's key. */
 function proposedStaffKeys(
   proposal: ProposedMeasure[],
   measure: number,
   staves: StaffModel[],
+  from: number,
 ): Record<number, string> {
   const written = (at: number, source: number) =>
     writtenIn(proposal[at], source)?.key;
@@ -304,12 +352,22 @@ function proposedStaffKeys(
   const changes = Object.keys(change).length > 0;
   return Object.fromEntries(
     staves.flatMap((staff, i) => {
-      if (!staff.source || !(changes || keyed.includes(staff.source)))
+      if (
+        !staff.source ||
+        !(
+          changes ||
+          keyed.includes(staff.source) ||
+          turned(proposal, measure).includes(staff.source)
+        )
+      )
         return [];
+      const opening = proposal[from].scoreDef.staves[staff.source - 1];
+      if (opening && isPercussion(opening) !== isPercussion(staff)) return [];
       const key = written(measure, staff.source);
-      const expected = change.keysig
-        ? staffKeysig(change.keysig, staff)
-        : written(measure - 1, staff.source);
+      const expected =
+        change.keysig && followsKey(staff)
+          ? staffKeysig(change.keysig, staff)
+          : written(measure - 1, staff.source);
       return key === undefined || key === expected ? [] : [[i + 1, key]];
     }),
   );
@@ -342,7 +400,7 @@ function proposedStaffTimes(
 /**
  * The change of key or time signature the piece's uploaded encoding or
  * transcription (`proposal`, per measure) has at `measure`, for a movement
- * with the staves `staves`: the score's, with the keys and time signatures the
+ * with the staves `staves` that starts at measure `from`: the score's, with the keys and time signatures the
  * encoding writes for other staves, or those of single staves alone; null for
  * none, also where it leaves every staff the encoding gives as it was.
  */
@@ -350,6 +408,7 @@ export function proposedChange(
   proposal: ProposedMeasure[],
   measure: number,
   staves: StaffModel[],
+  from: number,
 ): DefChangeModel | null {
   const proposed = proposal[measure];
   if (
@@ -358,12 +417,13 @@ export function proposedChange(
     !(
       Object.keys(proposed.change).length ||
       proposed.keyed?.length ||
-      proposed.metered?.length
+      proposed.metered?.length ||
+      turned(proposal, measure).length
     )
   )
     return null;
   if (leavesStaves(proposal, measure, staves)) return null;
-  const staffKeys = proposedStaffKeys(proposal, measure, staves);
+  const staffKeys = proposedStaffKeys(proposal, measure, staves, from);
   const staffMeters = proposedStaffTimes(proposal, measure, staves);
   const change = {
     ...proposed.change,
@@ -383,7 +443,12 @@ export function proposedChanges(
   for (const measure of proposal.keys()) {
     const movement = movements.filter((m) => m.measure <= measure).at(-1);
     if (!movement || movement.measure === measure) continue;
-    const change = proposedChange(proposal, measure, movement.staves);
+    const change = proposedChange(
+      proposal,
+      measure,
+      movement.staves,
+      movement.measure,
+    );
     if (change) changes.set(measure, change);
   }
   return changes;

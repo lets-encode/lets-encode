@@ -21,6 +21,7 @@ import {
   sameTime,
   SIGN_TEXT,
   signOf,
+  isPercussion,
   staffKeysig,
   timeOf,
   withoutLayerDefs,
@@ -219,7 +220,8 @@ function timesAfter(
  * and what else they say. The score's key changes where a `<scoreDef>` has a
  * key or more than half of the staves get one; it is then the key most of
  * them give, read against their transpositions. A `<scoreDef>`'s key is that of
- * every staff without its own after it; else a staff left out keeps the key it
+ * every staff without its own after it but the percussion staves, which keep
+ * theirs; else a staff left out keeps the key it
  * is written in. A key of fewer staves stays with their definitions, and so do
  * the key written with another transposition, one that is not the score's
  * (timpani written without a key signature), and the end of such a key. The
@@ -288,7 +290,7 @@ function applyDefinitions(
       staffKeys.get(i + 1) ??
       (key === null
         ? staffKeysig(before.keysig, staff)
-        : staffKeysig(key, plain))
+        : staffKeysig(key, isPercussion(staff) ? staff : plain))
     );
   });
   // Those whose own key the score's ends.

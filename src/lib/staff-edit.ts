@@ -3,11 +3,12 @@
 // staff's clef, transposition and own key signature. A staff's key follows
 // the score's, moved by its transposition, unless it has its own (`keysig`);
 // a key set equal to the one it would follow is dropped, so it keeps
-// following. Functions on the staff object, which they change in place.
+// following. A percussion staff follows no key and has only its own. Functions
+// on the staff object, which they change in place.
 
 import type { MusicGlyphName } from "./components/MusicGlyph.svelte";
-import type { StaffModel } from "./mei-facsimile.ts";
-import { keysigText, writtenKeysig } from "./transposition.ts";
+import { staffKeysig, type StaffModel } from "./mei-facsimile.ts";
+import { keysigText } from "./transposition.ts";
 import type { Transposition } from "./transposition.ts";
 
 // The clefs and staff kinds the form offers, by name. Each option carries
@@ -112,6 +113,8 @@ export const clefOption = (staff: StaffModel) =>
   );
 export const unpitched = (staff: StaffModel): boolean =>
   staff.clefShape === "perc" || staff.clefShape === "TAB";
+export const isTablature = (staff: StaffModel): boolean =>
+  staff.clefShape === "TAB";
 /** A staff's clef as text. */
 export function clefText(staff: StaffModel): string {
   const option = clefOption(staff);
@@ -137,17 +140,19 @@ export const KEY_SIGNATURES = ["0", "1s", "2s", "3s", "4s", "5s", "6s", "7s"]
 export function setClef(scoreKeysig: string, staff: StaffModel, value: string) {
   const option = CLEF_OPTIONS.find((o) => o.value === value);
   if (!option) return;
+  const was = staff.clefShape;
   staff.clefShape = option.clefShape;
   staff.clefDis = option.clefDis;
   staff.clefDisPlace = option.clefDis ? "below" : "";
   staff.notationType = option.notationType;
   staff.clefLine = option.clefLine;
   staff.lines = option.lines;
-  // Percussion and tablature staves do not transpose or carry a key.
+  // Percussion and tablature staves do not transpose, and follow no key. One set
+  // for a percussion staff stays while it is one.
   if (unpitched(staff)) {
     setTransposition(scoreKeysig, staff, null);
-    delete staff.keysig;
-  }
+    if (was !== "perc" || staff.clefShape !== "perc") delete staff.keysig;
+  } else settleKey(scoreKeysig, staff);
 }
 
 /** A staff's transposition; 0, 0 for none. */
@@ -157,9 +162,9 @@ export const transOf = (staff: StaffModel): Transposition => ({
 });
 export const transposes = (staff: StaffModel) =>
   !!(staff.transDiat || staff.transSemi);
-/** The key a staff follows without its own: the score's, moved by its transposition. */
+/** The key a staff follows without its own (staffKeysig). */
 export const followedKey = (scoreKeysig: string, staff: StaffModel) =>
-  writtenKeysig(scoreKeysig, transOf(staff));
+  staffKeysig(scoreKeysig, { ...staff, keysig: undefined });
 /** Drop a staff's own key where it equals the one it follows. */
 export function settleKey(scoreKeysig: string, staff: StaffModel) {
   if (

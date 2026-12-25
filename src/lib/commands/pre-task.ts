@@ -44,6 +44,7 @@ import {
   layoutSource,
   withCorrectedLayout,
   withDetectedStaves,
+  withLayoutSystems,
 } from "../omr-layout.ts";
 import type {
   LayoutInstruments,
@@ -305,7 +306,10 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
           ? await readTranscribed(
               ctx,
               task,
-              readUpTo(model, mei, movement, fresh),
+              {
+                ...readUpTo(model, mei, movement, fresh),
+                pages: withLayoutSystems(model.pages, corrected),
+              },
               instruments,
             )
           : null;

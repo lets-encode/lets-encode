@@ -268,6 +268,14 @@ const CLEFS: [string, string, number, string, string, string][] = [
   ["<sign>TAB</sign><line>5</line>", "TAB", 3, "", "", "TAB"],
 ];
 
+test("a percussion clef without a line number stands on the middle line", () => {
+  const lineOf = (content: string) =>
+    readAttributes(staff(`<clef>${content}</clef>`)).clef?.line;
+  assert.equal(lineOf("<sign>percussion</sign>"), 3);
+  assert.equal(lineOf("<sign>percussion</sign><line>2</line>"), 2);
+  assert.equal(lineOf("<sign>G</sign>"), 2);
+});
+
 test("clef tokens agree for every clef, read from MusicXML or a score staff", () => {
   for (const [
     content,

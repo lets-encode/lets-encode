@@ -100,7 +100,7 @@ test("the key most staves are written in is the score's where it has none", () =
   assert.equal(found.keysig, "3s");
   assert.deepEqual(
     found.staves.map(({ keysig }) => keysig),
-    [undefined, undefined, undefined, "0", "0"],
+    [undefined, undefined, undefined, "0", undefined],
   );
   const stated = def([staff({ keysig: "3s" })], { keysig: "1f" });
   assert.equal(withCommonKey(stated), stated);

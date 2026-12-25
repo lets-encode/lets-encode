@@ -7,12 +7,19 @@
 import { tick, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import {
+  isPercussion,
   sameTime,
   type StaffGroupModel,
   type StaffModel,
   type TimeSignature,
 } from "../mei-facsimile.ts";
-import { clefOption, settleKey, transOf, unpitched } from "../staff-edit.ts";
+import {
+  clefOption,
+  isTablature,
+  settleKey,
+  transOf,
+  unpitched,
+} from "../staff-edit.ts";
 import { spanProblem } from "../staff-groups.ts";
 import { concertKeysigs } from "../transposition.ts";
 import {
@@ -400,20 +407,27 @@ export class ScoreSurface {
     const defs = this.#defs();
     const own = defs.changeAt(measure)?.own;
     const n = this.indexOf(staff) + 1;
+    if (kind === "key" && isPercussion(staff)) {
+      // It holds until it is set again.
+      const key = defs.inForceAt(measure).staffKeys?.[n] ?? staff.keysig ?? "0";
+      return key !== "0";
+    }
     if (kind === "key")
       return (staff.keysig ?? own?.staffKeys?.[n]) !== undefined;
     const inForce = defs.inForceAt(measure).staffMeters;
     return (own?.staffMeters?.[n] ?? inForce?.[n]) !== undefined;
   }
   /** Open the key or time signature of staff `i` at `measure`: for all staves,
-      unless the staff has one of its own or several are selected. */
+      unless the staff has one of its own or several are selected. The key of a
+      percussion staff is always its own. */
   openSign(kind: "key" | "time", i: number, measure: number, keyboard = false) {
     const staff = this.#model.staves[i];
     const several = this.selected.size > 1 && this.selected.has(staff);
     // The signature of the only staff is the score's.
     const single =
-      this.#model.staves.length > 1 &&
-      (several || this.hasOwn(kind, staff, measure));
+      (kind === "key" && isPercussion(staff)) ||
+      (this.#model.staves.length > 1 &&
+        (several || this.hasOwn(kind, staff, measure)));
     this.open(
       { kind, staff, measure, scope: single ? "staves" : "all" },
       keyboard,
@@ -491,9 +505,20 @@ export class ScoreSurface {
 
   setClef(staff: StaffModel, clef: string) {
     for (const s of this.#targets(staff)) {
-      this.#model.setClef(s, clef);
+      this.#setClef(s, clef);
       this.#fresh.delete(s);
     }
+  }
+  /** The keys the changes set for the staff go as that of the opening does: all of
+      them where it becomes a percussion or tablature staff; where it no longer is a
+      percussion staff those that say it has none. */
+  #setClef(staff: StaffModel, clef: string) {
+    const was = staff.clefShape;
+    this.#model.setClef(staff, clef);
+    if (staff.clefShape === was) return;
+    const n = this.indexOf(staff) + 1;
+    if (unpitched(staff)) this.#defs().dropStaffKeys(n, false);
+    else if (was === "perc") this.#defs().dropStaffKeys(n, true);
   }
   setLines(staff: StaffModel, lines: number) {
     for (const s of this.#targets(staff)) {
@@ -505,7 +530,9 @@ export class ScoreSurface {
 
   /** Set the key signature as staff `staff` is written in it. For all staves
       it is the score's key, which each follows by its transposition; another
-      with a key of its own keeps it. */
+      with a key of its own keeps it, and a percussion staff follows none. Of
+      several staves only those are set that are percussion as `staff` is, or
+      not. */
   setKey(
     staff: StaffModel,
     measure: number,
@@ -515,13 +542,15 @@ export class ScoreSurface {
     const model = this.#model;
     const n = this.indexOf(staff) + 1;
     const concert = concertKeysigs(written, transOf(staff))[0] ?? written;
+    const percussion = isPercussion(staff);
+    const single = this.#targets(staff).filter(
+      (s) => !isTablature(s) && isPercussion(s) === percussion,
+    );
     if (measure === this.opening) {
       if (scope === "all") {
-        delete staff.keysig;
+        if (!percussion) delete staff.keysig;
         model.keysig = concert;
-      } else
-        for (const s of this.#targets(staff))
-          if (!unpitched(s)) s.keysig = written;
+      } else for (const s of single) s.keysig = written;
       for (const s of model.staves) settleKey(model.keysig, s);
       return;
     }
@@ -529,19 +558,19 @@ export class ScoreSurface {
       if (scope === "all") {
         fields.keysig = concert;
         // It may have one of its own from the opening.
-        fields.setStaffKey(
-          n,
-          written === fields.followedKey(n) ? undefined : written,
-        );
+        if (!percussion)
+          fields.setStaffKey(
+            n,
+            written === fields.followedKey(n) ? undefined : written,
+          );
         return;
       }
-      for (const s of this.#targets(staff)) {
+      for (const s of single) {
         const k = this.indexOf(s) + 1;
-        if (!unpitched(s))
-          fields.setStaffKey(
-            k,
-            written === fields.followedKey(k) ? undefined : written,
-          );
+        fields.setStaffKey(
+          k,
+          written === fields.followedKey(k) ? undefined : written,
+        );
       }
     });
   }
@@ -559,8 +588,7 @@ export class ScoreSurface {
         staff.meter = undefined;
         model.setTime(time);
       } else for (const s of this.#targets(staff)) s.meter = { ...time };
-      for (const s of model.staves)
-        if (s.meter && sameTime(s.meter, model.scoreDef)) s.meter = undefined;
+      model.settleTimes();
       return;
     }
     this.#change(measure, (fields) => {
@@ -630,7 +658,7 @@ export class ScoreSurface {
       form, and the clef of a staff just added. */
   typeName(staff: StaffModel, name: string) {
     staff.label = name;
-    if (this.#fresh.has(staff)) this.#model.setClef(staff, clefOfName(name));
+    if (this.#fresh.has(staff)) this.#setClef(staff, clefOfName(name));
     this.#model.pitch.fillFromLabel(staff);
   }
   /** The name is entered: a staff just added whose instrument has two staves gets

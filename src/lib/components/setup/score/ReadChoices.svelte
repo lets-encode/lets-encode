@@ -10,7 +10,13 @@
   import type { Choice } from "$lib/setup/score-surface.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import { meterText, symbolName } from "$lib/setup/setup-text.ts";
-  import { clefText, transOf, transposes, unpitched } from "$lib/staff-edit.ts";
+  import {
+    clefText,
+    isTablature,
+    transOf,
+    transposes,
+    unpitched,
+  } from "$lib/staff-edit.ts";
   import { keysigText, soundsText } from "$lib/transposition.ts";
   import MeasureChoices from "./MeasureChoices.svelte";
 
@@ -69,7 +75,7 @@
         return [
           [
             "Key signature",
-            unpitched(staff)
+            isTablature(staff)
               ? "none"
               : keysigText(staffKeysig(def.keysig, def.staves[i])),
           ],

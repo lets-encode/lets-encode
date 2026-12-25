@@ -9,7 +9,7 @@ import {
   type TimeSignature,
   type TimesInForce,
 } from "../mei-facsimile.ts";
-import { unpitched } from "../staff-edit.ts";
+import { isTablature } from "../staff-edit.ts";
 import { keysigText } from "../transposition.ts";
 import { formatRanges } from "../util.ts";
 import type { Choice } from "./score-surface.svelte.ts";
@@ -66,7 +66,7 @@ export const ownKeysText = (state: KeyMeter, staves: StaffModel[]): string =>
       const { keysig, ...plain } = staff;
       const own = state.staffKeys?.[i + 1] ?? keysig;
       return own === undefined ||
-        unpitched(staff) ||
+        isTablature(staff) ||
         own === staffKeysig(state.keysig, plain)
         ? undefined
         : keysigText(own);

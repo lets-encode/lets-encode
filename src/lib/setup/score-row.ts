@@ -15,7 +15,7 @@ import {
   type StaffModel,
 } from "../mei-facsimile.ts";
 import { xmlEscape } from "../mei-xml.ts";
-import { unpitched } from "../staff-edit.ts";
+import { isTablature } from "../staff-edit.ts";
 import { withoutNames } from "./score-def.ts";
 
 /** A measure of the row. */
@@ -68,7 +68,7 @@ function changedStaffDefs(
     const time = is.staffMeters?.[n] ?? is;
     const attributes =
       (clefOf(staff) === clefOf(old) ? "" : clefAttributes(staff)) +
-      (unpitched(staff) || key === staffKeysig(before.keysig, old)
+      (isTablature(staff) || key === staffKeysig(before.keysig, old)
         ? ""
         : ` keysig="${xmlEscape(key)}"`) +
       (sameTime(time, was.staffMeters?.[n] ?? was)

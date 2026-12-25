@@ -30,7 +30,13 @@
   import type { SetupEditor } from "$lib/setup/setup-editor.svelte.ts";
   import { meterTypeOf, meterValidOf } from "$lib/setup/score-def.ts";
   import { meterText, symbolName } from "$lib/setup/setup-text.ts";
-  import { clefText, transOf, transposes, unpitched } from "$lib/staff-edit.ts";
+  import {
+    clefText,
+    isTablature,
+    transOf,
+    transposes,
+    unpitched,
+  } from "$lib/staff-edit.ts";
   import { groupDepth } from "$lib/staff-groups.ts";
   import { zoomGestures } from "$lib/zoom-gestures.ts";
 
@@ -113,19 +119,18 @@
   );
   type Column = (typeof columns)[number];
   const keyAt = ({ def }: Pick<Column, "def">, i: number) =>
-    unpitched(def.staves[i]) ? "0" : staffKeysig(def.keysig, def.staves[i]);
+    isTablature(def.staves[i]) ? "0" : staffKeysig(def.keysig, def.staves[i]);
   const timeAt = ({ def }: Pick<Column, "def">, i: number) => {
     const times = openingTimes(def);
     return meterText(times.staffMeters?.[i + 1] ?? times);
   };
-  /** Whether staff `i` has the score's time signature, set here, and it cannot be
-      read: the submission is refused for it. */
+  /** Whether staff `i` gets a time signature here that cannot be read: the
+      submission is refused for it. */
   const badTime = (column: Column, i: number) => {
-    const { staffMeters, meterSym, meterCount } = openingTimes(column.def);
+    const times = openingTimes(column.def);
+    const { meterSym, meterCount } = times.staffMeters?.[i + 1] ?? times;
     return (
-      !staffMeters?.[i + 1] &&
-      !emptyTime(column, i) &&
-      !meterValidOf(meterTypeOf(meterSym), meterCount)
+      !emptyTime(column, i) && !meterValidOf(meterTypeOf(meterSym), meterCount)
     );
   };
   const emptyKey = (column: Column, i: number) =>
@@ -432,7 +437,7 @@
       : kind === "key"
         ? "key signature"
         : "time signature"}
-  {@const keyless = canEdit && kind === "key" && unpitched(model.staves[i])}
+  {@const keyless = canEdit && kind === "key" && isTablature(model.staves[i])}
   {@const where = column && !column.first ? `, measure ${column.label}` : ""}
   <button
     type="button"
@@ -451,7 +456,7 @@
     aria-label={`${nameOf(i)}${where}: ${word}, ${text}`}
     aria-haspopup="dialog"
     title={keyless
-      ? "A percussion or tablature staff has no key signature."
+      ? "A tablature staff has no key signature."
       : `${canEdit ? `Change the ${word}` : word[0].toUpperCase() + word.slice(1)}: ${text}`}
     onfocus={() => (surface.focused = cell)}
     onclick={(e) => !keyless && clickSign(cell, e)}

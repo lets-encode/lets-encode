@@ -32,6 +32,7 @@ import {
   buildBlankScoreMei,
   DEFAULT_SCORE_DEF,
   sameTime,
+  isPercussion,
   staffKeysig,
   withoutIds,
   type ScoreDefModel,
@@ -115,8 +116,7 @@ const KEYSIGS = ["0", ..."1234567"].flatMap((n) =>
 
 /** A `def` whose score has no key, as where each staff states its own, with the
     key most of its staves are written in, read against their transpositions, as
-    the score's; the others keep theirs as their own, a staff without pitches
-    none. */
+    the score's; the others keep theirs as their own, a tablature staff none. */
 export function withCommonKey(def: ScoreDefModel): ScoreDefModel {
   if (def.keysig !== "0") return def;
   const unpitched = ({ clefShape }: StaffModel) =>
@@ -137,6 +137,7 @@ export function withCommonKey(def: ScoreDefModel): ScoreDefModel {
     ...def,
     keysig,
     staves: def.staves.map((staff) => {
+      if (isPercussion(staff)) return staff;
       if (unpitched(staff))
         return keysig === "0" ? staff : { keysig: "0", ...staff };
       const { keysig: _, ...plain } = staff;
@@ -465,7 +466,8 @@ function changedClefs(
 }
 
 /** `def` with the clefs that are in force at measure `at` of `movement` on the
-    staves that take their music from the encoding. */
+    staves that take their music from the encoding. A staff keeps its key where
+    the clef changes to or from percussion: the one it opens with decides. */
 export function withClefsAt(
   placed: PlacedEncoding,
   movement: EncodingMovement,
@@ -480,10 +482,15 @@ export function withClefsAt(
   const clefs = changedClefs(placed, first.measure, slot.measure);
   return {
     ...def,
-    staves: def.staves.map((staff) => ({
-      ...staff,
-      ...(staff.source ? clefs.get(staff.source) : {}),
-    })),
+    staves: def.staves.map((staff) => {
+      const now = {
+        ...staff,
+        ...(staff.source ? clefs.get(staff.source) : {}),
+      };
+      return isPercussion(now) === isPercussion(staff)
+        ? now
+        : { ...now, keysig: staffKeysig(def.keysig, staff) };
+    }),
   };
 }
 

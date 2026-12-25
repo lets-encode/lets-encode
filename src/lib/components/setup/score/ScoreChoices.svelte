@@ -11,14 +11,14 @@
   import { tick, untrack } from "svelte";
   import GroupFields from "$lib/components/GroupFields.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { staffKeysig, timeOf } from "$lib/mei-facsimile.ts";
+  import { isPercussion, staffKeysig, timeOf } from "$lib/mei-facsimile.ts";
   import type { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
   import type { ScoreSurface } from "$lib/setup/score-surface.svelte.ts";
   import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
   import { symbolName } from "$lib/setup/setup-text.ts";
   import { formatRanges } from "$lib/util.ts";
-  import { transposes, unpitched } from "$lib/staff-edit.ts";
+  import { isTablature, transposes, unpitched } from "$lib/staff-edit.ts";
   import type { DefinitionPlace } from "$lib/setup/segment-definitions.ts";
   import AddChange from "./AddChange.svelte";
   import ClefChoices from "./ClefChoices.svelte";
@@ -74,7 +74,9 @@
   const inForce = $derived(sign && defs.defAt(sign.measure));
   const keyShown = $derived(
     inForce && staff && i >= 0
-      ? staffKeysig(inForce.keysig, inForce.staves[i])
+      ? sign?.heading && isPercussion(staff)
+        ? inForce.keysig
+        : staffKeysig(inForce.keysig, inForce.staves[i])
       : "0",
   );
   const timeShown = $derived.by(() => {
@@ -88,7 +90,7 @@
   const ownKeys = $derived(
     sign?.kind === "key"
       ? model.staves.flatMap((s, k) =>
-          surface.hasOwn("key", s, sign.measure) && k !== i && !unpitched(s)
+          surface.hasOwn("key", s, sign.measure) && k !== i && !isTablature(s)
             ? [k + 1]
             : [],
         )
@@ -376,7 +378,12 @@
             />
           {/key}
         {/if}
-        {#if model.staves.length > 1 && !sign.heading}
+        {#if sign.kind === "key" && isPercussion(staff) && !sign.heading}
+          <p class="hint">
+            For {several ? "these staves" : "this staff"} only. A percussion staff
+            does not follow the key of the others.
+          </p>
+        {:else if model.staves.length > 1 && !sign.heading}
           <ScopeSwitch
             scope={sign.scope}
             staves={several ? stavesText : "This staff only"}

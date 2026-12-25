@@ -38,6 +38,7 @@ import {
   layoutInstruments,
   layoutSource,
   withCorrectedLayout,
+  withLayoutSystems,
   type LayoutSource,
 } from "./omr-layout.ts";
 import {
@@ -130,7 +131,10 @@ export async function draftSegment(
   if (head == null) throw new Error(`Could not read ${fragment}.`);
   let score = head;
   const parsed = parseFacsimileMei(score);
-  parsed.pages = withCorrectedLayout(parsed.pages, corrected);
+  parsed.pages = withLayoutSystems(
+    withCorrectedLayout(parsed.pages, corrected),
+    corrected,
+  );
   const ranges = segmentRanges(
     score,
     parsed.pages.reduce((n, pg) => n + pg.zones.length, 0),

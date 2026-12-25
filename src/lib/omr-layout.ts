@@ -157,11 +157,13 @@ export interface CorrectedLayout {
     measures: MeasureBox[];
     staves: StaffBox[];
     grandstaves: MeasureBox[];
+    /** How many of the measures each system has; some files do not state it. */
+    systems?: number[];
   }[];
 }
 
 export const CORRECTED_LAYOUT_NOTE =
-  "Corrected layout boxes, in the page image's pixel space. The measure zones in score.mei are the measure boxes grown by a margin.";
+  "Corrected layout boxes, in the page image's pixel space. The measure zones in score.mei are the measure boxes grown by a margin. systems gives per page how many of the measures each system has.";
 
 const roundedBox = (box: MeasureBox): MeasureBox => ({
   ulx: Math.round(box.ulx),
@@ -206,6 +208,7 @@ export function correctedLayoutJson(
       measures: pg.zones.map((zone) => roundedBox(zone.box)),
       staves: (pg.staves ?? []).map(roundedStaff),
       grandstaves: (pg.grandstaves ?? []).map(roundedBox),
+      systems: pageSystems(pg).measures.map((boxes) => boxes.length),
     })),
   };
   return JSON.stringify(layout, null, "\t") + "\n";
@@ -266,6 +269,31 @@ export function withCorrectedLayout(
       zones: pg.zones.map((zone, k) => ({ ...zone, box: entry.measures[k] })),
       staves: entry.staves,
       grandstaves: entry.grandstaves,
+    };
+  });
+}
+
+/**
+ * `pages` with the systems of the corrected layout in place of the score's system
+ * breaks, which an encoding may have changed: those the staves were transcribed
+ * by. A page whose systems the file does not give keeps the score's.
+ */
+export function withLayoutSystems(
+  pages: PageModel[],
+  json: string | null,
+): PageModel[] {
+  const layout = json === null ? null : (JSON.parse(json) as CorrectedLayout);
+  return pages.map((pg, i) => {
+    const systems = layout?.pages[i]?.systems;
+    if (!systems) return pg;
+    let next = 0;
+    const starts = new Set(systems.map((count) => (next += count) - count));
+    return {
+      ...pg,
+      zones: pg.zones.map((zone, k) => ({
+        ...zone,
+        sb: k > 0 && starts.has(k),
+      })),
     };
   });
 }

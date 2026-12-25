@@ -12,7 +12,11 @@ import {
   type ZoneModel,
 } from "../mei-facsimile.ts";
 import { transcribedDefinitions } from "../omr-definitions.ts";
-import type { LayoutInstruments } from "../omr-layout.ts";
+import {
+  correctedLayoutJson,
+  withLayoutSystems,
+  type LayoutInstruments,
+} from "../omr-layout.ts";
 import { fifthsFor, keysigFor } from "../omr-musicxml.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import { omrRecord } from "./omr-record-fixture.ts";
@@ -142,6 +146,81 @@ test("changes of key and meter and later movements open with what is printed the
       ["Cello", "F", 4],
     ],
   );
+});
+
+test("a movement that starts within a system is read by the systems of the corrected layout, whatever breaks an encoding has", () => {
+  const measures = (attributes: string[]) =>
+    `<score-partwise version="3.1"><part id="P1">${attributes
+      .map(
+        (own) =>
+          `<measure><attributes><divisions>1</divisions>${own}</attributes><note><rest measure="yes"/><duration>4</duration></note></measure>`,
+      )
+      .join("")}</part></score-partwise>`;
+  // Two systems of three measures; the second movement starts with the second
+  // measure of the second system.
+  const zones: ZoneModel[] = Array.from({ length: 6 }, (_, i) => ({
+    box: {
+      ulx: 100 + (i % 3) * 300,
+      uly: i < 3 ? 100 : 400,
+      lrx: 400 + (i % 3) * 300,
+      lry: i < 3 ? 300 : 600,
+    },
+    label: String(i + 1),
+    pb: i === 0,
+    sb: i === 3,
+    ...(i === 4 ? { division: "mdiv" as const } : {}),
+  }));
+  const staves = [160, 460].map((uly) => ({
+    ulx: 100,
+    uly,
+    lrx: 1000,
+    lry: uly + 60,
+    staff: "v",
+  }));
+  const pages: PageModel[] = [
+    { image: "img/1.jpg", width: 1100, height: 1000, zones, staves },
+  ];
+  const violin = { ...DEFAULT_SCORE_DEF.staves[0], id: "v", label: "Violin" };
+  const mei = buildFacsimileMei(
+    {
+      headXml: buildPieceHead(
+        { title: "Solo", composer: "" },
+        emptySourceMetadata(),
+      ),
+      scoreDef: { ...DEFAULT_SCORE_DEF, staves: [violin] },
+      pages,
+    },
+    { withBreaks: true, emptyMeasures: true },
+  );
+  const opening = clef("G", 2) + key(0) + time(4, 4);
+  const record = omrRecord([
+    [
+      { box: staves[0], musicxml: measures([opening, "", ""]) },
+      {
+        box: staves[1],
+        musicxml: measures([opening, clef("C", 3) + key(2) + time(3, 4), ""]),
+      },
+    ],
+  ]);
+  const { named } = piece([{ violin: opening, cello: null }]);
+  const corrected = correctedLayoutJson(pages);
+  const read = (encoded: string) => {
+    const parsed = parseFacsimileMei(encoded);
+    parsed.pages[0].staves = staves;
+    parsed.pages = withLayoutSystems(parsed.pages, corrected);
+    const { scoreDef } = transcribedDefinitions(parsed, record, named)[4];
+    return [
+      scoreDef.staves[0].clefShape,
+      scoreDef.keysig,
+      `${scoreDef.meterCount}/${scoreDef.meterUnit}`,
+    ];
+  };
+  const removed = mei.replace(/\s*<sb\b[^>]*\/>/, "");
+  const added = mei.replace(/(?=<measure\b[^>]*xml:id="measure-2")/, "<sb/>");
+  assert.notEqual(removed, mei);
+  assert.notEqual(added, mei);
+  for (const encoded of [mei, removed, added])
+    assert.deepEqual(read(encoded), ["C", "2s", "3/4"]);
 });
 
 test("a change is proposed where more than half of the staves read it, whatever the score holds", () => {

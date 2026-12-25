@@ -9,10 +9,12 @@ import assert from "node:assert/strict";
 import { alignEncoding } from "../encoding-merge.ts";
 import {
   parseFacsimileMei,
+  staffKeysig,
   type ScoreDefModel,
   type StaffModel,
 } from "../mei-facsimile.ts";
 import { plainStaff } from "../setup/score-def.ts";
+import { keyMeterOf } from "../setup/segment-definitions.ts";
 import { meterText } from "../setup/setup-text.ts";
 import type { SetupEditor } from "../setup/setup-editor.svelte.ts";
 import { encodedPiece } from "../unit-pages/encoded-piece.ts";
@@ -337,6 +339,97 @@ test("a time signature that cannot be read leaves the score in place, where it i
     assert.equal(defs.defAt(measure)?.meterCount, "5");
     stop();
   }
+});
+
+test("a time signature no staff has is not refused, one that a single staff has is, by its number", () => {
+  const unread = { ...time("3/8"), meterCount: "3+2" };
+  for (const measure of [0, 2]) {
+    const { form, defs, surface, stop } = open([{}, {}, {}]);
+    const set = (i: number, value: string, scope: "all" | "staves") => {
+      surface.setTime(form.staves[i], measure, time(value), scope);
+      flushSync();
+    };
+    const texts = () => defs.problems.map(({ text }) => text);
+    if (measure) {
+      set(0, "2/4", "all");
+      defs.fieldsAt(measure).setTime(unread);
+    } else form.setTime(unread);
+    flushSync();
+    assert.equal(texts().length, 1);
+    assert.doesNotMatch(texts()[0], /[Ss]ta(ff|ves)/);
+    // The same for all of them, selected together, is the score's.
+    surface.select(0, 2);
+    set(0, "5/8", "staves");
+    assert.deepEqual(texts(), []);
+    const { after } = defs.changeAt(measure) ?? {
+      after: keyMeterOf(form.scoreDef),
+    };
+    assert.deepEqual([after.meterCount, after.staffMeters], ["5", undefined]);
+    // A single staff's own.
+    surface.close();
+    surface.setTime(form.staves[1], measure, { ...unread }, "staves");
+    flushSync();
+    assert.equal(texts().length, 1);
+    assert.match(texts()[0], /[Ss]taff 2: enter a valid time signature/);
+    assert.equal(defs.problems[0].measure, measure);
+    set(1, "3/4", "staves");
+    assert.deepEqual(texts(), []);
+    stop();
+  }
+});
+
+test("a time signature all staves have after a change is the score's, also where one had it before", () => {
+  const { form, defs, surface, stop } = open([{}, { meter: time("3/4") }, {}]);
+  surface.select(0, 2);
+  surface.setTime(form.staves[0], 1, time("3/4"), "staves");
+  surface.close();
+  const after = (measure: number) => {
+    flushSync();
+    const { meterCount, staffMeters } = defs.changeAt(measure)!.after;
+    return [meterCount, staffMeters];
+  };
+  assert.deepEqual(after(1), ["3", undefined]);
+  surface.setTime(form.staves[0], 2, time("4/4"), "all");
+  assert.deepEqual(after(2), ["4", undefined]);
+  stop();
+});
+
+test("an unreadable time signature is refused where it is set, not at each change after it", () => {
+  const { form, defs, surface, stop } = open([{ meter: time("0/4") }, {}]);
+  surface.setKey(form.staves[1], 1, "4f", "all");
+  flushSync();
+  assert.deepEqual(
+    defs.problems.map((p) => p.measure),
+    [0],
+  );
+  stop();
+});
+
+test("the key a staff with one of its own from the opening is given at a change holds until it is given another", () => {
+  const { form, defs, surface, stop } = open([{ keysig: "2f" }, {}]);
+  const keys = (measure: number) => {
+    flushSync();
+    const def = defs.defAt(measure)!;
+    return def.staves.map((s) => staffKeysig(def.keysig, s));
+  };
+  surface.setKey(form.staves[0], 1, "4f", "all");
+  surface.openHeading("key", 2);
+  assert.ok(surface.choice?.kind === "key");
+  surface.setKey(surface.choice.staff, 2, "1s", "all");
+  assert.deepEqual(keys(1), ["4f", "4f"]);
+  assert.deepEqual(keys(2), ["4f", "1s"]);
+  surface.setKey(form.staves[0], 2, "2f", "staves");
+  assert.deepEqual(keys(2), ["2f", "1s"]);
+  // Of one that follows the score it ends with the score's next key.
+  surface.setKey(form.staves[1], 1, "3s", "staves");
+  assert.deepEqual(
+    [keys(1), keys(2)],
+    [
+      ["4f", "3s"],
+      ["2f", "1s"],
+    ],
+  );
+  stop();
 });
 
 test("hiding staves leaves those hidden before hidden", () => {

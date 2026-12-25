@@ -14,6 +14,9 @@
 
 import {
   buildFacsimileMei,
+  followsKey,
+  isPercussion,
+  openingTimes,
   sameTime,
   staffKeysig,
   statesTime,
@@ -23,6 +26,7 @@ import {
   type ScoreDefModel,
   type StaffModel,
   type TimeSignature,
+  type TimesInForce,
 } from "../mei-facsimile.ts";
 import {
   placedEncoding,
@@ -33,6 +37,7 @@ import { proposalOf, type ProposedMeasure } from "../encoding-proposal.ts";
 import type { UploadedEncoding } from "../segment-submission.ts";
 import { segmentName, type SegmentRange } from "../mei-segments.ts";
 import { groupsValid as groupsFit } from "../staff-groups.ts";
+import { formatRanges } from "../util.ts";
 import type { EditPage, EditZone } from "../zones/edit-pages.ts";
 import type { SetupInput } from "./host.ts";
 import { meterFields, meterTypeOf, meterValidOf } from "./score-def.ts";
@@ -50,6 +55,7 @@ import {
   settledChange,
   withEncodingStaves,
   withKeyMeter,
+  withoutRestated,
   type DefinitionPlace,
   type DefinitionValue,
   type KeyMeter,
@@ -80,8 +86,27 @@ export interface ChangeState extends DefinitionPlace {
   staves: StaffModel[];
 }
 
-const meterValid = ({ after }: ChangeState): boolean =>
-  meterValidOf(meterTypeOf(after.meterSym), after.meterCount);
+/** Which of `count` staves have a time signature in `times` that no renderer can
+    read and that they did not have in `before`: "staff 3", '' for all of them;
+    null for none. */
+function unreadTime(
+  count: number,
+  times: TimesInForce,
+  before?: TimesInForce,
+): string | null {
+  const staves = Array.from({ length: count }, (_, i) => i + 1).filter((n) => {
+    const time = times.staffMeters?.[n] ?? times;
+    const was = before && (before.staffMeters?.[n] ?? before);
+    return (
+      !meterValidOf(meterTypeOf(time.meterSym), time.meterCount) &&
+      !(was && sameTime(was, time))
+    );
+  });
+  if (!staves.length) return null;
+  return staves.length === count
+    ? ""
+    : `${staves.length > 1 ? "staves" : "staff"} ${formatRanges(staves)}`;
+}
 
 /** Whether a change leaves the key and time signature as they are. */
 export const changesNothing = ({ before, after }: ChangeState): boolean =>
@@ -117,7 +142,7 @@ export class ChangeFields {
   /** The key staff `n` (from 1) has without one of its own here. */
   followedKey(n: number): string {
     const { own, before, after, staves } = this.#state();
-    return own.keysig === undefined
+    return own.keysig === undefined || !followsKey(staves[n - 1])
       ? followedStaffKey(before, after.keysig, staves[n - 1], n)
       : staffKeysig(after.keysig, staves[n - 1]);
   }
@@ -242,6 +267,8 @@ export class DefinitionStarts {
   #proposal = $state.raw<ProposedMeasure[] | null>(null);
   /** Where the proposed changes come from; null for none. */
   origin = $state.raw<ChangeOrigin | null>(null);
+  // How many staves the form has, as the changes count them.
+  #count = 0;
   // The movement to define, by its index.
   #inForm = $state(0);
 
@@ -315,7 +342,13 @@ export class DefinitionStarts {
         settledChange(before, change.own, staves),
       );
       const proposed =
-        proposal && proposedChange(proposal, change.measure, staves);
+        proposal &&
+        proposedChange(
+          proposal,
+          change.measure,
+          staves,
+          this.movements[movement].measure,
+        );
       inForce = after;
       return {
         ...change,
@@ -355,14 +388,32 @@ export class DefinitionStarts {
       : [],
   );
 
+  /** Set the change at `measure`, as the score will hold it: what a reload gives.
+      One that changes nothing for now keeps the values stated. */
   #write(measure: number, change: DefChangeModel | undefined) {
     const zone = this.#zoneAt(measure);
-    if (zone) zone.change = change;
+    if (!zone) return;
+    zone.change = change;
+    const state = change && this.changeAt(measure);
+    if (!state || changesNothing(state)) return;
+    const { before, after, staves } = state;
+    zone.change = withoutRestated(before, changeValues(before, after), staves);
+  }
+  /** Set the change at `measure`, which lost values; without any left that
+      change something it goes. */
+  #reduce(measure: number, change: DefChangeModel) {
+    this.#write(measure, change);
+    const state = this.changeAt(measure);
+    if (state && changesNothing(state)) this.#write(measure, undefined);
   }
   /** What the encoding or transcription has at `measure`; null for no change. */
   #proposedAt(measure: number): DefChangeModel | null {
-    const { staves } = this.definitionOf(this.movementAt(measure));
-    return this.#proposal && proposedChange(this.#proposal, measure, staves);
+    const movement = this.movementAt(measure);
+    const { staves } = this.definitionOf(movement);
+    const from = this.movements[movement].measure;
+    return (
+      this.#proposal && proposedChange(this.#proposal, measure, staves, from)
+    );
   }
   /** Set a change at `measure`, with the values in force there and the keys and
       time signatures the encoding writes for single staves there, unless they
@@ -382,6 +433,26 @@ export class DefinitionStarts {
   use(measure: number) {
     const change = this.#proposedAt(measure);
     if (change) this.#write(measure, change);
+  }
+  /** Take the keys away that the changes set for staff `n` (from 1) of the
+      movement; with `none` give it the score's where it is set to have none. */
+  dropStaffKeys(n: number, none: boolean) {
+    for (const { measure, movement, own } of this.#stated) {
+      const { [n]: key, ...staffKeys } = own.staffKeys ?? {};
+      if (movement !== this.#inForm || key === undefined) continue;
+      if (none && key !== "0") continue;
+      const { staffKeys: _, ...others } = own;
+      const { staves } = this.definitionOf(movement);
+      if (none)
+        staffKeys[n] = staffKeysig(this.inForceAt(measure).keysig, {
+          ...staves[n - 1],
+          keysig: undefined,
+        });
+      this.#reduce(measure, {
+        ...others,
+        ...(Object.keys(staffKeys).length ? { staffKeys } : {}),
+      });
+    }
   }
   snapshot(): DefinitionState {
     const form = this.#model.snapshot();
@@ -404,6 +475,7 @@ export class DefinitionStarts {
   /** Put back what `snapshot` gave. */
   restore({ form, changes }: DefinitionState) {
     this.#model.restore(form);
+    this.#count = this.#model.staves.length;
     const own = new Map(changes);
     this.#measures.forEach(({ zone, place }) => {
       zone.change = structuredClone(own.get(place.measure));
@@ -488,54 +560,134 @@ export class DefinitionStarts {
       : [],
   );
 
+  /** The definition in force at each measure of the movement as the encoding has
+      it, with all its staves, from the first; empty without one. */
+  #encoded = $derived.by((): ScoreDefModel[] => {
+    const { movement } = this;
+    if (!movement || !this.#proposal) return [];
+    const { from, to } = movement;
+    const staves = movement.staves.map(({ n, staff }) => ({
+      ...staff,
+      source: n,
+    }));
+    const def = { ...movement.def, staves };
+    let inForce = keyMeterOf(def);
+    return Array.from({ length: to - from }, (_, i) => {
+      const change =
+        i > 0 && proposedChange(this.#proposal!, from + i, staves, from);
+      if (change)
+        inForce = appliedChange(
+          inForce,
+          settledChange(inForce, change, staves),
+        );
+      return withKeyMeter(def, inForce);
+    });
+  });
+
+  /**
+   * Give staff `n` (from 1), taken back from the encoding, the key and time
+   * signature the encoding has for it at each measure of the movement, stated
+   * where the staff would have another. Where every staff `others` holds that
+   * has the same in the encoding was given another, it has theirs.
+   */
+  #takeBack(n: number, others: StaffModel[]) {
+    const from = this.movements[this.#inForm].measure;
+    const model = this.#model;
+    const staff = model.staves[n - 1];
+    const keyOf = (def: ScoreDefModel, s: StaffModel) =>
+      staffKeysig(def.keysig, s);
+    const timeIn = (def: ScoreDefModel, s: StaffModel) =>
+      timeOf(s.meter ?? def);
+    const follows = (def: ScoreDefModel, s: StaffModel) =>
+      !isPercussion(s) &&
+      keyOf(def, s) === staffKeysig(def.keysig, { ...s, keysig: undefined });
+    this.#encoded.forEach((there, i) => {
+      const measure = from + i;
+      const now = withKeyMeter(model.scoreDef, this.inForceAt(measure));
+      const written = (source: StaffModel["source"]) =>
+        there.staves.find((s) => s.source === source);
+      const own = written(staff.source);
+      if (!own) return;
+      const pairs = others.flatMap((other) => {
+        const was = written(other.source);
+        const is = now.staves[model.staves.indexOf(other)];
+        return was && is ? [{ was, is }] : [];
+      });
+      const alike = pairs.filter(({ was }) =>
+        sameTime(timeIn(there, was), timeIn(there, own)),
+      );
+      const kept = alike.some(({ was, is }) =>
+        sameTime(timeIn(there, was), timeIn(now, is)),
+      );
+      const time =
+        kept || !alike.length ? timeIn(there, own) : timeIn(now, alike[0].is);
+      const followers = follows(there, own)
+        ? pairs.filter(({ was }) => follows(there, was))
+        : [];
+      const key =
+        !followers.length ||
+        followers.some(({ was, is }) => keyOf(there, was) === keyOf(now, is))
+          ? keyOf(there, own)
+          : staffKeysig(now.keysig, { ...staff, keysig: undefined });
+      const has = now.staves[n - 1];
+      const timed = !sameTime(time, timeIn(now, has));
+      const keyed = key !== keyOf(now, has);
+      if (measure === from) {
+        if (timed) staff.meter = time;
+        if (keyed) staff.keysig = key;
+        model.settleTimes();
+      } else if (timed || keyed) {
+        const stated = this.#zoneAt(measure)?.change;
+        this.#write(measure, {
+          ...stated,
+          ...(timed
+            ? { staffMeters: { ...stated?.staffMeters, [n]: time } }
+            : {}),
+          ...(keyed ? { staffKeys: { ...stated?.staffKeys, [n]: key } } : {}),
+        });
+      }
+    });
+  }
+
   /**
    * The staves of the movement stand in another order: `from` gives per staff
    * its place before, or null for a new one. The keys and time signatures of
-   * single staves its changes set go with their staves; a new staff that takes its music
-   * from the encoding has those written there, and brings the changes that are
-   * its alone.
+   * single staves its changes set go with their staves; a new staff that takes
+   * its music from the encoding has those written there.
    */
   restaff(from: (number | null)[]) {
-    const end =
-      this.movements[this.#inForm + 1]?.measure ?? this.#measures.length;
-    const first = this.movements[this.#inForm].measure + 1;
-    for (let measure = first; measure < end; measure++) {
-      const own = this.#zoneAt(measure)?.change;
-      const read = this.#proposal?.[measure];
-      if (!(own || read?.keyed || read?.metered)) continue;
-      const { staffKeys, staffMeters, ...others } = own ?? {};
-      const {
-        staffKeys: keysThere,
-        staffMeters: timesThere,
-        ...score
-      } = this.#proposedAt(measure) ?? {};
-      // Without a change there, only one of new staves alone is set.
-      const taken = own || !Object.keys(score).length;
-      const moved = <T>(
-        had: Record<number, T> | undefined,
-        there: Record<number, T> | undefined,
-      ): Record<number, T> =>
+    const removed = from.length < this.#count;
+    this.#count = from.length;
+    this.#model.settleTimes();
+    for (const { measure, movement, own } of this.#stated) {
+      if (movement !== this.#inForm) continue;
+      const { staffKeys, staffMeters, ...others } = own;
+      const moved = <T>(had: Record<number, T> = {}): Record<number, T> =>
         Object.fromEntries(
-          from.flatMap((was, k) => {
-            const value =
-              was === null ? taken && there?.[k + 1] : had?.[was + 1];
-            return value ? [[k + 1, value]] : [];
-          }),
+          from.flatMap((was, k) =>
+            was !== null && had[was + 1] ? [[k + 1, had[was + 1]]] : [],
+          ),
         );
-      const keys = moved(staffKeys, keysThere);
-      const times = moved(staffMeters, timesThere);
-      const change: DefChangeModel = {
+      const keys = moved(staffKeys);
+      const times = moved(staffMeters);
+      const change = {
         ...others,
         ...(Object.keys(keys).length ? { staffKeys: keys } : {}),
         ...(Object.keys(times).length ? { staffMeters: times } : {}),
       };
-      const had = [staffKeys, staffMeters].some(
-        (values) => Object.keys(values ?? {}).length,
-      );
-      if (Object.keys(change).length) this.#write(measure, change);
-      // A change of removed staves alone goes with them.
-      else if (had) this.#write(measure, undefined);
+      // A change of removed staves alone goes with them; one without values yet
+      // stays.
+      if (removed && Object.keys(own).length) this.#reduce(measure, change);
+      else this.#write(measure, change);
     }
+    const { staves } = this.#model;
+    from.forEach((was, k) => {
+      if (was === null && staves[k].source)
+        this.#takeBack(
+          k + 1,
+          staves.filter((_, i) => from[i] !== null),
+        );
+    });
   }
 
   /** Why the submission is refused, in score order, each with the measure to go
@@ -547,8 +699,13 @@ export class DefinitionStarts {
     const { measure } = at;
     const def = this.definitionOf(this.#inForm);
     const problems: DefinitionProblem[] = [];
-    if (!meterValidOf(meterTypeOf(def.meterSym), def.meterCount))
-      problems.push({ measure, part: "staves", text: capital(METER_PROBLEM) });
+    const unread = unreadTime(def.staves.length, openingTimes(def));
+    if (unread !== null)
+      problems.push({
+        measure,
+        part: "staves",
+        text: capital(`${unread && `${unread}: `}${METER_PROBLEM}`),
+      });
     else if (!groupsFit(def.groups, def.staves.length))
       problems.push({
         measure,
@@ -557,12 +714,14 @@ export class DefinitionStarts {
       });
     for (const change of this.changes) {
       if (change.movement !== this.#inForm) continue;
-      const { measure, label } = change;
-      const text = !meterValid(change)
-        ? `Measure ${label}: ${METER_PROBLEM}`
-        : changesNothing(change)
-          ? emptyChangeProblem(label)
-          : null;
+      const { measure, label, before, after, staves } = change;
+      const unread = unreadTime(staves.length, after, before);
+      const text =
+        unread !== null
+          ? `Measure ${label}${unread && `, ${unread}`}: ${METER_PROBLEM}`
+          : changesNothing(change)
+            ? emptyChangeProblem(label)
+            : null;
       if (text) problems.push({ measure, part: "changes", text });
     }
     return problems;
@@ -642,6 +801,7 @@ export class DefinitionStarts {
     this.#inForm = own;
     // The staves of the movement before are as they were decided on there.
     this.#model.load(d, movements[own].scoreDef, fresh && own === 0);
+    this.#count = this.#model.staves.length;
     // The changes: the score's, and those proposed where nothing was entered.
     const changes = new Map(
       found.changes.map(({ measure, change }) => [measure, change]),
@@ -662,5 +822,7 @@ export class DefinitionStarts {
     this.#measures.forEach(({ zone, place }) => {
       zone.change = changes.get(place.measure);
     });
+    for (const { measure, movement } of this.#stated)
+      if (movement === own) this.#write(measure, this.#zoneAt(measure)?.change);
   }
 }

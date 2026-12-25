@@ -25,13 +25,15 @@ function readClef(clef: string): StaffAttributes["clef"] {
   return {
     sign,
     line: Number(
-      text(clef, "line") ?? (sign === "F" ? 4 : sign === "C" ? 3 : 2),
+      text(clef, "line") ??
+        (sign === "F" ? 4 : ["C", "percussion"].includes(sign) ? 3 : 2),
     ),
     octaveChange: Number(text(clef, "clef-octave-change") ?? 0),
   };
 }
 
-/** The first part's first `<attributes>` block, read for clef, key and time. */
+/** The first part's first `<attributes>` block, read for clef, key and time; the
+    key of a percussion clef is not read. */
 export function readAttributes(musicxml: string): StaffAttributes {
   const block =
     /<attributes\b[^>]*>([\s\S]*?)<\/attributes>/.exec(musicxml)?.[1] ?? "";
@@ -41,9 +43,13 @@ export function readAttributes(musicxml: string): StaffAttributes {
   const fifths = keyXml ? text(keyXml, "fifths") : null;
   const beats = timeTag ? text(timeTag[2], "beats") : null;
   const beatType = timeTag ? text(timeTag[2], "beat-type") : null;
+  const clef = clefXml ? readClef(clefXml) : null;
   return {
-    clef: clefXml ? readClef(clefXml) : null,
-    fifths: fifths !== null && /^-?\d+$/.test(fifths) ? Number(fifths) : null,
+    clef,
+    fifths:
+      fifths !== null && /^-?\d+$/.test(fifths) && clef?.sign !== "percussion"
+        ? Number(fifths)
+        : null,
     time:
       beats && beatType
         ? {
