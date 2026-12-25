@@ -5,7 +5,7 @@ import { sleep } from "../util.ts";
 import { parseTaskCsv, findRow, TASK_PATH } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandDef, Result } from "./core.ts";
-import { workRepoOf } from "./task-branch.ts";
+import { taskBranch } from "./task-branch.ts";
 import {
   muteOnce,
   openAndFinishInBackground,
@@ -58,13 +58,15 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
         const tasks = parseTaskCsv(taskCsv ?? "");
         const task = findRow(tasks, task_id, "");
         if (!task) throw new Error(`Unknown task ${task_id}.`);
-        // The claim/editor flow put the encoding on `encode-<task_id>` in the
-        // repo the claim's pull request came from (workRepoOf).
-        const branch = `encode-${task_id}`;
-        const workRepo = await workRepoOf(ctx, task_id);
+        // The claim/editor flow put the encoding on the viewer's task branch.
+        const work = await taskBranch(ctx, task_id);
+        if (work.claim && work.state === "left")
+          throw new Refusal(
+            "Nothing was submitted: these changes belong to an earlier claim, and the task may have changed since. Open the task in mei-friend again; it continues from its current state.",
+          );
+        const { ref: branch, ...workRepo } = work;
         const inCampaign = workRepo.owner === owner && workRepo.repo === repo;
         const head = inCampaign ? branch : `${workRepo.owner}:${branch}`;
-        const forkHead = inCampaign ? undefined : { ...workRepo, branch };
         // The branch holds mei-friend's commits. The score is assembled the way
         // the automation assembles it (assembleSubmission) — the task
         // contributes only its segment, spliced into the campaign's score — and
@@ -147,7 +149,7 @@ const submitEncoding: CommandDef<{ task_id: string }, Result> = {
           pr = await f.createPullRequest(owner, repo, request);
         }
         console.log("[submitpr] submission PR opened", pr.number, pr.html_url);
-        return { ...pr, head: forkHead, cleanup: "accepted" };
+        return { ...pr, taskBranch: task_id };
       },
       "Open the task in mei-friend and complete it again.",
     );

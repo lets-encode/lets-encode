@@ -59,6 +59,7 @@ async function openPage(t: TestContext, held: boolean) {
   t.mock.method(setupCommands.readFacsimile, "run", async () => ({
     holdsLock: held,
     status,
+    encodingLockGranted: "2026-01-01T00:00:00Z",
     encodingLockExpires: "2999-01-01T00:00:00Z",
     encodingLockUser: held ? "7" : "",
     blockedBy: "",
@@ -111,6 +112,28 @@ test("the result of another task leaves a review page as it is, that of its own 
   settle("P0002", "validate");
   await settled();
   assert.equal(loads(), 2);
+});
+
+test("an editor loaded under an earlier claim is not submitted under a later one", async (t) => {
+  const { session } = await openPage(t, true);
+  const claimedAt = (timestamp: string) => ({
+    ...session.tables!,
+    locks: [
+      {
+        task_id: "P0002",
+        subtask_id: "",
+        user_id: "7",
+        kind: "encoding",
+        timestamp,
+        expires: "2998-01-01T00:00:00Z",
+      },
+    ],
+  });
+  session.tables = claimedAt("2026-01-01T00:00:00Z");
+  assert.equal(session.canEdit, true);
+  session.tables = claimedAt("2026-01-03T00:00:00Z");
+  assert.equal(session.canEdit, false);
+  assert.equal(session.claimRanOut, true);
 });
 
 test("a waiting draft is saved before a submission leaves the editor", async (t) => {

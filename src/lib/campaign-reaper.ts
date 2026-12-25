@@ -36,22 +36,64 @@ export function reapLocks({ locks, now }: ReapLocksArgs): ReapLocksResult {
 export const liveLocks = (locks: LockRow[], now = Date.now()): LockRow[] =>
   reapLocks({ locks, now: new Date(now).toISOString() }).kept;
 
+/** What a claim is on: the task row (no subtask) or a subtask's, and the kind
+    of work. */
+export interface ClaimKey {
+  task_id: string;
+  subtask_id: string;
+  kind: string;
+}
+
+/** The key of the encoding claim on a task. */
+export const encodingOf = (task_id: string): ClaimKey => ({
+  task_id,
+  subtask_id: "",
+  kind: "encoding",
+});
+
+/** Whether `lock` is `user`'s claim on `key`. */
+export const isClaim = (lock: LockRow, key: ClaimKey, user: string): boolean =>
+  lock.task_id === key.task_id &&
+  lock.subtask_id === key.subtask_id &&
+  lock.kind === key.kind &&
+  lock.user_id === user;
+
+/** `user`'s claim on `key` among `locks`. */
+export const claimOf = (
+  locks: LockRow[],
+  key: ClaimKey,
+  user: string,
+): LockRow | undefined => locks.find((lock) => isClaim(lock, key, user));
+
 /**
- * Whether `expired` holds the author's lock on the row and kind: the author
- * held the claim and it ran out, as opposed to never having held it.
+ * Why `user` may not act on a claim: it is among the `expired` ones, or they
+ * never held it; null when it is among `locks`.
  */
-export const claimRanOut = (
+export const claimMissing = (
+  locks: LockRow[],
   expired: LockRow[],
-  key: { task_id: string; subtask_id: string; kind: string },
-  author: string,
-): boolean =>
-  expired.some(
-    (l) =>
-      l.task_id === key.task_id &&
-      l.subtask_id === key.subtask_id &&
-      l.kind === key.kind &&
-      l.user_id === author,
-  );
+  key: ClaimKey,
+  user: string,
+): "claim_expired" | "not_lock_holder" | null =>
+  claimOf(locks, key, user)
+    ? null
+    : claimOf(expired, key, user)
+      ? "claim_expired"
+      : "not_lock_holder";
+
+/** claimMissing at `now`, of the lock table as it stands. */
+export function ownClaimMissing(
+  locks: LockRow[],
+  key: ClaimKey,
+  user: string,
+  now = Date.now(),
+): ReturnType<typeof claimMissing> {
+  const { kept, removed } = reapLocks({
+    locks,
+    now: new Date(now).toISOString(),
+  });
+  return claimMissing(kept, removed, key, user);
+}
 
 /**
  * The locks earlier runs reaped, read from history.csv: per holder, row and

@@ -12,35 +12,19 @@ from urllib.parse import urlsplit
 import requests
 from flask import Blueprint, current_app, g, jsonify, request, session
 
-try:
-    from .registry import signed_in
-    from .relay_common import (
-        RELAY_DEADLINE_S,
-        RELAY_SAFETY_HEADERS,
-        RELAY_TIMEOUT,
-        count_relay_use,
-        daily_allowance_used_up,
-        in_relay_slot,
-        read_relayed,
-        relay_busy,
-        relayed_headers,
-    )
-    from .shared import app_module, client_network, limiter
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from registry import signed_in
-    from relay_common import (
-        RELAY_DEADLINE_S,
-        RELAY_SAFETY_HEADERS,
-        RELAY_TIMEOUT,
-        count_relay_use,
-        daily_allowance_used_up,
-        in_relay_slot,
-        read_relayed,
-        relay_busy,
-        relayed_headers,
-    )
-    from shared import app_module, client_network, limiter
+from registry import signed_in
+from relay_common import (
+    RELAY_DEADLINE_S,
+    RELAY_SAFETY_HEADERS,
+    RELAY_TIMEOUT,
+    count_relay_use,
+    daily_allowance_used_up,
+    in_relay_slot,
+    read_relayed,
+    relay_busy,
+    relayed_headers,
+)
+from shared import app_module, client_network, limiter
 
 iiif_relay = Blueprint("iiif_relay", __name__)
 

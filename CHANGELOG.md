@@ -31,6 +31,10 @@ parentheses.
 - Only one browser tab at a time can create, discard or rename a campaign setup, so a discarded one is not published.
 - The reserved name of an unfinished setup stays reserved while the setup is being worked on.
 - Two uploaded encodings with the same file name each keep their own content.
+- Work from an earlier claim no longer replaces what was accepted since, in the editors, in mei-friend and in kept work.
+- Work under a new claim is no longer deleted by a tab that finishes an earlier submission late.
+- A task in review or completed can no longer be opened in mei-friend from an outdated page.
+- A submission opened just before its claim ran out is no longer refused when another claim is decided at that moment.
 
 ## 2026-12-24
 

@@ -26,6 +26,12 @@ export interface CommandContext {
   /** Editor instance used for the mei-friend hand-off; undefined when the deployment sets none. */
   meiFriendUrl?: string;
   /**
+   * When the claim was granted that the page was loaded under ('' for none):
+   * its work is saved and submitted under this claim only. Undefined where no
+   * page holds the work.
+   */
+  claim?: string;
+  /**
    * Progress for a busy indicator: `step` opens a new stage, `detail` says
    * which part of the running stage is being worked on. Pass a no-op when
    * headless.

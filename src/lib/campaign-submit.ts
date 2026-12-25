@@ -12,7 +12,8 @@
 // produce the authoritative table changes.
 
 import { boundaryCheck } from "./campaign-claim.ts";
-import { claimRanOut } from "./campaign-reaper.ts";
+import { claimMissing, encodingOf, isClaim } from "./campaign-reaper.ts";
+import type { ClaimKey } from "./campaign-reaper.ts";
 import {
   alignmentPath,
   correctedLayoutPath,
@@ -269,23 +270,9 @@ export function checkEncoding({
     return reject("out_of_bounds");
   if (row.status !== "encoding_required") return reject("wrong_state");
 
-  const holdsLock = locks.some(
-    (l) =>
-      l.task_id === intent.task_id &&
-      l.subtask_id === "" &&
-      l.kind === "encoding" &&
-      l.user_id === author,
-  );
-  if (!holdsLock)
-    return reject(
-      claimRanOut(
-        expired,
-        { task_id: intent.task_id, subtask_id: "", kind: "encoding" },
-        author,
-      )
-        ? "claim_expired"
-        : "not_lock_holder",
-    );
+  const claim = encodingOf(intent.task_id);
+  const missing = claimMissing(locks, expired, claim, author);
+  if (missing) return reject(missing);
   if (!meiValid) return reject("mei_invalid");
 
   const hasSubtasks = state.rows.some(
@@ -303,41 +290,21 @@ export function checkEncoding({
     }
   }
 
-  const nextLocks = locks.filter(
-    (l) =>
-      !(
-        l.task_id === intent.task_id &&
-        l.subtask_id === "" &&
-        l.kind === "encoding" &&
-        l.user_id === author
-      ),
-  );
-  return { ok: true, state: next, locks: nextLocks };
+  return {
+    ok: true,
+    state: next,
+    locks: locks.filter((l) => !isClaim(l, claim, author)),
+  };
 }
 
-/** Whether `lock` is `author`'s claim on the review `intent` names. */
-const isReviewClaim = (
-  lock: LockRow,
-  { task_id, subtask_id }: { task_id: string; subtask_id: string },
-  author: string,
-): boolean =>
-  lock.task_id === task_id &&
-  lock.subtask_id === subtask_id &&
-  lock.kind === "validation" &&
-  lock.user_id === author;
-
-/** Why `author` may not decide the review `intent` names: their claim is
-    among the `expired` ones, or they hold none; null when they hold it. */
-function reviewClaimRefusal(
-  locks: LockRow[],
-  expired: LockRow[],
-  intent: { task_id: string; subtask_id: string },
-  author: string,
-): string | null {
-  const held = (lock: LockRow) => isReviewClaim(lock, intent, author);
-  if (locks.some(held)) return null;
-  return expired.some(held) ? "claim_expired" : "not_lock_holder";
-}
+/** The key of the claim on the review `intent` names. */
+const reviewOf = ({
+  task_id,
+  subtask_id,
+}: {
+  task_id: string;
+  subtask_id: string;
+}): ClaimKey => ({ task_id, subtask_id, kind: "validation" });
 
 /**
  * Validation outcome. The PR may change only state.csv (as the verdict
@@ -391,7 +358,8 @@ export function checkValidation({
   }
   if (row.status !== "validation_required") return reject("wrong_state");
 
-  const refusal = reviewClaimRefusal(locks, expired, intent, author);
+  const claim = reviewOf(intent);
+  const refusal = claimMissing(locks, expired, claim, author);
   if (refusal) return reject(refusal);
 
   const slot = state.validationColumns.find((c) => (row[c] ?? "") === "");
@@ -413,7 +381,7 @@ export function checkValidation({
   return {
     ok: true,
     state: next,
-    locks: locks.filter((l) => !isReviewClaim(l, intent, author)),
+    locks: locks.filter((l) => !isClaim(l, claim, author)),
   };
 }
 
@@ -476,7 +444,7 @@ export function checkReviewEdit({
   const cells = commentCellsError(failComment);
   if (cells) return reject(cells);
   if (row.status !== "validation_required") return reject("wrong_state");
-  const refusal = reviewClaimRefusal(locks, expired, intent, author);
+  const refusal = claimMissing(locks, expired, reviewOf(intent), author);
   if (refusal) return reject(refusal);
 
   const next = cloneState(state);

@@ -77,6 +77,25 @@ export type SubmitDecision = Verdict & {
   history?: HistoryRow;
 };
 
+/** The history row of a submission's decision; `detail` is the reason of a
+    rejection. */
+const submissionRow = (
+  kind: "encoding" | "validation",
+  target: { task_id: string; subtask_id?: string },
+  author: string,
+  now: string,
+  accepted: boolean,
+  detail = "",
+): HistoryRow => ({
+  timestamp: now,
+  task_id: target.task_id,
+  subtask_id: target.subtask_id ?? "",
+  user_id: author,
+  action: `submit_${kind}`,
+  outcome: accepted ? "accepted" : "rejected",
+  detail,
+});
+
 /**
  * The task an encoding submission is for, if everything but its MEI check
  * accepts it; the rejection otherwise. A submitter who holds no claim cannot
@@ -122,15 +141,14 @@ export function encodingPrecheck({
         ok: false,
         reason: precheck.reason,
         detail: "",
-        history: {
-          timestamp: now,
-          task_id: task.task_id,
-          subtask_id: "",
-          user_id: author,
-          action: "submit_encoding",
-          outcome: "rejected",
-          detail: precheck.reason,
-        },
+        history: submissionRow(
+          "encoding",
+          { task_id: task.task_id },
+          author,
+          now,
+          false,
+          precheck.reason,
+        ),
       },
     };
   }
@@ -309,15 +327,14 @@ export function encodingVerdict({
     : joinFailed && verdict.reason === "mei_invalid"
       ? "splice_invalid"
       : verdict.reason;
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id: task.task_id,
-    subtask_id: "",
-    user_id: author,
-    action: "submit_encoding",
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: reason,
-  };
+  const history = submissionRow(
+    "encoding",
+    { task_id: task.task_id },
+    author,
+    now,
+    verdict.ok,
+    reason,
+  );
   if (!verdict.ok) {
     return {
       rejected: {
@@ -522,15 +539,14 @@ export function validationIntent({
       rejected: {
         ok: false,
         reason: "invalid_verdict",
-        history: {
-          timestamp: now,
-          task_id: diff.task_id,
-          subtask_id: diff.subtask_id,
-          user_id: author,
-          action: "submit_validation",
-          outcome: "rejected",
-          detail: "invalid_verdict",
-        },
+        history: submissionRow(
+          "validation",
+          diff,
+          author,
+          now,
+          false,
+          "invalid_verdict",
+        ),
       },
     };
   // A fail's notes ride the same PR as appended comment rows.
@@ -597,15 +613,14 @@ export function decideValidation({
     expired,
   });
 
-  const history: HistoryRow = {
-    timestamp: now,
-    task_id,
-    subtask_id,
-    user_id: pr.author,
-    action: "submit_validation",
-    outcome: verdict.ok ? "accepted" : "rejected",
-    detail: verdict.ok ? status : verdict.reason,
-  };
+  const history = submissionRow(
+    "validation",
+    { task_id, subtask_id },
+    pr.author,
+    now,
+    verdict.ok,
+    verdict.ok ? status : verdict.reason,
+  );
   if (!verdict.ok) return { ok: false, reason: verdict.reason, history };
 
   const files: TableFile[] = [

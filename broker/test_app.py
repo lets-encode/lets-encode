@@ -30,8 +30,8 @@ os.environ.setdefault(
     "RELAY_DB_PATH", os.path.join(_session_dir.name, "relay.db")
 )
 
-from broker import app as broker  # noqa: E402
-from broker.registry import github_refusal  # noqa: E402
+import app as broker  # noqa: E402
+from registry import github_refusal  # noqa: E402
 from flask.testing import FlaskClient  # noqa: E402
 
 
@@ -469,9 +469,9 @@ class BrokerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             os.chmod(directory, 0o500)
             started = subprocess.run(
-                [sys.executable, "-c", "import broker.app"],
+                [sys.executable, "-c", "import app"],
                 env={**os.environ, "SESSION_DIR": directory},
-                cwd=os.path.dirname(os.path.dirname(__file__)),
+                cwd=os.path.dirname(os.path.abspath(__file__)),
                 capture_output=True,
                 text=True,
             )
@@ -1199,14 +1199,14 @@ class BrokerTest(unittest.TestCase):
 
     def test_github_session_pool_covers_every_thread_of_a_worker(self):
         with patch.dict(os.environ, {"PORT": "1"}):
-            config = importlib.import_module("broker.gunicorn_config")
+            config = importlib.import_module("gunicorn_config")
         adapter = broker.github_session().get_adapter("https://api.github.com/")
         self.assertGreaterEqual(
             adapter.poolmanager.connection_pool_kw["maxsize"], config.threads
         )
 
     def test_github_session_is_created_once_per_process(self):
-        github_proxy = sys.modules["broker.github_proxy"]
+        github_proxy = sys.modules["github_proxy"]
         github = broker.github_session()
         self.assertIs(broker.github_session(), github)
         with patch.object(github_proxy, "getpid", return_value=-1):

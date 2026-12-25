@@ -13,15 +13,17 @@ import {
 } from "../campaign-tables.ts";
 import type { LockRow } from "../campaign-tables.ts";
 import { claimLimitReached } from "../campaign-claim.ts";
-import { claimRanOut, liveLocks, reapLocks } from "../campaign-reaper.ts";
+import {
+  claimOf,
+  isClaim,
+  liveLocks,
+  ownClaimMissing,
+} from "../campaign-reaper.ts";
+import type { ClaimKey } from "../campaign-reaper.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
-import {
-  deleteTaskBranch,
-  rememberClaimRepo,
-  staleBranchError,
-} from "./task-branch.ts";
+import { dropLeftBranch, rememberClaimRepo } from "./task-branch.ts";
 import {
   followInBackground,
   muteOnce,
@@ -56,20 +58,12 @@ function claimLimitError(
 // device.
 async function holdsClaim(
   ctx: CommandContext,
-  task_id: string,
-  subtask_id: string,
-  kind: string,
+  claim: ClaimKey,
 ): Promise<boolean> {
   const { forge: f, owner, repo, viewer } = ctx;
-  return liveLocks(
-    parseLockCsv((await f.getRepoFile(owner, repo, LOCK_PATH)) ?? ""),
-  ).some(
-    (l) =>
-      l.task_id === task_id &&
-      l.subtask_id === subtask_id &&
-      l.kind === kind &&
-      l.user_id === viewer,
-  );
+  const lockCsv = await f.getRepoFile(owner, repo, LOCK_PATH);
+  const locks = liveLocks(parseLockCsv(lockCsv ?? ""));
+  return claimOf(locks, claim, viewer) !== undefined;
 }
 
 // Whether a decided claim was refused as `already_locked` while the viewer
@@ -84,7 +78,7 @@ const claimedElsewhere = async (
   verdict.state === "decided" &&
   !verdict.accepted &&
   verdict.detail === "already_locked" &&
-  (await holdsClaim(ctx, task_id, subtask_id, kind));
+  (await holdsClaim(ctx, { task_id, subtask_id, kind }));
 
 // Open a PR that adds a lock row (the Action re-authors who/when), carrying
 // the invoking command's envelope in its body. Shared by the claim command
@@ -137,16 +131,14 @@ async function openClaimPr(
 // Open a claim PR and wait for its verdict synchronously — the claim gates the
 // user's next step. A poll failure after the PR opened is indeterminate: it
 // resolves as the "still being processed" warning, never as a rejection.
-// With `freshBranch`, an accepted claim deletes the viewer's task branch in
-// the repo the claim's pull request came from, which is where the task branch
-// of that claim lives (workRepoOf).
+// A task branch left over from an earlier claim stays: whatever uses the branch
+// asks which claim it belongs to (taskBranch).
 async function claimAndWait(
   ctx: CommandContext,
   task_id: string,
   subtask_id: string,
   kind: string,
   envelope: CommandEnvelope | null,
-  freshBranch = false,
 ): Promise<Result> {
   try {
     ctx.progress({ step: "Opening the claim…" });
@@ -172,17 +164,9 @@ async function claimAndWait(
         `${kind === "validation" ? "Review claim" : "Claim"} of ${task_id}`,
         { kind: "claim", task: task_id, sub: subtask_id },
         verdict.state === "run_failed" ? { ...pr, headSha: undefined } : pr,
-        kind === "encoding" ? task_id : undefined,
       );
-    if (freshBranch && verdict.state === "decided" && verdict.accepted) {
+    if (verdict.state === "decided" && verdict.accepted)
       rememberClaimRepo(ctx, pr.number, pr.head);
-      const failure = await deleteTaskBranch(ctx, task_id, pr.head);
-      if (failure)
-        return {
-          error: staleBranchError(task_id, failure),
-          prUrl: pr.html_url,
-        };
-    }
     return verdictResult(verdict, pr.number, pr.html_url);
   } catch (e) {
     return { error: `Claim failed: ${(e as Error).message}` };
@@ -223,20 +207,16 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
         files: [lockCsv],
       } = await readAtHead(ctx, [LOCK_PATH]);
       const locks = parseLockCsv(lockCsv ?? "");
-      const { removed } = reapLocks({ locks, now: new Date().toISOString() });
-      if (claimRanOut(removed, { task_id, subtask_id, kind }, viewer))
-        return { error: `Your claim on this ${held} has run out.` };
-      const kept = locks.filter(
-        (l) =>
-          !(
-            l.task_id === task_id &&
-            l.subtask_id === subtask_id &&
-            l.kind === kind &&
-            l.user_id === viewer
-          ),
-      );
-      if (kept.length === locks.length)
-        return { error: `You do not hold this ${held}.` };
+      const claim = { task_id, subtask_id, kind };
+      const missing = ownClaimMissing(locks, claim, viewer);
+      if (missing)
+        return {
+          error:
+            missing === "claim_expired"
+              ? `Your claim on this ${held} has run out.`
+              : `You do not hold this ${held}.`,
+        };
+      const kept = locks.filter((l) => !isClaim(l, claim, viewer));
       const work = kind === "validation" ? "review" : kind;
       const body = `Abandons ${target} (${work}) by ${viewerLogin}. Opened from the app.`;
       const pr = await f.openChangePr(owner, repo, {
@@ -266,7 +246,8 @@ const abandon: CommandDef<{ task_id: string; subtask_id: string }, Result> = {
           kind === "encoding" ? task_id : undefined,
         );
       if (!res.ok || res.outcome === "pending") return res;
-      if (kind === "encoding") await deleteTaskBranch(ctx, task_id);
+      if (kind === "encoding")
+        await dropLeftBranch(ctx, task_id).catch(() => {});
       return { ...res, message: `You gave the ${held} back.` };
     } catch (e) {
       return {
@@ -282,12 +263,8 @@ const claimTask: CommandDef<{ task_id: string }, Result> = {
   id: "campaign.claimTask",
   version: 1,
   log: "pr",
-  // A new claim starts from the current score or the work kept from expired
-  // claims, never from a branch of an earlier claim. The branch is deleted
-  // only once the claim is accepted: until then, an expired claim's work on
-  // it may still be being kept.
   run: ({ task_id }, ctx, envelope) =>
-    claimAndWait(ctx, task_id, "", "encoding", envelope, true),
+    claimAndWait(ctx, task_id, "", "encoding", envelope),
 };
 
 export {

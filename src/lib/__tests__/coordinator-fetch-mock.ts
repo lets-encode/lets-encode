@@ -22,6 +22,13 @@
 // - slowGraphql: GraphQL answers after 300 ms.
 // - ownRun: PR #5 was opened ten minutes ago and is in the list of open pull
 //   requests; its own run, a run of caller.yml, has this status.
+// - ranOut: with movedOnce, user 77's claim on T0001 runs out while the first
+//   commit is refused; their submission, opened just before, is in the list of
+//   open pull requests from its second read on.
+// - twoClaims: with ranOut, the scheduled pass finds the claim #5 and, with the
+//   same change, #6.
+// - expiredWork: user 77's claim on T0001 ran out, and their task branch was
+//   made under it ("own") or under an earlier claim ("earlier").
 // - oldBranches: the campaign has four claim branches with commits of
 //   2026-01-01: `a` whose pull request was closed an hour ago, `b` whose was
 //   closed eight days ago, `c` that never had one, `d` whose was reopened
@@ -42,6 +49,9 @@ const scenario: {
   prClosed?: boolean;
   slowGraphql?: boolean;
   oldBranches?: boolean;
+  ranOut?: boolean;
+  twoClaims?: boolean;
+  expiredWork?: "own" | "earlier";
   ownRun?: "queued" | "in_progress" | "completed";
 } = JSON.parse(process.env.MOCK_SCENARIO ?? "{}");
 
@@ -98,6 +108,25 @@ const openedAt = scenario.ownRun
   ? new Date(Date.now() - 10 * 60_000).toISOString()
   : "2026-11-18T10:00:00Z";
 
+const lockTable = (granted: string, expires: string) =>
+  `${LOCK_HEADER}T0001,,77,${granted},encoding,${expires}\n`;
+const EXPIRED = lockTable("2026-11-16T09:00:00Z", "2026-11-17T09:00:00Z");
+if (scenario.expiredWork) {
+  TABLES["tracking/lock.csv"] = EXPIRED;
+  TABLES["tracking/history.csv"] +=
+    "2026-11-16T09:00:00Z,T0001,,77,claim_encoding,accepted,,,,,3\n";
+}
+const CLAIMS = [5, 6].map((number) => ({
+  number,
+  created_at: openedAt,
+  draft: false,
+  user: { id: 42, login: "bob", type: "User" },
+  head: { sha: "head5", ref: "claim-T0001", repo: { full_name: "bob/r" } },
+  body: null,
+}));
+let ranOutAt = "";
+let pullLists = 0;
+
 let graphqlReads = 0;
 let branchReads = 0;
 let refUpdates = 0;
@@ -107,7 +136,9 @@ let lastHead = "";
 
 // A thrown TypeError is a request that got no answer.
 function answer(method: string, url: URL, body: unknown): Response {
-  const path = url.pathname;
+  const path = scenario.twoClaims
+    ? url.pathname.replace(/^(\/repos\/o\/r\/(?:pulls|issues))\/6/, "$1/5")
+    : url.pathname;
   if (
     method === "POST" &&
     path === "/graphql" &&
@@ -140,7 +171,14 @@ function answer(method: string, url: URL, body: unknown): Response {
       input.expectedHeadOid !== lastHead ||
       scenario.movedAlways ||
       (scenario.movedOnce && n === 1)
-    )
+    ) {
+      if (scenario.ranOut) {
+        ranOutAt = new Date().toISOString();
+        TABLES["tracking/lock.csv"] = lockTable(
+          "2026-11-16T09:00:00Z",
+          ranOutAt,
+        );
+      }
       return Response.json({
         data: { createCommitOnBranch: null },
         errors: [
@@ -151,6 +189,7 @@ function answer(method: string, url: URL, body: unknown): Response {
           },
         ],
       });
+    }
     if ((scenario.mutationLost || scenario.mutationEmpty) && n === 1) {
       for (const { path, contents } of input.fileChanges.additions)
         TABLES[path] = new TextDecoder().decode(
@@ -229,6 +268,31 @@ function answer(method: string, url: URL, body: unknown): Response {
         });
   if (method === "GET" && path === "/repos/o/r/pulls/5/files")
     return Response.json(PR_FILES);
+  if (scenario.expiredWork) {
+    if (path === "/repos/o/r/pulls/3")
+      return Response.json({
+        state: "closed",
+        head: { sha: "old", repo: { full_name: "eva/r" } },
+        base: { sha: "base3" },
+      });
+    if (path.startsWith("/repos/o/r/compare/"))
+      return Response.json({ commits: [{ commit: { message: "Work" } }] });
+    if (path === "/repos/eva/r/contents/tracking/lock.csv")
+      return Response.json({
+        content: btoa(
+          scenario.expiredWork === "own"
+            ? EXPIRED
+            : lockTable("2026-11-01T09:00:00Z", "2026-11-02T09:00:00Z"),
+        ),
+        encoding: "base64",
+      });
+    if (path.startsWith("/repos/eva/r/contents/"))
+      return Response.json({ content: btoa("<mei/>"), encoding: "base64" });
+    if (method === "GET" && path.startsWith("/repos/o/r/git/commits/"))
+      return Response.json({ sha: "h1", tree: { sha: "t1" } });
+    if (method === "PATCH" && path.startsWith("/repos/o/r/git/refs/heads/wip-"))
+      return Response.json({});
+  }
   if (scenario.oldBranches) {
     if (method === "GET" && path === "/repos/o/r/git/matching-refs/heads/")
       return Response.json(
@@ -259,24 +323,47 @@ function answer(method: string, url: URL, body: unknown): Response {
     }
     if (method === "DELETE") return new Response(null, { status: 204 });
   }
+  if (
+    method === "GET" &&
+    path === "/repos/o/r/pulls" &&
+    scenario.ranOut &&
+    ++pullLists > 1
+  )
+    return Response.json([
+      ...(scenario.twoClaims ? CLAIMS : []),
+      {
+        number: 4,
+        created_at: ranOutAt,
+        draft: false,
+        user: { id: 77, login: "eva", type: "User" },
+        head: {
+          sha: "head4",
+          ref: "encode-T0001",
+          repo: { full_name: "eva/r" },
+        },
+        body: null,
+      },
+    ]);
   if (method === "GET" && path === "/repos/o/r/pulls")
     return Response.json(
-      scenario.ownRun
-        ? [
-            {
-              number: 5,
-              created_at: openedAt,
-              draft: false,
-              user: { id: 42, login: "bob", type: "User" },
-              head: {
-                sha: "head5",
-                ref: "claim-T0001",
-                repo: { full_name: "bob/r" },
+      scenario.twoClaims
+        ? CLAIMS
+        : scenario.ownRun
+          ? [
+              {
+                number: 5,
+                created_at: openedAt,
+                draft: false,
+                user: { id: 42, login: "bob", type: "User" },
+                head: {
+                  sha: "head5",
+                  ref: "claim-T0001",
+                  repo: { full_name: "bob/r" },
+                },
+                body: null,
               },
-              body: null,
-            },
-          ]
-        : [],
+            ]
+          : [],
     );
   if (
     method === "GET" &&
@@ -311,7 +398,7 @@ function answer(method: string, url: URL, body: unknown): Response {
       : Response.json({});
   if (method === "POST" && path === "/repos/o/r/issues/5/comments") {
     console.log(
-      `[mock] comment ${(body as { body: string }).body.split("\n", 1)[0]}`,
+      `[mock] comment ${scenario.twoClaims ? `${url.pathname} ` : ""}${(body as { body: string }).body.split("\n", 1)[0]}`,
     );
     return Response.json({ id: 1 });
   }

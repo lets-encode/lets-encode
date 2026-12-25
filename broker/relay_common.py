@@ -13,15 +13,9 @@ from os import getenv
 import urllib3
 from flask import current_app, g, jsonify, session
 
-try:
-    from .registry import signed_in
-    from .relay_db import seconds_to_next_day
-    from .shared import app_module
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from registry import signed_in
-    from relay_db import seconds_to_next_day
-    from shared import app_module
+from registry import signed_in
+from relay_db import seconds_to_next_day
+from shared import app_module
 
 # A relayed download (/iiif, /omr/blob GET) has RELAY_DEADLINE_S from its
 # start for its hops and its body: no hop starts and no read of the body

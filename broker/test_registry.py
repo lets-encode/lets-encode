@@ -18,9 +18,10 @@ os.environ.setdefault(
     "RELAY_DB_PATH", os.path.join(_session_dir.name, "relay.db")
 )
 
-from broker import app as broker  # noqa: E402
-from broker import registry, slug_validation  # noqa: E402
-from broker.slug_db import Store  # noqa: E402
+import app as broker  # noqa: E402
+import registry  # noqa: E402
+import slug_validation  # noqa: E402
+from slug_db import Store  # noqa: E402
 
 ADMIN_TOKEN = "test-admin-token"
 AUTH = {"Authorization": "Bearer " + ADMIN_TOKEN}

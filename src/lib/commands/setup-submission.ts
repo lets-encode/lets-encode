@@ -2,11 +2,17 @@
 // setup tasks share.
 
 import type { FileChange, OpenedChangeRequest } from "../forge/types.ts";
+import { LOCK_PATH, parseLockCsv } from "../campaign-tables.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandEnvelope } from "../command-envelope.ts";
 import { checkMei } from "../mei-check.ts";
 import { shortId } from "../util.ts";
-import { openAndFinishInBackground, Refusal } from "./change-request.ts";
+import {
+  openAndFinishInBackground,
+  readAtHead,
+  Refusal,
+} from "./change-request.ts";
+import { claimedAnew, EARLIER_CLAIM } from "./task-branch.ts";
 import type { CommandContext, Result } from "./core.ts";
 
 /** What a setup task submits. */
@@ -44,7 +50,14 @@ async function submitSetup(
   }: SetupSubmission,
   envelope: CommandEnvelope | null,
 ): Promise<Result> {
-  const meiError = await checkMei(score.content);
+  const [meiError, lockCsv] = await Promise.all([
+    checkMei(score.content),
+    ctx.claim === undefined
+      ? null
+      : readAtHead(ctx, [LOCK_PATH]).then(({ files }) => files[0]),
+  ]);
+  if (claimedAnew(ctx, task_id, parseLockCsv(lockCsv ?? "")))
+    return { error: `Nothing was submitted: ${EARLIER_CLAIM}` };
   if (meiError)
     return {
       error: `Nothing was submitted: the score contains an error (${meiError}). Please report a bug.`,

@@ -10,7 +10,7 @@
     {
       "name": "broker",
       "runtimeExecutable": "broker/.venv/bin/flask",
-      "runtimeArgs": ["--app", "broker.app", "run", "--port", "7777"],
+      "runtimeArgs": ["--app", "broker/app.py", "run", "--port", "7777"],
       "port": 7777
     }
   ]

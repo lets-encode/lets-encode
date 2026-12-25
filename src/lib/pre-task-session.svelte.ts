@@ -36,6 +36,7 @@ import {
   pieceNamesOf,
   piecePreparationsOf,
 } from "./campaign-tables.ts";
+import { encodingClaimOf } from "./campaign-claim.ts";
 import { liveLocks } from "./campaign-reaper.ts";
 import { canClaim } from "./campaign-graph.ts";
 import { CampaignResolution } from "./campaign-resolution.svelte.ts";
@@ -94,6 +95,8 @@ export class PreTaskSession {
   // as, and the save in progress; saves run one after another, each on top
   // of the one before.
   #draftBase: string | null = null;
+  // When the claim was granted that the editor was loaded under.
+  #loadedUnder: string | undefined;
   // The commit of a save whose outcome is unknown (DraftResult).
   #draftTried: string | null = null;
   // The editor is gone: a failed save is not tried again.
@@ -111,10 +114,25 @@ export class PreTaskSession {
   viewer = $derived(viewerId());
   /** The clock claim expiries count against, a minute at a time. */
   now = $state(Date.now());
-  /** The viewer's encoding claim ran out while the editor was open. */
+  // The tables hold a later claim of the viewer's than the one the editor was
+  // loaded under: the task may have been changed by others in between.
+  #claimedAnew = $derived.by(() => {
+    const claim = encodingClaimOf(
+      this.tables?.locks ?? [],
+      this.#taskId(),
+      this.viewer,
+    );
+    return (
+      claim !== undefined &&
+      Date.parse(claim.timestamp) >
+        Date.parse(this.data?.encodingLockGranted ?? "")
+    );
+  });
+  /** The encoding claim the editor was loaded under ran out or ended while it
+      was open. */
   claimRanOut = $derived(
     Boolean(this.data?.holdsLock) &&
-      this.#past(this.data?.encodingLockExpires ?? ""),
+      (this.#past(this.data?.encodingLockExpires ?? "") || this.#claimedAnew),
   );
   // The loaded task was submitted from another tab since: the tables, read
   // again while the editor is open, say so.
@@ -543,7 +561,10 @@ export class PreTaskSession {
 
   ctx(f: ForgeClient): CommandContext {
     const { repoId, owner, repo } = this.campaign;
-    return this.runner.context(f, { repoId, owner, repo });
+    return {
+      ...this.runner.context(f, { repoId, owner, repo }),
+      claim: this.#loadedUnder,
+    };
   }
 
   async load() {
@@ -567,6 +588,7 @@ export class PreTaskSession {
       this.#draftKey = null;
       this.#edited = false;
       this.#draftBase = d.draftBase;
+      this.#loadedUnder = d.encodingLockGranted;
       this.#draftTried = null;
       this.#hooks.loaded(d);
     } catch (e) {

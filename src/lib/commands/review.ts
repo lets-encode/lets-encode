@@ -13,11 +13,10 @@ import {
   LOCK_PATH,
   STATE_PATH,
 } from "../campaign-tables.ts";
-import type { CommentRow, LockRow } from "../campaign-tables.ts";
-import { reapLocks } from "../campaign-reaper.ts";
+import type { CommentRow } from "../campaign-tables.ts";
+import { isClaim, ownClaimMissing } from "../campaign-reaper.ts";
 import { appendEnvelopeToPrBody } from "../command-envelope.ts";
 import type { CommandDef, Result } from "./core.ts";
-import { deleteTaskBranch } from "./task-branch.ts";
 import {
   followInBackground,
   muteOnce,
@@ -178,22 +177,24 @@ const reviewEdit: CommandDef<
         files: [lockCsv, commentCsv],
       } = await readAtHead(ctx, [LOCK_PATH, COMMENT_PATH]);
       const locks = parseLockCsv(lockCsv ?? "");
-      const mine = (l: LockRow) =>
-        l.task_id === task_id &&
-        l.subtask_id === subtask_id &&
-        l.kind === "validation" &&
-        l.user_id === viewer;
-      const { removed } = reapLocks({ locks, now: new Date().toISOString() });
-      if (removed.some(mine))
-        return { error: "Your claim on this review has run out." };
-      if (!locks.some(mine)) return { error: "You do not hold this review." };
+      const claim = { task_id, subtask_id, kind: "validation" };
+      const missing = ownClaimMissing(locks, claim, viewer);
+      if (missing)
+        return {
+          error:
+            missing === "claim_expired"
+              ? "Your claim on this review has run out."
+              : "You do not hold this review.",
+        };
       const body = `Switches the review of ${target} by ${viewerLogin} to editing. Opened from the app.`;
       const pr = await f.openChangePr(owner, repo, {
         branch: `review-edit-${task_id}-${shortId()}`,
         files: [
           {
             path: LOCK_PATH,
-            content: serializeLockCsv(locks.filter((l) => !mine(l))),
+            content: serializeLockCsv(
+              locks.filter((l) => !isClaim(l, claim, viewer)),
+            ),
           },
           {
             path: COMMENT_PATH,
@@ -226,12 +227,8 @@ const reviewEdit: CommandDef<
           `Editing ${task_id} yourself`,
           { kind: "review-edit", task: task_id, sub: subtask_id },
           verdict.state === "run_failed" ? { ...pr, headSha: undefined } : pr,
-          task_id,
         );
       if (!res.ok || res.outcome === "pending") return res;
-      // The edit starts from the reviewed submission, not from an earlier
-      // branch of the viewer's.
-      await deleteTaskBranch(ctx, task_id);
       return { ...res, message: "You are now editing this task." };
     } catch (e) {
       return { error: `Switching to editing failed: ${(e as Error).message}` };

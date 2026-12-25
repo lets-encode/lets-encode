@@ -5,14 +5,8 @@
 
 import { readLocal, writeLocal } from "../local-store.ts";
 import { sleep } from "../util.ts";
-import {
-  parseLockCsv,
-  parseHistoryCsv,
-  HISTORY_PATH,
-  LOCK_PATH,
-} from "../campaign-tables.ts";
+import { parseHistoryCsv, HISTORY_PATH } from "../campaign-tables.ts";
 import type { CommentRow } from "../campaign-tables.ts";
-import { encodingClaimOf } from "../campaign-claim.ts";
 import {
   AUTOMATION_CONTRACT,
   priorDecision,
@@ -33,7 +27,7 @@ import {
   seenOpen,
   toReopen,
 } from "./restart.ts";
-import { deleteTaskBranch, staleBranchError } from "./task-branch.ts";
+import { dropLeftBranch } from "./task-branch.ts";
 
 // Mute the repo's notifications for this user before they author their first PR
 // against it. GitHub auto-subscribes a PR's author, so the automation's
@@ -78,8 +72,6 @@ type PrProcessingResult =
       accepted: boolean;
       /** The rejection's reason code from history.csv, '' when accepted. */
       detail: string;
-      /** When the decision was made (its history.csv row); '' without one. */
-      at: string;
       /** The coordinator's comment on the closed PR, null before it closed. */
       verdict: string | null;
     }
@@ -204,13 +196,12 @@ async function followPr(
     /^[✅❌]/u.test(verdict) &&
     contract !== AUTOMATION_CONTRACT;
   const decided = (
-    row: { outcome: string; detail: string; timestamp: string } | null,
+    row: { outcome: string; detail: string } | null,
     verdict: string | null,
   ): PrProcessingResult => ({
     state: "decided",
     accepted: row?.outcome === "accepted",
     detail: row?.outcome === "accepted" ? "" : (row?.detail ?? ""),
-    at: row?.timestamp ?? "",
     verdict,
   });
   // GitHub starts no run for a pull request in a repository without the
@@ -687,7 +678,8 @@ export interface FollowedPr {
   headSha?: string;
   head?: { owner: string; repo: string; branch: string };
   cleanup?: "always" | "accepted";
-  /** The task whose branch `encode-<task>` is deleted once the PR is accepted. */
+  /** The task whose claim the PR ends: once it is accepted, the viewer's
+      branch `encode-<task>` is deleted, unless it belongs to a newer claim. */
   taskBranch?: string;
   /** When GitHub created the PR (ISO); the run watch looks for runs after it. */
   createdAt?: string;
@@ -823,7 +815,6 @@ async function settleWhenProcessed(
   const until = Date.now() + waitMs;
   let res: Result;
   let runFailed = false;
-  let decidedAt = "";
   try {
     let outcome = await waitForPrProcessed(ctx, pr, {
       waitMs,
@@ -839,7 +830,6 @@ async function settleWhenProcessed(
     // No verdict was read: the run failed. A contract mismatch settles as a
     // rejection carrying its own text.
     runFailed = outcome.state === "run_failed";
-    if (outcome.state === "decided") decidedAt = outcome.at;
     res = verdictResult(outcome, pr.number, pr.html_url);
   } catch (e) {
     // The poll failed, not necessarily the submission — an indeterminate
@@ -852,27 +842,16 @@ async function settleWhenProcessed(
     );
     res = verdictResult({ state: "timeout" }, pr.number, pr.html_url);
   }
-  let state: "accepted" | "rejected" | "timeout" = res.error
+  const state: "accepted" | "rejected" | "timeout" = res.error
     ? "rejected"
     : res.outcome === "pending"
       ? "timeout"
       : "accepted";
   console.log("[pending-verdict]", label, "PR", pr.number, state);
-  // The task branch holds work of a claim the accepted PR ended or work from
-  // before the claim it started, unless the viewer has claimed the task again
-  // since the decision (from another tab, while this one was hidden): then it
-  // holds the new claim's work.
-  if (
-    state === "accepted" &&
-    pr.taskBranch &&
-    !(await claimedSince(ctx, pr.taskBranch, decidedAt))
-  ) {
-    const failure = await deleteTaskBranch(ctx, pr.taskBranch);
-    if (failure && key.kind === "claim") {
-      state = "rejected";
-      res = { error: staleBranchError(pr.taskBranch, failure) };
-    }
-  }
+  // A branch that stays is clutter: nothing takes it for the work of a later
+  // claim (taskBranch).
+  if (state === "accepted" && pr.taskBranch)
+    await dropLeftBranch(ctx, pr.taskBranch).catch(() => {});
   verdictSink.settle(
     id,
     state,
@@ -909,31 +888,9 @@ function followAfterFailedRun(
   );
 }
 
-// Whether the viewer holds an encoding claim on `task_id` granted after `at`
-// (ISO); true also when the lock table cannot be read, so nothing is deleted
-// on a guess.
-async function claimedSince(
-  ctx: CommandContext,
-  task_id: string,
-  at: string,
-): Promise<boolean> {
-  const { forge: f, owner, repo, viewer } = ctx;
-  try {
-    const locks = parseLockCsv(
-      (await f.getRepoFile(owner, repo, LOCK_PATH)) ?? "",
-    );
-    const lock = encodingClaimOf(locks, task_id, viewer);
-    return (
-      lock !== undefined && !(Date.parse(lock.timestamp) <= Date.parse(at))
-    );
-  } catch {
-    return true;
-  }
-}
-
 // Follow a PR whose verdict did not land within the wait in the background:
-// the task's controls hold under `key` until the verdict lands, and an
-// accepted one deletes the viewer's task branch `encode-<taskBranch>`.
+// the task's controls hold under `key` until the verdict lands. `taskBranch` as
+// in FollowedPr.
 function followInBackground(
   ctx: CommandContext,
   label: string,

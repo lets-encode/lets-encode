@@ -12,37 +12,20 @@ from urllib.parse import urlsplit
 import requests
 from flask import Blueprint, current_app, g, jsonify, request, session
 
-try:
-    from .iiif_relay import IIIF_MAX_BYTES
-    from .registry import signed_in
-    from .relay_common import (
-        RELAY_DEADLINE_S,
-        RELAY_SAFETY_HEADERS,
-        RELAY_TIMEOUT,
-        count_relay_use,
-        daily_allowance_used_up,
-        in_relay_slot,
-        read_relayed,
-        relay_busy,
-        relayed_headers,
-    )
-    from .shared import app_module, client_network, json_field, limiter
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from iiif_relay import IIIF_MAX_BYTES
-    from registry import signed_in
-    from relay_common import (
-        RELAY_DEADLINE_S,
-        RELAY_SAFETY_HEADERS,
-        RELAY_TIMEOUT,
-        count_relay_use,
-        daily_allowance_used_up,
-        in_relay_slot,
-        read_relayed,
-        relay_busy,
-        relayed_headers,
-    )
-    from shared import app_module, client_network, json_field, limiter
+from iiif_relay import IIIF_MAX_BYTES
+from registry import signed_in
+from relay_common import (
+    RELAY_DEADLINE_S,
+    RELAY_SAFETY_HEADERS,
+    RELAY_TIMEOUT,
+    count_relay_use,
+    daily_allowance_used_up,
+    in_relay_slot,
+    read_relayed,
+    relay_busy,
+    relayed_headers,
+)
+from shared import app_module, client_network, json_field, limiter
 
 omr_relay = Blueprint("omr_relay", __name__)
 

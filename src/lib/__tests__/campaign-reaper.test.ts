@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  claimRanOut,
+  claimMissing,
   liveLocks,
   reapedLocks,
   reapLocks,
@@ -64,15 +64,16 @@ test("liveLocks keeps the locks in force at the given time", () => {
   );
 });
 
-test("claimRanOut matches only the author's own lock on the row and kind", () => {
+test("claimMissing matches only the author's own lock on the row and kind", () => {
   const expired = [lock("T1", "2026-06-25T11:00:00Z")];
   const key = { task_id: "T1", subtask_id: "", kind: "encoding" };
-  assert.equal(claimRanOut(expired, key, "bob"), true);
-  assert.equal(claimRanOut(expired, key, "carol"), false);
+  assert.equal(claimMissing([], expired, key, "bob"), "claim_expired");
+  assert.equal(claimMissing([], expired, key, "carol"), "not_lock_holder");
   assert.equal(
-    claimRanOut(expired, { ...key, kind: "validation" }, "bob"),
-    false,
+    claimMissing([], expired, { ...key, kind: "validation" }, "bob"),
+    "not_lock_holder",
   );
+  assert.equal(claimMissing(expired, [], key, "bob"), null);
 });
 
 test("reapedLocks lists reaped locks not claimed again by their holder", () => {
@@ -106,6 +107,9 @@ test("reapedLocks lists reaped locks not claimed again by their holder", () => {
     ["T1:bob:encoding", "T3:bob:encoding", "T4:bob:encoding"],
   );
   const key = { task_id: "T1", subtask_id: "", kind: "encoding" };
-  assert.equal(claimRanOut(reaped, key, "bob"), true);
-  assert.equal(claimRanOut(reaped, { ...key, task_id: "T2" }, "bob"), false);
+  assert.equal(claimMissing([], reaped, key, "bob"), "claim_expired");
+  assert.equal(
+    claimMissing([], reaped, { ...key, task_id: "T2" }, "bob"),
+    "not_lock_holder",
+  );
 });

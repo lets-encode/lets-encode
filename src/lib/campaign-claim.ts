@@ -14,16 +14,19 @@ import {
   findRow,
   isPassVerdict,
   LOCK_PATH,
+  parseLockCsv,
 } from "./campaign-tables.ts";
-import { claimRanOut } from "./campaign-reaper.ts";
+import {
+  claimMissing,
+  claimOf,
+  encodingOf,
+  isClaim,
+} from "./campaign-reaper.ts";
+import type { ClaimKey } from "./campaign-reaper.ts";
 import type { ParsedState, TaskRow, LockRow } from "./campaign-tables.ts";
 
 /** What a PR is trying to claim: a task or subtask and the kind of work. */
-export interface ClaimIntent {
-  task_id: string;
-  subtask_id: string;
-  kind: string;
-}
+export type ClaimIntent = ClaimKey;
 
 export interface CheckClaimArgs {
   tasks: TaskRow[];
@@ -112,15 +115,28 @@ export const encodingClaimOf = (
   task_id: string,
   viewer: string,
 ): LockRow | undefined =>
-  viewer === ""
-    ? undefined
-    : locks.find(
-        (l) =>
-          l.task_id === task_id &&
-          l.subtask_id === "" &&
-          l.kind === "encoding" &&
-          l.user_id === viewer,
-      );
+  viewer === "" ? undefined : claimOf(locks, encodingOf(task_id), viewer);
+
+/**
+ * The claim among `locks` that a task branch was made under, given the lock
+ * table on that branch; undefined for a branch left over from a claim that is
+ * not among them. A branch starts from the campaign after its claim was
+ * accepted, so its table holds the claim itself; a later claim of the same
+ * person has another time.
+ */
+export const claimOfBranch = (
+  branchLockCsv: string,
+  task_id: string,
+  locks: LockRow[],
+): LockRow | undefined => {
+  const key = encodingOf(task_id);
+  const made = parseLockCsv(branchLockCsv);
+  return locks.find(
+    (lock) =>
+      isClaim(lock, key, lock.user_id) &&
+      claimOf(made, key, lock.user_id)?.timestamp === lock.timestamp,
+  );
+};
 
 /**
  * All tasks a task depends on (its task.csv `depends_on`) that are not
@@ -261,15 +277,8 @@ export function checkRelease({
 }: CheckReleaseArgs): ClaimResult {
   if (!boundaryCheck(changedPaths, [LOCK_PATH])) return reject("out_of_bounds");
   if (!CLAIM_KINDS.includes(intent.kind)) return reject("invalid_kind");
-  const lock = locks.find(
-    (l) =>
-      l.task_id === intent.task_id &&
-      l.subtask_id === intent.subtask_id &&
-      l.kind === intent.kind &&
-      l.user_id === author,
-  );
-  if (lock) return { ok: true, lock };
-  return reject(
-    claimRanOut(expired, intent, author) ? "claim_expired" : "not_lock_holder",
-  );
+  const lock = claimOf(locks, intent, author);
+  return lock
+    ? { ok: true, lock }
+    : reject(claimMissing(locks, expired, intent, author)!);
 }

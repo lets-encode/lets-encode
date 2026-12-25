@@ -70,14 +70,8 @@ from os import getenv, path
 import requests
 from flask import Blueprint, jsonify, request, session
 
-try:
-    from . import slug_validation as validation
-    from .slug_db import RepoTaken, SlugExists, Store, in_minutes_iso, now_iso
-except (
-    ImportError
-):  # run as top-level modules (flask --app app run, gunicorn app:app)
-    import slug_validation as validation
-    from slug_db import RepoTaken, SlugExists, Store, in_minutes_iso, now_iso
+import slug_validation as validation
+from slug_db import RepoTaken, SlugExists, Store, in_minutes_iso, now_iso
 
 # How long a claimed name is held before anyone else may take it. It spans a
 # whole campaign setup — from the name being chosen to the finished campaign

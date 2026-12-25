@@ -134,6 +134,9 @@ const encodingFiles: Record<string, string> = {
   "sources/score.mei":
     '<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.1"><music><body><mdiv xml:id="mdiv-1"><score><scoreDef xml:id="d-1"/><section xml:id="s-1"><measure xml:id="m-1"/></section></score></mdiv></body></music></mei>',
 };
+/** The viewer's claim on T0001, granted at `at`. */
+const claimed = (at = "2026-01-01T00:00:00Z", task = "T0001") =>
+  `${task},,9001,${at},encoding,2999-01-01T00:00:00Z`;
 // Take the schema download away, so the browser-side pre-check reports itself
 // unavailable and the submission proceeds to the automation's check.
 function offline(t: TestContext): void {
@@ -208,6 +211,7 @@ function runEncoding(
   decided?: number,
 ) {
   offline(t);
+  let ended = false;
   const forge = fakeForge({
     getRepoSubscription: notWatched,
     getRepoHead: async () => ({
@@ -218,8 +222,21 @@ function runEncoding(
     }),
     ensureFork: async () => FORK,
     getPullRequestHeadRepo: async () => FORK,
-    getRepoFile: async (_owner, _repo, path) => encodingFiles[path] ?? null,
+    getBranchHead: async () => "work1",
+    // The claim, on the task branch as in the campaign, until the submission
+    // is accepted.
+    getRepoFile: async (_owner, _repo, path, ref) =>
+      path === "tracking/lock.csv"
+        ? lockCsv(...(ended && ref !== "work1" ? [] : [claimed()]))
+        : (encodingFiles[path] ?? null),
     ...overrides,
+    ...(overrides.getPullRequestState && {
+      getPullRequestState: async (...of) => {
+        const state = await overrides.getPullRequestState!(...of);
+        ended = state === "closed" && decided !== undefined;
+        return state;
+      },
+    }),
   });
   const settled = captureVerdict();
   return withImmediateTimeouts(async () => {
@@ -240,11 +257,13 @@ test("a submission that cannot be made says what was wrong and what to do", asyn
   const settledWith = async (fork: string | null) => {
     const { result, verdict } = await runEncoding(t, {
       getRepoFile: async (owner, _repo, path) =>
-        path !== "sources/score.mei"
-          ? (encodingFiles[path] ?? null)
-          : owner === "volunteer"
-            ? fork
-            : score,
+        path === "tracking/lock.csv"
+          ? lockCsv(claimed())
+          : path !== "sources/score.mei"
+            ? (encodingFiles[path] ?? null)
+            : owner === "volunteer"
+              ? fork
+              : score,
     });
     assert.deepEqual(result, { ok: true, background: true });
     assert.equal(verdict.state, "rejected");
@@ -394,11 +413,13 @@ test("a layout correction submits the detection saved in an earlier session, loo
     [TASK_PATH]: PRE_TASKS,
     "sources/score.mei": score,
     "sources/layout.json": "{}",
+    "tracking/lock.csv": lockCsv(claimed(undefined, "P0001")),
   };
   const saved = `{ "pages": [] }`;
   const branch: Record<string, string> = {
     "sources/score.mei": score,
     "sources/layout.json": saved,
+    "tracking/lock.csv": files["tracking/lock.csv"],
   };
   let lookups = 0;
   const submitted = new Promise<string[][]>((resolve) => {
@@ -551,7 +572,7 @@ test("submitValidation rejects an invalid verdict before opening a PR", async ()
   assert.equal(result.error, "Invalid review verdict: passing.");
 });
 
-test("a headless claim carries its envelope and cleans its fork branches after acceptance", async () => {
+test("a headless claim carries its envelope and cleans its fork branch after acceptance", async () => {
   let openedBody = "";
   const deleted: string[][] = [];
   const forge = claimForge(12, {
@@ -572,10 +593,7 @@ test("a headless claim carries its envelope and cleans its fork branches after a
   assert.equal(envelope?.command, "campaign.claimTask");
   assert.equal(envelope?.user_id, "9001");
   assert.deepEqual(envelope?.input, { task_id: "P0001" });
-  assert.deepEqual(deleted, [
-    ["volunteer", "campaign", "claim-P0001-abcd"],
-    ["volunteer", "campaign", "encode-P0001"],
-  ]);
+  assert.deepEqual(deleted, [["volunteer", "campaign", "claim-P0001-abcd"]]);
 });
 
 test("a failed automation run surfaces as an error while the PR stays open", async () => {
@@ -921,20 +939,14 @@ test("a poll failure leaves a claim as still-processing, not rejected", async ()
   assert.equal((await withImmediateTimeouts(() => followed)).state, "timeout");
 });
 
-test("a claim still pending is followed and its accepted verdict deletes the task branch", async () => {
-  const deleted: string[] = [];
+test("a claim still pending is followed until it is decided", async () => {
   let polls = 0;
   const forge = claimForge(18, {
-    getPullRequestHeadRepo: async () => FORK,
     getPullRequestState: async () => {
       if (polls++ < 3) throw new Error("network down");
       return "closed";
     },
     getLastIssueComment: async () => bot("✅ Claim accepted."),
-    ensureFork: async () => FORK,
-    deleteBranch: async (owner, _repo, branch) => {
-      if (branch.startsWith("encode-")) deleted.push(`${owner}:${branch}`);
-    },
   });
   const verdict = captureVerdict();
 
@@ -947,44 +959,139 @@ test("a claim still pending is followed and its accepted verdict deletes the tas
   );
 
   assert.equal(result.outcome, "pending");
-  assert.deepEqual(deleted, []);
   assert.equal((await verdict).state, "accepted");
-  assert.deepEqual(deleted, ["volunteer:encode-T0001"]);
 });
 
-test("a late accepted release keeps the task branch of a claim made since", async () => {
+// A follow that ends after the viewer's laptop slept: what it deletes, with the
+// viewer's claim `now` and the task branch made under `branch`.
+async function lateFollow(
+  kind: "claim" | "release" | "encode",
+  now: string[],
+  branch: string,
+) {
   const deleted: string[] = [];
   const forge = claimForge(20, {
-    // The viewer claimed T0001 again after the release was decided.
-    getRepoFile: async (_owner, _repo, path) =>
+    getRepoFile: async (_owner, _repo, path, ref) =>
       path === "tracking/lock.csv"
-        ? lockCsv(
-            "T0001,,9001,2026-01-01T00:05:00Z,encoding,2026-01-02T00:05:00Z",
-          )
+        ? lockCsv(...(ref === "work1" ? [branch] : now))
         : null,
-    ...decided("✅ Release accepted."),
+    ...decided("✅ Accepted."),
     ensureFork: async () => FORK,
-    deleteBranch: async (_owner, _repo, branch) => {
-      deleted.push(branch);
+    getPullRequestHeadRepo: async () => FORK,
+    getBranchHead: async () => "work1",
+    deleteBranch: async (_owner, _repo, name) => {
+      deleted.push(name);
     },
   });
   const verdict = captureVerdict();
+  await withImmediateTimeouts(async () => {
+    resumeFollowing(
+      context(withDecision(forge, 20)),
+      "T0001",
+      { kind, task: "T0001" },
+      "entry-1",
+      {
+        number: 20,
+        html_url: "https://example.test/pr/20",
+        taskBranch: "T0001",
+      },
+      Date.now(),
+    );
+    assert.equal((await verdict).state, "accepted");
+  });
+  return deleted;
+}
 
-  resumeFollowing(
-    context(withDecision(forge, 20)),
-    "Release of T0001",
-    { kind: "release", task: "T0001" },
-    "entry-1",
-    {
-      number: 20,
-      html_url: "https://example.test/pr/20",
-      taskBranch: "T0001",
-    },
-    Date.now(),
+test("a late clean-up keeps the work of the claim held now and deletes that of an earlier one", async () => {
+  const [earlier, later] = ["2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z"].map(
+    (at) => claimed(at),
   );
+  for (const kind of ["claim", "release", "encode"] as const) {
+    assert.deepEqual(await lateFollow(kind, [later], later), [], kind);
+    assert.deepEqual(await lateFollow(kind, [later], earlier), [
+      "encode-T0001",
+    ]);
+    assert.deepEqual(await lateFollow(kind, [], earlier), ["encode-T0001"]);
+    // Collaborators share the branch in the campaign repository.
+    const others = earlier.replace("9001", "4242");
+    assert.deepEqual(await lateFollow(kind, [others], others), [], kind);
+  }
+});
 
-  assert.equal((await verdict).state, "accepted");
+test("a clean-up that slept after reading the claims keeps the branch made since", async () => {
+  const later = claimed("2026-01-03T00:00:00Z");
+  let heads = 0;
+  const deleted: string[] = [];
+  const forge = claimForge(20, {
+    // Claimed again, with a new branch, between the first two reads.
+    getRepoFile: async (_owner, _repo, path) =>
+      path === "tracking/lock.csv"
+        ? lockCsv(...(heads === 0 ? [] : [later]))
+        : null,
+    ...decided("✅ Accepted."),
+    ensureFork: async () => FORK,
+    getPullRequestHeadRepo: async () => FORK,
+    getBranchHead: async () => (heads++, "work2"),
+    deleteBranch: async (_owner, _repo, name) => {
+      deleted.push(name);
+    },
+  });
+  const verdict = captureVerdict();
+  await withImmediateTimeouts(async () => {
+    resumeFollowing(
+      context(withDecision(forge, 20)),
+      "T0001",
+      { kind: "release", task: "T0001" },
+      "entry-1",
+      {
+        number: 20,
+        html_url: "https://example.test/pr/20",
+        taskBranch: "T0001",
+      },
+      Date.now(),
+    );
+    assert.equal((await verdict).state, "accepted");
+  });
   assert.deepEqual(deleted, []);
+});
+
+test("a page loaded under an earlier claim neither saves nor submits under a later one", async (t) => {
+  offline(t);
+  const score = scoreOf(liedModel(1));
+  const files: Record<string, string> = {
+    [TASK_PATH]: PRE_TASKS,
+    "sources/score.mei": score,
+    "tracking/lock.csv": lockCsv(claimed("2026-01-03T00:00:00Z", "P0001")),
+  };
+  const wrote: string[] = [];
+  const forge = fakeForge({
+    getRepoSubscription: notWatched,
+    getRepoHead: repoHead({ canPush: true }),
+    getRepoAccess: async () => ({ isPrivate: false, canPush: true }),
+    getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getBranchHead: async () => null,
+    commitFiles: async () => (wrote.push("draft"), "c1"),
+    findOpenChangeRequest: async () => null,
+    openChangePr: async () => {
+      wrote.push("submission");
+      return forkPr(23, "zones-P0001-x");
+    },
+  });
+  const ctx = { ...context(forge), claim: "2026-01-01T00:00:00Z" };
+  const draft = await invoke(
+    setupCommands.saveDraft,
+    { task_id: "P0001", pages: [], base: null },
+    ctx,
+  );
+  assert.match(draft.error ?? "", /opened under an earlier claim/);
+  assert.equal(draft.refused, true);
+  const submitted = await invoke(
+    setupCommands.submitZones,
+    { task_id: "P0001", pages: parseFacsimileMei(score).pages },
+    ctx,
+  );
+  assert.match(submitted.error ?? "", /opened under an earlier claim/);
+  assert.deepEqual(wrote, []);
 });
 
 test("a verdict on another contract settles as a rejection, not as a failed run", async () => {
@@ -1157,6 +1264,7 @@ test("saveDraft saves nothing while the viewer holds no claim on the task", asyn
   let wrote = false;
   const forge = fakeForge({
     getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getRepoHead: repoHead(),
     createBranch: async () => {
       wrote = true;
     },
@@ -1204,6 +1312,8 @@ test("openEditor claims first, then starts the task branch from the score as it 
       branch: "main",
       canPush: false,
     }),
+    // From an earlier claim.
+    getBranchHead: async () => "old1",
     deleteBranch: async (_owner, _repo, branch) => {
       calls.push(`delete ${branch}`);
     },
@@ -1257,19 +1367,37 @@ test("openEditor selects the first note of the task's segment", async () => {
 const editorForge = (
   files: Record<string, string>,
   overrides: ForgeOverrides,
-): ForgeClient =>
-  fakeForge({
+): ForgeClient => {
+  const task = files["tracking/task.csv"].match(/^T\d+/m)![0];
+  const forge = fakeForge({
     getRepoSubscription: notWatched,
     getRepoFile: withoutKeptWork(files),
     openChangePr: async () => forkPr(3, "claim-x"),
     ...decided("✅ Claim accepted."),
+    getPullRequestState: async () => {
+      files["tracking/lock.csv"] = lockCsv(claimed(undefined, task));
+      return "closed";
+    },
+    getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
     getRepoHead: repoHead(),
+    getBranchHead: async () => null,
     ensureFork: async () => FORK,
     deleteBranch: async () => {},
     createBranch: async () => {},
     getRepoFileDownloadUrl: async () => "https://raw.example/score.mei",
     ...overrides,
   });
+  // The lock table on a branch of an earlier claim.
+  return new Proxy(forge, {
+    get: (target, property) =>
+      property !== "getRepoFile"
+        ? target[property as keyof ForgeClient]
+        : (owner: string, repo: string, path: string, ref?: string) =>
+            ref === "old1" && path === "tracking/lock.csv"
+              ? Promise.resolve(lockCsv(claimed("2025-12-01T00:00:00Z", task)))
+              : target.getRepoFile(owner, repo, path, ref),
+  });
+};
 
 // Open T0001 in the editor with a kept-work branch `wip-T0001`; `earlier`
 // are history rows before the viewer's claim. Returns the commits made.
@@ -1329,10 +1457,9 @@ test("openEditor keeps the holder's work on an existing task branch", async () =
   const calls: string[] = [];
   const forge = fakeForge({
     getRepoFile: withoutKeptWork(files),
+    getRepoAccess: async () => ({ isPrivate: false, canPush: true }),
     getRepoHead: repoHead({ canPush: true }),
-    createBranch: async () => {
-      throw new Error("Reference already exists");
-    },
+    getBranchHead: async () => "work1",
     fastForwardBranch: async () => {
       calls.push("fast-forward");
       return false;
@@ -1346,12 +1473,80 @@ test("openEditor keeps the holder's work on an existing task branch", async () =
   assert.deepEqual(calls, ["fast-forward"]);
 });
 
+test("openEditor replaces a branch of an earlier claim under a claim held already", async () => {
+  // Claimed in another tab, or before a reload: nothing deleted the branch.
+  const files = editorFiles(claimed("2026-01-03T00:00:00Z"));
+  const calls: string[] = [];
+  const forge = editorForge(files, {
+    getPullRequestHeadRepo: async () => FORK,
+    getBranchHead: async () => "old1",
+    deleteBranch: async (_owner, _repo, branch) => {
+      calls.push(`delete ${branch}`);
+    },
+    createBranch: async (_owner, _repo, branch, sha) => {
+      calls.push(`create ${branch}@${sha}`);
+    },
+  });
+  const result = await openEditor("T0001", withDecision(forge, 3));
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, ["delete encode-T0001", "create encode-T0001@head1"]);
+});
+
+test("openEditor does not open the branch of an earlier claim that cannot be deleted", async () => {
+  const files = editorFiles(claimed("2026-01-03T00:00:00Z"));
+  const forge = editorForge(files, {
+    getPullRequestHeadRepo: async () => FORK,
+    getBranchHead: async () => "old1",
+    deleteBranch: async () => {
+      throw new Error("Failed to delete branch (500 DELETE)");
+    },
+  });
+  const result = await openEditor("T0001", withDecision(forge, 3));
+  assert.match(result.error ?? "", /Failed to delete branch/);
+  assert.equal(result.meiFriendUrl, undefined);
+});
+
+test("openEditor refuses a task in review or completed that the viewer does not hold", async () => {
+  for (const status of ["validation_required", "completed"]) {
+    const files = {
+      ...editorFiles(),
+      "tracking/state.csv": stateCsv(`T0001,,${status}`),
+    };
+    const forge = fakeForge({
+      getRepoFile: withoutKeptWork(files),
+      getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
+      getRepoHead: repoHead(),
+    });
+    const result = await openEditor("T0001", forge);
+    assert.match(result.error ?? "", /cannot be claimed/);
+  }
+});
+
+test("an encoding made under an earlier claim is not submitted", async (t) => {
+  let opened = false;
+  const { verdict } = await runEncoding(t, {
+    getRepoFile: async (_owner, _repo, path, ref) =>
+      path === "tracking/lock.csv"
+        ? lockCsv(claimed(ref === "work1" ? undefined : "2026-01-03T00:00:00Z"))
+        : (encodingFiles[path] ?? null),
+    createPullRequest: async () => {
+      opened = true;
+      return newPr(16);
+    },
+  });
+  assert.equal(opened, false);
+  assert.equal(verdict.state, "rejected");
+  assert.match(verdict.message, /belong to an earlier claim/);
+});
+
 test("openEditor leaves the task branch alone while someone else holds the claim", async () => {
   const files = editorFiles(
     `T0001,,4242,${new Date().toISOString()},encoding,2999-01-01T00:00:00Z`,
   );
   const forge = fakeForge({
     getRepoFile: withoutKeptWork(files),
+    getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
+    getRepoHead: repoHead(),
   });
 
   const result = await invoke(
@@ -1525,25 +1720,38 @@ test("a draft save after one whose answer was lost continues from that commit", 
   assert.equal(foreign.refused, true);
 });
 
-test("an accepted claim whose old task branch stays reports it", async () => {
-  let tries = 0;
-  const forge = withDecision(
-    claimForge(21, {
-      ...decided("✅ Claim accepted."),
-      deleteBranch: async (_owner, _repo, branch) => {
-        if (branch !== "encode-P0001") return;
-        tries++;
-        throw new Error("Failed to delete branch (500 DELETE)");
-      },
-    }),
-    21,
+test("the first draft under a claim replaces the branch of an earlier one", async () => {
+  const files: Record<string, string> = {
+    ...editorFiles(claimed("2026-01-03T00:00:00Z", "P0001")),
+    "tracking/task.csv": PRE_TASKS,
+    "sources/score.mei": scoreOf(liedModel(1)),
+  };
+  const calls: string[] = [];
+  const forge = fakeForge({
+    getRepoFile: async (_owner, _repo, path, ref) =>
+      ref === "old1" && path === "tracking/lock.csv"
+        ? lockCsv(claimed("2026-01-01T00:00:00Z", "P0001"))
+        : (files[path] ?? null),
+    getRepoHead: repoHead({ canPush: true }),
+    getBranchHead: async () => "old1",
+    deleteBranch: async (_owner, _repo, branch) => {
+      calls.push(`delete ${branch}`);
+    },
+    commitFiles: async (_owner, _repo, _files, _message, opts) => {
+      calls.push(`commit ${opts?.newBranch} on ${opts?.baseSha}`);
+      return "draft1";
+    },
+  });
+  const result = await invoke(
+    setupCommands.saveDraft,
+    { task_id: "P0001", pages: [], base: null },
+    context(forge),
   );
-  const result = await claimP0001(forge);
-  assert.match(
-    result.error ?? "",
-    /^You hold this task, but your changes from an earlier claim/,
-  );
-  assert.equal(tries, 3);
+  assert.equal(result.sha, "draft1");
+  assert.deepEqual(calls, [
+    "delete encode-P0001",
+    "commit encode-P0001 on head1",
+  ]);
 });
 
 test("a poll failure leaves a claim made for the editor as still being processed", async () => {
@@ -1551,6 +1759,7 @@ test("a poll failure leaves a claim made for the editor as still being processed
   const forge = fakeForge({
     getRepoSubscription: notWatched,
     getRepoFile: async (_owner, _repo, path) => files[path] ?? null,
+    getRepoAccess: async () => ({ isPrivate: false, canPush: false }),
     getRepoHead: repoHead(),
     openChangePr: async () => forkPr(22, "claim-x"),
     getPullRequestState: async () => {

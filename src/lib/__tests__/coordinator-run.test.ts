@@ -95,6 +95,46 @@ test("a claim whose commit lost the race reads the tables again and commits on t
   assert.deepEqual(commits(mock), ["mutation h1", "mutation h2"]);
 });
 
+test("a claim is refused for a submission opened just before another claim ran out, while this run decided", () => {
+  const { status, mock } = runCoordinator({ movedOnce: true, ranOut: true });
+  assert.equal(status, 0);
+  assert.equal(
+    mock.filter((line) => line === "start GET /repos/o/r/pulls").length,
+    2,
+  );
+  const comments = mock.filter((line) => line.startsWith("comment "));
+  assert.match(comments.join(), /already_locked/);
+});
+
+test("the clean-up decides every claim after one ran out against the list read since", () => {
+  const { mock } = runCoordinator(
+    { movedOnce: true, ranOut: true, twoClaims: true, ownRun: "completed" },
+    "schedule",
+  );
+  const comments = mock.filter((line) => line.startsWith("comment "));
+  assert.equal(comments.length, 2, comments.join("\n"));
+  for (const comment of comments) assert.match(comment, /already_locked/);
+});
+
+test("the work of an expired claim is kept, that of an earlier one on the same branch is not", () => {
+  for (const [expiredWork, kept] of [
+    ["own", 1],
+    ["earlier", 0],
+  ] as const) {
+    const { status, mock } = runCoordinator({ expiredWork });
+    assert.equal(status, 0);
+    assert.equal(
+      started(mock, "PATCH /repos/o/r/git/refs/heads/wip-T0001").length,
+      kept,
+      expiredWork,
+    );
+    assert.deepEqual(
+      mock.filter((line) => line.startsWith("unexpected")),
+      [],
+    );
+  }
+});
+
 test("a refused mutation commits through the Git Data API with a warning", () => {
   const { status, mock, stderr } = runCoordinator({ mutationRefused: true });
   assert.equal(status, 0);

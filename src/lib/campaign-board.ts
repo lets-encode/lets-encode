@@ -24,6 +24,7 @@ import type {
   TaskActionMode,
 } from "./campaign-graph.ts";
 import { findRow, isPassVerdict, pieceIdLabel } from "./campaign-tables.ts";
+import { claimOf } from "./campaign-reaper.ts";
 import { keptWorkSince, rejectedSubmission } from "./coordinator-policy.ts";
 import { usesOmr } from "./campaign-init.ts";
 import type {
@@ -393,13 +394,8 @@ export function reviewExpiry(
   user: string,
   now = Date.now(),
 ): string {
-  const lock = locks.find(
-    (l) =>
-      l.task_id === task &&
-      l.subtask_id === sub &&
-      l.kind === "validation" &&
-      l.user_id === user,
-  );
+  const key = { task_id: task, subtask_id: sub, kind: "validation" };
+  const lock = claimOf(locks, key, user);
   return lock ? expiresIn(lock.expires, now) : "";
 }
 

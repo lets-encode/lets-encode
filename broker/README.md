@@ -187,10 +187,10 @@ address, so it stays on loopback.
 
 ## Test
 
-From the repository root, with the broker requirements installed:
+From `broker/`, with the broker requirements installed:
 
 ```sh
-python -m unittest broker.test_app broker.test_registry -v
+python -m unittest test_app test_registry -v
 ```
 
 ## GitHub API telemetry

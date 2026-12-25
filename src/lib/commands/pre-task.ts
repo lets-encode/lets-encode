@@ -87,7 +87,7 @@ import {
 } from "../instrument-naming.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { workSource } from "./task-branch.ts";
-import type { FileSource, HistoryRead } from "./task-branch.ts";
+import type { ClaimTables, FileSource } from "./task-branch.ts";
 import { muteOnce } from "./change-request.ts";
 import { submitSetup } from "./setup-submission.ts";
 import { readTableFiles } from "./tables.ts";
@@ -120,7 +120,9 @@ export interface FacsimileTaskData {
   holdsLock: boolean;
   /** Who holds the task's active encoding lock ('' when unclaimed). */
   encodingLockUser: string;
-  /** When that lock runs out (ISO); '' when unclaimed. */
+  /** When that lock was granted, which tells it from a later claim, and when it
+      runs out (ISO); '' when unclaimed. */
+  encodingLockGranted: string;
   encodingLockExpires: string;
   /** Where the score was read from when not from `main`: the holder's saved
       work or the work kept from expired claims. */
@@ -202,7 +204,8 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
     const preparation =
       pieceFieldForPath(configYaml, task.fragment, "preparation") ??
       "measure-detection";
-    const locks = liveLocks(parseLockCsv(lockCsv ?? ""));
+    const lockRows = parseLockCsv(lockCsv ?? "");
+    const locks = liveLocks(lockRows);
     const encodingLock = locks.find(
       (l) =>
         l.task_id === task_id && l.subtask_id === "" && l.kind === "encoding",
@@ -216,6 +219,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       holdsLock && taskState?.status === "encoding_required"
         ? await workSource(ctx, task, {
             history: parseHistoryCsv(files[HISTORY_PATH] ?? ""),
+            locks: lockRows,
             canPush,
           })
         : null;
@@ -313,6 +317,7 @@ const readFacsimile: CommandDef<{ task_id: string }, FacsimileTaskData> = {
       status: taskState?.status ?? "",
       holdsLock,
       encodingLockUser: encodingLock?.user_id ?? "",
+      encodingLockGranted: encodingLock?.timestamp ?? "",
       encodingLockExpires: encodingLock?.expires ?? "",
       workSource: source,
       draftBase: source?.sha ?? null,
@@ -500,9 +505,11 @@ async function savedSideFiles(
   ctx: CommandContext,
   task: TaskRow,
   paths: (string | null)[],
-  read: HistoryRead,
+  tables: ClaimTables,
 ): Promise<(string | null)[]> {
-  const source = paths.some(Boolean) ? await workSource(ctx, task, read) : null;
+  const source = paths.some(Boolean)
+    ? await workSource(ctx, task, tables)
+    : null;
   return Promise.all(
     paths.map((path) =>
       source && path
@@ -552,6 +559,7 @@ async function submitFacsimile(
       campaignFile(savedLayoutPath),
       savedSideFiles(ctx, task, [savedRecordPath, savedLayoutPath], {
         history: parseHistoryCsv(files[HISTORY_PATH] ?? ""),
+        locks: parseLockCsv(files[LOCK_PATH] ?? ""),
         canPush,
       }),
     ]);

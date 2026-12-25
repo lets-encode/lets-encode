@@ -3,9 +3,11 @@
 import type { FileChange } from "../forge/types.ts";
 import {
   parseTaskCsv,
+  parseHistoryCsv,
   parseLockCsv,
   findRow,
   CONFIG_PATH,
+  HISTORY_PATH,
   LOCK_PATH,
   TASK_PATH,
 } from "../campaign-tables.ts";
@@ -23,7 +25,13 @@ import {
 import type { AlignmentChoices, Pin } from "../encoding-align.ts";
 import type { DefinitionValue } from "../setup/segment-definitions.ts";
 import type { CommandDef, Result } from "./core.ts";
-import { keptWorkFiles, workRepoOf } from "./task-branch.ts";
+import {
+  claimedAnew,
+  dropLeftBranch,
+  EARLIER_CLAIM,
+  keptWorkFiles,
+  taskBranch,
+} from "./task-branch.ts";
 import { alignmentScore, facsimileScore } from "./pre-task.ts";
 import { scoreDefinitionScore } from "./score-definition.ts";
 
@@ -84,7 +92,8 @@ const REFUSED_ELSEWHERE: DraftResult = {
 // which includes the work kept from expired claims, whose side files the state
 // may not repeat: a save that fails leaves no branch behind. A draft is
 // saved only while the viewer holds the task's encoding claim: the end of a
-// claim deletes the branch, and a later save would bring it back.
+// claim deletes the branch, and a later save would bring it back. A branch left
+// over from an earlier claim counts as missing and makes way for the draft.
 const saveDraft: CommandDef<DraftInput, DraftResult> = {
   id: "campaign.saveDraft",
   version: 1,
@@ -94,26 +103,33 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
     let sha: string | undefined;
     let tried: string | undefined;
     try {
-      const [taskCsv, lockCsv] = await Promise.all([
-        f.getRepoFile(owner, repo, TASK_PATH),
-        f.getRepoFile(owner, repo, LOCK_PATH),
-      ]);
+      const head = await f.getRepoHead(owner, repo);
+      const [taskCsv, lockCsv, historyCsv] = await Promise.all(
+        [TASK_PATH, LOCK_PATH, HISTORY_PATH].map((path) =>
+          f.getRepoFile(owner, repo, path, head.sha),
+        ),
+      );
       const task = findRow(parseTaskCsv(taskCsv ?? ""), input.task_id, "");
       if (!task) return { error: `Unknown task ${input.task_id}.` };
-      const holdsLock =
-        encodingClaimOf(
-          liveLocks(parseLockCsv(lockCsv ?? "")),
-          task.task_id,
-          viewer,
-        ) !== undefined;
-      if (!holdsLock)
+      const history = parseHistoryCsv(historyCsv ?? "");
+      const locks = parseLockCsv(lockCsv ?? "");
+      if (claimedAnew(ctx, task.task_id, locks))
+        return {
+          error: `The draft was not saved: ${EARLIER_CLAIM}`,
+          refused: true,
+        };
+      if (!encodingClaimOf(liveLocks(locks), task.task_id, viewer))
         return {
           error: "The draft was not saved: you do not hold this task.",
           refused: true,
         };
-      const workRepo = await workRepoOf(ctx, task.task_id);
-      const ref = `encode-${task.task_id}`;
-      const current = await f.getBranchHead(workRepo.owner, workRepo.repo, ref);
+      const branch = await taskBranch(ctx, task.task_id, {
+        history,
+        locks,
+        canPush: head.canPush,
+      });
+      const { ref } = branch;
+      const current = branch.state === "held" ? branch.sha : null;
       if (current !== (input.base ?? null) && current !== input.tried)
         return REFUSED_ELSEWHERE;
       sha = current ?? undefined;
@@ -177,21 +193,21 @@ const saveDraft: CommandDef<DraftInput, DraftResult> = {
       } else return { error: "Nothing to save." };
       if (current === null) {
         const saved = new Set(files.map((file) => file.path));
-        for (const file of await keptWorkFiles(ctx, task))
+        for (const file of await keptWorkFiles(ctx, task, history))
           if (!saved.has(file.path)) files.push(file);
+        if (branch.state === "left") await dropLeftBranch(ctx, task.task_id);
       }
-      const head = current === null ? await f.getRepoHead(owner, repo) : null;
       // On the branch as it was read: a save from elsewhere in between
       // refuses the update rather than being overwritten.
       sha = await f.commitFiles(
-        workRepo.owner,
-        workRepo.repo,
+        branch.owner,
+        branch.repo,
         files,
         `Draft of ${task.task_id}`,
         {
-          ...(head
+          ...(current === null
             ? { newBranch: ref, baseSha: head.sha, baseTreeSha: head.treeSha }
-            : { branch: ref, baseSha: current! }),
+            : { branch: ref, baseSha: current }),
           onCommit: (commit) => (tried = commit),
         },
       );

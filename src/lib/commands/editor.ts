@@ -5,9 +5,11 @@ import { sleep } from "../util.ts";
 import {
   parseTaskCsv,
   parseStateCsv,
+  parseHistoryCsv,
   parseLockCsv,
   findRow,
   CONFIG_PATH,
+  HISTORY_PATH,
   LOCK_PATH,
   STATE_PATH,
   TASK_PATH,
@@ -19,19 +21,34 @@ import { OLD_CAMPAIGN, segmentOfLocator } from "../campaign-graph.ts";
 import { pieceFieldForPath, REASON_TEXT } from "../coordinator-policy.ts";
 import { firstElementOfSegment } from "../segment-places.ts";
 import type { PrProcessingResult } from "./change-request.ts";
-import type { CommandDef, Result } from "./core.ts";
+import type { CommandContext, CommandDef, Result } from "./core.ts";
 import {
-  deleteTaskBranch,
+  dropLeftBranch,
+  rememberClaimRepo,
   seedFromKeptWork,
-  staleBranchError,
-  workRepoOf,
+  taskBranch,
 } from "./task-branch.ts";
+import { readTableFiles } from "./tables.ts";
 import {
   followInBackground,
   verdictResult,
   waitForPrProcessed,
 } from "./change-request.ts";
 import { claimLimitError, claimedElsewhere, openClaimPr } from "./claim.ts";
+
+// The tables the hand-off is prepared from, and the head they were read at.
+async function readEditorTables(ctx: CommandContext) {
+  const { files, canPush, headSha } = await readTableFiles(ctx);
+  return {
+    sha: headSha ?? (await ctx.forge.getRepoHead(ctx.owner, ctx.repo)).sha,
+    canPush,
+    taskDefs: parseTaskCsv(files[TASK_PATH] ?? ""),
+    state: parseStateCsv(files[STATE_PATH] ?? ""),
+    history: parseHistoryCsv(files[HISTORY_PATH] ?? ""),
+    locks: parseLockCsv(files[LOCK_PATH] ?? ""),
+    configYaml: files[CONFIG_PATH],
+  };
+}
 
 // Prepare the task's score for mei-friend and return the hand-off URL; opening
 // for editing first claims the task (unless the user already holds the lock).
@@ -58,28 +75,20 @@ const openEditor: CommandDef<
           "Open in mei-friend failed: no mei-friend address is configured for this deployment.",
       };
     try {
-      const [taskCsv, stateCsv, configYaml, lockCsv] = await Promise.all([
-        f.getRepoFile(owner, repo, TASK_PATH),
-        f.getRepoFile(owner, repo, STATE_PATH),
-        f.getRepoFile(owner, repo, CONFIG_PATH),
-        f.getRepoFile(owner, repo, LOCK_PATH),
-      ]);
-      const taskDefs = parseTaskCsv(taskCsv ?? "");
+      let tables = await readEditorTables(ctx);
+      const { taskDefs, state, configYaml } = tables;
       const taskDef = findRow(taskDefs, task_id, "");
       const fragment = taskDef?.fragment;
-      const state = parseStateCsv(stateCsv ?? "");
-      const task = findRow(state.rows, task_id, "");
-      if (!taskDef || !fragment || !task)
+      if (!taskDef || !fragment || !findRow(state.rows, task_id, ""))
         return { error: `Unknown task ${task_id}.` };
       const segmentId = segmentOfLocator(taskDef.locator);
       if (segmentId === null) return { error: OLD_CAMPAIGN };
 
-      const locks = liveLocks(parseLockCsv(lockCsv ?? ""));
-      const mine = encodingClaimOf(locks, task_id, viewer) !== undefined;
-      const claiming = task.status === "encoding_required" && !mine;
+      const locks = liveLocks(tables.locks);
+      const claiming = !encodingClaimOf(locks, task_id, viewer);
       if (claiming) {
-        // A claim the campaign automation would refuse stops here, before
-        // the task branch, which may hold someone else's work, is touched.
+        // A claim the campaign automation would refuse stops here, also for a
+        // task that is in review or completed: the work could not be submitted.
         const refusal = claimRefusal({
           tasks: taskDefs,
           state,
@@ -97,24 +106,18 @@ const openEditor: CommandDef<
         if (limited) return { error: limited };
       }
 
-      const head = await f.getRepoHead(owner, repo);
-      const { canPush } = head;
-      let { sha } = head;
       console.log(
         "[editor] task",
         task_id,
         "fragment",
         fragment,
         "mainHead",
-        sha,
+        tables.sha,
         "canPush",
-        canPush,
+        tables.canPush,
       );
-      const ref = `encode-${task_id}`;
       let prUrl: string | undefined;
       let claimMessage = "";
-      // A newly accepted claim starts its task branch afresh.
-      let startsFresh = false;
       if (claiming) {
         ctx.progress({ step: "Opening the claim…" });
         const pr = await openClaimPr(ctx, task_id, "", "encoding", envelope);
@@ -137,7 +140,6 @@ const openEditor: CommandDef<
             `Claim of ${task_id}`,
             { kind: "claim", task: task_id },
             { ...pr, headSha: undefined },
-            task_id,
           );
         if (verdict.state === "timeout") {
           followInBackground(
@@ -145,7 +147,6 @@ const openEditor: CommandDef<
             `Claim of ${task_id}`,
             { kind: "claim", task: task_id },
             pr,
-            task_id,
           );
           return {
             ok: true,
@@ -156,7 +157,7 @@ const openEditor: CommandDef<
         }
         const res = verdictResult(verdict, pr.number, pr.html_url);
         if (!res.error) {
-          startsFresh = true;
+          rememberClaimRepo(ctx, pr.number, pr.head);
           claimMessage = `${res.message} `;
         } else if (
           // Claimed from another tab or device: its branch is kept.
@@ -167,62 +168,60 @@ const openEditor: CommandDef<
             prUrl,
           };
         }
-        // Pages accepted while the claim was processed are on the branch
-        // the editor opens.
-        ({ sha } = await f.getRepoHead(owner, repo));
+        // The tables that hold the claim, and what was accepted while it was
+        // processed.
+        tables = await readEditorTables(ctx);
       }
 
       // The task branch `encode-<task_id>` lives where the claim's pull
-      // request came from (workRepoOf): the campaign repo for owners and
+      // request came from (taskBranch): the campaign repo for owners and
       // collaborators, the volunteer's fork otherwise. The submission PR
-      // later names the same branch.
-      const workRepo = await workRepoOf(ctx, task_id);
-      // A new claim starts from the current score or the work kept from
-      // expired claims. The branch is deleted only once the claim is
-      // accepted: until then, an expired claim's work on it may still be
-      // being kept.
-      if (startsFresh) {
-        const failure = await deleteTaskBranch(ctx, task_id, workRepo);
-        if (failure)
-          return { error: staleBranchError(task_id, failure), prUrl };
-      }
+      // later names the same branch. One left over from an earlier claim makes
+      // way for a new one, which starts from the current score or the work kept
+      // from expired claims. It is deleted only once the claim is accepted:
+      // until then, an expired claim's work on it may still be being kept.
+      const branch = await taskBranch(ctx, task_id, tables);
+      if (!branch.claim)
+        return {
+          error: "Your claim is not in the campaign's records. Try again.",
+          prUrl,
+        };
+      if (branch.state === "left") await dropLeftBranch(ctx, task_id);
+      const { ref } = branch;
+      const workRepo = { owner: branch.owner, repo: branch.repo };
+      const { sha, history } = tables;
 
       ctx.progress({ step: "Preparing the score for mei-friend…" });
       // Whether the branch now sits at the head with nothing of its own on it.
       let fresh = true;
       try {
-        await f.createBranch(workRepo.owner, workRepo.repo, ref, sha);
-        console.log(
-          "[editor] created branch",
-          ref,
-          "in",
-          `${workRepo.owner}/${workRepo.repo}`,
-          "at",
-          sha,
-        );
+        if (branch.state !== "held")
+          await f.createBranch(workRepo.owner, workRepo.repo, ref, sha);
       } catch (e) {
+        // Another tab has just created it.
         if (!/already exists/i.test((e as Error).message)) throw e;
-        // The branch exists from an earlier open by the current holder. If it
-        // is merely stale, fast-forward it to the current head; a branch with
-        // its own commits — work in progress — is left untouched.
+        branch.state = "held";
+      }
+      // The branch of an earlier open under this claim: if it is merely stale,
+      // it is fast-forwarded to the current head; a branch with its own
+      // commits — work in progress — is left untouched.
+      if (branch.state === "held")
         fresh = await f.fastForwardBranch(
           workRepo.owner,
           workRepo.repo,
           ref,
           sha,
         );
-        console.log(
-          "[editor] branch",
-          ref,
-          "already existed; fast-forward to",
-          sha,
-          "=>",
-          fresh,
-        );
-      }
+      console.log("[editor] branch", {
+        ref,
+        in: `${workRepo.owner}/${workRepo.repo}`,
+        at: sha,
+        was: branch.state,
+        fresh,
+      });
       // A fresh branch continues from the work kept from expired claims of
       // the task, when there is any.
-      if (fresh && (await seedFromKeptWork(ctx, taskDef, workRepo, ref))) {
+      if (fresh && (await seedFromKeptWork(ctx, taskDef, branch, history))) {
         fresh = false;
         ctx.progress({
           step: "Continuing from the unsubmitted work of an earlier claim.",
@@ -331,7 +330,13 @@ const openEditor: CommandDef<
             }),
       };
     } catch (e) {
-      return { error: `Open in mei-friend failed: ${(e as Error).message}` };
+      const { message } = e as Error;
+      return {
+        error:
+          message === OLD_CAMPAIGN
+            ? message
+            : `Open in mei-friend failed: ${message}`,
+      };
     }
   },
 };

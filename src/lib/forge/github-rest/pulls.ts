@@ -456,6 +456,28 @@ export async function commentAndClosePr(
   await closePullRequest(token, owner, repo, number);
 }
 
+/** The fields read of a pull request in GitHub's answers. */
+interface PullRequestAnswer {
+  number: number;
+  html_url: string;
+  head?: { sha?: string };
+  created_at?: string;
+}
+
+interface OpenedPullRequest {
+  number: number;
+  html_url: string;
+  headSha: string;
+  createdAt: string;
+}
+
+const openedPullRequest = (pr: PullRequestAnswer): OpenedPullRequest => ({
+  number: pr.number,
+  html_url: pr.html_url,
+  headSha: pr.head?.sha ?? "",
+  createdAt: pr.created_at ?? "",
+});
+
 /**
  * Open a pull request. Returns { number, html_url, headSha } — the head commit
  * SHA is what identifies the workflow run the PR triggers. When a pull request
@@ -471,12 +493,7 @@ export async function createPullRequest(
     base,
     body,
   }: { title: string; head: string; base: string; body: string },
-): Promise<{
-  number: number;
-  html_url: string;
-  headSha: string;
-  createdAt: string;
-}> {
+): Promise<OpenedPullRequest> {
   const res = await githubFetch(
     `${apiRoot(token)}/repos/${owner}/${repo}/pulls`,
     {
@@ -485,11 +502,7 @@ export async function createPullRequest(
       body: JSON.stringify({ title, head, base, body }),
     },
   );
-  const data: {
-    number: number;
-    html_url: string;
-    head?: { sha?: string };
-    created_at?: string;
+  const data: PullRequestAnswer & {
     message?: string;
     errors?: Array<{ message?: string }>;
   } = await res.json().catch(() => ({}));
@@ -518,12 +531,7 @@ export async function createPullRequest(
       `${data.message || "Failed to open pull request"}${detail ? `: ${detail}` : ""} (${res.status} POST pulls)`,
     );
   }
-  return {
-    number: data.number,
-    html_url: data.html_url,
-    headSha: data.head?.sha ?? "",
-    createdAt: data.created_at ?? "",
-  };
+  return openedPullRequest(data);
 }
 
 /**
@@ -649,31 +657,11 @@ async function findOpenPullRequest(
   owner: string,
   repo: string,
   head: string,
-): Promise<{
-  number: number;
-  html_url: string;
-  headSha: string;
-  createdAt: string;
-} | null> {
-  const prs = await ghSend<
-    Array<{
-      number: number;
-      html_url: string;
-      head?: { sha?: string };
-      created_at?: string;
-    }>
-  >(
+): Promise<OpenedPullRequest | null> {
+  const prs = await ghSend<PullRequestAnswer[]>(
     "GET",
     `/repos/${owner}/${repo}/pulls?state=open&head=${encodeURIComponent(head)}`,
     token,
   );
-  const pr = prs[0];
-  return pr
-    ? {
-        number: pr.number,
-        html_url: pr.html_url,
-        headSha: pr.head?.sha ?? "",
-        createdAt: pr.created_at ?? "",
-      }
-    : null;
+  return prs[0] ? openedPullRequest(prs[0]) : null;
 }

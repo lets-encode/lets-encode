@@ -39,7 +39,7 @@ import type {
 } from "../src/lib/campaign-tables.ts";
 import { envelopeFromPrBody } from "../src/lib/command-envelope.ts";
 import type { CommandEnvelope } from "../src/lib/command-envelope.ts";
-import { checkRelease } from "../src/lib/campaign-claim.ts";
+import { checkRelease, claimOfBranch } from "../src/lib/campaign-claim.ts";
 import { sideFilesOf } from "../src/lib/campaign-submit.ts";
 import type { ReapLocksResult } from "../src/lib/campaign-reaper.ts";
 import { alignmentPath } from "../src/lib/piece-files.ts";
@@ -252,11 +252,32 @@ function priorVerdict(
 
 // The campaign's open pull requests as this run last listed them.
 let openPullRequests: OpenPullRequest[] = [];
+// When that list was asked for, epoch milliseconds.
+let openListedAt = 0;
+
+// List the open pull requests and keep the list for the run.
+async function listOpen(): Promise<OpenPullRequest[]> {
+  openListedAt = Date.now();
+  openPullRequests = await listOpenPullRequests(token, owner, repo);
+  return openPullRequests;
+}
 
 // Split `locks` into those in force at `now` and those dropped as expired
 // (reapAt in coordinator-maintenance.ts), for the bound pull request.
 const reapAt = (locks: LockRow[], now: string): ReapLocksResult =>
   reapLocksAt(locks, now, openPullRequests, prNumber);
+
+// reapAt for the present. A pull request opened before a lock ran out can still
+// need it, so a list from before that time is read again first.
+async function reapNow(
+  locks: LockRow[],
+  now: string,
+): Promise<ReapLocksResult> {
+  const { removed } = reapAt(locks, now);
+  if (removed.some((lock) => Date.parse(lock.expires) >= openListedAt))
+    await listOpen();
+  return reapAt(locks, now);
+}
 
 // The locks the bound pull request is decided against (locksForDecision).
 const locksAtSubmission = (
@@ -274,7 +295,7 @@ const locksAtSubmission = (
 // Keep the unsubmitted work of expired encoding claims: the claimer's task
 // branch `encode-<task>` — in the repo their claim's pull request came from —
 // is copied to the campaign branch `wip-<task>` when it holds commits of
-// their own. The copy starts from `main` at `sha` and carries the task's
+// their own made under this claim. The copy starts from `main` at `sha` and carries the task's
 // score and side files; a later expiry moves `wip-<task>` to the new copy once
 // it exists. Returns the locks whose work was kept. A claim whose pull request,
 // repo or branch no longer exists has none. A failure a retry may get past
@@ -317,9 +338,18 @@ async function keepExpiredWork(
       );
       if (!messages?.some((m) => !isAutomaticCommit(m))) continue;
       const paths = [task.fragment, ...sideFilesOf(task)];
-      const contents = await Promise.all(
-        paths.map((path) => getRepoFile(token, workOwner, workName, path, ref)),
+      const [branchLocks, ...contents] = await Promise.all(
+        [LOCK_PATH, ...paths].map((path) =>
+          getRepoFile(token, workOwner, workName, path, ref),
+        ),
       );
+      // A branch left over from an earlier claim holds no work of this one, and
+      // may be older than what was accepted since.
+      if (
+        branchLocks != null &&
+        !claimOfBranch(branchLocks, lock.task_id, [lock])
+      )
+        continue;
       const files = paths.flatMap((path, i) =>
         contents[i] == null ? [] : [{ path, content: contents[i]! }],
       );
@@ -483,7 +513,10 @@ async function attemptClaim(
       lock: prior.ok ? claimedLockOf(prior.row) : undefined,
     };
   const now = new Date().toISOString();
-  const { kept: locks, removed } = reapAt(parseLockCsv(lockCsv ?? ""), now);
+  const { kept: locks, removed } = await reapNow(
+    parseLockCsv(lockCsv ?? ""),
+    now,
+  );
   const verdict = decideClaim({
     taskCsv,
     stateCsv,
@@ -1089,7 +1122,7 @@ async function attemptReap(tables: Promise<Tables>): Promise<void> {
   ].map((path) => tableFiles[path]);
   const now = new Date().toISOString();
 
-  const { kept, removed } = reapAt(parseLockCsv(lockCsv ?? ""), now);
+  const { kept, removed } = await reapNow(parseLockCsv(lockCsv ?? ""), now);
   // Reviews whose passes reach a pass threshold lowered since they were
   // recorded are completed here; nothing else can complete them.
   const reached = reachedReviews(stateCsv, configText, kept);
@@ -1112,7 +1145,7 @@ async function attemptReap(tables: Promise<Tables>): Promise<void> {
 
 async function runReap(): Promise<void> {
   prNumber = 0;
-  openPullRequests = await listOpenPullRequests(token, owner, repo);
+  await listOpen();
   await withRetry(attemptReap);
 }
 
@@ -1161,7 +1194,7 @@ async function decidePullRequest(
   const [{ body, files, createdAt, state, headSha: currentHeadSha }, openPrs] =
     await Promise.all([
       getPullRequest(token, owner, repo, prNumber),
-      open ?? listOpenPullRequests(token, owner, repo),
+      open ?? listOpen(),
     ]);
   logPhase("read_pr", readStart);
   openPullRequests = openPrs;
@@ -1231,7 +1264,7 @@ async function decidePullRequest(
 // caller's guard leaves them; a pull request that is no campaign operation
 // is left alone too and does not count against the pass's budget.
 async function runCatchUp(): Promise<void> {
-  const open = await listOpenPullRequests(token, owner, repo);
+  const open = await listOpen();
   const now = Date.now();
   await closeUndecided(undecidedPullRequests(open, now), open);
   const due = catchUpDue(open, now);
@@ -1239,8 +1272,8 @@ async function runCatchUp(): Promise<void> {
     console.log("No open pull requests to catch up on.");
     return;
   }
-  // The open list shrinks as pull requests are closed.
-  let remaining = open;
+  // The open list shrinks as pull requests are closed. It is the one the run
+  // keeps (listOpen), which a decision may have read again.
   let processed = 0;
   for (const pr of due) {
     if (processed >= CATCHUP_MAX_PRS) break;
@@ -1255,9 +1288,11 @@ async function runCatchUp(): Promise<void> {
       console.log(
         `Catch-up: processing open PR #${pr.number} by ${authorLabel}.`,
       );
-      if (await processPullRequest(remaining, { capped: false })) {
+      if (await processPullRequest(openPullRequests, { capped: false })) {
         processed++;
-        remaining = remaining.filter((p) => p.number !== pr.number);
+        openPullRequests = openPullRequests.filter(
+          (p) => p.number !== pr.number,
+        );
       }
     } catch (e) {
       console.error(

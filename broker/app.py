@@ -289,11 +289,7 @@ if proxy_hops:
     )
 
 
-try:
-    from .shared import client_network, limiter  # noqa: F401
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from shared import client_network, limiter  # noqa: F401
+from shared import client_network, limiter  # noqa: F401
 
 limiter.init_app(app)
 
@@ -334,11 +330,8 @@ def relay_fetch_only():
 # because claiming and registering require the GitHub session; the /registry
 # path is passed through unchanged by the production reverse proxy and by the
 # Vite dev proxy.
-try:
-    from .registry import GITHUB_API, registry
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from registry import GITHUB_API, registry
+from registry import GITHUB_API, registry
+
 app.register_blueprint(registry, url_prefix="/registry")
 
 # The registry's admin routes serve only when ADMIN_TOKEN and
@@ -361,67 +354,35 @@ if getenv("ADMIN_TOKEN") and getenv("ADMIN_ROUTES_ENABLED") != "1":
 
 # The blueprints for login, the GitHub proxy and the relays, and the names
 # test_app.py reads or patches on this module.
-try:
-    from .auth import auth, safe_return_path, with_auth_error
-    from .github_proxy import (  # noqa: F401
-        CAMPAIGN_REPO_CHECK_S,
-        CAMPAIGN_TEMPLATE,
-        campaign_repository,
-        fetch_repository,
-        github_proxy,
-        github_session,
-    )
-    from .iiif_relay import (  # noqa: F401
-        IIIF_MAX_BYTES,
-        iiif_relay,
-        resolves_to_public_address,
-    )
-    from .omr_relay import (  # noqa: F401
-        MUSIBOT_HOST,
-        MUSIBOT_TOKEN,
-        MUSIBOT_URL,
-        OMR_MAX_BYTES,
-        omr_relay,
-    )
-    from .relay_common import (  # noqa: F401
-        DAILY_ALLOWANCES,
-        RELAY_BUFFER_BYTES,
-        RELAY_DEADLINE_S,
-        RELAY_SLOTS,
-        RELAY_SLOTS_PER_LOGIN,
-        RelayUse,
-    )
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from auth import auth, safe_return_path, with_auth_error
-    from github_proxy import (  # noqa: F401
-        CAMPAIGN_REPO_CHECK_S,
-        CAMPAIGN_TEMPLATE,
-        campaign_repository,
-        fetch_repository,
-        github_proxy,
-        github_session,
-    )
-    from iiif_relay import (  # noqa: F401
-        IIIF_MAX_BYTES,
-        iiif_relay,
-        resolves_to_public_address,
-    )
-    from omr_relay import (  # noqa: F401
-        MUSIBOT_HOST,
-        MUSIBOT_TOKEN,
-        MUSIBOT_URL,
-        OMR_MAX_BYTES,
-        omr_relay,
-    )
-    from relay_common import (  # noqa: F401
-        DAILY_ALLOWANCES,
-        RELAY_BUFFER_BYTES,
-        RELAY_DEADLINE_S,
-        RELAY_SLOTS,
-        RELAY_SLOTS_PER_LOGIN,
-        RelayUse,
-    )
+from auth import auth, safe_return_path, with_auth_error
+from github_proxy import (  # noqa: F401
+    CAMPAIGN_REPO_CHECK_S,
+    CAMPAIGN_TEMPLATE,
+    campaign_repository,
+    fetch_repository,
+    github_proxy,
+    github_session,
+)
+from iiif_relay import (  # noqa: F401
+    IIIF_MAX_BYTES,
+    iiif_relay,
+    resolves_to_public_address,
+)
+from omr_relay import (  # noqa: F401
+    MUSIBOT_HOST,
+    MUSIBOT_TOKEN,
+    MUSIBOT_URL,
+    OMR_MAX_BYTES,
+    omr_relay,
+)
+from relay_common import (  # noqa: F401
+    DAILY_ALLOWANCES,
+    RELAY_BUFFER_BYTES,
+    RELAY_DEADLINE_S,
+    RELAY_SLOTS,
+    RELAY_SLOTS_PER_LOGIN,
+    RelayUse,
+)
 
 
 @app.errorhandler(429)
@@ -483,11 +444,7 @@ github = oauth.register(
 # The relays read both through this module.
 relay_use = RelayUse()
 
-try:
-    from .relay_db import RelayStore
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from relay_db import RelayStore
+from relay_db import RelayStore
 
 relay_store = RelayStore(
     getenv("RELAY_DB_PATH") or path.join(app.instance_path, "relay.db")

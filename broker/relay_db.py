@@ -8,11 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-try:
-    from .sqlite_store import SqliteStore
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from sqlite_store import SqliteStore
+from sqlite_store import SqliteStore
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS relay_use (

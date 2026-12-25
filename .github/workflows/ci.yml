@@ -48,4 +48,5 @@ jobs:
       - run: pip install --require-hashes -r broker/requirements.txt
       - run: pip install -r broker/requirements-dev.txt
       - run: black --check broker
-      - run: python -m unittest broker.test_app broker.test_registry
+      - run: python -m unittest test_app test_registry
+        working-directory: broker

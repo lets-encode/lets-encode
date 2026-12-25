@@ -16,13 +16,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from flask import Blueprint, current_app, jsonify, request, session
 
-try:
-    from .registry import GITHUB_API, github_refusal, signed_in
-    from .shared import app_module, client_network, json_field, limiter
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from registry import GITHUB_API, github_refusal, signed_in
-    from shared import app_module, client_network, json_field, limiter
+from registry import GITHUB_API, github_refusal, signed_in
+from shared import app_module, client_network, json_field, limiter
 
 github_proxy = Blueprint("github_proxy", __name__)
 

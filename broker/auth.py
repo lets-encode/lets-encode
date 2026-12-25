@@ -10,11 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 from flask import Blueprint, current_app, jsonify, redirect, request, session
 
-try:
-    from .shared import app_module, limiter
-except ImportError:
-    # Run as a top-level module (flask --app app run, gunicorn app:app).
-    from shared import app_module, limiter
+from shared import app_module, limiter
 
 auth = Blueprint("auth", __name__)
 
