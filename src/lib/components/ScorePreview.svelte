@@ -26,12 +26,11 @@
     scrollToRow,
   } from "$lib/page-scroll.ts";
   import {
-    A4_ASPECT,
     getVerovio,
     loadedVerovio,
-    loadScore,
     renderPage,
   } from "$lib/verovio-render.ts";
+  import { A4_ASPECT, loadScore } from "$lib/score-pages.ts";
   import { optimizes } from "$lib/empty-staves.ts";
   import { readPreviewPane, writePreviewPane } from "$lib/preview-pane.ts";
   import { measuresNamed } from "$lib/measure-marks.ts";

@@ -1,10 +1,10 @@
 <!--
-  The wizard's bar at the foot of the area, the same in every step: Back and
-  Continue built from the step's handlers at its right end, the step's own
-  `footnote` left of them, and above them a line with the reason Continue
-  waits. The line keeps its height while empty and the bar grows upwards, so
-  the buttons stay where they are; Continue's width is fixed for the same
-  reason. A step's own `footer` takes the place of the buttons.
+  The work card's footer, the same in every step: Back and Continue built from
+  the step's handlers at its right end, the step's own `footnote` left of them,
+  and above them a line with the reason Continue waits. The line keeps its
+  height while empty and the footer grows upwards, so the buttons stay where
+  they are; Continue's width is fixed for the same reason. A step's own `footer`
+  takes the place of the buttons.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -47,7 +47,7 @@
   );
 </script>
 
-<div class="bar">
+<div class="footer">
   <p class="reason" id={reasonId} role="status" bind:offsetHeight={noteH}>
     {reason ?? ""}
   </p>
@@ -85,11 +85,10 @@
 </div>
 
 <style>
-  .bar {
+  .footer {
     position: relative;
     flex: none;
-    padding: 7px 24px 12px;
-    background: color-mix(in srgb, var(--card) 72%, transparent);
+    padding: 9px var(--pad-x) 18px;
     border-top: 1px solid var(--line);
   }
   .reason {
@@ -108,9 +107,11 @@
     gap: 10px;
     min-height: 32px;
   }
+  /* A second line of text overlaps the footer's padding. */
   .aside {
     flex: 1;
     min-width: 0;
+    margin-block: -4px;
   }
   /* As wide as its longest label, so Back keeps its place too. */
   .next {
@@ -120,12 +121,11 @@
 
   /* ---- Smaller windows ---------------------------------------------------- */
   /* Phones, upright or on their side: the reason lies over the foot of the
-     area, in full, and takes no height; the card's body scrolls clear of it
+     body, in full, and takes no height; the body scrolls clear of it
      (--note-h, WizardWorkCard). */
   @media (max-width: 599px), (max-height: 500px) {
-    .bar {
-      padding: 10px 12px 12px;
-      background: var(--card);
+    .footer {
+      padding-block: 10px 12px;
     }
     .reason {
       position: absolute;
@@ -135,7 +135,7 @@
       bottom: 100%;
       min-height: 0;
       margin: 0;
-      padding: 6px 14px;
+      padding: 6px var(--pad-x);
       text-align: left;
       background: var(--card);
       border-top: 1px solid var(--line);
@@ -145,12 +145,8 @@
     }
   }
   @media (max-height: 500px) {
-    .bar {
+    .footer {
       padding-block: 8px;
-    }
-    /* A second line of text overlaps the bar's padding. */
-    .aside {
-      margin-block: -4px;
     }
   }
   /* Phones: the primary button takes the row's width, and the step's own line
@@ -161,19 +157,22 @@
     }
     .aside {
       flex: 1 1 100%;
+      margin-block: 0;
     }
     .row > :global(.btn-primary) {
       flex: 1;
     }
   }
 
-  /* A window too short to hold the heading, a usable body and the bar: the
-     page scrolls as one, with the bar held at the bottom edge. */
+  /* A window too short to hold the heading, a usable body and the footer:
+     the page scrolls as one, with the footer held at the bottom edge. */
   @media (max-height: 300px) {
-    .bar {
+    .footer {
       position: sticky;
       bottom: 0;
       z-index: 2;
+      background: var(--card);
+      border-radius: 0 0 14px 14px;
     }
   }
 </style>

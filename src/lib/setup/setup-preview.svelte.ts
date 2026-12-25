@@ -14,7 +14,8 @@ import { tick } from "svelte";
 import type { SetupInput } from "./host.ts";
 import { ZOOM_MAX, ZOOM_MIN } from "../components/ZoomLevel.svelte";
 import { buildBlankScoreMei, type ScoreDefModel } from "../mei-facsimile.ts";
-import { getVerovio, loadSnippet, renderPage } from "../verovio-render.ts";
+import { loadSnippet } from "../score-pages.ts";
+import { getVerovio, renderPage } from "../verovio-render.ts";
 import { fieldAt, type StaffField } from "./preview-fields.ts";
 import {
   automaticSize,

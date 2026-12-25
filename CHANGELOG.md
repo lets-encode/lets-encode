@@ -3,6 +3,11 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-25
+
+- The wizard's buttons stand in its card again, at one place in every step.
+- The staves of a rendered page that is not full are spread over the page, as on the facsimile beside it.
+
 ## 2026-12-24
 
 - In the score definition every edit can be undone and redone, in all of its parts.

@@ -1,11 +1,12 @@
 <!--
   The wizard's work card: the step's heading (with the info button and the
-  two pane tabs when the card holds the material), the scrolling body, and
-  the messages pinned below it.
+  two pane tabs when the card holds the material), the scrolling body, the
+  messages pinned below it, and the footer (`foot`).
 
-  The card fills the height it is given: its heading stays put and the body
-  scrolls under it. On its own (`.solo`, a step without
-  material) it ends where its content ends. Holding the material (`shared`),
+  The card fills the height it is given: its heading and footer stay put and
+  the body scrolls between them. On its own (`.solo`, a step without material)
+  it has one size whatever its content, so the footer keeps its place from step
+  to step; `hug` lets it end where its content ends. Holding the material (`shared`),
   both panes stay in the page behind the tabs, or the material takes the
   body alone when the step names no tabs. The frame's `.short` tightens it.
 -->
@@ -14,16 +15,11 @@
   import Icon from "$lib/components/Icon.svelte";
   import { markHidden } from "$lib/scroll-edges.ts";
   import ConfirmInline from "$lib/components/ConfirmInline.svelte";
-  import {
-    draftStatus,
-    leaving,
-    type WizardStepId,
-  } from "$lib/wizard.svelte.ts";
+  import { draftStatus, leaving } from "$lib/wizard.svelte.ts";
 
   type Tab = "form" | "material";
 
   let {
-    step,
     heading,
     intro,
     info,
@@ -36,9 +32,10 @@
     infoOpen,
     onInfo,
     noteH,
+    hug,
     tab = $bindable(),
+    foot,
   }: {
-    step: WizardStepId;
     heading: string;
     intro: string | undefined;
     info: Snippet | undefined;
@@ -65,8 +62,11 @@
     /** The height of the line saying why Continue waits, which a phone's body
         scrolls past. */
     noteH: number;
+    /** A card on its own ends where its content ends. */
+    hug: boolean;
     /** The tab shown when the card holds the material. */
     tab: Tab;
+    foot: Snippet;
   } = $props();
 
   // The default tab comes first.
@@ -88,8 +88,7 @@
   class="card"
   style:--note-h="{noteH}px"
   class:solo={!material}
-  class:hug={!material}
-  class:wide={!material && (step === "upload" || step === "preparation")}
+  class:hug={hug && !material}
   class:shared
   aria-label={heading}
 >
@@ -216,6 +215,8 @@
       {@render pinned?.()}
     </div>
   {/if}
+
+  {@render foot()}
 </section>
 
 <style>
@@ -234,21 +235,17 @@
     box-sizing: border-box;
     --pad-x: 28px;
   }
+  /* Sized for the longest of these steps, the licence and the upload. */
   .card.solo {
-    width: 680px;
+    flex: 0 1 744px;
+    width: 800px;
     max-width: 100%;
     align-self: center;
     --pad-x: 42px;
   }
-  /* The upload step's card, sized for the dropzone, and the preparation
-     step's, sized for its two choices side by side. */
-  .card.wide {
-    width: 920px;
-  }
-  /* A card on its own ends where its content ends, up to the height it is
-     given. */
-  .card.hug {
-    flex: 0 1 auto;
+  .card.solo.hug {
+    flex-basis: auto;
+    width: 680px;
   }
   .card-head {
     flex: none;
@@ -302,7 +299,7 @@
     white-space: nowrap;
   }
 
-  /* The body takes what the heading leaves and scrolls within it,
+  /* The body takes what the heading and footer leave and scrolls within it,
      with a fade at the top or the foot while there is more in that
      direction. */
   .body-wrap {
@@ -348,9 +345,6 @@
     display: flex;
     flex-direction: column;
     padding: 0 var(--pad-x) 18px;
-  }
-  .card.solo .card-body {
-    padding-bottom: 34px;
   }
   /* 16px: below that, iOS zooms into a field when it gets focus. */
   .card.solo .card-body :global(.input) {
@@ -406,9 +400,9 @@
     margin-top: 10px;
     max-height: 30vh;
   }
-  /* Space between the last message and the card's edge. */
+  /* Space between the last message and the footer. */
   .pinned > :global(:last-child) {
-    margin-bottom: 18px;
+    margin-bottom: 12px;
   }
 
   /* ---- Smaller windows ---------------------------------------------------- */
@@ -460,10 +454,11 @@
     padding-top: 10px;
   }
 
-  /* A window too short to hold the heading, a usable body and the bar:
+  /* A window too short to hold the heading, a usable body and the footer:
      the page scrolls as one. */
   @media (max-height: 300px) {
-    .card {
+    .card,
+    .card.solo {
       flex: none;
       min-height: auto;
       overflow: visible;
