@@ -324,7 +324,10 @@ export class ScoreSurface {
       top: l.top - box.top,
       bottom: l.bottom - box.top,
     }));
-    const height = (preview.spacerTop() ?? box.bottom) - box.top;
+    // The spacer's barlines begin with the stroke of its first line, which lies
+    // half above it.
+    const spacer = preview.spacerTop();
+    const height = (spacer === null ? box.bottom : spacer - 1) - box.top;
     // A staff of one line has the height of its neighbours' bands.
     const centres = tops.map((l) => middle(l.top, l.bottom));
     const pitch =

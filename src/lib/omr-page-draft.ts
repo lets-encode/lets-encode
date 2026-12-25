@@ -163,10 +163,20 @@ export async function draftSegment(
   const named = corrected ? layoutInstruments(corrected) : null;
   if (!named) throw new Error(`The staves of ${fragment} are not named.`);
   const plan = staffPlan(named, parsed.pages);
-  const pieces = namedPieceStaves(parsed, record, plan);
+  const measures = scoreMeasures(parsed);
+  // The movements up to the segment's.
+  const pieces = namedPieceStaves(
+    parsed,
+    record,
+    plan,
+    measures
+      .slice(0, range.from + 1)
+      .flatMap(({ movement, scoreDef }, i) =>
+        movement === i ? [{ from: movement, scoreDef }] : [],
+      ),
+  );
   const allUnprinted = unprintedStaves(plan);
   const states = staffStates(plan);
-  const measures = scoreMeasures(parsed);
   const parts = new Map(
     stavesBetween(parsed, pieces, measures, range.from, range.to).map(
       (part) => [part.staves.page, part],

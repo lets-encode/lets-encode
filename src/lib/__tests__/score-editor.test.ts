@@ -49,7 +49,7 @@ const { effect_root, proxy } = (await import(
 
 /** The editor on the piece of the unit page, entered by hand, in a tool column
     of `width`. */
-async function open(width: number) {
+async function open(width: number, movement = "mdiv-1") {
   const input = (): SetupInput => ({
     model: parseFacsimileMei(encodedPiece(2).score),
     imageUrls: ["", ""],
@@ -78,7 +78,7 @@ async function open(width: number) {
   };
   const load = async () => {
     const d = (held.data = input());
-    editor.load(d, { movement: "mdiv-1", fresh: true }, () => ({
+    editor.load(d, { movement, fresh: true }, () => ({
       key: null,
       stamp: "",
       shown: false,
@@ -142,5 +142,26 @@ test("a score loaded again takes nothing of a name being typed", async () => {
   await load();
   assert.equal(surface.choice, null);
   assert.equal(JSON.stringify([model.staves, model.groups]), before);
+  stop();
+});
+
+test("a page left for another does not count as shown on the way there", async () => {
+  const { editor, settle, stop } = await open(1200, "mdiv-2");
+  const { changes } = editor;
+  const { view } = changes.pages;
+  changes.pages.ed.clear();
+  await settle();
+  const [first, last] = editor.walk.movement!.pages;
+  assert.ok(last > first);
+  // The desk stands at the second page, as an enlarged first one may leave it.
+  const rowOf = (page: number) =>
+    view.spreads.findIndex(({ pages }) => pages.includes(page));
+  view.shownRows = [rowOf(last)];
+  view.showPage = (page) => (view.shownRows = [rowOf(page)]);
+  assert.deepEqual(changes.shownPages, [last]);
+  const turned = changes.showPage(first);
+  assert.deepEqual(changes.shownPages, []);
+  await turned;
+  assert.deepEqual(changes.shownPages, [first]);
   stop();
 });

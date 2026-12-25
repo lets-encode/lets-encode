@@ -221,3 +221,30 @@ test("a clef change after a line read without a clef is no misread clef", () => 
   const [first] = namedPieceStaves({ pages, scoreDef: def }, record, plan);
   assert.equal(first.transcriptions[0][0], bass);
 });
+
+test("a staff the score definition gives a percussion clef is read as one, whichever clef each system is read in", () => {
+  const withNote = (clef: string, step: string, octave: number) =>
+    staffXml(clef).replace(
+      "<note>",
+      `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration></note><note>`,
+    );
+  // The middle line, read in the bass and in the treble clef.
+  const { pages, record } = piece([
+    [{ staff: "a-1", xml: withNote(F, "D", 3) }],
+    [{ staff: "a-1", xml: withNote(G, "B", 4) }],
+  ]);
+  const { plan, scoreDef } = planned(pages);
+  const def: ScoreDefModel = {
+    ...scoreDef,
+    staves: [{ ...scoreDef.staves[0], clefShape: "perc", clefLine: 3 }],
+  };
+  for (const p of namedPieceStaves({ pages, scoreDef: def }, record, plan)) {
+    const [[xml]] = p.transcriptions;
+    assert.match(xml!, /<sign>percussion<\/sign>/);
+    assert.match(
+      xml!,
+      /<unpitched><display-step>B<\/display-step><display-octave>4</,
+    );
+    assert.doesNotMatch(xml!, /<pitch>|<sign>[FG]</);
+  }
+});

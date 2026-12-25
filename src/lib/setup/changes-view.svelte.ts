@@ -46,8 +46,8 @@ export class ChangesView {
   #zoomedTo = $state.raw<number | null>(null);
   // The measure the size of the page was last settled for.
   #placed = $state<number | null>(null);
-  // A measure is being selected on a page turned to for it: what the desk shows
-  // meanwhile was not looked at.
+  // A page is being turned to, or made whole again: what the desk shows meanwhile
+  // was not looked at.
   #turning = $state(0);
   /** Where the shown measure's staves stand on the page. */
   level = $state.raw<StaffLevel | null>(null);
@@ -262,9 +262,11 @@ export class ChangesView {
   }
   /** Turn to a page (0-based) and show it whole. */
   async showPage(page: number) {
+    this.#turning++;
     this.#showWhole();
     await tick();
     this.pages.view.showPage(page);
+    this.#turning--;
   }
 
   // A narrow tool column gives the page its width (PageView).
@@ -304,9 +306,11 @@ export class ChangesView {
     const enlarged = view.fit === null && view.zoom === this.#zoomedTo;
     this.#zoomedTo = null;
     if (!enlarged) return;
+    this.#turning++;
     view.fit = view.narrow ? "width" : "page";
     await tick();
     view.showPage(view.anchor.page);
+    this.#turning--;
   }
 
   // The width of a page at the zoom 1: the desk's inside its padding

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   correctClef,
   keysigFor,
+  percussionStaff,
   proposeScoreDef,
   readAttributes,
   staffClefToken,
@@ -220,6 +221,35 @@ test("correctClef stops at the first clef read as something else, for good", () 
     musicxml: staff,
     state: "misread",
   });
+});
+
+test("a percussion staff read in pitched clefs has its notes by their places on the staff", () => {
+  const read = (clef: string, notes: string, before = "G2") =>
+    percussionStaff(doc(clef && opening(clef), notes), before);
+  const places = (xml: string) =>
+    [
+      ...xml.matchAll(
+        /<unpitched><display-step>(.)<\/display-step><display-octave>(\d)</g,
+      ),
+    ].map((m) => m[1] + m[2]);
+  // D3 stands on the middle line of the bass clef, B4 on that of the treble clef.
+  const bass = read(F, pitch("D", 3) + pitch("G", 2));
+  assert.deepEqual(places(bass.musicxml), ["B4", "E4"]);
+  assert.equal(staffClefToken(bass.musicxml), "perc");
+  assert.equal(bass.clef, "F4");
+  assert.doesNotMatch(bass.musicxml, /<pitch>|<alter>/);
+  // The next staff is read in another clef, or without one in the last.
+  const treble = read(G, pitch("B", 4), bass.clef);
+  assert.deepEqual([places(treble.musicxml), treble.clef], [["B4"], "G2"]);
+  const without = read("", pitch("D", 3), "F4");
+  assert.deepEqual(places(without.musicxml), ["B4"]);
+  // A clef in the course of the staff goes.
+  const inside = read(
+    F,
+    `${pitch("D", 3)}<attributes>${G}</attributes>${pitch("B", 4)}`,
+  );
+  assert.deepEqual(places(inside.musicxml), ["B4", "B4"]);
+  assert.equal(inside.musicxml.match(/<clef>/g)?.length, 1);
 });
 
 test("correctClef moves a staff without a clef, which continues in the misread one", () => {

@@ -198,6 +198,39 @@ function openingAttributes(measure: string): string | null {
   return note < 0 || body.indexOf(attributes) < note ? attributes : null;
 }
 
+/** The clef a staff's transcription reads as in force at its measure `at`, or
+    where it starts after that; null without one. */
+export function clefReadAt(musicxml: string, at: number): string | null {
+  const measures = measuresOf(musicxml);
+  const from = Math.max(at, lateStart(measures));
+  const opening = openingAttributes(measures[from] ?? "");
+  const own = opening && element(opening, "clef");
+  const before = measures.slice(0, from).join("");
+  const last = before.match(/<clef\b[^>]*>[\s\S]*?<\/clef>/g)?.pop();
+  return staffClefToken(own ?? last ?? null);
+}
+
+/** `musicxml` with its measures from index `from` up to but excluding `to` as
+    `change` gives them. */
+export function withMeasures(
+  musicxml: string,
+  from: number,
+  to: number,
+  change: (measures: string) => string,
+): string {
+  const measures = measuresOf(musicxml);
+  if (from >= measures.length) return musicxml;
+  return musicxml.replace(
+    /(<part\b[^>]*>)[\s\S]*?(<\/part>)/,
+    (_, open: string, close: string) =>
+      open +
+      measures.slice(0, from).join("") +
+      change(measures.slice(from, to).join("")) +
+      measures.slice(to).join("") +
+      close,
+  );
+}
+
 /** The key and meter a staff's transcription reads at the start of each of its
     measures; null for what it does not read, and for a measure before it
     starts. */

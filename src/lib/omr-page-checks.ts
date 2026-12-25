@@ -4,40 +4,91 @@
 // the system before it (divisi), or the recognition changes a clef at a system
 // start. The piece's first system gets no reasons. Pure functions; no DOM.
 
-import type { ParsedFacsimile } from "./mei-facsimile.ts";
-import type { OmrRecord } from "./omr-record.ts";
-import { staffClefToken } from "./omr-musicxml.ts";
-import { pieceStaves, type PageStaves } from "./omr-timeline.ts";
 import {
-  openingTranscriptions,
-  plannedBoxes,
-  type StaffPlan,
-} from "./instrument-naming.ts";
+  isPercussion,
+  type ParsedFacsimile,
+  type ScoreDefModel,
+} from "./mei-facsimile.ts";
+import type { OmrRecord } from "./omr-record.ts";
+import { readAttributes, staffClefToken } from "./omr-musicxml.ts";
+import { clefReadAt } from "./omr-stitch.ts";
+import {
+  correctedStaves,
+  pieceStaves,
+  systemRows,
+  type ClefCorrection,
+  type PageStaves,
+} from "./omr-timeline.ts";
+import { plannedBoxes, type StaffPlan } from "./instrument-naming.ts";
 
 const pitched = (token: string) => /^[GFC]\d/.test(token);
 
+/** A movement whose score definition is decided: the ordinal of its first
+    measure and the definition. */
+export type DefinedMovement = { from: number; scoreDef: ScoreDefModel };
+
 /**
  * A piece's staves read through, each box placed on the score staff the
- * staff plan gives it, with the clef corrections the score definition gives:
- * a staff whose clef differs from the one its recognition opens with
- * (openingTranscriptions, both pitched) is read in the definition's clef
- * (omr-musicxml correctClef).
+ * staff plan gives it, with the clef corrections the score definitions of
+ * `movements` give, those of the first movements in order, by default of the
+ * first alone: in each a staff whose clef differs from the one its recognition
+ * has where it is first printed in the movement (both pitched) is read in the
+ * definition's clef (omr-musicxml correctClef), and a percussion staff, whose
+ * clef the model does not know, as one (percussionStaff).
  */
 export function namedPieceStaves(
   parsed: Pick<ParsedFacsimile, "pages" | "scoreDef">,
   record: OmrRecord,
   plan: StaffPlan,
+  movements: DefinedMovement[] = [{ from: 0, scoreDef: parsed.scoreDef }],
 ): PageStaves[] {
   const placed = plannedBoxes(plan, parsed.pages.length);
-  const { byStaff } = openingTranscriptions(plan, parsed.pages, record);
-  const clefs = parsed.scoreDef.staves.flatMap((staff, i) => {
-    const corrected = staffClefToken(staff);
-    const r = staffClefToken(byStaff.get(plan.staves[i]?.id ?? "") ?? null);
-    return r && r !== corrected && pitched(r) && pitched(corrected)
-      ? [{ staff: i + 1, read: r, corrected }]
-      : [];
+  const staves = pieceStaves(parsed, record, placed);
+  const zones = parsed.pages.flatMap((page) => page.zones);
+  const rows = systemRows(parsed.pages);
+  // The first clef read for score staff `n` from measure `from` up to but
+  // excluding `to`, and whether that is in the system `from` lies in.
+  const readBetween = (n: number, from: number, to: number) => {
+    for (const { page, system, start, count } of rows) {
+      if (from >= start + count || to <= start) continue;
+      const { assigned, transcriptions } = staves[page];
+      for (const [i, xml] of (transcriptions[system] ?? []).entries()) {
+        const clef =
+          xml && assigned[system][i] === n
+            ? clefReadAt(xml, Math.max(0, from - start))
+            : null;
+        if (clef) return { clef, xml: xml!, opening: start <= from };
+      }
+    }
+    return null;
+  };
+  const corrections = movements.flatMap(({ from, scoreDef }, k) => {
+    const end = zones.findIndex((z, i) => i > from && z.division === "mdiv");
+    const to = end < 0 ? zones.length : end;
+    const before = movements[k - 1]?.scoreDef;
+    return scoreDef.staves.flatMap((staff, i): ClefCorrection[] => {
+      const n = i + 1;
+      const corrected = staffClefToken(staff);
+      const first = readBetween(n, from, to);
+      const read = first?.clef ?? "G2";
+      const at = { staff: n, read, corrected, from, to };
+      if (!first) return isPercussion(staff) ? [at] : [];
+      if (read === corrected) return [];
+      // A staff that enters later was not there to compare. Where the
+      // definition only keeps its clef from the movement before, the one read
+      // stands; one read in no movement before was proposed as it is read.
+      const kept =
+        !first.opening &&
+        before?.staves[i] !== undefined &&
+        staffClefToken(before.staves[i]) === corrected &&
+        readBetween(n, 0, from) !== null;
+      // One that is read with a key signature there is a pitched staff.
+      if (isPercussion(staff))
+        return kept && readAttributes(first.xml).fifths ? [] : [at];
+      return !kept && pitched(read) && pitched(corrected) ? [at] : [];
+    });
   });
-  return pieceStaves(parsed, record, placed, clefs);
+  return correctedStaves(parsed, staves, corrections);
 }
 
 const list = (names: string[]): string => [...new Set(names)].join(", ");

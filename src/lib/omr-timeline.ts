@@ -21,6 +21,7 @@ import { measuresCovered, pageSystems } from "./omr-layout.ts";
 import {
   correctClef,
   fifthsFor,
+  percussionStaff,
   staffClefToken,
   type ClefCorrectionState,
 } from "./omr-musicxml.ts";
@@ -38,6 +39,7 @@ import {
   stitchPage,
   tiesInto,
   withLateStart,
+  withMeasures,
   type PageSignatures,
   type Ties,
 } from "./omr-stitch.ts";
@@ -59,29 +61,28 @@ export interface PageStaves {
   transcriptions: (string | null)[][];
 }
 
-/** An opening-clef correction: the score staff, the clef read and the clef it should be. */
+/** A clef correction within a movement: the score staff, the clef read at its
+    start and the clef it should be. */
 export interface ClefCorrection {
   staff: number;
   read: string;
   corrected: string;
+  /** The ordinals of the movement's first measure and of the one after its
+      last. */
+  from: number;
+  to: number;
 }
 
 /**
- * Every page's staves, in page order. Each box is placed on the score staff
- * `placedBoxes` gives (per page, each staff box's index → its score staff n),
- * 0 where it has none. The clef corrections apply from the piece's start: to
- * every staff placed on a corrected score staff, system after system, until a
- * clef read as anything else than the misread one.
+ * Every page's staves, in page order, as they are read. Each box is placed on
+ * the score staff `placedBoxes` gives (per page, each staff box's index → its
+ * score staff n), 0 where it has none.
  */
 export function pieceStaves(
   parsed: Pick<ParsedFacsimile, "pages">,
   record: OmrRecord,
   placedBoxes: Map<number, number>[],
-  corrections: ClefCorrection[] = [],
 ): PageStaves[] {
-  const correcting = new Map(
-    corrections.map((c) => [c.staff, "misread" as ClefCorrectionState]),
-  );
   return parsed.pages.map((pg, p) => {
     const page = p + 1;
     const staves = pg.staves ?? [];
@@ -109,18 +110,7 @@ export function pieceStaves(
       assigned.push(placed);
       transcriptions.push(
         entries[s].map((entry, i) => {
-          let xml = entry?.musicxml ?? null;
-          const correction = corrections.find((c) => c.staff === placed[i]);
-          if (xml && correction) {
-            const result = correctClef(
-              xml,
-              correction.read,
-              correction.corrected,
-              correcting.get(correction.staff)!,
-            );
-            xml = result.musicxml;
-            correcting.set(correction.staff, result.state);
-          }
+          const xml = entry?.musicxml ?? null;
           return xml && withLateStart(xml, starts[s][i]);
         }),
       );
@@ -135,6 +125,70 @@ export function pieceStaves(
       transcriptions,
     };
   });
+}
+
+/** The systems of `pages` in score order, each with the ordinal of its first
+    measure and its number of measures. */
+export function systemRows(
+  pages: ParsedFacsimile["pages"],
+): { page: number; system: number; start: number; count: number }[] {
+  let ordinal = 0;
+  return pages.flatMap((pg, page) => {
+    const rows: ReturnType<typeof systemRows> = [];
+    for (const [i, zone] of pg.zones.entries()) {
+      if (i === 0 || zone.pb || zone.sb)
+        rows.push({ page, system: rows.length, start: ordinal, count: 0 });
+      rows[rows.length - 1].count++;
+      ordinal++;
+    }
+    return rows;
+  });
+}
+
+/**
+ * `staves` (pieceStaves) with the clef `corrections`, each from its movement's
+ * first measure on, system after system, until a clef read as anything else than
+ * the misread one; to a percussion staff throughout.
+ */
+export function correctedStaves(
+  parsed: Pick<ParsedFacsimile, "pages">,
+  staves: PageStaves[],
+  corrections: ClefCorrection[],
+): PageStaves[] {
+  const out = staves.map((page) => ({
+    ...page,
+    transcriptions: page.transcriptions.map((system) => [...system]),
+  }));
+  const rows = systemRows(parsed.pages);
+  for (const { staff, read, corrected, from, to } of corrections) {
+    let state: ClefCorrectionState = "misread";
+    // The clef read last, on a percussion staff.
+    let clef = read;
+    for (const { page, system, start, count } of rows) {
+      if (from >= start + count || to <= start) continue;
+      const { assigned, transcriptions } = out[page];
+      transcriptions[system]?.forEach((xml, i) => {
+        if (!xml || assigned[system][i] !== staff) return;
+        transcriptions[system][i] = withMeasures(
+          xml,
+          Math.max(0, from - start),
+          // One read with more measures than the system has keeps them.
+          to < start + count ? to - start : Infinity,
+          (measures) => {
+            if (corrected === "perc") {
+              const result = percussionStaff(measures, clef);
+              clef = result.clef;
+              return result.musicxml;
+            }
+            const result = correctClef(measures, read, corrected, state);
+            state = result.state;
+            return result.musicxml;
+          },
+        );
+      });
+    }
+  }
+  return out;
 }
 
 /** A page's placements for stitchPage: the 0-based part of each box, -1 for none. */
@@ -238,22 +292,15 @@ export function stavesBetween(
   from: number,
   to: number,
 ): StavesPart[] {
-  let ordinal = 0;
-  return parsed.pages.flatMap((pg, p) => {
-    // The page's systems as pageSystems divides them: the ordinal of each
-    // one's first measure and its number of measures.
-    const rows: { start: number; count: number }[] = [];
-    for (const [i, zone] of pg.zones.entries()) {
-      if (i === 0 || zone.pb || zone.sb)
-        rows.push({ start: ordinal, count: 0 });
-      rows[rows.length - 1].count++;
-      ordinal++;
-    }
+  const rows = systemRows(parsed.pages);
+  return parsed.pages.flatMap((_, p) => {
     const staves = pages[p];
-    const kept = rows.flatMap(({ start, count }, system) => {
+    const kept = rows.flatMap(({ page, system, start, count }) => {
       const first = Math.max(from, start);
       const last = Math.min(to, start + count);
-      return first < last ? [{ system, start, count, first, last }] : [];
+      return page === p && first < last
+        ? [{ system, start, count, first, last }]
+        : [];
     });
     if (!kept.length) return [];
     return [

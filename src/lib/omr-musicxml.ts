@@ -339,6 +339,45 @@ export function correctClef(
 }
 
 /**
+ * The transcription of a percussion staff, which the model reads in a pitched
+ * clef, not the same one in every system: its first clef becomes the percussion
+ * clef, any other goes, and each note is written by the place it has on the
+ * staff in the clef read, without an accidental. `clef` is the one read last
+ * before it; the one it ends with is returned. A note without a pitch stays.
+ */
+export function percussionStaff(
+  musicxml: string,
+  clef: string,
+): { musicxml: string; clef: string } {
+  const treble = tokenBottomLine("G2")!;
+  let first = true;
+  const out = musicxml.replace(
+    /<clef\b[^>]*>[\s\S]*?<\/clef>|<note\b[\s\S]*?<\/note>/g,
+    (element) => {
+      if (element.startsWith("<clef")) {
+        clef = staffClefToken(element) ?? clef;
+        const kept = first ? clefXml("perc") : "";
+        first = false;
+        return kept;
+      }
+      const line = tokenBottomLine(clef);
+      if (line === null) return element;
+      const shifted = shiftSegment(element, treble - line, new Map());
+      return /<pitch>/.test(shifted)
+        ? shifted
+            .replace(/<alter>[^<]*<\/alter>\s*/, "")
+            .replace(
+              /<pitch>\s*<step>([^<]*)<\/step>\s*<octave>([^<]*)<\/octave>\s*<\/pitch>/,
+              "<unpitched><display-step>$1</display-step><display-octave>$2</display-octave></unpitched>",
+            )
+            .replace(/<accidental\b[^>]*>[^<]*<\/accidental>/, "")
+        : shifted;
+    },
+  );
+  return { musicxml: out, clef };
+}
+
+/**
  * A MusicXML <clef> for a clef token: `G2`, `F4`, `C3`, with an octave change
  * as a signed suffix (`G2-1` for a treble clef an octave down), `perc`, `TAB`.
  */

@@ -11,6 +11,7 @@ import {
   type StaffPlan,
 } from "./instrument-naming.ts";
 import {
+  isPercussion,
   type DefChangeModel,
   type ParsedFacsimile,
   type ScoreDefModel,
@@ -18,7 +19,12 @@ import {
 } from "./mei-facsimile.ts";
 import { namedPieceStaves } from "./omr-page-checks.ts";
 import type { LayoutInstruments } from "./omr-layout.ts";
-import { fifthsFor, keysigFor } from "./omr-musicxml.ts";
+import {
+  fifthsFor,
+  keysigFor,
+  percussionStaff,
+  readAttributes,
+} from "./omr-musicxml.ts";
 import type { OmrRecord } from "./omr-record.ts";
 import { sameMeter, signaturesRead, type Meter } from "./omr-stitch.ts";
 import { scoreMeasures, stavesBetween } from "./omr-timeline.ts";
@@ -29,7 +35,7 @@ import {
   withKeyMeter,
   type KeyMeter,
 } from "./setup/segment-definitions.ts";
-import { transOf, transposes, unpitched } from "./staff-edit.ts";
+import { followedKey, transOf, transposes, unpitched } from "./staff-edit.ts";
 import { concertKeysigs } from "./transposition.ts";
 
 /** What one staff reads at a measure, by its score staff (1-based). */
@@ -136,6 +142,81 @@ function changeRead(
   });
 }
 
+/** Whether a staff sounds in the key it is written in, also octaves away. */
+const soundsAsWritten = (staff: StaffModel) =>
+  (staff.transSemi ?? 0) % 12 === 0;
+
+/**
+ * `def`, read from `xmls` over the definition `before`, with the key its staves
+ * sound in as the score's where one transposes: each key is read against the
+ * staff's transposition. It is the one most staves agree on, of several the one
+ * of a staff that sounds as written, and then of the first. A transposing staff
+ * read without a key says nothing beside one that sounds as written: horns and
+ * trumpets are printed without one in any key. A staff written in the key this
+ * gives it has none of its own, unless it had none in `before` and is still
+ * written so.
+ */
+function withSoundingKey(
+  def: ScoreDefModel,
+  before: ScoreDefModel,
+  xmls: (string | null)[],
+): ScoreDefModel {
+  if (!def.staves.some(transposes)) return def;
+  const read = def.staves.map((staff, i) => {
+    const xml = unpitched(staff) ? null : xmls[i];
+    const fifths = xml ? readAttributes(xml).fifths : null;
+    return fifths === null ? undefined : keysigFor(fifths);
+  });
+  const unkeyed = def.staves.map(
+    (_, i) => before.staves[i]?.keysig === "0" && (read[i] ?? "0") === "0",
+  );
+  const keyed = def.staves.flatMap((staff, i) => {
+    const key = unkeyed[i] ? undefined : read[i];
+    return key === undefined
+      ? []
+      : [{ staff, key, plain: soundsAsWritten(staff) }];
+  });
+  const voters = keyed.some(({ plain }) => plain)
+    ? keyed.filter(({ key, plain }) => plain || key !== "0")
+    : keyed;
+  const agree = (key: string, among: typeof voters) =>
+    among.filter((v) => followedKey(key, v.staff) === v.key).length;
+  const plain = voters.filter((v) => v.plain);
+  const [keysig = def.keysig] = [...plain, ...voters]
+    .flatMap(({ staff, key }) => concertKeysigs(key, transOf(staff)))
+    .sort(
+      (a, b) =>
+        agree(b, voters) - agree(a, voters) ||
+        agree(b, plain) - agree(a, plain),
+    );
+  return {
+    ...def,
+    keysig,
+    staves: def.staves.map((staff, i) => {
+      if (isPercussion(staff)) return staff;
+      if (unkeyed[i]) return { ...staff, keysig: "0" };
+      const own = read[i] ?? staff.keysig;
+      const { keysig: _, ...follower } = staff;
+      return own === undefined || followedKey(keysig, staff) === own
+        ? follower
+        : { ...follower, keysig: own };
+    }),
+  };
+}
+
+/** The transcriptions `xmls` of the staves of `def`, one per staff, where one
+    that was a percussion staff and is read without a key stays one: the model
+    does not know its clef. */
+const withPercussion = (
+  def: ScoreDefModel,
+  xmls: (string | null)[],
+): (string | null)[] =>
+  xmls.map((xml, i) =>
+    xml && isPercussion(def.staves[i]) && !readAttributes(xml).fifths
+      ? percussionStaff(xml, "G2").musicxml
+      : xml,
+  );
+
 /**
  * What the transcription `record` proposes for the score definitions of
  * `parsed`; no entry for a measure without a proposal. At the first measure of
@@ -151,7 +232,14 @@ export function transcribedDefinitions(
   named: LayoutInstruments,
 ): ProposedMeasure[] {
   const plan: StaffPlan = staffPlan(named, parsed.pages);
-  const pieces = namedPieceStaves(parsed, record, plan);
+  // The clefs of a movement without a definition of its own yet are as read.
+  const pieces = namedPieceStaves(parsed, record, plan, [
+    { from: 0, scoreDef: parsed.scoreDef },
+    ...Object.entries(parsed.movementDefs ?? {}).map(([from, scoreDef]) => ({
+      from: +from,
+      scoreDef,
+    })),
+  ]);
   const measures = scoreMeasures(parsed);
   // The transcription of measure `at` per score staff; null where its system
   // does not print the staff or has no transcription.
@@ -194,8 +282,14 @@ export function transcribedDefinitions(
       if (zone.division === "mdiv") {
         const own = parsed.movementDefs?.[i];
         const xmls = readAt(i, scoreDef.staves.length);
-        const readOver = (def: ScoreDefModel) =>
-          definitionWithRead(def, xmls, [], instrumentsOf(plan));
+        const readOver = (def: ScoreDefModel) => {
+          const read = withPercussion(def, xmls);
+          return withSoundingKey(
+            definitionWithRead(def, read, [], instrumentsOf(plan)),
+            def,
+            read,
+          );
+        };
         scoreDef = own ?? readOver(withKeyMeter(scoreDef, keyMeterOf(inForce)));
         inForce = keyMeterOf(scoreDef);
         out[i] = { change: {}, scoreDef, readOver };

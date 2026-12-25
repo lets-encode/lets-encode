@@ -8,6 +8,7 @@ import {
 } from "../mei-facsimile.ts";
 import {
   clefsAt,
+  correctedStaves,
   pieceStaves,
   scoreMeasures,
   stavesBetween,
@@ -65,9 +66,13 @@ test("the clef in force at a page start carries the changes of the pages before 
 test("a clef correction applies across pages until the first clef read as something else", () => {
   // Read as treble, printed in bass; the third page really changes to alto; the fourth returns to the misread clef.
   const { pages, record } = piece([G, G, C3, G]);
-  const fix = [{ staff: 1, read: "G2", corrected: "F4" }];
+  const fix = [{ staff: 1, read: "G2", corrected: "F4", from: 0, to: 4 }];
   const parsed = { pages, scoreDef: def("F", 4) };
-  const staves = pieceStaves(parsed, record, PLACED, fix);
+  const staves = correctedStaves(
+    parsed,
+    pieceStaves(parsed, record, PLACED),
+    fix,
+  );
   const first = (p: number) =>
     /<clef>[\s\S]*?<\/clef>/.exec(staves[p].transcriptions[0][0]!)![0];
   assert.deepEqual([0, 1, 2, 3].map(first), [F, F, C3, G]);

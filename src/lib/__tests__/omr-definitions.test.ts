@@ -148,6 +148,52 @@ test("changes of key and meter and later movements open with what is printed the
   );
 });
 
+test("a later movement with a transposing staff has the key most staves sound in, which that staff follows", () => {
+  // The cello part is a horn in F here: written a fifth higher, a sharp more.
+  const { parsed, record, named } = piece([
+    { violin: clef("G", 2) + key(0), cello: clef("G", 2) + key(1) },
+    {
+      zone: { division: "mdiv" },
+      violin: clef("G", 2) + key(1),
+      cello: clef("G", 2) + key(2),
+    },
+    { violin: clef("G", 2) + key(3), cello: clef("G", 2) + key(4) },
+  ]);
+  const horn = { transDiat: -4, transSemi: -7 };
+  parsed.scoreDef.staves[1] = { ...parsed.scoreDef.staves[1], ...horn };
+  for (const first of [0, 1]) {
+    // The horn below the violin, then above it.
+    if (first) {
+      parsed.scoreDef.staves.reverse();
+      named.instruments.reverse();
+      record.pages.forEach((page) => page.staves.reverse());
+      record.pages.forEach((page) =>
+        page.staves.forEach((s, k) => {
+          s.zone = `staff-zone-${page.n}-${k + 1}`;
+          s.box = { ...s.box, ...parsed.pages[page.n - 1].staves![k] };
+        }),
+      );
+      parsed.pages.forEach((pg) => {
+        const [a, b] = pg.staves!;
+        [a.staff, b.staff] = [b.staff, a.staff];
+      });
+    }
+    const out = transcribedDefinitions(
+      { ...parsed, movementDefs: {} },
+      record,
+      named,
+    );
+    const { scoreDef } = out[1];
+    assert.equal(scoreDef.keysig, "1s", `horn at ${first ? 1 : 2}`);
+    assert.deepEqual(
+      scoreDef.staves.map((s) => s.keysig),
+      [undefined, undefined],
+    );
+    // Both staves read the change, so the horn counts and moves with it.
+    assert.deepEqual(out[2].change, { keysig: "3s" });
+  }
+});
+
 test("a movement that starts within a system is read by the systems of the corrected layout, whatever breaks an encoding has", () => {
   const measures = (attributes: string[]) =>
     `<score-partwise version="3.1"><part id="P1">${attributes
@@ -340,13 +386,15 @@ test("a movement read from the transcription keeps the names, transpositions and
   assert.deepEqual(
     def.staves.map((s) => [s.label, s.clefShape, s.keysig, s.transSemi]),
     [
-      ["Clarinet", "C", undefined, -2],
-      ["Bass", "F", "1s", undefined],
+      ["Clarinet", "C", "2s", -2],
+      ["Bass", "F", undefined, undefined],
     ],
   );
+  // The clarinet sounds without sharps: of two staves the one that sounds as it
+  // is written gives the score's key.
   assert.deepEqual(
     [def.keysig, def.meterCount, def.meterUnit],
-    ["2s", "3", "4"],
+    ["1s", "3", "4"],
   );
   assert.deepEqual(def.groups, groups);
 });
