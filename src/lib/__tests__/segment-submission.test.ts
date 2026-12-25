@@ -304,6 +304,64 @@ test("a segmentation numbers a pickup at a movement start 0 and keeps the number
   );
 });
 
+test("a movement's only section goes through every setup task and an encoding, and stays one segment", () => {
+  const single = (zones: ZoneModel[]) => {
+    Object.assign(zones[0], { firstSection: true, sectionName: "Vivace" });
+    Object.assign(zones[6], { division: "mdiv", mdivName: "Finale" });
+  };
+  let score = tidyMei(mergeSegmentation(corrected, forkOf(corrected, single)));
+  const check = (label: string) => {
+    const read = scoreSegments(score);
+    assert.ok(read.ok, label);
+    assert.deepEqual(
+      read.segments.map((s) => s.id),
+      ["mdiv-1", "mdiv-2"],
+      label,
+    );
+    const zones = zonesOf(parseFacsimileMei(score));
+    assert.deepEqual(
+      [0, 6].map((i) => [zones[i].firstSection, zones[i].sectionName]),
+      [
+        [true, "Vivace"],
+        [undefined, undefined],
+      ],
+      label,
+    );
+    assert.equal(
+      score.match(/<section\b[^>]* n="1" label="Vivace"/g)?.length,
+      1,
+    );
+  };
+  check("segmentation");
+  score = tidyMei(
+    mergeRepeats(
+      score,
+      forkOf(score, (zones) => (zones[1].rptEnd = true)),
+    ),
+  );
+  check("repeats");
+  score = tidyMei(
+    mergeScoreDefinition(
+      score,
+      forkOf(score, (_, model) => (model.scoreDef = defOf([staff, staff]))),
+    ),
+  );
+  check("score definition");
+  score = encoded(score, "mdiv-1");
+  assert.match(score, /<note\b/);
+  check("encoding");
+  // Taken back, the score is the one without it.
+  const plain = (zones: ZoneModel[]) =>
+    Object.assign(zones[6], { division: "mdiv", mdivName: "Finale" });
+  const marked = tidyMei(
+    mergeSegmentation(corrected, forkOf(corrected, single)),
+  );
+  assert.equal(
+    tidyMei(mergeSegmentation(marked, forkOf(corrected, plain))),
+    tidyMei(mergeSegmentation(corrected, forkOf(corrected, plain))),
+  );
+});
+
 // --- Repeats and endings ----------------------------------------------------
 
 const repeatsOf = (zones: ZoneModel[]) => {
@@ -922,6 +980,72 @@ test("an accepted segmentation plans the tasks of the piece's segments in the sa
     state.rows.find((r) => r.task_id === "T0004" && r.subtask_id === "")
       ?.status,
     "encoding_required",
+  );
+});
+
+test("a movement's only section changes no segment, no name and no task, whoever wrote its number and label", () => {
+  const plain = tidyMei(
+    mergeSegmentation(
+      corrected,
+      forkOf(corrected, (zones) =>
+        Object.assign(zones[6], { division: "mdiv", mdivName: "Finale" }),
+      ),
+    ),
+  );
+  const planned = (mei: string) => {
+    const read = scoreSegments(mei);
+    assert.ok(read.ok);
+    const decision = accept(segmentTasks[2], segmentTasks, mei);
+    assert.equal(decision.ok, true);
+    return {
+      segments: read.segments.map(({ id, kind, label, measures }) => [
+        id,
+        kind,
+        label,
+        measures,
+      ]),
+      tasks: fileOf(decision.files!, TASK_PATH),
+    };
+  };
+  const without = planned(plain);
+  for (const attributes of [' n="1"', ' label="A"', ' n="1" label="A"']) {
+    const written = plain.replace(/<section\b/, `<section${attributes}`);
+    assert.notEqual(written, plain);
+    assert.deepEqual(planned(written), without, attributes);
+    // Nor does a submission that says nothing of it, which takes it away.
+    assert.equal(
+      tidyMei(
+        mergeSegmentation(
+          written,
+          forkOf(plain, () => {}),
+        ),
+      ),
+      plain,
+      attributes,
+    );
+  }
+});
+
+test("a segmentation that takes a movement start back leaves no mark of its section", () => {
+  const start = { division: "mdiv", firstSection: true, sectionName: "Trio" };
+  const marked = tidyMei(
+    mergeSegmentation(
+      corrected,
+      forkOf(corrected, (zones) => Object.assign(zones[6], start)),
+    ),
+  );
+  assert.match(marked, /<section\b[^>]* n="1" label="Trio"/);
+  const moved = tidyMei(
+    mergeSegmentation(
+      marked,
+      forkOf(corrected, (zones) =>
+        Object.assign(zones[9], { division: "mdiv" }),
+      ),
+    ),
+  );
+  assert.doesNotMatch(moved, /Trio|<section\b[^>]* n=/);
+  assert.ok(
+    zonesOf(parseFacsimileMei(moved)).every((zone) => !zone.firstSection),
   );
 });
 

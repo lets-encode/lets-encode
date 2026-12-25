@@ -76,6 +76,7 @@ export function withProposal(
       Object.assign(zones[i], {
         division: marks.division,
         mdivName: marks.mdivName,
+        firstSection: undefined,
         sectionName: marks.sectionName,
       });
   }

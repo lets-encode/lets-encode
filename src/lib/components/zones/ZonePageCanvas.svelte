@@ -1,18 +1,19 @@
 <!--
   One page of the measure correction: the facsimile as an SVG sheet with the
   active layer's boxes over it (staff, grand-staff or measure boxes with their
-  marks), the endings' brackets, the uploaded encoding's measure boxes dashed,
-  the overlaps, the first corner of a box drawn by two clicks and a Shift+drag's
-  rectangle; over the page the selected box's handles. With the boxes locked a
-  click selects a measure, a click beside the boxes deselects it, and no box is
-  drawn or changed. In the score definition a change of key or time signature
-  stands above its measure, and a click on the selected measure deselects it. In
-  the segmentation the measures take their segment's colour,
-  the pieces' colours in turn, with their divisions' bars and labels. In
-  a task limited to one segment the measures outside it are veiled, with their
-  numbers only, and cannot be selected. Cropped to the piece's part of the page,
-  the frame shows that part of the full-size canvas, shifted by its offset;
-  percentage margins are of the frame's width.
+  numbers), the marks set on the measures, the uploaded encoding's measure
+  boxes dashed, the overlaps, the first corner of a box drawn by two clicks
+  and a Shift+drag's rectangle; over the page the selected box's handles. With
+  the boxes locked a click selects a measure, a click beside the boxes
+  deselects it, and no box is drawn or changed. In the score definition a
+  change of key or time signature stands above its measure, and a click on the
+  selected measure deselects it. In the segmentation the measures take their
+  segment's colour, the pieces' colours in turn, with their divisions' bars
+  and labels. In a task limited to one segment the measures outside it are
+  veiled, with their numbers and their marks in grey, and cannot be selected.
+  Cropped to the piece's part of the page, the frame shows that part of the
+  full-size canvas, shifted by its offset; percentage margins are of the
+  frame's width.
 -->
 <script lang="ts">
   import BoxHandles from "$lib/components/BoxHandles.svelte";
@@ -26,16 +27,17 @@
     type EditStaff,
     type EditZone,
   } from "$lib/zones/edit-pages.ts";
-  import {
-    endingRuns,
-    markNames,
-    sbActive,
-    zoneTitle,
-  } from "$lib/zones/measures.ts";
+  import { markPlaces } from "$lib/zones/mark-places.ts";
+  import { markNames, sbActive, zoneTitle } from "$lib/zones/measures.ts";
   import type { Corrector } from "$lib/zones/corrector.svelte.ts";
-  import { labelFont, zoneLabelFont } from "$lib/zones/measure-label.ts";
+  import {
+    labelFont,
+    numberLabel,
+    zoneLabelFont,
+  } from "$lib/zones/measure-label.ts";
   import { divisionLabel } from "$lib/zones/segments.ts";
   import MeasureMarks from "./MeasureMarks.svelte";
+  import SetMarks from "./SetMarks.svelte";
 
   let {
     corrector: c,
@@ -94,8 +96,10 @@
     const at = (m: { p: number; z: number }) => pages[m.p].zones[m.z].label;
     return `${at(s[0])}–${at(s[s.length - 1])}`;
   });
-  const outsideTitle = (p: number, z: number) =>
-    `Measure ${pages[p].zones[z].label} belongs to "${outline.segments[outline.segmentOf[p]?.[z]]?.label ?? ""}". The open segment covers measures ${covers}.`;
+  const outsideTitle = (p: number, z: number) => {
+    const names = marks ? markNames(pages[p].zones[z]) : [];
+    return `Measure ${pages[p].zones[z].label}${names.length ? ` (${names.join(", ")})` : ""} belongs to "${outline.segments[outline.segmentOf[p]?.[z]]?.label ?? ""}". The open segment covers measures ${covers}.`;
+  };
   const selected = $derived(sel.selected);
   const v = $derived(view.shownArea(pg));
   const vw = $derived(v.lrx - v.ulx);
@@ -105,6 +109,20 @@
     pageW: pg.width,
     damp: view.damp,
   });
+  // The marks of the measures in the open segment, or outside it.
+  const placesOf = (inside: boolean) =>
+    markPlaces(pages, p, {
+      fs: labelFont(drawn),
+      top: v.uly,
+      has: (z) => sel.inScope(p, z) === inside,
+      numberAt: (z) => {
+        const { box, label } = pg.zones[z];
+        const fs = zoneLabelFont(drawn, box, label.length);
+        const { inset, w, h } = numberLabel(label, fs, sbActive(pages, p, z));
+        const top = box.uly + inset;
+        return { right: box.ulx + inset + w, top, bottom: top + h };
+      },
+    });
 
   // Paint order for a page's zones: the selected zone is moved to the end so it
   // renders on top. SVG has no z-index, so an earlier zone would otherwise sit
@@ -251,7 +269,8 @@
               class="zonebox-measure zone"
               class:selected={sel.inSelection(p, z)}
               class:segment={segmentation}
-              class:changed={change !== null}
+              class:changed={change !== null ||
+                (marks && markNames(zone).length > 0)}
               style:--zone={segmentation
                 ? pieceColour(outline.segmentOf[p][z])
                 : undefined}
@@ -283,7 +302,18 @@
             </rect>
           {/if}
         {/each}
-        <!-- The numbers and signs above all boxes, so that a neighbouring box
+        <!-- The barlines, endings and signs, those of the open segment over
+             the others. -->
+        {#if view.showBoxes && tool === "measures" && marks}
+          {#each [false, true] as inside (inside)}
+            <SetMarks
+              places={placesOf(inside)}
+              fs={labelFont(drawn)}
+              quiet={!inside}
+            />
+          {/each}
+        {/if}
+        <!-- The numbers above all boxes and barlines, so that a neighbouring box
              that overlaps covers none. -->
         {#each view.showBoxes && tool === "measures" ? paintOrder(pg, p) : [] as { zone, z } (z)}
           {#if sel.inScope(p, z)}
@@ -291,7 +321,6 @@
               {zone}
               fs={zoneLabelFont(drawn, zone.box, zone.label.length)}
               system={sbActive(pages, p, z)}
-              {marks}
               on={sel.inSelection(p, z)}
               seg={segmentation
                 ? {
@@ -305,31 +334,6 @@
             />
           {/if}
         {/each}
-        <!-- Endings: a bracket over each run of measures of
-             one ending in a system, with its number; closed
-             at the end unless it is the run's last ending. -->
-        {#if view.showBoxes && tool === "measures" && marks}
-          {#each endingRuns(pages, p) as run, i (i)}
-            {@const fs = labelFont(drawn)}
-            {@const y = run.uly - fs * 0.6}
-            <g aria-hidden="true" class="volta">
-              <path
-                vector-effect="non-scaling-stroke"
-                d={`M${run.ulx + fs * 0.2} ${run.uly}V${y}H${run.lrx - fs * 0.2}${run.closed ? `V${run.uly}` : ""}`}
-              />
-              <rect
-                x={run.ulx + fs * 0.45}
-                y={y - fs * 0.75}
-                width={fs * (run.n.length * 0.62 + 1.3)}
-                height={fs * 1.5}
-                rx={fs * 0.28}
-              />
-              <text x={run.ulx + fs * 0.75} y={y + fs * 0.4} font-size={fs}
-                >{run.n}.</text
-              >
-            </g>
-          {/each}
-        {/if}
         <!-- The changes of key or time signature: a line where each starts
              and its values above the box, over the boxes around it. -->
         {#each view.showBoxes && changeText ? pg.zones : [] as { box }, z (z)}
@@ -527,9 +531,9 @@
     stroke: rgb(var(--layer-movement));
     stroke-width: calc(3px * var(--stroke-scale, 1));
   }
-  /* A change of key or time signature, in the movement ink: the measure tinted,
-     a line at its start and its values on paper above it, filled while it is
-     selected. */
+  /* A measure with a barline, ending or sign (SetMarks) or a change of key or
+     time signature, in the movement ink: the measure tinted; at a change a line
+     at its start and its values on paper above it, filled while it is selected. */
   .changed:not(.selected) {
     fill: rgba(var(--layer-movement), 0.14);
   }
@@ -569,23 +573,6 @@
     font-weight: 600;
     fill: var(--ink-faint);
     pointer-events: none;
-  }
-  /* An ending's bracket over its measures, its number on paper. */
-  .volta {
-    pointer-events: none;
-  }
-  .volta path {
-    fill: none;
-    stroke: rgb(var(--layer-measure));
-    stroke-width: calc(2.5px * var(--stroke-scale, 1));
-  }
-  .volta rect {
-    fill: rgba(var(--paper-label), 0.92);
-  }
-  .volta text {
-    font-family: var(--font);
-    font-weight: 600;
-    fill: rgb(var(--paper-ink));
   }
   /* Wine red for staff boxes, dark green for grand staves, teal for measures:
      hues outside the region palette, darker than the red and green that mean

@@ -1136,7 +1136,6 @@
                                         fs={fontOn(p, pg, z)}
                                         system={false}
                                         on={sel || red}
-                                        marks={false}
                                       />
                                     </g>
                                   {/each}

@@ -1,42 +1,33 @@
 <!--
-  A measure box's marks on the page, in its SVG: the label with the measure
-  number, a system start's bracket and a repeat start's sign before it; a repeat
-  end, double repeat, double or final barline in a label at the box's top right;
-  the navigation signs
-  as tags along its bottom edge. The label repeats the box's name for the eye.
-  Without `marks`, and in the segmentation (`seg`), the barlines and signs are
-  not drawn. In the segmentation a movement start has a double bar at the box's
-  left edge and a filled label above the box, a section start a single bar and a
-  label on paper (a movement start also its first section's name, when it has
-  one). The score viewer draws the label alone, on `--label-on` where the measure
-  is marked.
+  A measure box's label on the page, in its SVG: the measure number, before it
+  the bracket of a system start. The label repeats the box's name for the eye.
+  The barlines, endings and signs are drawn by SetMarks. In the segmentation
+  (`seg`) a movement start has a double bar at the box's left edge and a
+  filled label above the box, a section start a single bar and a label on
+  paper (a movement start also its first section's name, when it has one). The
+  score viewer draws the label alone, on `--label-on` where the measure is
+  marked.
 -->
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-  import Icon from "$lib/components/Icon.svelte";
-  import { SIGN_TEXT } from "$lib/mei-facsimile.ts";
   import type { EditZone } from "$lib/zones/edit-pages.ts";
-  import { labelWidth } from "$lib/zones/measure-label.ts";
-  import { endBarlineOf } from "$lib/zones/measures.ts";
+  import { numberLabel } from "$lib/zones/measure-label.ts";
 
   let {
     zone,
     fs,
     system,
     on,
-    marks = true,
     seg = null,
   }: {
-    zone: Pick<EditZone, "box" | "label"> & Partial<EditZone>;
+    zone: Pick<EditZone, "box" | "label">;
     /** The label's font size in page pixels. */
     fs: number;
     /** The measure starts a system. */
     system: boolean;
     /** The measure is selected. */
     on: boolean;
-    /** The barlines and signs are drawn. */
-    marks?: boolean;
     /** In the segmentation: the division the measure starts with its
         label's text and, at a movement start, its first section's name. */
     seg?: {
@@ -44,21 +35,12 @@
     } | null;
   } = $props();
 
-  const showMarks = $derived(marks && !seg);
   const lbl = $derived(zone.label);
-  const inset = $derived(fs * 0.6);
-  // Before the number: a system start's bracket, a repeat start's sign.
-  const sy = $derived(system ? fs * 0.6 : 0);
-  const rs = $derived(showMarks && zone.rptStart ? fs * 1.15 : 0);
-  const pre = $derived(sy + rs);
-  const END_ICON = {
-    rptend: "repeat-end",
-    rptboth: "repeat-both",
-    dbl: "barline-double",
-    end: "barline-final",
-  } as const;
-  const end = $derived(showMarks ? endBarlineOf(zone) : null);
-  const lblW = $derived(labelWidth(lbl.length, fs) + pre);
+  const label = $derived(numberLabel(lbl, fs, system));
+  const inset = $derived(label.inset);
+  // Before the number: a system start's bracket.
+  const pre = $derived(system ? fs * 0.6 : 0);
+  const lblW = $derived(label.w);
   const b = $derived(zone.box);
 </script>
 
@@ -70,10 +52,10 @@
   x={zone.box.ulx + inset}
   y={zone.box.uly + inset}
   width={lblW}
-  height={fs * 1.55}
+  height={label.h}
   rx={fs * 0.28}
 />
-{#if sy}
+{#if system}
   {@const sx = zone.box.ulx + inset + fs * 0.45}
   {@const sy0 = zone.box.uly + inset + fs * 0.3}
   <path
@@ -93,74 +75,6 @@
   text-anchor="middle"
   font-size={fs}>{lbl}</text
 >
-<!-- Barlines as icons on the label's paper: a repeat
-     start in the number's label, the barline at the
-     measure's end in a label at the box's top right,
-     where it stands, below the number in a box too
-     narrow for both. -->
-{#if rs}
-  <g
-    aria-hidden="true"
-    class="repicon"
-    class:on
-    transform={`translate(${b.ulx + inset + sy + fs * 0.4} ${b.uly + inset + fs * 0.27}) scale(${fs / 24})`}
-  >
-    <Icon name="repeat-start" size={24} />
-  </g>
-{/if}
-{#if end}
-  {@const rw = fs * 1.7}
-  {@const rx = b.lrx - inset - rw}
-  {@const ry =
-    b.uly + inset + (b.ulx + inset + lblW > rx ? fs * 1.55 + fs * 0.25 : 0)}
-  <rect
-    aria-hidden="true"
-    class="labelbg"
-    class:on
-    x={rx}
-    y={ry}
-    width={rw}
-    height={fs * 1.55}
-    rx={fs * 0.28}
-  />
-  <g
-    aria-hidden="true"
-    class="repicon"
-    class:on
-    transform={`translate(${rx + rw / 2 - fs * 0.5} ${ry + fs * 0.27}) scale(${fs / 24})`}
-  >
-    <Icon name={END_ICON[end]} size={24} />
-  </g>
-{/if}
-<!-- The signs, as tags along the box's bottom
-     edge from the right: a symbol or its text. -->
-{#if showMarks && zone.signs?.length}
-  {@const tagH = fs * 1.55}
-  {@const tagY = b.lry - inset - tagH}
-  {#each zone.signs
-    .map( (sign) => ({ sign, w: SIGN_TEXT[sign] ? SIGN_TEXT[sign].length * fs * 0.58 + fs * 0.9 : tagH * 1.2 }), )
-    .map((t, i, all) => ({ ...t, x: b.lrx - inset - all
-          .slice(i)
-          .reduce((sum, u) => sum + u.w + fs * 0.25, 0) + fs * 0.25 })) as t (t.sign)}
-    <g aria-hidden="true" class="signtag">
-      <rect x={t.x} y={tagY} width={t.w} height={tagH} rx={tagH / 2} />
-      {#if SIGN_TEXT[t.sign]}
-        <text
-          x={t.x + t.w / 2}
-          y={tagY + tagH * 0.7}
-          text-anchor="middle"
-          font-size={fs * 0.9}>{SIGN_TEXT[t.sign]}</text
-        >
-      {:else}
-        <g
-          transform={`translate(${t.x + t.w / 2 - fs * 0.6} ${tagY + tagH / 2 - fs * 0.6}) scale(${(fs * 1.2) / 24})`}
-        >
-          <Icon name={t.sign as "segno" | "coda"} size={24} />
-        </g>
-      {/if}
-    </g>
-  {/each}
-{/if}
 <!-- The division's bar at the box's left edge, over its height, and its
      label above the box. Text widths are estimated from the character count. -->
 {#if seg}
@@ -233,30 +147,6 @@
   }
   .sysmark.on {
     stroke: rgb(var(--paper-label));
-  }
-  /* A barline on its label: the label's ink, white on a selected box. */
-  .repicon {
-    color: rgb(var(--paper-ink));
-    pointer-events: none;
-  }
-  .repicon.on {
-    color: rgb(var(--paper-label));
-  }
-  /* A sign's tag: paper with the measure's colour as its edge. */
-  .signtag {
-    pointer-events: none;
-    color: rgb(var(--paper-ink));
-  }
-  .signtag rect {
-    fill: rgba(var(--paper-label), 0.94);
-    stroke: rgba(var(--layer-measure), 0.85);
-    stroke-width: 1px;
-    vector-effect: non-scaling-stroke;
-  }
-  .signtag text {
-    font-family: var(--font);
-    font-weight: 600;
-    fill: rgb(var(--paper-ink));
   }
   .labelbg {
     fill: rgba(var(--paper-label), 0.88);

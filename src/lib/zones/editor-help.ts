@@ -86,10 +86,10 @@ const measuresHelp = (s: HelpState): HelpGroup[] => [
           ]
         : [
             [
-              "Repeat start: in the measure's label. Repeat end, double repeat, double and final barline: in a label at the box's top right.",
+              "Repeats, double and final barlines: a purple line at their edge of the measure, with the sign above it.",
             ],
             [
-              "Ending: a bracket with its number over its measures. Segno, coda, D.C., D.S., Fine and To Coda: tags at the box's bottom right.",
+              "Ending: a bracket with its number over its measures. Segno, coda, D.C., D.S., Fine and To Coda: above the measure.",
             ],
           ]),
       ["Measures outside the open segment are dimmed and cannot be selected."],

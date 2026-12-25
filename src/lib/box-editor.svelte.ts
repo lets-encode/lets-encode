@@ -405,6 +405,9 @@ export class BoxEditor<T, S> {
       return;
     }
     const edit = host.canEdit();
+    // A field that is left by this press reports its change only during the
+    // drag, when nothing is recorded.
+    if (edit) this.commit();
     // With Shift a click adds the box to the selection or takes it out, and
     // a drag selects with a rectangle; in Select several a click adds a box.
     if (
@@ -481,6 +484,7 @@ export class BoxEditor<T, S> {
       };
       return;
     }
+    if (host.canEdit()) this.commit();
     // A Shift+drag selects the boxes it touches, adding them to the
     // selection.
     if (e.shiftKey && host.canEdit() && host.shown()) {

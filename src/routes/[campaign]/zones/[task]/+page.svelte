@@ -48,7 +48,7 @@
     SegmentSteps,
   } from "$lib/segment-steps.svelte.ts";
   import { lookAt, pagesWord } from "$lib/zones/submission.ts";
-  import { markNames } from "$lib/zones/measures.ts";
+  import { markEntries } from "$lib/zones/measures.ts";
   import { scopeText, segmentAt } from "$lib/zones/segments.ts";
   import ZoneSelection from "$lib/components/zones/ZoneSelection.svelte";
   import ZoneFooter from "$lib/components/zones/ZoneFooter.svelte";
@@ -249,10 +249,13 @@
     );
     if (left.length) return `${pagesWord(left.map(partPage))} not seen yet`;
     const s = segments?.find((s) => s.id === id);
-    const n = model.pages
-      .flatMap((pg) => pg.zones)
-      .slice(s?.from, s?.to)
-      .reduce((n, zone) => n + markNames(zone).length, 0);
+    const measures = model.pages
+      .flatMap((pg, p) => pg.zones.map((_, z) => ({ p, z })))
+      .slice(s?.from, s?.to);
+    const n = markEntries(model.pages, measures).reduce(
+      (n, e) => n + (e.ending === null ? e.marks.length : 1),
+      0,
+    );
     return n ? `${n} mark${n === 1 ? "" : "s"}` : "no marks";
   };
   const extentOf = (id: string) => {

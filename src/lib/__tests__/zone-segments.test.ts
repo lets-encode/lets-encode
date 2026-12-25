@@ -12,7 +12,7 @@ import {
   type EditPage,
   type EditZone,
 } from "../zones/edit-pages.ts";
-import { renumber } from "../zones/measures.ts";
+import { renumber, setSection } from "../zones/measures.ts";
 import {
   divisionLabel,
   divisionStarts,
@@ -196,6 +196,67 @@ test("the outline's segments are the ones scoreSegments reads from the built fil
       s.name,
       s.definition,
     ]),
+  );
+});
+
+test("a movement's only section is no segment, keeps its name in the file and is read back", () => {
+  const pages = [
+    editPage(
+      [
+        editZone(box(0), { mdivName: "Overture" }),
+        editZone(box(1)),
+        editZone(box(2), { division: "mdiv" }),
+      ],
+      1,
+    ),
+  ];
+  setSection(pages, 0, 0, true);
+  pages[0].zones[0].sectionName = "Allegro vivace";
+  setSection(pages, 0, 2, true);
+  const o = outline(pages);
+  assert.deepEqual(
+    o.segments.map((s) => [s.id, s.label]),
+    [
+      ["mdiv-1", "Overture"],
+      ["mdiv-2", "Movement 2"],
+    ],
+  );
+  assert.deepEqual(
+    o.movements.map((m) => [m.divided, m.opening]),
+    [
+      [false, "Allegro vivace"],
+      [false, "Section 1"],
+    ],
+  );
+  assert.equal(
+    divisionLabel(o, 0, 2)?.title,
+    "Starts movement 2 and section 1",
+  );
+  const mei = buildFacsimileMei(
+    { headXml: "<meiHead></meiHead>", pages: toPageModels(pages, false) },
+    { withBreaks: true },
+  );
+  const read = scoreSegments(mei);
+  assert.ok(read.ok);
+  assert.deepEqual(
+    read.segments.map((s) => [s.id, s.label]),
+    [
+      ["mdiv-1", "Overture"],
+      ["mdiv-2", ""],
+    ],
+  );
+  const again = editPagesFrom({
+    model: parseFacsimileMei(mei),
+    regions: [],
+    imageUrls: [""],
+  });
+  assert.deepEqual(
+    again[0].zones.map((z) => [z.firstSection, z.sectionName]),
+    [
+      [true, "Allegro vivace"],
+      [undefined, undefined],
+      [true, undefined],
+    ],
   );
 });
 

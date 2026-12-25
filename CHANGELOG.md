@@ -6,6 +6,8 @@ parentheses.
 ## 2026-12-25
 
 - A submission whose run failed or never started is started again at once, by the app that sent it or by an owner's next visit.
+- Repeats, endings, barlines and signs stand out on the page, also beside the open segment, and are listed with their symbols.
+- In the segmentation a new movement and a new section are two switches of their own, so the first section can start at the first measure.
 - The wizard's buttons stand in its card again, at one place in every step.
 - The staves of a rendered page that is not full are spread over the page, as on the facsimile beside it.
 - A change request or comment being written stays when the page is read anew, another view opens or its submission is refused.
@@ -15,6 +17,7 @@ parentheses.
 - Uploaded files with a time signature of their own symbol, dots written as elements or triplets without a bracket are read rightly.
 - An overloaded image server no longer holds up the loading of all pages.
 - The campaign list counts a change request on several segments once, and Ctrl+Y redoes in the encoding alignment.
+- In the measure correction Undo takes back a typed measure number alone, not also the step before it.
 
 ## 2026-12-24
 

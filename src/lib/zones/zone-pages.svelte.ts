@@ -31,7 +31,8 @@ import {
   resort,
   resortStaves,
   rowStarts,
-  setDivision,
+  setMovement,
+  setSection,
   toggleEndBarline,
   type EndBarline,
 } from "./measures.ts";
@@ -184,12 +185,13 @@ export class ZonePages {
     zone.sb = next;
     this.#host.commit();
   }
-  // The segmentation: what a measure starts (undefined: nothing) and the names
-  // of a movement and a section, kept on their first measure. Removing a
-  // division joins its measures to the segment before (setDivision).
-  setDivision(p: number, z: number, division: Division | undefined) {
+  // The segmentation: whether a movement or a section starts at a measure, and
+  // their names, kept there. The measures of a start taken back join the
+  // segment before.
+  setStart(p: number, z: number, level: Division, on: boolean) {
     if (!this.#host.canEdit()) return;
-    if (setDivision(this.pages, p, z, division)) this.#host.commit();
+    const set = level === "mdiv" ? setMovement : setSection;
+    if (set(this.pages, p, z, on)) this.#host.commit();
   }
   // Each keystroke sets the name; the field's change event records the step.
   setName(p: number, z: number, level: Division, value: string) {

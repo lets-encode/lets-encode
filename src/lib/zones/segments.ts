@@ -52,6 +52,9 @@ export interface Movement extends Extent {
   label: string;
   /** Whether it is divided into sections. */
   divided: boolean;
+  /** The section that starts with it, by its name or "Section 1": the first of
+      several, or its only one, which is no segment of its own; null for none. */
+  opening: string | null;
   segments: Segment[];
 }
 
@@ -93,6 +96,7 @@ export function outline(pages: EditPage[]): Outline {
           name,
           label: name || `Movement ${n}`,
           divided: false,
+          opening: null,
           segments: [],
         };
         movements.push(mv);
@@ -121,6 +125,9 @@ export function outline(pages: EditPage[]): Outline {
   // A movement with one segment is not divided: the segment is the movement.
   for (const mv of movements) {
     mv.divided = mv.segments.length > 1;
+    const { p, z } = mv.first;
+    if (mv.divided || pages[p].zones[z].firstSection)
+      mv.opening = mv.segments[0].label;
     if (mv.divided) continue;
     Object.assign(mv.segments[0], {
       id: `mdiv-${mv.n}`,
@@ -185,10 +192,14 @@ export const taskCount = (segments: number, tasks: number | null) =>
     ? count(segments, "segment")
     : `${count(segments, "segment")}, ${count(tasks, "more task")}`;
 
+/** A section by its label in a sentence. */
+const sectionTitle = (label: string) =>
+  /^Section \d+$/.test(label) ? `s${label.slice(1)}` : `the section "${label}"`;
+
 /**
  * The division measure p, z starts, as its label on the page and its title
- * name it; null when it starts none. A movement start whose first section
- * has a name also gives that name (`section`).
+ * name it; null when it starts none. A movement start at which a section
+ * starts too also gives that one's name or number (`section`).
  */
 export function divisionLabel(
   o: Outline,
@@ -204,14 +215,14 @@ export function divisionLabel(
   if (!s) return null;
   const mv = o.movements[s.movement - 1];
   if (mv.first.p === p && mv.first.z === z) {
-    const section = mv.divided && s.name ? s.name : undefined;
+    const section = mv.opening ?? undefined;
     const title = mv.name
       ? `Starts movement ${mv.n} "${mv.name}"`
       : `Starts movement ${mv.n}`;
     return {
       movement: true,
       label: mv.name ? `Movement ${mv.n} · ${mv.name}` : `Movement ${mv.n}`,
-      title: section ? `${title} and the section "${section}"` : title,
+      title: section ? `${title} and ${sectionTitle(section)}` : title,
       ...(section ? { section } : {}),
     };
   }
@@ -219,9 +230,7 @@ export function divisionLabel(
     return {
       movement: false,
       label: s.label,
-      title: s.name
-        ? `Starts the section "${s.name}"`
-        : `Starts section ${s.section}`,
+      title: `Starts ${sectionTitle(s.label)}`,
     };
   return null;
 }
@@ -248,8 +257,9 @@ export function segmentedPages(
   });
   pages.forEach((pg, p) =>
     pg.zones.forEach((zone, z) => {
-      const { division, mdivName, sectionName } = submitted[p].zones[z];
-      Object.assign(zone, { division, mdivName, sectionName });
+      const { division, mdivName, firstSection, sectionName } =
+        submitted[p].zones[z];
+      Object.assign(zone, { division, mdivName, firstSection, sectionName });
     }),
   );
   dropStale(pages);

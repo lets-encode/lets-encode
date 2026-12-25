@@ -1,37 +1,37 @@
 <!--
-  The segmentation's task tools in the side panel: the segments and the
-  number of tasks they give, a row per movement with its numbered disc and,
-  in a movement with sections, a row per section; each segment with a dot in
-  its colour on the page, its pages, a bar of its size against the largest and
-  its measures.
-  Beside the pages the list stands below the selected measure's controls and a
-  line above them (`line`) gives the measure's segment and its place among the
-  segments, else how many there are, with the number of tasks and the button
-  that leads to the list.
-  The segment of the selected measure is tinted and, but for the first,
-  removable; a row selects its first measure, and A and D step on from
-  it. Removing a segment moves the focus to the row of the segment its
-  measures join. A closed sheet shows one line with the button that opens
-  the list. In the repeats and endings (`repeats`) the list "Marks" of the
-  open segment instead: each of its measures that carries a mark, with its
-  marks; a row selects the measure. In a sheet it is a part of its segment's
-  step (`nested`), without a heading, and a closed sheet shows the marks in one
-  line. Where the piece starts from an uploaded
-  encoding, a line above the list, or above the closed sheet's line, gives
-  what the encoding holds, with a button that uses it, until the
-  pages carry it.
+  The segmentation's task tools in the side panel: the segments and the number
+  of tasks they give, a row per movement with its numbered disc and, in a
+  movement with sections, a row per section; each segment with a dot in its
+  colour on the page, its pages, a bar of its size against the largest and its
+  measures. Beside the pages the list stands below the selected measure's
+  controls and a line above them (`line`) gives the measure's segment and its
+  place among the segments, else how many there are, with the number of tasks
+  and the button that leads to the list. The segment of the selected measure
+  is tinted and, but for the first, removable; a row selects its first
+  measure, and A and D step on from it. Removing a segment moves the focus to
+  the row of the segment its measures join. A closed sheet shows one line with
+  the button that opens the list. In the repeats and endings (`repeats`) the
+  list "Marks" of the open segment instead, in the order of its measures: an
+  ending as one row with its first and last measure, a measure with its
+  barlines and signs as another; a row selects its first measure, and the rows
+  of the selected one are tinted. In a sheet it is a part of its segment's
+  step (`nested`), without a heading, and a closed sheet shows the marks in
+  one line. Where the piece starts from an uploaded encoding, a line above the
+  list, or above the closed sheet's line, gives what the encoding holds, with
+  a button that uses it, until the pages carry it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { byKeyboard, keepFocus } from "$lib/keep-focus.ts";
   import { pieceColour } from "$lib/pieces.ts";
-  import { markNames } from "$lib/zones/measures.ts";
+  import { markEntries, type MarkEntry } from "$lib/zones/measures.ts";
   import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import {
     extentTitle,
     pageRange,
     taskCount,
+    type MeasureAt,
     type Segment,
   } from "$lib/zones/segments.ts";
 
@@ -81,7 +81,7 @@
   // Removing a division keeps the selected measure, which then belongs to
   // the segment before; that segment's row takes the focus.
   async function remove(s: Segment) {
-    model.setDivision(s.first.p, s.first.z, undefined);
+    model.setStart(s.first.p, s.first.z, s.section ? "section" : "mdiv", false);
     await tick();
     list?.querySelector<HTMLElement>(".olrow.on .olmain")?.focus();
   }
@@ -107,20 +107,23 @@
   );
   const TASKS =
     "Each segment gets an encoding task. The piece gets one task for its repeats and endings and one for its score definition, with the segments as steps.";
-  // Each marked measure: "110 · Ending 1 · Repeat end".
-  const marked = $derived(
-    scoped.flatMap((at) => {
-      const names = markNames(model.pages[at.p].zones[at.z]);
-      const ending = names.filter((n) => n.startsWith("Ending "));
-      const rest = names.filter((n) => !n.startsWith("Ending "));
-      return names.length
-        ? [{ at, text: [labelAt(at), ...ending, ...rest].join(" · ") }]
-        : [];
-    }),
-  );
+  const marked = $derived(repeats ? markEntries(model.pages, scoped) : []);
+  // An entry's measures: "110", an ending's "110–112".
+  const placeOf = ({ first, last }: MarkEntry) =>
+    first === last ? labelAt(first) : `${labelAt(first)}–${labelAt(last)}`;
+  const namesOf = (e: MarkEntry) =>
+    e.ending === null
+      ? e.marks.map((m) => m.name).join(", ")
+      : `Ending ${e.ending}`;
+  const order = (at: MeasureAt) => at.p * 1e6 + at.z;
+  const holdsSelected = ({ first, last }: MarkEntry) =>
+    !!sel.selectedItem &&
+    order(sel.selectedItem) >= order(first) &&
+    order(sel.selectedItem) <= order(last);
 </script>
 
-{#snippet row(s: Segment, disc: boolean)}
+<!-- A segment; without its number (`disc`) as a section, by `label`. -->
+{#snippet row(s: Segment, disc: boolean, label = s.label)}
   {@const i = outline.segments.indexOf(s)}
   <div class="olrow" class:on={i === current}>
     <button
@@ -132,7 +135,7 @@
       {#if disc}<span class="stepno">{s.movement}</span>{/if}
       <span class="piecedot" style:--zone={pieceColour(i)}></span>
       <span class="olname"
-        ><b>{s.label}</b><small>{pageRange(s.pages)}</small></span
+        ><b>{label}</b><small>{pageRange(s.pages)}</small></span
       >
       <span class="olbar"
         ><i style:width={`${(s.measures / (largest?.measures || 1)) * 100}%`}
@@ -140,9 +143,9 @@
       >
       <span class="oln">{s.measures}</span>
     </button>
-    <!-- A movement's first section starts with the movement: it is removed
-         as a movement, from the selection's control. -->
-    {#if i === current && i > 0 && s.section !== 1 && canEdit}
+    <!-- A movement's first section starts with the movement: either is taken
+         back with its switch at the measure. -->
+    {#if i === current && i > 0 && (disc || s.section > 1) && canEdit}
       <button
         type="button"
         class="btn btn-icon btn-small btn-danger"
@@ -193,7 +196,8 @@
   {:else if nested && summary}
     <div class="olsum">
       <b>Marks</b><span class="olmarks"
-        >{marked.map((m) => m.text).join(", ") || "No marks set"}</span
+        >{marked.map((e) => `${placeOf(e)} ${namesOf(e)}`).join(" · ") ||
+          "No marks set"}</span
       >
     </div>
   {:else if repeats && summary}
@@ -208,18 +212,31 @@
         <b>Marks</b>{#if !several}<span>{extent}</span>{/if}
       </div>
     {/if}
-    {#each marked as m (`${m.at.p}-${m.at.z}`)}
-      <div
-        class="olrow"
-        class:on={sel.selectedItem?.p === m.at.p &&
-          sel.selectedItem?.z === m.at.z}
-      >
+    {#each marked as e (`${e.first.p}-${e.first.z}-${e.ending ?? ""}`)}
+      <div class="olrow" class:on={holdsSelected(e)}>
         <button
           type="button"
-          class="olmain"
-          onclick={() => sel.showMeasure(m.at)}
-          ><span class="olname"><b>{m.text}</b></span></button
+          class="olmain olmark"
+          onclick={() => sel.showMeasure(e.first)}
         >
+          <span class="olat">{placeOf(e)}</span>
+          {#if e.ending !== null}
+            <span class="olsign"
+              ><i class="olvolta" aria-hidden="true">{e.ending}.</i>Ending {e.ending}</span
+            >
+          {:else}
+            <span class="olsigns">
+              {#each e.marks as m (m.name)}
+                <span class="olsign"
+                  >{#if m.icon}<Icon
+                      name={m.icon}
+                      size={16}
+                    />{/if}{m.name}</span
+                >
+              {/each}
+            </span>
+          {/if}
+        </button>
       </div>
     {:else}
       <p class="olnote">No marks set</p>
@@ -236,7 +253,7 @@
         >{/if}
     </div>
     {#each outline.movements as mv (mv.n)}
-      {#if mv.divided}
+      {#if mv.opening !== null}
         <div class="olrow">
           <button
             type="button"
@@ -250,7 +267,9 @@
           </button>
         </div>
         <div class="olrows">
-          {#each mv.segments as s (s.id)}{@render row(s, false)}{/each}
+          {#each mv.segments as s, j (s.id)}
+            {@render row(s, false, j === 0 ? mv.opening : s.label)}
+          {/each}
         </div>
       {:else}
         {@render row(mv.segments[0], true)}
@@ -438,6 +457,41 @@
     font-size: 12px;
     color: var(--ink-faint);
     font-variant-numeric: tabular-nums;
+  }
+  /* A mark: its measures in a column, its sign as on the page, its name. */
+  .olmark {
+    font-size: 12.5px;
+    padding-left: 8px;
+  }
+  .olat {
+    flex: none;
+    min-width: 52px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .olsigns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+  }
+  .olsign {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .olsign > :global(.icon),
+  .olvolta {
+    color: var(--ink-movement);
+  }
+  /* An ending's number in the corner of its bracket. */
+  .olvolta {
+    box-sizing: border-box;
+    width: 16px;
+    padding-left: 2px;
+    font: 600 11px/1.25 var(--font);
+    border: solid currentColor;
+    border-width: 1.5px 0 0 1.5px;
   }
   .olnote {
     margin: 6px 0 0;

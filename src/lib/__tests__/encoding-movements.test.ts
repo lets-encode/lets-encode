@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { movementStavesOf, withMovementStaves } from "../encoding-align.ts";
+import { encodingProposal } from "../encoding-proposal.ts";
 import {
   encodingMovement,
   lostGroups,
@@ -249,6 +250,43 @@ test("two movements, the second with other staves: each takes its own, a change 
   await assertValid(second.mei);
   assert.deepEqual(octaves(second.mei), ["123", "123", "12345", "12345"]);
   assert.equal(segmentText(second.mei, 0), segmentText(first.mei, 0));
+});
+
+test("the name of a movement's only section stays with an encoding's notation, and the encoding's own does not come in", async () => {
+  const file = ONE.replace("<section", '<section n="1" label="Marsch"');
+  assert.notEqual(file, ONE);
+  const only = (mei: string) => /<section\b[^>]*>/.exec(mei)![0];
+  // Nothing set in the segmentation.
+  const plain = piece(file, 3);
+  assert.ok(
+    encodingProposal(file, plain.record).every(
+      (m) => !m.sectionName && !m.division,
+    ),
+  );
+  const bare = defined(plain.score, file, plain.record, { 0: [1, 2, 3] });
+  assert.doesNotMatch(only(bare.mei), / n=| label=/);
+  // A first section set there.
+  const set = piece(file, 3, {
+    0: { firstSection: true, sectionName: "Vivace" },
+  });
+  const first = defined(set.score, file, set.record, { 0: [1, 2, 3] });
+  await assertValid(first.mei);
+  assert.deepEqual(octaves(first.mei), ["123", "123", "123"]);
+  assert.match(only(first.mei), / n="1" label="Vivace"/);
+  // A repeats and endings task after it.
+  const marked = parseFacsimileMei(first.mei);
+  marked.pages[0].zones[1].rptEnd = true;
+  const repeated = tidyMei(
+    mergeRepeats(first.mei, buildFacsimileMei(marked, { withBreaks: true })),
+  );
+  assert.deepEqual(octaves(repeated), ["123", "123", "123"]);
+  assert.match(only(repeated), / n="1" label="Vivace"/);
+  const names = (mei: string) => {
+    const read = scoreSegments(mei);
+    assert.ok(read.ok);
+    return read.segments.map((s) => [s.id, s.label]);
+  };
+  assert.deepEqual(names(repeated), names(bare.mei));
 });
 
 test("a movement edited outside the app is refused", () => {

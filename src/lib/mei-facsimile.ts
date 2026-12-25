@@ -100,9 +100,17 @@ export interface ZoneModel {
   /** The name of the movement the measure starts (<mdiv> @label). Absent or '' is none. */
   mdivName?: string;
   /**
+   * On a movement start: a section starts there too, in a movement without
+   * another one. Its <section> then carries @n="1" and the name; it stays the
+   * whole movement and divides nothing. In a movement divided into sections
+   * the first one is implied and this is not read. Absent means false.
+   */
+  firstSection?: boolean;
+  /**
    * The name of the section the measure starts (<section> @label); on a
    * movement start, that of the movement's first section, written only when
-   * the movement is divided into sections. Absent or '' is none.
+   * the movement is divided into sections or has `firstSection`. Absent or ''
+   * is none.
    */
   sectionName?: string;
   /**
@@ -959,6 +967,8 @@ export function buildFacsimileMei(
   type SectionPart = { name: string; lines: string[] };
   type Movement = {
     name: string;
+    /** Its only section was set (ZoneModel.firstSection). */
+    firstSection: boolean;
     sections: SectionPart[];
     def: ScoreDefModel;
     own: boolean;
@@ -966,6 +976,7 @@ export function buildFacsimileMei(
   };
   const movement = (def: ScoreDefModel, own: boolean): Movement => ({
     name: "",
+    firstSection: false,
     sections: [{ name: "", lines: [] }],
     def,
     own,
@@ -1039,6 +1050,7 @@ export function buildFacsimileMei(
           );
         }
         movements[movements.length - 1].name = zone.mdivName ?? "";
+        movements[movements.length - 1].firstSection = !!zone.firstSection;
         times = openingTimes(movements[movements.length - 1].def);
         current().name = zone.sectionName ?? "";
       } else if (division === "section") {
@@ -1131,17 +1143,20 @@ export function buildFacsimileMei(
     );
   });
 
-  // A movement without sections holds one <section> without a label; in a
+  // A movement without sections holds one <section> without @n and label, one
+  // with a single section that section, without an xml:id of a segment; in a
   // movement with sections every measure lies in one of them.
   const label = (name: string) => (name ? ` label="${xmlEscape(name)}"` : "");
   // The staff and group ids written so far: a movement's own definition
   // carries those of its ids not written before it, a copy none.
   const ids = new Set<string>();
-  const mdivs = movements.map(({ name, sections, def, own }, i) => {
+  const mdivs = movements.map((movement, i) => {
+    const { name, firstSection, sections, def, own } = movement;
+    const single = firstSection ? ` n="1"${label(sections[0].name)}` : "";
     const sectionsXml = sections.map(
       (section, j) =>
         (sections.length === 1
-          ? `               <section>\n`
+          ? `               <section${single}>\n`
           : `               <section xml:id="section-${i + 1}-${j + 1}" n="${j + 1}"${label(section.name)}>\n`) +
         (section.lines.length ? section.lines.join("\n") + "\n" : "") +
         `               </section>\n`,
@@ -1503,8 +1518,9 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   // section starts, and which measures it marks as pickups (stage C), keyed
   // by zone id via each measure's facs link. A second or later <mdiv> flags
   // its first measure; the first <mdiv> is implicit. A second or later
-  // <section> directly in an <mdiv>'s score flags its first measure; an
-  // <mdiv> with one such <section> has none. The score definitions that
+  // <section> directly in an <mdiv>'s score flags its first measure; in an
+  // <mdiv> with one such <section> an @n on it flags the movement's first
+  // measure (firstSection). The score definitions that
   // start at a measure come from scoreDefinitions.
   const body = firstElementNamed(text, "body")?.inner ?? "";
   const pbZones = new Set<string>();
@@ -1512,6 +1528,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   const divisionOf = new Map<string, Division>();
   const mdivNameOf = new Map<string, string>();
   const sectionNameOf = new Map<string, string>();
+  const firstSections = new Set<string>();
   const movementDefOf = new Map<string, ScoreDefModel>();
   const defChangeOf = new Map<string, DefChangeModel>();
   for (const start of scoreDefinitions(text)) {
@@ -1539,6 +1556,9 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
   let pendingSection = false;
   let pendingMdivName = "";
   let pendingSectionName = "";
+  // The current <mdiv>'s first <section> has an @n; the zone it starts at.
+  let pendingFirst = false;
+  let firstZone: string | null = null;
   // The depth of <section> elements, and the sections opened directly in the
   // current <mdiv>'s score.
   let sectionDepth = 0;
@@ -1586,13 +1606,18 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       pendingSection = false;
       pendingMdivName = tagAttribute(token, "label") ?? "";
       pendingSectionName = "";
+      pendingFirst = false;
+      firstZone = null;
       sectionsInMdiv = 0;
     } else if (token === "</section>") {
       sectionDepth = Math.max(0, sectionDepth - 1);
     } else if (token.startsWith("<section")) {
       if (token.endsWith("/>")) continue;
       if (sectionDepth++ > 0) continue;
-      if (++sectionsInMdiv > 1) pendingSection = true;
+      if (++sectionsInMdiv > 1) {
+        pendingSection = true;
+        if (firstZone) firstSections.delete(firstZone);
+      } else pendingFirst = tagAttribute(token, "n") !== null;
       pendingSectionName = tagAttribute(token, "label") ?? "";
     } else if (token.startsWith("<pb")) {
       pendingPb = true;
@@ -1613,6 +1638,10 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
         else if (pendingSection) divisionOf.set(id, "section");
         if (pendingMdivName) mdivNameOf.set(id, pendingMdivName);
         if (pendingSectionName) sectionNameOf.set(id, pendingSectionName);
+        if (pendingFirst && sectionsInMdiv === 1) {
+          firstSections.add(id);
+          firstZone = id;
+        }
         if (tagAttribute(token, "metcon") === "false")
           pickupZones.add(facs.slice(1));
         if (tagAttribute(token, "left") === "rptstart")
@@ -1633,6 +1662,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
       pendingSection = false;
       pendingMdivName = "";
       pendingSectionName = "";
+      pendingFirst = false;
     }
   }
 
@@ -1682,6 +1712,7 @@ export function parseFacsimileMei(text: string): ParsedFacsimile {
         sb: sbZones.has(id),
         ...(divisionOf.has(id) ? { division: divisionOf.get(id) } : {}),
         ...(mdivNameOf.has(id) ? { mdivName: mdivNameOf.get(id) } : {}),
+        ...(firstSections.has(id) ? { firstSection: true } : {}),
         ...(sectionNameOf.has(id)
           ? { sectionName: sectionNameOf.get(id) }
           : {}),

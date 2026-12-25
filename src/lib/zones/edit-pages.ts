@@ -35,6 +35,7 @@ export type EditZone = {
   // or time signature (ZoneModel).
   division?: Division;
   mdivName?: string;
+  firstSection?: boolean;
   sectionName?: string;
   defChange?: boolean;
   // In the score definition, the change of key or time signature at the measure
@@ -132,6 +133,7 @@ export function editPagesFrom(
         pickup: z.pickup ?? false,
         division: z.division,
         mdivName: z.mdivName,
+        firstSection: z.firstSection,
         sectionName: z.sectionName,
         defChange: z.defChange,
         rptStart: z.rptStart,
@@ -205,6 +207,7 @@ export function toPageModels(pages: EditPage[], omr: boolean): PageModel[] {
       pickup: z.pickup,
       division: z.division,
       mdivName: z.mdivName || undefined,
+      firstSection: z.firstSection || undefined,
       sectionName: z.sectionName || undefined,
       defChange: z.defChange || undefined,
       rptStart: z.rptStart || undefined,

@@ -131,6 +131,12 @@ test("movements with named sections and the marks of a score definition change v
     2,
   );
   await assertValid(mei, "movements and sections");
+  // A movement with a single section.
+  c.division = undefined;
+  a.firstSection = true;
+  const single = buildFacsimileMei(model, { withBreaks: true });
+  assert.match(single, /<section\b[^>]* n="1" label="A"/);
+  await assertValid(single, "a single section");
 });
 
 test("movements with staves of their own and changes of key and meter validate", async () => {

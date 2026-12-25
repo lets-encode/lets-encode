@@ -50,3 +50,12 @@ export function zoneLabelFont(
 /** The width of a label without signs, in page pixels. */
 export const labelWidth = (chars: number, fs: number): number =>
   chars * fs * 0.62 + fs * 0.9;
+
+/** A label's distance from the left and upper edge of its box, its width, with
+    room for the bracket of a system start before the number, and its height, in
+    page pixels. */
+export const numberLabel = (label: string, fs: number, system: boolean) => ({
+  inset: fs * 0.6,
+  w: labelWidth(label.length, fs) + (system ? fs * 0.6 : 0),
+  h: fs * 1.55,
+});

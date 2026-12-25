@@ -82,7 +82,12 @@ import {
 import { firstElementNamed, tagAttribute, tagsIn } from "./mei-xml.ts";
 
 /** The fields of a measure the segmentation sets. */
-const SEGMENTATION_FIELDS = ["division", "mdivName", "sectionName"] as const;
+const SEGMENTATION_FIELDS = [
+  "division",
+  "mdivName",
+  "firstSection",
+  "sectionName",
+] as const;
 
 /** The field of a measure a score definition task sets. */
 const DEFINITION_FIELDS = ["defChange"] as const;
@@ -499,7 +504,7 @@ const writerFor =
 
 /**
  * The score a segmentation makes: the campaign's score built again with the
- * divisions and names (`division`, `mdivName`, `sectionName`) of the submitted
+ * divisions and names (SEGMENTATION_FIELDS) of the submitted
  * score's measures, matched by position, and everything else from the
  * campaign's score, its header included. The measure numbers are counted again (measureLabels)
  * with the movements of the submission; a number that differs from the one

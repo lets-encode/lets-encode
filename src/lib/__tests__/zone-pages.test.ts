@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { MeasureBox, PageModel, ZoneModel } from "../mei-facsimile.ts";
+import {
+  buildFacsimileMei,
+  parseFacsimileMei,
+  type MeasureBox,
+  type PageModel,
+  type ZoneModel,
+} from "../mei-facsimile.ts";
 import {
   boxNameOf,
   boxNamesOf,
@@ -16,17 +22,20 @@ import {
   type EditZone,
 } from "../zones/edit-pages.ts";
 import {
-  divisionAt,
-  endingRuns,
+  markEntries,
   markNames,
   renumber,
   resort,
   resortStaves,
   sbActive,
-  setDivision,
+  sectionImplied,
+  setMovement,
+  setSection,
   startsMovement,
+  startsSection,
   zoneTitle,
 } from "../zones/measures.ts";
+import { markPlaces, measureEdges, TAG_H } from "../zones/mark-places.ts";
 
 const box = (ulx: number, uly: number, lrx: number, lry: number) => ({
   ulx,
@@ -230,20 +239,201 @@ test("markNames and zoneTitle name a measure's marks and breaks", () => {
   );
 });
 
-test("endingRuns joins measures of one ending in a system and closes a bracket another ending follows", () => {
+test("markEntries lists an ending over several measures once and each measure's own marks", () => {
   const pages = [
     editPage([
-      editZone(box(0, 10, 100, 100), { ending: "1" }),
+      editZone(box(0, 0, 100, 100), { barline: "dbl" }),
       editZone(box(100, 0, 200, 100), { ending: "1" }),
-      editZone(box(200, 0, 300, 100), { ending: "2" }),
-      editZone(box(0, 200, 100, 300), { ending: "2", sb: true }),
+    ]),
+    editPage([
+      editZone(box(0, 0, 100, 100), {
+        ending: "1",
+        rptEnd: true,
+        signs: ["segno"],
+      }),
+      editZone(box(100, 0, 200, 100), { ending: "2" }),
+      editZone(box(200, 0, 300, 100)),
+      editZone(box(300, 0, 400, 100), { ending: "2" }),
     ]),
   ];
-  assert.deepEqual(endingRuns(pages, 0), [
-    { ulx: 0, uly: 0, lrx: 200, n: "1", closed: true },
-    { ulx: 200, uly: 0, lrx: 300, n: "2", closed: false },
-    { ulx: 0, uly: 200, lrx: 100, n: "2", closed: false },
+  const at = pages.flatMap((pg, p) => pg.zones.map((_, z) => ({ p, z })));
+  const short = (measures: typeof at) =>
+    markEntries(pages, measures).map((e) => [
+      `${e.first.p}/${e.first.z}-${e.last.p}/${e.last.z}`,
+      e.ending ?? e.marks.map((m) => m.name).join(", "),
+    ]);
+  assert.deepEqual(short(at), [
+    ["0/0-0/0", "Double barline"],
+    ["0/1-1/0", "1"],
+    ["1/0-1/0", "Repeat end, Segno"],
+    ["1/1-1/1", "2"],
+    ["1/3-1/3", "2"],
   ]);
+  // Of the measures of a segment only.
+  assert.deepEqual(short(at.slice(2, 4)), [
+    ["1/0-1/0", "1"],
+    ["1/0-1/0", "Repeat end, Segno"],
+    ["1/1-1/1", "2"],
+  ]);
+});
+
+test("measureEdges puts a barline halfway between the boxes of a system and takes the overlap off its last box", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 0, 110, 100)),
+      editZone(box(90, 0, 210, 100)),
+      editZone(box(190, 0, 310, 100)),
+      editZone(box(0, 200, 100, 300), { sb: true }),
+    ]),
+  ];
+  assert.deepEqual(measureEdges(pages, 0), [
+    { left: 0, right: 100 },
+    { left: 100, right: 200 },
+    { left: 200, right: 300 },
+    { left: 0, right: 100 },
+  ]);
+});
+
+test("a row whose system start was switched off keeps its own edges", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 100, 110, 200)),
+      editZone(box(90, 100, 200, 200), { ending: "1", rptEnd: true }),
+      editZone(box(0, 300, 110, 400), { ending: "1", rptStart: true }),
+      editZone(box(90, 300, 200, 400)),
+    ]),
+  ];
+  assert.deepEqual(measureEdges(pages, 0), [
+    { left: 0, right: 100 },
+    { left: 100, right: 190 },
+    { left: 0, right: 100 },
+    { left: 100, right: 190 },
+  ]);
+  const { bars, brackets } = marksOn(pages);
+  assert.ok(bars.every((b) => b.fs > 0));
+  assert.deepEqual(
+    bars.map((b) => b.side),
+    ["left", "left"],
+  );
+  // One bracket in each row.
+  assert.equal(brackets.length, 2);
+  assert.ok(brackets.every((b) => b.left < b.right));
+});
+
+const marksOn = (pages: EditPage[], has: (z: number) => boolean = () => true) =>
+  markPlaces(pages, 0, {
+    fs: 10,
+    top: 0,
+    has,
+    numberAt: (z) => {
+      const { ulx, uly } = pages[0].zones[z].box;
+      return { right: ulx + 20, top: uly + 6, bottom: uly + 21 };
+    },
+  });
+
+test("markPlaces draws one bracket over an ending's measures in a system and closes one another ending follows", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 110, 100, 200), { ending: "1" }),
+      editZone(box(100, 100, 200, 200), { ending: "1" }),
+      editZone(box(200, 100, 300, 200), { ending: "2" }),
+      editZone(box(0, 400, 100, 500), { ending: "2", sb: true }),
+    ]),
+  ];
+  const { brackets, tags, bars } = marksOn(pages);
+  assert.deepEqual(
+    brackets.map((b) => [b.left, b.right, b.bottom, b.closed]),
+    [
+      [1.25, 198.75, 100, true],
+      [201.25, 298.75, 100, false],
+      [1.25, 98.75, 400, false],
+    ],
+  );
+  assert.ok(brackets.every((b) => b.y < b.bottom));
+  assert.deepEqual(
+    tags.map((t) => t.text),
+    ["1.", "2.", "2."],
+  );
+  assert.deepEqual(bars, []);
+});
+
+test("markPlaces puts the marks of a measure's start and end at its edges, above it", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 100, 210, 200), {
+        rptStart: true,
+        signs: ["segno", "fine"],
+        rptEnd: true,
+      }),
+      editZone(box(190, 100, 400, 200), { rptStart: true }),
+    ]),
+  ];
+  const { bars, tags, brackets } = marksOn(pages);
+  assert.deepEqual(brackets, []);
+  assert.deepEqual(
+    bars.map((b) => [b.icon, b.x, b.side, b.bottom]),
+    [
+      ["repeat-start", 0, "left", 200],
+      ["repeat-end", 200, "left", 200],
+      ["repeat-start", 200, "right", 200],
+    ],
+  );
+  assert.deepEqual(
+    tags.map((t) => t.icon ?? t.text),
+    ["repeat-start", "segno", "Fine", "repeat-end", "repeat-start"],
+  );
+  assert.ok(tags.every((t) => t.y < 100));
+  assert.ok(tags.slice(0, 4).every((t) => t.x >= 0 && t.x + t.w <= 200));
+  assert.ok(tags[4].x >= 200);
+  // One row.
+  assert.equal(new Set(tags.map((t) => t.y)).size, 1);
+});
+
+test("markPlaces makes the tags of a narrow measure smaller and then stacks them", () => {
+  const zone = { rptStart: true, rptEnd: true };
+  const at = (width: number) =>
+    marksOn([editPage([editZone(box(0, 100, width, 200), zone)])]);
+  assert.deepEqual(
+    at(100).tags.map((t) => t.fs),
+    [10, 10],
+  );
+  const [first, last] = at(30).tags;
+  assert.ok(first.fs < 10 && first.y === last.y && first.x + first.w <= last.x);
+  // A size that just fits keeps one row at every width.
+  for (let width = 28; width < 40; width += 0.7) {
+    const [a, b] = at(width).tags;
+    assert.equal(a.y, b.y);
+  }
+  const [start, end] = at(20).tags;
+  assert.ok(end.y + TAG_H * end.fs <= start.y);
+  assert.ok(at(20).bars.every((b) => b.fs < 10));
+});
+
+test("markPlaces moves marks without room above into the page, beside the number or below it", () => {
+  const zone = { ending: "1", rptEnd: true };
+  const at = (width: number) =>
+    marksOn([editPage([editZone(box(0, 5, width, 100), zone)])]);
+  const wide = at(200);
+  assert.ok(wide.tags.every((t) => t.y >= 0));
+  assert.ok(wide.tags[0].x >= 20);
+  const narrow = at(40);
+  assert.ok(narrow.tags.every((t) => t.y >= 26));
+  assert.ok(narrow.brackets[0].y >= 0 && narrow.brackets[0].y < 11);
+});
+
+test("markPlaces leaves out the measures it is not asked for and splits an ending there", () => {
+  const pages = [
+    editPage([
+      editZone(box(0, 100, 100, 200), { ending: "1", rptEnd: true }),
+      editZone(box(100, 100, 200, 200), { ending: "1" }),
+    ]),
+  ];
+  const places = marksOn(pages, (z) => z === 1);
+  assert.equal(places.bars.length, 0);
+  assert.deepEqual(
+    places.brackets.map((b) => [b.left, b.right]),
+    [[101.25, 198.75]],
+  );
 });
 
 test("overlaps gives the intersection of the pairs on a layer, of measures those sharing half of the smaller box", () => {
@@ -366,97 +556,167 @@ test("layers name their boxes and give their items", () => {
   assert.equal(boxNamesOf("staves"), "staves");
 });
 
-test("setDivision sets what a measure starts and renumbers from the movements", () => {
+/** Six measures, and what starts at each: "M", "S", "MS" or "-", a movement
+    or section with its name. */
+const sixMeasures = () => {
   const pages = [
     editPage(
-      [0, 1, 2, 3].map((i) => editZone(box(100 * i, 0, 100 * i + 100, 100))),
+      [0, 1, 2, 3, 4, 5].map((i) =>
+        editZone(box(100 * i, 0, 100 * i + 100, 100)),
+      ),
     ),
   ];
   renumber(pages);
-  assert.equal(setDivision(pages, 0, 2, "mdiv"), true);
-  assert.equal(setDivision(pages, 0, 1, "section"), true);
+  return pages;
+};
+const startsOf = (pages: EditPage[]) =>
+  pages[0].zones
+    .map((zone, z) => {
+      const movement = startsMovement(pages, 0, z)
+        ? `M${zone.mdivName ? `(${zone.mdivName})` : ""}`
+        : "";
+      const section = startsSection(pages, 0, z)
+        ? `S${zone.sectionName ? `(${zone.sectionName})` : ""}`
+        : "";
+      return movement + section || "-";
+    })
+    .join(" ");
+
+test("a movement and a section start at a measure independently of each other", () => {
+  const pages = sixMeasures();
+  // The first measure always starts the first movement; its section is free.
+  assert.equal(setMovement(pages, 0, 0, false), false);
+  assert.equal(startsOf(pages), "M - - - - -");
+  assert.equal(setSection(pages, 0, 0, true), true);
+  assert.equal(setSection(pages, 0, 0, true), false);
+  assert.equal(startsOf(pages), "MS - - - - -");
+  // A section that becomes a movement start as well stays one.
+  setSection(pages, 0, 3, true);
+  pages[0].zones[3].sectionName = "Trio";
+  setMovement(pages, 0, 3, true);
+  pages[0].zones[3].mdivName = "Menuetto";
+  assert.equal(startsOf(pages), "MS - - M(Menuetto)S(Trio) - -");
   assert.deepEqual(
     pages[0].zones.map((z) => z.label),
-    ["1", "2", "1", "2"],
+    ["1", "2", "3", "1", "2", "3"],
   );
-  assert.deepEqual(
-    [0, 1, 2, 3].map((z) => divisionAt(pages, 0, z)),
-    ["mdiv", "section", "mdiv", undefined],
-  );
-  // The same choice again and the first measure change nothing.
-  assert.equal(setDivision(pages, 0, 2, "mdiv"), false);
-  assert.equal(setDivision(pages, 0, 0, undefined), false);
-  assert.equal(divisionAt(pages, 0, 0), "mdiv");
-  // Removing the movement start joins its measures to the movement before.
-  assert.equal(setDivision(pages, 0, 2, undefined), true);
-  assert.deepEqual(
-    pages[0].zones.map((z) => z.label),
-    ["1", "2", "3", "4"],
-  );
-});
-
-test("setDivision drops the names that no longer apply", () => {
-  const pages = [
-    editPage([
-      editZone(box(0, 0, 100, 100), { sectionName: "Intro" }),
-      editZone(box(100, 0, 200, 100), {
-        division: "section",
-        sectionName: "Trio",
-      }),
-      editZone(box(200, 0, 300, 100), {
-        division: "mdiv",
-        mdivName: "Finale",
-        sectionName: "A",
-      }),
-      editZone(box(300, 0, 400, 100), { division: "section" }),
-    ]),
-  ];
-  // A section start that becomes a movement start drops the name of a first
-  // section in a movement without sections; its name names the movement.
-  setDivision(pages, 0, 1, "mdiv");
-  assert.equal(pages[0].zones[1].sectionName, undefined);
-  assert.equal(pages[0].zones[1].mdivName, "Trio");
-  // Movement 1 lost its sections: its first section's name goes.
-  assert.equal(pages[0].zones[0].sectionName, undefined);
-  // A movement start that becomes a section keeps the section's name.
-  setDivision(pages, 0, 2, "section");
-  assert.equal(pages[0].zones[2].mdivName, undefined);
-  assert.equal(pages[0].zones[2].sectionName, "A");
-  // A division removed drops its names.
-  setDivision(pages, 0, 2, undefined);
-  assert.equal(pages[0].zones[2].sectionName, undefined);
-});
-
-test("setDivision carries a name across a change of level where the new level has none", () => {
-  const pages = [
-    editPage([
-      editZone(box(0, 0, 100, 100)),
-      editZone(box(100, 0, 200, 100), {
-        division: "mdiv",
-        mdivName: "Menuetto",
-      }),
-      editZone(box(200, 0, 300, 100), {
-        division: "section",
-        sectionName: "Trio",
-      }),
-      editZone(box(300, 0, 400, 100), {
-        division: "mdiv",
-        mdivName: "Finale",
-      }),
-    ]),
-  ];
-  // A named movement start that becomes a section start names the section.
-  setDivision(pages, 0, 1, "section");
-  assert.equal(pages[0].zones[1].sectionName, "Menuetto");
-  assert.equal(pages[0].zones[1].mdivName, undefined);
-  // A named section start that becomes a movement start names the
-  // movement and no longer names a section.
-  setDivision(pages, 0, 2, "mdiv");
-  assert.equal(pages[0].zones[2].mdivName, "Trio");
-  assert.equal(pages[0].zones[2].sectionName, undefined);
-  // A name at the new level stays.
-  pages[0].zones[3].sectionName = "Coda";
-  setDivision(pages, 0, 3, "section");
-  assert.equal(pages[0].zones[3].sectionName, "Coda");
+  setMovement(pages, 0, 3, false);
+  assert.equal(startsOf(pages), "MS - - S(Trio) - -");
   assert.equal(pages[0].zones[3].mdivName, undefined);
+  setMovement(pages, 0, 3, true);
+  setSection(pages, 0, 3, false);
+  assert.equal(startsOf(pages), "MS - - M - -");
+  assert.equal(pages[0].zones[3].sectionName, undefined);
+});
+
+test("a later section implies the movement's first one until it is taken back", () => {
+  const pages = sixMeasures();
+  setSection(pages, 0, 2, true);
+  assert.equal(startsOf(pages), "MS - S - - -");
+  assert.equal(sectionImplied(pages, 0, 0), true);
+  assert.equal(setSection(pages, 0, 0, false), false);
+  // Without a name it goes with the later one, with a name it stays.
+  setSection(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "M - - - - -");
+  setSection(pages, 0, 2, true);
+  pages[0].zones[0].sectionName = "Allegro";
+  setSection(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "MS(Allegro) - - - - -");
+  assert.equal(sectionImplied(pages, 0, 0), false);
+  // Also where a movement that starts there takes the later section away.
+  setSection(pages, 0, 2, true);
+  setMovement(pages, 0, 2, true);
+  assert.equal(startsOf(pages), "MS(Allegro) - MS - - -");
+  setSection(pages, 0, 0, false);
+  assert.equal(startsOf(pages), "M - MS - - -");
+});
+
+test("the piece's first measure starts the first movement also after a page without measures", () => {
+  const pages = [
+    editPage([]),
+    editPage([editZone(box(0, 0, 100, 100))]),
+    editPage([]),
+    editPage([editZone(box(0, 0, 100, 100)), editZone(box(100, 0, 200, 100))]),
+  ];
+  assert.equal(setMovement(pages, 1, 0, false), false);
+  assert.equal(setSection(pages, 3, 0, true), true);
+  assert.equal(sectionImplied(pages, 1, 0), true);
+  pages[1].zones[0].sectionName = "Intro";
+  assert.equal(setSection(pages, 3, 0, false), true);
+  assert.equal(startsSection(pages, 1, 0), true);
+  assert.equal(startsMovement(pages, 3, 0), false);
+});
+
+test("a first section keeps its switch and its name when a second one comes and goes", () => {
+  // Set by hand without a name.
+  const plain = sixMeasures();
+  setSection(plain, 0, 0, true);
+  setSection(plain, 0, 3, true);
+  setSection(plain, 0, 3, false);
+  assert.equal(startsOf(plain), "MS - - - - -");
+  // Named, with the work saved and read again while there are two.
+  const named = sixMeasures();
+  setSection(named, 0, 0, true);
+  named[0].zones[0].sectionName = "Allegro";
+  setSection(named, 0, 3, true);
+  const read = editPagesFrom({
+    model: parseFacsimileMei(
+      buildFacsimileMei(
+        { headXml: "<meiHead></meiHead>", pages: toPageModels(named, false) },
+        { withBreaks: true },
+      ),
+    ),
+    regions: [[]],
+    imageUrls: [""],
+  });
+  assert.equal(startsOf(read), "MS(Allegro) - - S - -");
+  setSection(read, 0, 3, false);
+  assert.equal(startsOf(read), "MS(Allegro) - - - - -");
+});
+
+test("a movement start taken back or moved leaves no mark of a first section behind", () => {
+  const pages = sixMeasures();
+  setMovement(pages, 0, 2, true);
+  setSection(pages, 0, 2, true);
+  pages[0].zones[2].sectionName = "Trio";
+  assert.equal(pages[0].zones[2].firstSection, true);
+  // The section is a start of its own and stays one, as a later section.
+  setMovement(pages, 0, 2, false);
+  assert.equal(pages[0].zones[2].firstSection, undefined);
+  assert.equal(startsOf(pages), "MS - S(Trio) - - -");
+  // Moved to the next measure, nothing stays at the old one.
+  setSection(pages, 0, 2, false);
+  setMovement(pages, 0, 3, true);
+  assert.equal(startsOf(pages), "M - - M - -");
+  assert.ok(pages[0].zones.every((zone) => !zone.firstSection));
+});
+
+test("a movement start taken back leaves its sections to the movement before", () => {
+  const pages = sixMeasures();
+  setMovement(pages, 0, 2, true);
+  setSection(pages, 0, 4, true);
+  assert.equal(startsOf(pages), "M - MS - S -");
+  // The section only implied at its start goes with it.
+  setMovement(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "MS - - - S -");
+  setMovement(pages, 0, 2, true);
+  setMovement(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "MS - - - S -");
+  // Named or switched on, it stays.
+  setMovement(pages, 0, 2, true);
+  pages[0].zones[2].sectionName = "Trio";
+  setMovement(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "MS - S(Trio) - S -");
+  setSection(pages, 0, 2, false);
+  setSection(pages, 0, 2, true);
+  setMovement(pages, 0, 2, true);
+  setMovement(pages, 0, 2, false);
+  assert.equal(startsOf(pages), "MS - S - S -");
+  setMovement(pages, 0, 3, true);
+  assert.equal(startsOf(pages), "MS - S MS S -");
+  // A movement without sections leaves nothing.
+  setSection(pages, 0, 4, false);
+  setSection(pages, 0, 3, false);
+  setMovement(pages, 0, 3, false);
+  assert.equal(startsOf(pages), "MS - S - - -");
 });
