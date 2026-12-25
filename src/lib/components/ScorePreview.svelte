@@ -68,6 +68,7 @@
     onunmark,
     onpagesshown,
     onfailed,
+    renewPages,
     history = null,
     help = null,
   }: {
@@ -108,6 +109,9 @@
     onpagesshown?: (pages: number[]) => void;
     /** Reports whether the score cannot be shown. */
     onfailed?: (failed: boolean) => void;
+    /** Asks for new addresses of the page images, as `score.pages`, once one
+        failed to load; null when there are none. */
+    renewPages?: () => Promise<string[] | null>;
     /** Undo and redo of what the caller edits, in the toolbar. */
     history?: {
       canUndo: boolean;
@@ -129,6 +133,18 @@
   };
   // Facsimile image addresses that failed to load.
   let failedFacs = $state<Record<string, true>>({});
+  // An address can have run out: new ones are asked for before the image
+  // counts as failed.
+  async function imageFailed(url: string) {
+    const key = preview?.key;
+    const urls = await renewPages?.().catch(() => null);
+    failedFacs[url] = true;
+    if (urls && preview?.facs && preview.key === key)
+      preview = {
+        ...preview,
+        facs: preview.facs.map((pg, i) => ({ ...pg, url: urls[i] || pg.url })),
+      };
+  }
   let preview = $state<{
     /** The name of the score this state belongs to. */
     key: string;
@@ -1059,7 +1075,7 @@
                                     href={pg.url}
                                     width={pg.w}
                                     height={pg.h}
-                                    onerror={() => (failedFacs[pg.url!] = true)}
+                                    onerror={() => void imageFailed(pg.url)}
                                   />
                                 {:else}
                                   <rect

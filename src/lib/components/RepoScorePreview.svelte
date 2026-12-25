@@ -7,7 +7,10 @@
   import { untrack, type ComponentProps } from "svelte";
   import { readForge } from "$lib/command-runner.svelte.ts";
   import type { UnitScore } from "$lib/editor-units.ts";
-  import { resolveFacsimileImageUrls } from "$lib/facsimile-images.ts";
+  import {
+    keptImageUrls,
+    resolveFacsimileImageUrls,
+  } from "$lib/facsimile-images.ts";
   import { parseFacsimileMei } from "$lib/mei-facsimile.ts";
   import ScorePreview from "./ScorePreview.svelte";
 
@@ -19,7 +22,10 @@
     revision = "",
     startPage = 0,
     ...rest
-  }: Omit<ComponentProps<typeof ScorePreview>, "score" | "loadError"> & {
+  }: Omit<
+    ComponentProps<typeof ScorePreview>,
+    "score" | "loadError" | "renewPages"
+  > & {
     owner: string;
     repo: string;
     /** Repo path of the score to show; changing it loads the other score. */
@@ -39,8 +45,14 @@
   let from = $state(0);
   // Each load's number; a load finishing after a later one started is dropped.
   let loads = 0;
+  const imageUrls = keptImageUrls();
 
-  async function load(path: string, text: string | null, page: number) {
+  async function load(
+    path: string,
+    text: string | null,
+    version: string,
+    page: number,
+  ) {
     const f = readForge();
     const n = ++loads;
     // Another version of the score already shown replaces it once it is ready.
@@ -52,13 +64,17 @@
     try {
       const document = text ?? (await f.getRepoFile(owner, repo, path));
       if (document == null) throw new Error(`Could not read ${path}.`);
-      const pages = await resolveFacsimileImageUrls(
-        f,
-        owner,
-        repo,
-        path,
-        parseFacsimileMei(document).pages.map((page) => page.image),
+      const images = parseFacsimileMei(document).pages.map((p) => p.image);
+      const pages = await imageUrls.get(
+        JSON.stringify([owner, repo, path, version, images]),
+        () => resolveFacsimileImageUrls(f, owner, repo, path, images),
       );
+      // Drawing blocks the page: what the change did beside the score is
+      // painted first.
+      if (score && !window.document.hidden)
+        await new Promise((done) =>
+          requestAnimationFrame(() => setTimeout(done)),
+        );
       if (n === loads) {
         loadError = null;
         score = { name: path, document, pages };
@@ -74,9 +90,18 @@
   $effect(() => {
     const path = fragment;
     const text = mei;
-    void revision;
-    untrack(() => load(path, text, startPage));
+    const version = revision;
+    untrack(() => load(path, text, version, startPage));
   });
+
+  // New addresses for page images that failed to load, for the score as shown
+  // and for its next drawing.
+  async function renewPages(): Promise<string[] | null> {
+    const shown = score;
+    const urls = await imageUrls.renew();
+    if (urls && shown) shown.pages = urls;
+    return urls;
+  }
 
   let preview = $state<ReturnType<typeof ScorePreview>>();
 
@@ -110,5 +135,6 @@
   {score}
   {loadError}
   startPage={from}
+  {renewPages}
   {...rest}
 />

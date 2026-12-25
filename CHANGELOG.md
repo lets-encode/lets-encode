@@ -25,6 +25,7 @@ parentheses.
 - The campaign list keeps its pictures and no longer downloads the scores again on every visit.
 - After logging out an open campaign or review stays in view without the owner's controls, and giving back a review always leads to the campaign page.
 - The score definition counts the encoding's staff changes it leaves out, and a long press in the alignment opens no menu.
+- After a change in the encoding alignment the new score appears sooner.
 
 ## 2026-12-23
 

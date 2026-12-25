@@ -61,6 +61,45 @@ export async function resolveFacsimileImageUrls(
   });
 }
 
+/** Addresses fetched less than this ago are not fetched again. */
+const RENEW_AFTER_MS = 60_000;
+
+/**
+ * Keeps the image addresses last found while they are asked for under the
+ * same `key`, so that another state of a score is shown without a request; an
+ * answer with an address missing is asked for again. The addresses of a
+ * private repository run out within minutes: `renew` fetches those last found
+ * again, and gives null when they were fetched less than a minute ago.
+ */
+export function keptImageUrls(now: () => number = Date.now) {
+  type Find = () => Promise<string[]>;
+  let kept: { key: string; find: Find; at: number; whole: boolean } | null =
+    null;
+  let urls: Promise<string[]>;
+  let renewing: Promise<string[]> | null = null;
+  function fetchUrls(key: string, find: Find): Promise<string[]> {
+    const entry = { key, find, at: now(), whole: true };
+    kept = entry;
+    urls = find();
+    urls.then(
+      (found) => (entry.whole = found.every(Boolean)),
+      () => (entry.whole = false),
+    );
+    return urls;
+  }
+  return {
+    get: (key: string, find: Find): Promise<string[]> =>
+      kept?.whole && kept.key === key ? urls : fetchUrls(key, find),
+    renew: async (): Promise<string[] | null> => {
+      if (!renewing && kept && now() - kept.at >= RENEW_AFTER_MS)
+        renewing = fetchUrls(kept.key, kept.find).finally(
+          () => (renewing = null),
+        );
+      return renewing;
+    },
+  };
+}
+
 function dirname(path: string): string {
   const slash = path.lastIndexOf("/");
   return slash < 0 ? "" : path.slice(0, slash);
