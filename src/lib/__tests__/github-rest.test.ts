@@ -28,7 +28,6 @@ import {
   openChangePr,
   RateLimitError,
   getGitHubRequestTelemetry,
-  resetGitHubRequestTelemetry,
   getAuthenticatedUser,
   brokerFetch,
   onSessionRejected,
@@ -1305,7 +1304,6 @@ test("403 and 429 responses are rate limits only when GitHub or the broker repor
       expect: (error) =>
         error instanceof RateLimitError &&
         error.source === "github" &&
-        error.remaining === 42 &&
         error.retryAfterSeconds === 30,
     },
     {
@@ -1346,14 +1344,14 @@ test("403 and 429 responses are rate limits only when GitHub or the broker repor
     },
   ];
   for (const row of cases) {
-    resetGitHubRequestTelemetry();
+    const before = getGitHubRequestTelemetry().rateLimited;
     mockFetch(t, () =>
       Response.json(row.body, { status: row.status, headers: row.headers }),
     );
     await assert.rejects(row.request, row.expect, row.label);
     if (row.rateLimited !== undefined)
       assert.equal(
-        getGitHubRequestTelemetry().rateLimited,
+        getGitHubRequestTelemetry().rateLimited - before,
         row.rateLimited,
         row.label,
       );
@@ -1399,7 +1397,7 @@ test("a rate-limit message suggests logging in only when the request was logged 
 });
 
 test("request telemetry records rate headers without query strings", async (t) => {
-  resetGitHubRequestTelemetry();
+  const before = getGitHubRequestTelemetry();
   t.mock.method(console, "info", () => {});
   mockFetch(t, () =>
     Response.json(
@@ -1418,9 +1416,9 @@ test("request telemetry records rate headers without query strings", async (t) =
 
   await getRepoAccess("token", "telemetry-owner", "telemetry-repo");
   const telemetry = getGitHubRequestTelemetry();
-  assert.equal(telemetry.total, 1);
-  assert.deepEqual(telemetry.byMethod, { GET: 1 });
-  assert.deepEqual(telemetry.byResource, { core: 1 });
+  assert.equal(telemetry.total - before.total, 1);
+  assert.equal(telemetry.byMethod.GET - (before.byMethod.GET ?? 0), 1);
+  assert.equal(telemetry.byResource.core - (before.byResource.core ?? 0), 1);
   assert.equal(
     telemetry.last?.endpoint,
     "/repos/telemetry-owner/telemetry-repo",

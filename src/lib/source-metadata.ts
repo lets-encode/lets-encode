@@ -119,6 +119,21 @@ function optional(tag: string, value: string, depth: number): string {
     : "";
 }
 
+/** The roles that have a field of their own in the metadata, in the order a
+    header names them. */
+const PERSON_FIELDS = ["composer", "editor", "lyricist"] as const;
+
+/** The people `meta` names, with their roles; those without a name are left out. */
+const namedPeople = (
+  meta: Partial<
+    Pick<SourceMetadata, (typeof PERSON_FIELDS)[number] | "contributors">
+  >,
+): SourcePerson[] =>
+  [
+    ...PERSON_FIELDS.map((role) => ({ name: meta[role] ?? "", role })),
+    ...(meta.contributors ?? []),
+  ].filter((person) => person.name.trim());
+
 /** A <respStmt> naming `people` at `depth`, or nothing when there is no one to name. */
 function respStmtBlock(people: SourcePerson[], depth: number): string {
   if (!people.length) return "";
@@ -299,17 +314,7 @@ function splitAtManifestationSlot(extra: string): [string, string] {
  * element carries a deterministic xml:id.
  */
 export function buildSourceHead(meta: SourceMetadata): string {
-  const people = [
-    ...(meta.composer.trim()
-      ? [{ name: meta.composer, role: "composer" }]
-      : []),
-    ...(meta.editor.trim() ? [{ name: meta.editor, role: "editor" }] : []),
-    ...(meta.lyricist.trim()
-      ? [{ name: meta.lyricist, role: "lyricist" }]
-      : []),
-    ...meta.contributors.filter((person) => person.name.trim()),
-  ];
-  const respStmt = respStmtBlock(people, 4);
+  const respStmt = respStmtBlock(namedPeople(meta), 4);
 
   // Publication details describe the source, so they go in the manifestation's
   // own <pubStmt>, not the file's.
@@ -377,15 +382,7 @@ export function buildPieceHead(
   origin: PieceHeadOrigin = {},
 ): string {
   const composer = piece.composer.trim() || source.composer.trim();
-  const piecePeople = [
-    ...(composer ? [{ name: composer, role: "composer" }] : []),
-    ...(piece.editor?.trim() ? [{ name: piece.editor, role: "editor" }] : []),
-    ...(piece.lyricist?.trim()
-      ? [{ name: piece.lyricist, role: "lyricist" }]
-      : []),
-    ...(piece.contributors ?? []).filter((person) => person.name.trim()),
-  ];
-  const respStmt = respStmtBlock(piecePeople, 4);
+  const respStmt = respStmtBlock(namedPeople({ ...piece, composer }), 4);
   const notesStmt = piece.note?.trim()
     ? `${indent(3)}<notesStmt>\n` +
       optional("annot", piece.note, 4) +
@@ -398,17 +395,7 @@ export function buildPieceHead(
     : "";
 
   // The source, as the manifestation the piece's <sourceDesc> points at.
-  const sourcePeople = [
-    ...(source.composer.trim()
-      ? [{ name: source.composer, role: "composer" }]
-      : []),
-    ...(source.editor.trim() ? [{ name: source.editor, role: "editor" }] : []),
-    ...(source.lyricist.trim()
-      ? [{ name: source.lyricist, role: "lyricist" }]
-      : []),
-    ...source.contributors.filter((person) => person.name.trim()),
-  ];
-  const sourceResp = respStmtBlock(sourcePeople, 5);
+  const sourceResp = respStmtBlock(namedPeople(source), 5);
   const sourceTitle = source.title.trim()
     ? `${indent(5)}<title>${xmlEscape(source.title.trim())}</title>\n`
     : "";
@@ -491,19 +478,9 @@ export function parseSourceHead(xml: string): SourceMetadata {
     const role = tagAttribute(element.tag, "role") ?? "";
     const name = textOf(element.inner);
     if (!name) continue;
-    if (role === "composer" && !meta.composer) {
-      meta.composer = name;
-      continue;
-    }
-    if (role === "editor" && !meta.editor) {
-      meta.editor = name;
-      continue;
-    }
-    if (role === "lyricist" && !meta.lyricist) {
-      meta.lyricist = name;
-      continue;
-    }
-    meta.contributors.push({ name, role });
+    const field = PERSON_FIELDS.find((f) => f === role && !meta[f]);
+    if (field) meta[field] = name;
+    else meta.contributors.push({ name, role });
   }
 
   const work = tagInner(tagInner(head, "workList"), "work");

@@ -663,9 +663,7 @@ test("names the server that refused a canvas, and re-attempts the relay’s own 
       pattern,
       label,
     );
-    if (reattempted) {
-      assert.ok(requests > 1, "expected the refused canvas to be re-attempted");
-    }
+    assert.equal(requests > 1, reattempted, `${label}: ${requests} requests`);
   }
 });
 

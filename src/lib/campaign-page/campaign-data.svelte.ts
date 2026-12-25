@@ -85,9 +85,10 @@ export class CampaignData {
   }
 
   // Read the tracking tables (and privacy/config). Only the
-  // first read shows the loading state; refreshes update the tables in place.
-  // A background poll's failed read keeps the shown tables and throws. Of
-  // reads that overlap, only the latest one started is shown.
+  // first read shows the loading state and, when it fails, the error; refreshes
+  // update the tables in place. A failed refresh keeps the shown tables: the
+  // polls read them again, and a background poll's failure throws, for the
+  // refresh notice. Of reads that overlap, only the latest one started is shown.
   async load(background = false) {
     const f = readForge();
     // The title is recorded under the name it was read for.
@@ -126,7 +127,9 @@ export class CampaignData {
     } catch (e) {
       if (seq !== this.#loadSeq) return;
       if (background) throw e;
-      this.loadError = campaignLoadFailure(e);
+      if (this.loaded)
+        console.warn("Refreshing the tables failed:", (e as Error).message);
+      else this.loadError = campaignLoadFailure(e);
     } finally {
       if (seq === this.#loadSeq) this.loading = false;
     }

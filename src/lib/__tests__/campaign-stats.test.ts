@@ -75,14 +75,12 @@ const stats: CampaignStats = {
   ready: 0,
   toValidate: 0,
   nearlyDone: false,
-  contributorIds: [],
   logins: { "7": "lisa", "9": "tcrane" },
   lastActivity: "",
   createdAt: "",
   allowSelfValidation: false,
   claimMinutes: 1440,
   pieceNames: {},
-  piecePreparations: {},
   taskDefs,
   rows: state.rows,
   validationColumns: state.validationColumns,
@@ -124,6 +122,14 @@ test("isNearlyDone: from 80% up, but never when finished", () => {
 test("attentionCount: unresolved change requests on unfinished tasks", () => {
   // Only T0003 carries a change request (c1).
   assert.equal(attentionCount(stats), 1);
+  // The notes of one request, on several segments, carry one timestamp.
+  const request = stats.comments.find((c) => c.kind === "fail")!;
+  const comments = [
+    ...stats.comments,
+    { ...request, comment_id: "c98" },
+    { ...request, comment_id: "c99", timestamp: "2026-12-25T10:00:00Z" },
+  ];
+  assert.equal(attentionCount({ ...stats, comments }), 2);
   const resolved = {
     ...stats,
     comments: stats.comments.map((c) => ({ ...c, resolved: "true" })),
@@ -153,7 +159,6 @@ test("myTasksIn groups the viewer's tasks by what needs doing", () => {
   // The passing encoding → awaiting validation with its dots.
   assert.equal(byGroup.awaiting.task, "T0004");
   assert.equal(byGroup.awaiting.passes, 1);
-  assert.deepEqual(byGroup.awaiting.dots, ["pass", "open"]);
   assert.equal(byGroup.awaiting.myReviews, 0);
   assert.equal(byGroup.awaiting.otherReviews, 0);
   assert.equal(byGroup.awaiting.needsAnother, true);
@@ -280,10 +285,6 @@ const rateLimit = () =>
   new RateLimitError({
     source: "github",
     anonymous: true,
-    resource: "core",
-    limit: 60,
-    remaining: 0,
-    used: 60,
     resetAt: null,
     retryAfterSeconds: null,
   });

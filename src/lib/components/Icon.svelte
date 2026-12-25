@@ -3,76 +3,9 @@
   drawn in currentColor so it takes the text colour of its parent. Decorative
   by default (aria-hidden); pass a label when the icon stands alone.
 -->
-<script lang="ts">
-  type Name =
-    | "arrow-right"
-    | "external"
-    | "chevron-right"
-    | "chevron-left"
-    | "chevron-down"
-    | "chevron-up"
-    | "arrow-left"
-    | "arrow-up"
-    | "arrow-down"
-    | "check"
-    | "close"
-    | "search"
-    | "info"
-    | "facsimile"
-    | "notes"
-    | "side-by-side"
-    | "warning"
-    | "check-circle"
-    | "reset"
-    | "lock"
-    | "plus"
-    | "sort"
-    | "clock"
-    | "clock-pause"
-    | "upload"
-    | "zoom-in"
-    | "zoom-out"
-    | "hand"
-    | "square"
-    | "pages"
-    | "page-none"
-    | "undo"
-    | "redo"
-    | "reply"
-    | "help"
-    | "minus"
-    | "trash"
-    | "copy"
-    | "select-several"
-    | "draw-box"
-    | "comment"
-    | "more"
-    | "grip"
-    | "eye"
-    | "empty-staves"
-    | "overlap"
-    | "side-panel"
-    | "touch-box"
-    | "page-one"
-    | "page-two"
-    | "page-right"
-    | "page-whole"
-    | "repeat-start"
-    | "repeat-end"
-    | "repeat-both"
-    | "barline-double"
-    | "barline-final"
-    | "segno"
-    | "coda"
-    | "wand"
-    | "pencil"
-    | "review";
-  let {
-    name,
-    size = 14,
-    label = "",
-  }: { name: Name; size?: number; label?: string } = $props();
-  const paths: Record<Name, string> = {
+<script module lang="ts">
+  /** Each icon's path data. */
+  const paths = {
     "arrow-right": "M5 12h14M13 6l6 6-6 6",
     external: "M7 17 17 7M8 7h9v9",
     "chevron-right": "M9 6l6 6-6 6",
@@ -119,7 +52,6 @@
     trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5M13.5 10.5v5",
     copy: "M9 9h11v11H9zM15 5V4H4v11h1",
     "select-several": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17.5l2 2 4-4",
-    "draw-box": "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4",
     comment: "M5 5h14v10h-9l-4 4v-4H5z",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
@@ -146,6 +78,15 @@
       "M4 5h16M4 9.5h16M4 14.5h2M9.3 14.5h1M13.7 14.5h1M18 14.5h2M4 19h2M9.3 19h1M13.7 19h1M18 19h2",
     eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   };
+  type Name = keyof typeof paths;
+</script>
+
+<script lang="ts">
+  let {
+    name,
+    size = 14,
+    label = "",
+  }: { name: Name; size?: number; label?: string } = $props();
 </script>
 
 <svg

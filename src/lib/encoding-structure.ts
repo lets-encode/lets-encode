@@ -11,7 +11,9 @@ import {
   type MeasureInfo,
 } from "./encoding-align.ts";
 import {
+  firstTag,
   MEASURE_SIGNS,
+  meterRead,
   mostTime,
   oneTime,
   openingTimes,
@@ -21,6 +23,7 @@ import {
   signOf,
   staffKeysig,
   timeOf,
+  withoutLayerDefs,
   withStaffTimes,
   type DefChangeModel,
   type MeasureSign,
@@ -107,37 +110,14 @@ export function withoutStaffKeys(definition: string): string {
     : text;
 }
 
-/** The start tag of the first `name` element of `xml`; "" without one. */
-const firstTagOf = (xml: string, name: string): string =>
-  firstElementNamed(xml, name, true)?.tag ?? "";
-
 /** The key a definition writes for itself; null for none. */
 const keyOf = (tag: string, own: string): string | null =>
-  tagAttribute(tag, "keysig") ?? tagAttribute(firstTagOf(own, "keySig"), "sig");
-
-/** The meter a definition writes for itself; null for none. */
-function meterOf(tag: string, own: string): TimeSignature | null {
-  const sig = firstTagOf(own, "meterSig");
-  const read = (name: string) =>
-    tagAttribute(tag, `meter.${name}`) ?? tagAttribute(sig, name) ?? "";
-  const sym = read("sym");
-  if (sym === "common" || sym === "cut") {
-    const beats = sym === "cut" ? "2" : "4";
-    return { meterCount: beats, meterUnit: beats, meterSym: sym };
-  }
-  const [count, unit] = [read("count"), read("unit")];
-  return count && unit
-    ? { meterCount: count, meterUnit: unit, meterSym: "" }
-    : null;
-}
+  tagAttribute(tag, "keysig") ?? tagAttribute(firstTag(own, "keySig"), "sig");
 
 /** The staff fields a `<staffDef>` states beside its key and meter. */
 function staffPatch(tag: string, inner: string): Partial<StaffModel> {
-  const own = [...elementsNamed(inner, "layerDef", true)].reduceRight(
-    (text, el) => text.slice(0, el.start) + text.slice(el.end),
-    inner,
-  );
-  const clef = firstTagOf(own, "clef");
+  const own = withoutLayerDefs(inner);
+  const clef = firstTag(own, "clef");
   const patch: Partial<StaffModel> = {};
   const shape = tagAttribute(tag, "clef.shape") ?? tagAttribute(clef, "shape");
   if (shape !== null) {
@@ -275,7 +255,7 @@ function applyDefinitions(
         key = scoreKey;
         staffKeys.clear();
       }
-      const meter = meterOf(tag, own);
+      const meter = meterRead(tag, own, time ?? before);
       if (meter) {
         time = meter;
         staffTimes.clear();
@@ -289,7 +269,11 @@ function applyDefinitions(
         ...staffPatches.get(n),
         ...staffPatch(el.tag, el.inner),
       });
-      const meter = meterOf(el.tag, el.inner);
+      const meter = meterRead(
+        el.tag,
+        el.inner,
+        staffTimes.get(n) ?? time ?? before.staves[n - 1]?.meter ?? before,
+      );
       if (meter) staffTimes.set(n, meter);
     }
   }

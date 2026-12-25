@@ -77,8 +77,13 @@ OMR_ROUTES = (
 )
 
 
+SERVICE_TIMEOUT = "The OMR service did not answer in time"
+SERVICE_UNREACHABLE = "The OMR service could not be reached"
+FILE_TOO_LARGE = "That file is too large"
+
+
 def omr_refusal(error, status):
-    """The broker's own refusal of an OMR request, marked as the broker's."""
+    """The broker's own answer to an OMR request, marked as the broker's."""
     response = jsonify(error=error, source="musibot")
     response.status_code = status
     response.headers["X-Lets-Encode-Upstream"] = "broker"
@@ -147,19 +152,9 @@ def omr_api(path):
             allow_redirects=False,
         )
     except requests.Timeout:
-        return (
-            jsonify(
-                error="The OMR service did not answer in time", source="musibot"
-            ),
-            504,
-        )
+        return omr_refusal(SERVICE_TIMEOUT, 504)
     except requests.RequestException:
-        return (
-            jsonify(
-                error="The OMR service could not be reached", source="musibot"
-            ),
-            502,
-        )
+        return omr_refusal(SERVICE_UNREACHABLE, 502)
     if response.ok and request.method == "POST" and page_id is None:
         created = json_field(response, "page_id")
         if isinstance(created, str):
@@ -203,12 +198,8 @@ def omr_blob():
     url = request.args.get("url", "")
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != MUSIBOT_HOST:
-        return (
-            jsonify(
-                error="Only presigned URLs on the OMR service's host are relayed",
-                source="musibot",
-            ),
-            400,
+        return omr_refusal(
+            "Only presigned URLs on the OMR service's host are relayed", 400
         )
     refused = daily_allowance_used_up("omr_bytes")
     if refused:
@@ -216,16 +207,10 @@ def omr_blob():
     try:
         if request.method == "PUT":
             if (request.content_length or 0) > OMR_MAX_BYTES:
-                return (
-                    jsonify(error="That file is too large", source="musibot"),
-                    413,
-                )
+                return omr_refusal(FILE_TOO_LARGE, 413)
             data = request.get_data()
             if len(data) > OMR_MAX_BYTES:
-                return (
-                    jsonify(error="That file is too large", source="musibot"),
-                    413,
-                )
+                return omr_refusal(FILE_TOO_LARGE, 413)
             count_relay_use("omr_bytes", len(data), method="PUT")
             response = requests.put(
                 url,
@@ -256,42 +241,19 @@ def omr_blob():
             stream=True,
         )
     except requests.Timeout:
-        return (
-            jsonify(
-                error="The OMR service did not answer in time", source="musibot"
-            ),
-            504,
-        )
+        return omr_refusal(SERVICE_TIMEOUT, 504)
     except requests.RequestException:
-        return (
-            jsonify(
-                error="The OMR service could not be reached", source="musibot"
-            ),
-            502,
-        )
+        return omr_refusal(SERVICE_UNREACHABLE, 502)
     chunks, failure = read_relayed(response, deadline, OMR_MAX_BYTES)
     count_relay_use("omr_bytes", g.relay_slot["bytes"], method="GET")
     if failure == "too_large":
-        return (
-            jsonify(error="That file is too large", source="musibot"),
-            413,
-        )
+        return omr_refusal(FILE_TOO_LARGE, 413)
     if failure == "busy":
         return relay_busy()
     if failure == "timeout":
-        return (
-            jsonify(
-                error="The OMR service did not answer in time", source="musibot"
-            ),
-            504,
-        )
+        return omr_refusal(SERVICE_TIMEOUT, 504)
     if failure:
-        return (
-            jsonify(
-                error="The OMR service could not be reached", source="musibot"
-            ),
-            502,
-        )
+        return omr_refusal(SERVICE_UNREACHABLE, 502)
     return current_app.response_class(
         chunks,
         status=response.status_code,

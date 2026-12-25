@@ -50,6 +50,8 @@ test("dots, tuplets, tremolos, grace notes and chords count as they sound", () =
   for (const content of [
     note(2, ` dots="1"`) + quarters(1),
     note(2, ` dots="2"`) + note(8),
+    `<note dur="2" oct="4" pname="c"><dot/></note>${quarters(1)}`,
+    `<chord dur="2"><note oct="4" pname="c"/><dot/></chord>${quarters(1)}`,
     `<tuplet num="3" numbase="2"><beam>${note(4).repeat(3)}</beam></tuplet>` +
       note(2),
     `<tuplet num="3" numbase="2">${note(4).repeat(2)}<tuplet num="3" numbase="2">${note(8).repeat(3)}</tuplet></tuplet>${note(2)}`,

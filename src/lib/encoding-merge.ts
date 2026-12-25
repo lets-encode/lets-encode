@@ -183,8 +183,9 @@ const withReferences = (element: string, ids: Map<string, string>): string =>
  */
 function withoutClashes(upload: string, taken: Set<string>): string {
   const renamed = new Map<string, string>();
-  const used = new Set([...taken, ...idsIn(upload)]);
-  for (const id of idsIn(upload)) {
+  const own = idsIn(upload);
+  const used = new Set([...taken, ...own]);
+  for (const id of own) {
     if (!taken.has(id) || renamed.has(id)) continue;
     let fresh = `u-${id}`;
     for (let k = 2; used.has(fresh); k++) fresh = `u${k}-${id}`;
@@ -325,7 +326,8 @@ export function mergeEncoding(
     defined?: DefinedAt;
   } = {},
 ): MergeResult {
-  const file = withoutClashes(upload, new Set(idsIn(skeleton)));
+  const skeletonIds = idsIn(skeleton);
+  const file = withoutClashes(upload, new Set(skeletonIds));
   const layout = readMeasures(skeleton);
   let fileMeasures = readMeasures(file);
   const states = definitionStates(file, fileMeasures);
@@ -424,7 +426,7 @@ export function mergeEncoding(
   });
 
   const present = new Set([
-    ...idsIn(skeleton),
+    ...skeletonIds,
     ...plans.flatMap((plan) => plan.staves.flatMap(idsIn)),
   ]);
   const droppedEvents: string[] = [];

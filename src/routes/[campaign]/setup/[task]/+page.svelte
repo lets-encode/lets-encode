@@ -255,7 +255,8 @@
   // While a reviewer's change request form is open (ReviewActions), a click
   // on a staff (on the page or in the summary) or on a group in the summary
   // fills its staff field.
-  let reviewAsking = $state(false);
+  let formOpen = $state(false);
+  const reviewAsking = $derived(formOpen && session.footerMode === "review");
   let staffPick = $state<{ text: string } | null>(null);
   function pickStaff(i: number) {
     if (!reviewAsking) return;
@@ -583,7 +584,7 @@
           staffs={!inChanges}
           {staffPick}
           {measurePick}
-          bind:asking={reviewAsking}
+          bind:asking={formOpen}
           places={segSteps.steps}
           place={openId}
           bind:noted={writing}

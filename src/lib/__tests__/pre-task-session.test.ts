@@ -1,0 +1,198 @@
+// The page of a setup task (PreTaskSession) while something else ends: another
+// submission of this tab, or its own.
+
+import "./svelte-modules.ts";
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+
+const { effect_root } = (await import(
+  // @ts-expect-error Svelte's own entry point for the $effect.root rune.
+  "svelte/internal/client"
+)) as { effect_root: (run: () => void) => () => void };
+const { auth } = await import("../auth.svelte.ts");
+const { commands } = await import("../commands.ts");
+const { openAndFinishInBackground } =
+  await import("../commands/change-request.ts");
+const { setupCommands } = await import("../setup-commands.ts");
+const { pendingVerdicts } = await import("../pending-verdicts.svelte.ts");
+const { PreTaskSession } = await import("../pre-task-session.svelte.ts");
+
+const target = { repoId: 1, owner: "o", repo: "r", viewer: "7" };
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+/** The page of P0002, loaded: held by the viewer, or in review. */
+async function openPage(t: TestContext, held: boolean) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const none = { addEventListener() {}, removeEventListener() {} };
+  const items = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
+  for (const [name, value] of Object.entries({
+    window: { ...none, setTimeout, clearTimeout },
+    document: { ...none, visibilityState: "visible" },
+    sessionStorage: storage,
+    localStorage: storage,
+    addEventListener() {},
+    removeEventListener() {},
+    visited: [],
+  }))
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  const status = held ? "encoding_required" : "validation_required";
+  t.mock.method(commands.readTables, "run", async () => ({
+    rows: [{ task_id: "P0002", subtask_id: "", status }],
+    taskDefs: [],
+    validationColumns: [],
+    locks: [],
+    comments: [],
+    history: [],
+    pieces: [],
+    logins: {},
+    headSha: "h1",
+  }));
+  t.mock.method(setupCommands.readFacsimile, "run", async () => ({
+    holdsLock: held,
+    status,
+    encodingLockExpires: "2999-01-01T00:00:00Z",
+    encodingLockUser: held ? "7" : "",
+    blockedBy: "",
+    draftBase: null,
+  }));
+  const drafts: unknown[] = [];
+  t.mock.method(
+    setupCommands.saveDraft,
+    "run",
+    async ({ pages }: { pages: unknown }) => {
+      drafts.push(pages);
+      return { ok: true, sha: "s1" };
+    },
+  );
+  Object.assign(auth, {
+    token: "session",
+    user: { login: "ada", id: 7 },
+    status: "authenticated",
+  });
+  let loads = 0;
+  let session!: InstanceType<typeof PreTaskSession>;
+  const close = effect_root(() => {
+    session = new PreTaskSession(
+      () => "camp",
+      () => "P0002",
+      { loaded: () => void loads++ },
+    );
+    session.campaign.resolved = { repoId: 1, owner: "o", repo: "r" };
+  });
+  t.after(close);
+  await settled();
+  assert.equal(loads, 1);
+  return { session, drafts, loads: () => loads };
+}
+
+test("the result of another task leaves a review page as it is, that of its own reads it again", async (t) => {
+  const { session, loads } = await openPage(t, false);
+  const settle = (task: string, kind: "validate" | "comment") =>
+    pendingVerdicts.settle(
+      pendingVerdicts.begin({ label: "", key: { kind, task }, target }),
+      "accepted",
+      "",
+    );
+  settle("P0001", "validate");
+  settle("P0002", "comment");
+  assert.ok(session.data);
+  await settled();
+  assert.equal(loads(), 1);
+
+  settle("P0002", "validate");
+  await settled();
+  assert.equal(loads(), 2);
+});
+
+test("a waiting draft is saved before a submission leaves the editor", async (t) => {
+  const { session, drafts } = await openPage(t, true);
+  const pages = (value: string) => ({ pages: [value] }) as never;
+  session.draft(pages("as loaded"));
+  session.draft(pages("edited just now"));
+  await session.commands.run(
+    async (ctx) =>
+      openAndFinishInBackground(
+        ctx,
+        "Measure correction of P0002",
+        { kind: "encode", task: "P0002" },
+        async () => {
+          throw new Error("GitHub did not answer (502)");
+        },
+      ),
+    { overviewOnSuccess: true },
+  );
+  assert.deepEqual(drafts, [["edited just now"]]);
+  assert.deepEqual((globalThis as { visited?: unknown[] }).visited, ["/camp"]);
+});
+
+test("a draft another tab has replaced does not hold back the submission made", async (t) => {
+  const { session } = await openPage(t, true);
+  t.mock.method(setupCommands.saveDraft, "run", async () => ({
+    error: "The draft was not saved: it was changed in another tab.",
+    refused: true,
+  }));
+  const pages = (value: string) => ({ pages: [value] }) as never;
+  session.draft(pages("as loaded"));
+  session.draft(pages("edited just now"));
+  await session.commands.run(async () => ({ ok: true, background: true }), {
+    overviewOnSuccess: true,
+  });
+  // Nothing is left waiting, so leaving the page asks nothing.
+  await session.flushDraft();
+  assert.equal(session.leaveUnsaved, null);
+  t.mock.method(setupCommands.saveDraft, "run", async () => {
+    throw new Error("saved again");
+  });
+  await session.flushDraft();
+});
+
+test("a draft being saved when the submission returns is waited for", async (t) => {
+  const { session } = await openPage(t, true);
+  let refuse!: () => void;
+  t.mock.method(
+    setupCommands.saveDraft,
+    "run",
+    () =>
+      new Promise((resolve) => {
+        refuse = () => resolve({ error: "Replaced.", refused: true });
+      }),
+  );
+  const pages = (value: string) => ({ pages: [value] }) as never;
+  session.draft(pages("as loaded"));
+  session.draft(pages("edited"));
+  void session.flushDraft();
+  await settled();
+  const sent = session.commands.run(
+    async () => ({ ok: true, background: true }),
+    { overviewOnSuccess: true },
+  );
+  await settled();
+  const { visited } = globalThis as { visited?: unknown[] };
+  assert.deepEqual(visited, []);
+  refuse();
+  await sent;
+  assert.deepEqual(visited, ["/camp"]);
+  assert.equal(session.draftState, "failed");
+});
+
+test("giving the task back drops the waiting draft", async (t) => {
+  const { session, drafts } = await openPage(t, true);
+  const pages = (value: string) => ({ pages: [value] }) as never;
+  session.draft(pages("as loaded"));
+  session.draft(pages("edited just now"));
+  await session.commands.run(async () => ({ ok: true }), {
+    overviewOnSuccess: true,
+  });
+  t.mock.timers.tick(6_000);
+  await settled();
+  assert.deepEqual(drafts, []);
+});

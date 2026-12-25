@@ -997,9 +997,9 @@ test("the measures of a piece prepared by OMR stay empty and its definitions kee
   );
   const empty = (mei: string) => {
     assert.doesNotMatch(mei, /<mRest\b/);
-    for (const [tag] of mei.matchAll(/<scoreDef\b[^>]*>/g))
-      if (/meter\.count|key\.sig/.test(tag))
-        assert.match(tag, /optimize="true"/);
+    const opening = mei.match(/<scoreDef\b[^>]*xml:id="scoreDef-[^>]*>/g) ?? [];
+    assert.ok(opening.length);
+    for (const tag of opening) assert.match(tag, /optimize="true"/);
   };
   let score = tidyMei(mergeSegmentation(omr, forkOf(omr, divide)));
   empty(score);

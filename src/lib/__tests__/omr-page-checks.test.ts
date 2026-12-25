@@ -204,3 +204,20 @@ test("a staff read in another clef than the score definition's is read in the de
     assert.match(p.transcriptions[0][0]!, /<step>E<\/step><octave>4<\/octave>/);
   }
 });
+
+test("a clef change after a line read without a clef is no misread clef", () => {
+  const d3 =
+    "<note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration></note>";
+  const bass = `<score-partwise version="3.1"><part id="P1"><measure><attributes><divisions>1</divisions></attributes>${d3}</measure><measure><attributes><clef><sign>C</sign><line>4</line></clef></attributes>${d3}</measure></part></score-partwise>`;
+  const { pages, record } = piece([
+    [{ staff: "a-1", xml: bass }],
+    [{ staff: "a-1", xml: staffXml(F) }],
+  ]);
+  const { plan, scoreDef } = planned(pages);
+  const def: ScoreDefModel = {
+    ...scoreDef,
+    staves: [{ ...scoreDef.staves[0], clefShape: "F", clefLine: 4 }],
+  };
+  const [first] = namedPieceStaves({ pages, scoreDef: def }, record, plan);
+  assert.equal(first.transcriptions[0][0], bass);
+});

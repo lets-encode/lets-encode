@@ -86,6 +86,8 @@ export class PreTaskSession {
   #edited = false;
   #draftTimer: ReturnType<typeof setTimeout> | null = null;
   #draftInput: DraftInput | null = null;
+  // Whether saving the last state again would fail the same way.
+  #draftRefused = false;
   // The task branch commit the editor's state was loaded from or last saved
   // as, and the save in progress; saves run one after another, each on top
   // of the one before.
@@ -270,8 +272,16 @@ export class PreTaskSession {
         this.runner.log.step("Refreshing comments…");
         await this.refreshTables();
       },
-      // The submission carried the editor's state; no draft is due.
-      leaving: () => this.#cancelDraft(),
+      // A submission can still be refused, and the task is then opened again
+      // from its draft. A draft that cannot be saved over another tab's does
+      // not hold back the submission made. Given back, the task needs none.
+      leaving: async (submitted) => {
+        if (submitted) {
+          await this.flushDraft();
+          await this.#saving;
+        }
+        if (!submitted || this.#draftRefused) this.#cancelDraft();
+      },
     });
 
     $effect(() => {
@@ -384,19 +394,23 @@ export class PreTaskSession {
 
     $effect(() => this.runner.settle(this.tables?.history ?? []));
 
-    // A settled background verdict on this campaign changed the tables;
-    // reload the read-only view so it shows the recorded state. An edit
+    // A settled background verdict on this campaign changed the tables, which
+    // are read again. One on the task itself, or on the one it waits for,
+    // reloads the read-only view, so it shows the recorded state. An edit
     // session only refreshes the tables — a reload would discard the
     // volunteer's unsubmitted work — except when the task's own submission was
     // accepted: its claim has ended.
     $effect(() =>
       pendingVerdicts.onSettled((entry) => {
         if (entry.repoId !== this.campaign.repoId || this.runner.busy) return;
+        const { kind, task } = entry.key;
+        const own =
+          task === this.#taskId() && kind !== "comment" && kind !== "resolve";
         const submitted =
-          entry.state === "accepted" &&
-          entry.key.kind === "encode" &&
-          entry.key.task === this.#taskId();
-        if (!this.canEdit || submitted) {
+          own && entry.state === "accepted" && kind === "encode";
+        const shown =
+          own || (task !== "" && task === this.data?.blockedBy) || !this.data;
+        if ((!this.canEdit && shown) || submitted) {
           this.data = null;
           this.#attempted = false;
         } else {
@@ -489,6 +503,7 @@ export class PreTaskSession {
       { ...this.ctx(f), progress: () => {} },
     );
     if (result.sha) this.#draftBase = result.sha;
+    this.#draftRefused = result.refused === true;
     if (result.error) {
       this.#draftTried = result.tried ?? this.#draftTried;
       this.draftState = "failed";

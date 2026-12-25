@@ -7,17 +7,21 @@
 import type { ParsedFacsimile } from "./mei-facsimile.ts";
 import type { OmrRecord } from "./omr-record.ts";
 import { staffClefToken } from "./omr-musicxml.ts";
-import { openingClefs, pieceStaves, type PageStaves } from "./omr-timeline.ts";
-import { plannedBoxes, type StaffPlan } from "./instrument-naming.ts";
+import { pieceStaves, type PageStaves } from "./omr-timeline.ts";
+import {
+  openingTranscriptions,
+  plannedBoxes,
+  type StaffPlan,
+} from "./instrument-naming.ts";
 
 const pitched = (token: string) => /^[GFC]\d/.test(token);
 
 /**
  * A piece's staves read through, each box placed on the score staff the
  * staff plan gives it, with the clef corrections the score definition gives:
- * a staff whose clef differs from the one its first transcribed box reads
- * (both pitched) is read in the definition's clef (omr-musicxml
- * correctClef).
+ * a staff whose clef differs from the one its recognition opens with
+ * (openingTranscriptions, both pitched) is read in the definition's clef
+ * (omr-musicxml correctClef).
  */
 export function namedPieceStaves(
   parsed: Pick<ParsedFacsimile, "pages" | "scoreDef">,
@@ -25,13 +29,10 @@ export function namedPieceStaves(
   plan: StaffPlan,
 ): PageStaves[] {
   const placed = plannedBoxes(plan, parsed.pages.length);
-  const read = openingClefs(
-    pieceStaves(parsed, record, placed),
-    parsed.scoreDef.staves.length,
-  );
+  const { byStaff } = openingTranscriptions(plan, parsed.pages, record);
   const clefs = parsed.scoreDef.staves.flatMap((staff, i) => {
     const corrected = staffClefToken(staff);
-    const r = read[i];
+    const r = staffClefToken(byStaff.get(plan.staves[i]?.id ?? "") ?? null);
     return r && r !== corrected && pitched(r) && pitched(corrected)
       ? [{ staff: i + 1, read: r, corrected }]
       : [];

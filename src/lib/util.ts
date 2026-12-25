@@ -19,3 +19,19 @@ export async function sha256Hex(data: BufferSource): Promise<string> {
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
+
+/**
+ * Ascending numbers without repeats, written as ranges: [1, 2, 3, 7, 8] becomes
+ * "1–3, 7–8". A run of one number stays a single number.
+ */
+export function formatRanges(numbers: number[]): string {
+  const runs: Array<[number, number]> = [];
+  for (const n of numbers) {
+    const last = runs.at(-1);
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs
+    .map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`))
+    .join(", ");
+}

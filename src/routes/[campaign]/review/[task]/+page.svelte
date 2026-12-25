@@ -27,6 +27,7 @@
     CommandContext,
     CommentAnchorInput,
     FailComment,
+    Result,
   } from "$lib/commands.ts";
   import { CampaignResolution } from "$lib/campaign-resolution.svelte.ts";
   import {
@@ -218,9 +219,12 @@
       : undefined,
   );
 
-  // Switch the held review to editing, then open the score in mei-friend.
+  // Switch the held review to editing, then open the score in mei-friend. For
+  // the form the request is sent once the review was switched, whether or not
+  // the score then opens.
   const reviewEdit = async (subtask_id: string, comment: FailComment) => {
     const task_id = taskId;
+    let switched: Result | null = null;
     const result = await actions.run(async (c) => {
       const edit = await invoke(
         commands.reviewEdit,
@@ -228,6 +232,7 @@
         c,
       );
       if (!edit.ok || edit.outcome === "pending") return edit;
+      switched = edit;
       return invoke(
         commands.openEditor,
         { task_id, campaign, base: location.origin },
@@ -235,7 +240,7 @@
       );
     });
     openMeiFriend(result);
-    return result;
+    return switched ?? result;
   };
 </script>
 

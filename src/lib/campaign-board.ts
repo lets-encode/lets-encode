@@ -134,6 +134,12 @@ export interface TaskCounts {
   comments: number;
 }
 
+/** How many change requests `notes` are: the notes of one, on several segments
+    of its task, carry one timestamp. */
+export const requestCount = (
+  notes: Pick<CommentRow, "task_id" | "timestamp">[],
+): number => new Set(notes.map((c) => `${c.task_id}|${c.timestamp}`)).size;
+
 /**
  * Chip counts for a task: its unresolved fail comments (change requests) and
  * its other unresolved comments.
@@ -151,16 +157,15 @@ function taskCounts(comments: CommentRow[], task: string): TaskCounts {
     }
     return c?.resolved === "true";
   };
-  // The notes of one request carry one timestamp.
-  const fails = new Set<string>();
+  const fails: CommentRow[] = [];
   let other = 0;
   for (const c of comments) {
     if (c.task_id !== task || c.resolved === "true") continue;
     if (c.kind === "reply" && rootResolved(c)) continue;
-    if (c.kind === "fail") fails.add(c.timestamp);
+    if (c.kind === "fail") fails.push(c);
     else other++;
   }
-  return { fails: fails.size, comments: other };
+  return { fails: requestCount(fails), comments: other };
 }
 
 const countsTotal = (c: TaskCounts): number => c.fails + c.comments;
@@ -576,7 +581,6 @@ export interface RecordRow {
   /** The stored user id behind the row, for permission checks; '' when open. */
   userId: string;
   elapsed: string;
-  claimable: boolean;
   /** The viewer holds this slot's review lock. */
   mine: boolean;
 }
@@ -595,7 +599,6 @@ export function buildRecord(
     login: s.user ? handle(logins, s.user) : "",
     userId: s.user,
     elapsed: s.ts ? elapsed(s.ts, now) : "",
-    claimable: s.claimable,
     mine: viewer !== "" && s.key === "review" && s.user === viewer,
   }));
 }

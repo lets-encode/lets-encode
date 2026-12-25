@@ -539,6 +539,8 @@ test("isLeftoverOperationBranch takes old operation branches without an open pul
   assert.equal(left("claim-T0001-S0001-450a7323"), true);
   assert.equal(left("review-edit-T0002-0a1b2c3d"), true);
   assert.equal(left("layout-P0001-662a10a7"), true);
+  assert.equal(left("segmentation-P0002-662a10a7"), true);
+  assert.equal(left("repeats-P0003-662a10a7"), true);
   assert.equal(left("align-P0002-1f2e3d4c"), true);
   assert.equal(left("resolve-C0004-9b8a7c6d"), true);
   // younger than the grace period: its pull request may still be opening

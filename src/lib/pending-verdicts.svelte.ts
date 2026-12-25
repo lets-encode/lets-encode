@@ -22,6 +22,7 @@ import type {
 import type { CommandContext } from "./commands/core.ts";
 import type { CommentRow } from "./campaign-tables.ts";
 import { readLocalJson, removeLocal, writeLocal } from "./local-store.ts";
+import { storeRefusedComment } from "./unsent-text.ts";
 import { shortId } from "./util.ts";
 
 export type PendingState =
@@ -325,6 +326,12 @@ class PendingVerdictStore {
         removeLocal(key);
       this.notSubmittedChanges++;
     }
+    // A refused comment goes back into the field it was written in.
+    if (state === "rejected" && !runFailed && entry?.key.sent)
+      storeRefusedComment(entry.repoId, entry.key.task, entry.viewer, {
+        text: entry.key.sent.body,
+        parent: entry.key.sent.parent_id,
+      });
     if (state === "accepted" && entry && FINISH_KINDS.has(entry.key.kind)) {
       const mark = { repoId: entry.repoId, task: entry.key.task };
       this.recentlyFinished = [...this.recentlyFinished, mark];

@@ -66,10 +66,6 @@ const rateLimit = (resetAt: number | null, anonymous = false) =>
   new RateLimitError({
     source: "github",
     anonymous,
-    resource: "core",
-    limit: 5000,
-    remaining: 0,
-    used: 5000,
     resetAt,
     retryAfterSeconds: null,
   });

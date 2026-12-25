@@ -1,7 +1,8 @@
 // Text typed into a form and not received by the campaign, kept in this tab's
 // session storage across a reload the app makes itself (the login changed in
-// another tab) or after its submission was rejected, so the form opens again
-// with it — for the account it was typed under only.
+// another tab), while its form is not shown, or after its submission was
+// rejected, so the form opens again with it — for the account it was typed
+// under only.
 
 const PREFIX = "lets-encode:unsent:";
 const sources = new Map<string, () => unknown>();
@@ -17,12 +18,14 @@ export function keepUnsent(key: string, read: () => unknown): () => void {
   };
 }
 
-/** Store a form's content `value` under `key` for `account`. */
+/** Store a form's content `value` under `key` for `account`; nothing without
+    either. */
 export function storeUnsent(
   key: string,
-  account: string,
+  account: string | null,
   value: unknown,
 ): void {
+  if (value == null || !account) return;
   try {
     sessionStorage.setItem(PREFIX + key, JSON.stringify({ account, value }));
   } catch {
@@ -35,11 +38,7 @@ export function storeUnsent(
  * typed under, then reload the page.
  */
 export function reloadKeepingUnsent(account: string | null): void {
-  for (const [key, read] of sources) {
-    const value = read();
-    if (value == null || !account) continue;
-    storeUnsent(key, account, value);
-  }
+  for (const [key, read] of sources) storeUnsent(key, account, read());
   location.reload();
 }
 
@@ -59,4 +58,39 @@ export function takeUnsent<T>(key: string, account: string | null): T | null {
   } catch {
     return null;
   }
+}
+
+/** A comment not in the campaign's log: its text and the id of the comment it
+    replies to, "" for none. */
+export interface UnsentComment {
+  text: string;
+  parent: string;
+}
+
+const refusedKey = (repoId: number, task: string) =>
+  `refused:${repoId}/${task}`;
+
+/** Keep a comment on `task` that was refused, after those kept before it. */
+export function storeRefusedComment(
+  repoId: number,
+  task: string,
+  account: string,
+  comment: UnsentComment,
+): void {
+  const key = refusedKey(repoId, task);
+  const kept = takeUnsent<UnsentComment[]>(key, account) ?? [];
+  storeUnsent(key, account, [...kept, comment]);
+}
+
+/** The first refused comment kept for `task`, removed as it is read; null
+    without one. */
+export function takeRefusedComment(
+  repoId: number,
+  task: string,
+  account: string,
+): UnsentComment | null {
+  const key = refusedKey(repoId, task);
+  const [first, ...rest] = takeUnsent<UnsentComment[]>(key, account) ?? [];
+  if (rest.length) storeUnsent(key, account, rest);
+  return first ?? null;
 }

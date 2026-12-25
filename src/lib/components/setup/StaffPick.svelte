@@ -66,11 +66,11 @@
         >
         <button
           type="button"
-          class="btn btn-icon down"
+          class="btn btn-icon"
           onclick={() => encoding.movePicked(1)}
           disabled={i === count - 1}
           aria-label="Move down"
-          title="Move down"><Icon name="arrow-up" /></button
+          title="Move down"><Icon name="arrow-down" /></button
         >
         <button
           type="button"
@@ -140,9 +140,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .down :global(svg) {
-    transform: rotate(180deg);
   }
   .edit {
     margin-left: auto;

@@ -42,6 +42,7 @@
   import ViewerToolbar from "./ViewerToolbar.svelte";
   import ZoomLevel from "./ZoomLevel.svelte";
   import Icon from "./Icon.svelte";
+  import UndoRedo from "./UndoRedo.svelte";
   import { untrack } from "svelte";
   import { ViewerZoom } from "$lib/wizard-viewer.svelte.ts";
   import { wizardLayout } from "$lib/wizard-layout.svelte.ts";
@@ -397,22 +398,7 @@
 <div class="material-card">
   <ViewerToolbar class={wizardLayout.coarse ? "touch" : ""}>
     <span class="undoredo">
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        onclick={() => ed.undo()}
-        disabled={!ed.canUndo}
-        aria-label="Undo"
-        title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
-      >
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        onclick={() => ed.redo()}
-        disabled={!ed.canRedo}
-        aria-label="Redo"
-        title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
-      >
+      <UndoRedo history={ed} />
     </span>
     {#if wizardLayout.coarse}
       <label

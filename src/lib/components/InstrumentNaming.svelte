@@ -23,6 +23,7 @@
   import MusicGlyph from "$lib/components/MusicGlyph.svelte";
   import { keepFocus } from "$lib/keep-focus.ts";
   import type { PageModel } from "$lib/mei-facsimile.ts";
+  import { formatRanges } from "$lib/util.ts";
   import type {
     LayoutGroup,
     LayoutInstrument,
@@ -194,17 +195,6 @@
     );
     return ids;
   });
-  function ranges(pagesSet: Set<number> | undefined): string {
-    const list = [...(pagesSet ?? [])].sort((a, b) => a - b).map((p) => p + 1);
-    const out: string[] = [];
-    for (let i = 0; i < list.length; i++) {
-      let j = i;
-      while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
-      out.push(j > i ? `${list[i]}–${list[j]}` : `${list[i]}`);
-      i = j;
-    }
-    return out.join(", ");
-  }
   const nameOf = (id: string) =>
     named.instruments.find((i) => i.id === id)?.name ?? "";
 
@@ -630,7 +620,13 @@
                     {/if}
                   </span>
                 </td>
-                <td class="num faint">{ranges(pagesOf.get(instrument.id))}</td>
+                <td class="num faint"
+                  >{formatRanges(
+                    [...(pagesOf.get(instrument.id) ?? [])]
+                      .sort((a, b) => a - b)
+                      .map((p) => p + 1),
+                  )}</td
+                >
               </tr>
             {/each}
           </tbody>

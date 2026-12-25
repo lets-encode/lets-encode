@@ -76,6 +76,19 @@ test("definitionStates: the score's key and meter apart from what else a definit
   assert.equal(states[6].def.staves[1].transDiat, -2);
 });
 
+test("definitionStates: a change that states only the beats keeps the unit in force", () => {
+  const states = definitionStates(
+    upload(
+      `<section>${m(1)}<scoreDef meter.count="3"/>${m(2)}<scoreDef><meterSig count="6" unit="8"/></scoreDef>${m(3)}<scoreDef meter.count="9"/>${m(4)}</section>`,
+      DEF,
+    ),
+  );
+  assert.deepEqual(
+    states.map(({ def }) => `${def.meterCount}/${def.meterUnit}`),
+    ["2/4", "3/4", "6/8", "9/8"],
+  );
+});
+
 test("encodingProposal: sections, changes, repeats, endings and signs at their measures", () => {
   const { aligned, proposal } = align(FILE, 8);
   assert.equal(aligned.summary.kind, "complete");

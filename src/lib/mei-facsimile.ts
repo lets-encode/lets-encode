@@ -1258,13 +1258,13 @@ export const withoutIds = (def: ScoreDefModel): ScoreDefModel => ({
 export const sameScoreDef = (a: ScoreDefModel, b: ScoreDefModel): boolean =>
   buildScoreDefXml(a) === buildScoreDefXml(b);
 
-// The start tag of the first `name` element in `xml`; '' if there is none.
-function firstTag(xml: string, name: string): string {
+/** The start tag of the first `name` element in `xml`; "" if there is none. */
+export function firstTag(xml: string, name: string): string {
   return firstElementNamed(xml, name, true)?.tag ?? "";
 }
 
-// A staffDef's content without its <layerDef> elements.
-function withoutLayerDefs(inner: string): string {
+/** A staffDef's content without its <layerDef> elements. */
+export function withoutLayerDefs(inner: string): string {
   return [...elementsNamed(inner, "layerDef", true)].reduceRight(
     (text, el) => text.slice(0, el.start) + text.slice(el.end),
     inner,
@@ -1437,18 +1437,31 @@ export function parseScoreDef(text: string): ScoreDefModel {
 }
 
 /** The meter a `<scoreDef>` or `<staffDef>` carries: its attributes, else its
-    `<meterSig>` in `own`; null for none. A symbol implies its numeric meter,
-    common time 4/4 and cut time 2/2, so the model stays complete. */
-function meterRead(tag: string, own: string): TimeSignature | null {
+    `<meterSig>` in `own`; null for none. Common and cut time imply their numeric
+    meter, 4/4 and 2/2, so the model stays complete; beside another symbol the
+    numbers count. A beat count or unit left out is that of `before`, the meter
+    in force, else 4; another symbol alone changes nothing there. */
+export function meterRead(
+  tag: string,
+  own: string,
+  before?: TimeSignature,
+): TimeSignature | null {
   const sig = firstTag(own, "meterSig");
   const read = (name: string) =>
     tagAttribute(tag, `meter.${name}`) ?? tagAttribute(sig, name) ?? "";
   const [meterSym, count, unit] = [read("sym"), read("count"), read("unit")];
   if (!meterSym && !count && !unit) return null;
   const beats = meterSym === "cut" ? "2" : "4";
-  return meterSym
-    ? { meterCount: beats, meterUnit: beats, meterSym }
-    : { meterCount: count || "4", meterUnit: unit || "4", meterSym };
+  const known = meterSym === "common" || meterSym === "cut";
+  if (known || !(count || unit))
+    return known || !before
+      ? { meterCount: beats, meterUnit: beats, meterSym }
+      : null;
+  return {
+    meterCount: count || before?.meterCount || "4",
+    meterUnit: unit || before?.meterUnit || "4",
+    meterSym: "",
+  };
 }
 
 /** The time signature most of `times` are, of several `before` or else the

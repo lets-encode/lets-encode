@@ -226,12 +226,12 @@
       e.defaultPrevented ||
       !(e.metaKey || e.ctrlKey) ||
       e.altKey ||
-      e.key.toLowerCase() !== "z" ||
+      !/^[zy]$/i.test(e.key) ||
       (e.target as Element).closest("input, textarea, [contenteditable]")
     )
       return;
     e.preventDefault();
-    if (e.shiftKey) editor.redo();
+    if (e.shiftKey || e.key.toLowerCase() === "y") editor.redo();
     else editor.undo();
   }
 

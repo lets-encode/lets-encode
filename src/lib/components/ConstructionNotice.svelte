@@ -58,10 +58,7 @@
     if (withDialog && !confirmed) open();
   });
 
-  // Surfaces fixed below the top bar offset themselves by the banner's
-  // current height, read as --notice-h.
   const withBanner = $derived((!withDialog || confirmed) && !closed);
-  let bannerHeight = $state(0);
 
   // The banner keeps to one line: where its text does not fit, it gives the
   // short sentence (level 1), then drops the bug report link (2), then the
@@ -87,21 +84,10 @@
     ro.observe(el);
     return () => ro.disconnect();
   }
-  $effect(() => {
-    document.documentElement.style.setProperty(
-      "--notice-h",
-      `${withBanner ? bannerHeight : 0}px`,
-    );
-  });
 </script>
 
 {#if withBanner}
-  <div
-    class="banner"
-    role="note"
-    bind:offsetHeight={bannerHeight}
-    {@attach oneLine}
-  >
+  <div class="banner" role="note" {@attach oneLine}>
     <Icon name="warning" size={16} />
     <span class="banner-text" bind:this={textEl}
       ><strong>Under construction.</strong>

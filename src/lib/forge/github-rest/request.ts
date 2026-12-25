@@ -109,42 +109,30 @@ export const baseHeaders: Record<string, string> = {
 // polls are free. The store lives in the app, not in any HTTP cache, so
 // `no-store` still holds and no shared cache is involved.
 
+/** Headline of a notice about a reached request limit. */
+export const RATE_LIMIT_HEADLINE = "Request limit reached";
+
 /**
  * Thrown when GitHub reports the request rate limit is exhausted (HTTP 403/429
  * with no remaining quota). Its message is written for the person using the
  * app and says when to retry; logged out, it also names logging in as the way
  * past the shared anonymous limit.
  */
-/** Headline of a notice about a reached request limit. */
-export const RATE_LIMIT_HEADLINE = "Request limit reached";
-
 export class RateLimitError extends Error {
   readonly source: "github" | "broker";
   /** The request carried no credentials, so the per-address anonymous limit applied. */
   readonly anonymous: boolean;
-  readonly resource: string | null;
-  readonly limit: number | null;
-  readonly remaining: number | null;
-  readonly used: number | null;
   /** Unix epoch seconds when the limit resets, or null if not reported. */
   readonly resetAt: number | null;
   readonly retryAfterSeconds: number | null;
   constructor({
     source,
     anonymous,
-    resource,
-    limit,
-    remaining,
-    used,
     resetAt,
     retryAfterSeconds,
   }: {
     source: "github" | "broker";
     anonymous: boolean;
-    resource: string | null;
-    limit: number | null;
-    remaining: number | null;
-    used: number | null;
     resetAt: number | null;
     retryAfterSeconds: number | null;
   }) {
@@ -164,10 +152,6 @@ export class RateLimitError extends Error {
     this.name = "RateLimitError";
     this.source = source;
     this.anonymous = anonymous;
-    this.resource = resource;
-    this.limit = limit;
-    this.remaining = remaining;
-    this.used = used;
     this.resetAt = resetAt;
     this.retryAfterSeconds = retryAfterSeconds;
   }
@@ -248,17 +232,6 @@ export function getGitHubRequestTelemetry(): GitHubRequestTelemetry {
     byResource: { ...requestTelemetry.byResource },
     last: requestTelemetry.last ? { ...requestTelemetry.last } : null,
   };
-}
-
-/** Reset the current process's counters (primarily useful for diagnostics and tests). */
-export function resetGitHubRequestTelemetry(): void {
-  requestTelemetry.total = 0;
-  requestTelemetry.conditional = 0;
-  requestTelemetry.notModified = 0;
-  requestTelemetry.rateLimited = 0;
-  requestTelemetry.byMethod = {};
-  requestTelemetry.byResource = {};
-  requestTelemetry.last = null;
 }
 
 function numberHeader(headers: Headers, name: string): number | null {
@@ -386,10 +359,6 @@ export async function githubFetch(
   throw new RateLimitError({
     source: telemetry?.source ?? "github",
     anonymous: !viaSession && !new Headers(init?.headers).has("Authorization"),
-    resource: telemetry?.resource ?? null,
-    limit: telemetry?.limit ?? null,
-    remaining: telemetry?.remaining ?? null,
-    used: telemetry?.used ?? null,
     resetAt: telemetry?.resetAt ?? null,
     retryAfterSeconds: telemetry?.retryAfterSeconds ?? null,
   });

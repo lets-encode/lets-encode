@@ -12,7 +12,7 @@
   Commands run through callbacks the host passes in.
 -->
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import type { FailComment, Result } from "$lib/commands.ts";
   import {
@@ -133,8 +133,8 @@
   $effect(() => {
     noted = places.length ? written.map((w) => w.id) : [];
   });
-  // An open form is kept across a reload the app makes (unsent-text.ts) and
-  // opens again with what was entered.
+  // An open form is kept across a reload the app makes and while the page is
+  // read anew (unsent-text.ts), and opens again with what was entered.
   const unsentKey = $derived(`notes:${repoId}/${task}/${sub}`);
   $effect(() => {
     const key = unsentKey;
@@ -145,9 +145,28 @@
     if (kept) untrack(() => (notes = kept));
     return keepUnsent(key, () => notes);
   });
-  // A click on a staff or group while the form is open fills the field.
+  // A request on its way, or accepted, is no unsent text; reopenWhenRejected
+  // brings back a refused one.
+  const underWay = () =>
+    pendingVerdicts.entries.some(
+      ({ key, repoId: campaign, state }) =>
+        campaign === repoId &&
+        key.task === task &&
+        (key.sub ?? "") === sub &&
+        (key.kind === "validate" || key.kind === "review-edit") &&
+        state !== "rejected" &&
+        state !== "timeout",
+    );
+  onDestroy(() => {
+    if (!underWay()) storeUnsent(unsentKey, auth.user?.login ?? null, notes);
+  });
+  // A click on a staff or group while the form is open fills the field; one
+  // from before the form was shown does not.
+  let filled = untrack(() => staffPick);
   $effect(() => {
     const pick = staffPick;
+    if (pick === filled) return;
+    filled = pick;
     untrack(() => {
       if (!pick || !failForm) return;
       failForm.staff = pick.text;
@@ -233,11 +252,22 @@
       measure_start: note.m1.trim(),
       measure_end: note.m2.trim(),
     }));
-    const stop = reopenWhenRejected(notes, edit ? "review-edit" : "validate");
+    const key = unsentKey;
+    // Refused before the result of sending it came back.
+    let refused = false;
+    const stop = reopenWhenRejected(
+      notes,
+      edit ? "review-edit" : "validate",
+      () => (refused = true),
+    );
     const result = edit
       ? await onreviewedit(sub, comments[0])
       : await onvalidate(sub, "fail", comments);
-    if (result?.ok) notes = null;
+    if (result?.ok && !refused) {
+      notes = null;
+      // The page was left, or read anew, before the result came back.
+      if (!mounted) takeUnsent(key, auth.user?.login ?? null);
+    }
     if (!result?.ok || !(result.background || result.outcome === "pending"))
       stop();
   }
@@ -255,6 +285,7 @@
   function reopenWhenRejected(
     form: Record<string, Note>,
     kind: "validate" | "review-edit",
+    onrefused: () => void,
   ): () => void {
     const sent = { repoId, task, sub, key: unsentKey };
     const content = $state.snapshot(form);
@@ -269,8 +300,9 @@
       )
         return;
       if (entry.state === "rejected") {
+        onrefused();
         if (mounted && !notes) notes = content;
-        else if (!mounted && account) storeUnsent(sent.key, account, content);
+        else if (!mounted) storeUnsent(sent.key, account ?? null, content);
       }
       if (entry.state !== "timeout") stop();
     });

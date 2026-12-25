@@ -175,10 +175,6 @@ async function repoFilesQuery(
     throw new RateLimitError({
       source: "github",
       anonymous: false,
-      resource: "graphql",
-      limit: null,
-      remaining: null,
-      used: null,
       resetAt: null,
       retryAfterSeconds: null,
     });

@@ -12,6 +12,7 @@
 <script lang="ts">
   import type { MeasureAnchor, UnitScore } from "$lib/editor-units.ts";
   import Icon from "$lib/components/Icon.svelte";
+  import UndoRedo, { type UndoHistory } from "$lib/components/UndoRedo.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import { tick, untrack } from "svelte";
   import { parseFacsimileMei } from "$lib/mei-facsimile.ts";
@@ -112,12 +113,7 @@
         failed to load; null when there are none. */
     renewPages?: () => Promise<string[] | null>;
     /** Undo and redo of what the caller edits, in the toolbar. */
-    history?: {
-      canUndo: boolean;
-      canRedo: boolean;
-      undo: () => void;
-      redo: () => void;
-    } | null;
+    history?: UndoHistory | null;
     /** The help behind the toolbar's ? button; without it there is none. */
     help?: HelpGroup[] | null;
   } = $props();
@@ -863,22 +859,7 @@
       />
       <span class="vline"></span>
       {#if history && !pvNarrow}
-        <button
-          type="button"
-          class="tbtn tbtn-icon"
-          onclick={history.undo}
-          disabled={!history.canUndo}
-          aria-label="Undo"
-          title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
-        >
-        <button
-          type="button"
-          class="tbtn tbtn-icon"
-          onclick={history.redo}
-          disabled={!history.canRedo}
-          aria-label="Redo"
-          title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
-        >
+        <UndoRedo {history} />
         <span class="vline"></span>
       {/if}
       {#if preview?.facs?.length}

@@ -697,6 +697,14 @@ test("a symbol signature emits meter.sym instead of the numeric meter", () => {
   assert.equal(common.meterSym, "common");
   assert.equal(common.meterCount, "4");
   assert.equal(common.meterUnit, "4");
+  // Another symbol implies no numbers: those written count.
+  const open = parseScoreDef(
+    '<scoreDef meter.sym="open" meter.count="3" meter.unit="2"><staffGrp><staffDef n="1"/></staffGrp></scoreDef>',
+  );
+  assert.deepEqual(
+    [open.meterCount, open.meterUnit, open.meterSym],
+    ["3", "2", ""],
+  );
 });
 
 test("parseScoreDef yields the default without a scoreDef or without staffDefs", () => {

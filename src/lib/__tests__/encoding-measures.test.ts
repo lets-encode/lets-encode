@@ -218,6 +218,43 @@ test("a tuplet and a tremolo count with the length they sound", () => {
   assert.ok(b.includes(tremolo));
 });
 
+test("notes that state their own ratio count with the length they sound", () => {
+  const third = ` num="3" numbase="2"`;
+  const triplet =
+    note("t1", 8, third) + note("t2", 8, third) + note("t3", 8, third);
+  const mei = file(
+    measure("a", staff(1, layer(triplet + note("n4") + note("n5", 2)))),
+  );
+  assert.deepEqual(
+    divisionPoints(mei, "a").map(({ beat, refused }) => [
+      beat,
+      refused === null,
+    ]),
+    [
+      [2, true],
+      [3, true],
+      [4, false],
+    ],
+  );
+});
+
+test("a rest that states its own ratio is cut to lengths written without it", () => {
+  const [a, b] = divided(
+    measure(
+      "a",
+      staff(
+        1,
+        layer(
+          `<rest xml:id="r" dur="2" dots="1" num="3" numbase="2"/>${note("n1", 2)}`,
+        ),
+      ),
+    ),
+    2,
+  );
+  assert.ok(a.includes(`<rest xml:id="r" dur="4"/>`));
+  assert.ok(b.includes(`<rest dur="4"/>${note("n1", 2)}`));
+});
+
 test("divisionPoints gives the full beats, with a reason where one is not possible, and possible half beats", () => {
   const mei = upload(
     measure(

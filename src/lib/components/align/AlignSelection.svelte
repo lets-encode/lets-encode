@@ -95,6 +95,15 @@
     repeating = dividing = mergeRefused = null;
     editor.forgetEmptied();
   });
+  // The beats and the passage are those of the encoding measure held: another
+  // one held by the same measure closes them.
+  const heldId = $derived(
+    editor.selectedMatch && aligned.file[editor.selectedMatch.measure].id,
+  );
+  $effect(() => {
+    void heldId;
+    repeating = dividing = null;
+  });
   function startDividing() {
     repeating = mergeRefused = null;
     const points = editor.divisions();

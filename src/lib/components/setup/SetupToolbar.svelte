@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import UndoRedo from "$lib/components/UndoRedo.svelte";
   import ViewerToolbar from "$lib/components/ViewerToolbar.svelte";
   import ZoomLevel from "$lib/components/ZoomLevel.svelte";
   import type { SetupEditor } from "$lib/setup/setup-editor.svelte.ts";
@@ -68,22 +69,7 @@
     />
     {#if history}
       <span class="vline"></span>
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        onclick={history.undo}
-        disabled={!history.canUndo}
-        aria-label="Undo"
-        title="Undo the last change (Ctrl/Cmd+Z)"><Icon name="undo" /></button
-      >
-      <button
-        type="button"
-        class="tbtn tbtn-icon"
-        onclick={history.redo}
-        disabled={!history.canRedo}
-        aria-label="Redo"
-        title="Redo (Ctrl/Cmd+Shift+Z)"><Icon name="redo" /></button
-      >
+      <UndoRedo {history} />
     {/if}
   </ViewerToolbar>
 </div>

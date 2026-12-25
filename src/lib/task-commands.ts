@@ -23,8 +23,9 @@ export interface TaskCommandHooks {
   reload: () => Promise<void>;
   /** Read the comments again. */
   reloadComments: () => Promise<void>;
-  /** The page is left for the campaign after a command. */
-  leaving?: () => void;
+  /** The page is left for the campaign after a command; `submitted` when its
+      submission is still being processed in the background. */
+  leaving?: (submitted: boolean) => Promise<void> | void;
 }
 
 export class TaskCommands {
@@ -56,7 +57,7 @@ export class TaskCommands {
         if (opts.overviewOnSuccess) {
           // Still processing: the page and its work stay as they are.
           if (!result.ok || result.outcome === "pending") return;
-          this.#h.leaving?.();
+          await this.#h.leaving?.(result.background === true);
           await goto(`/${this.#h.campaign()}`);
           return;
         }

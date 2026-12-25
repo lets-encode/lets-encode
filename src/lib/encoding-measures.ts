@@ -92,7 +92,10 @@ function lengthOf(child: Child): number {
       tagAttribute(tag, "dots") ??
         inner().filter((c) => c.name === "dot").length,
     );
-    if (Number.isFinite(base)) return base * (2 - 2 ** -dots);
+    // A note of a tuplet can state the ratio itself.
+    const [num, numbase] = ["num", "numbase"].map((n) => tagAttribute(tag, n));
+    const ratio = num && numbase ? Number(numbase) / Number(num) : 1;
+    if (Number.isFinite(base)) return base * (2 - 2 ** -dots) * ratio;
   }
   if (["note", "rest", "space"].includes(name) || dur !== null)
     throw new Refusal("there is a note or rest without a readable duration");
@@ -130,7 +133,7 @@ function values(length: number): { dur: string; dots: number }[] {
 function restsOf(name: "rest" | "space", length: number, from = ""): Child[] {
   return values(length).map(({ dur, dots }, i) => {
     let tag = i || !from ? `<${name}/>` : from.replace(/^<\w+/, `<${name}`);
-    for (const attribute of ["dur", "dots", "dur.ppq"])
+    for (const attribute of ["dur", "dots", "dur.ppq", "num", "numbase"])
       tag = without(tag, attribute);
     tag = withAttr(tag, "dur", dur);
     if (dots) tag = withAttr(tag, "dots", String(dots));

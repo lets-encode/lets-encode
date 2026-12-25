@@ -7,7 +7,6 @@ import {
   createPiece,
   followPages,
   fillMetadata,
-  formatRanges,
   initialPieces,
   nextPieceId,
   overlappingPiece,
@@ -25,6 +24,7 @@ import {
   PIECE_COLOURS,
   type Piece,
 } from "../pieces.ts";
+import { formatRanges } from "../util.ts";
 
 const box = (ulx: number, uly: number, lrx: number, lry: number) => ({
   ulx,

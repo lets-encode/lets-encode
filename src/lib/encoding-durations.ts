@@ -123,6 +123,8 @@ function staffLengths(
     /** Its content takes no time of the layer. */
     silent: boolean;
     versions: number;
+    /** What a `<dot>` in it adds, where it has no `@dots`. */
+    dot?: number;
   }
   const lengths = new Map<number, number>();
   const stack: Frame[] = [{ name: "", factor: 1, silent: false, versions: 0 }];
@@ -141,6 +143,10 @@ function staffLengths(
     }
     const parent = stack[stack.length - 1];
     const own = attributes ?? new Map<string, string>();
+    if (name === "dot" && parent.dot && layer) {
+      layer.sum += parent.dot;
+      parent.dot /= 2;
+    }
     const silent =
       parent.silent ||
       name === "ossia" ||
@@ -149,6 +155,7 @@ function staffLengths(
       own.has("grace") ||
       (VERSIONS.has(parent.name) && parent.versions++ > 0);
     let factor = parent.factor;
+    let dot: number | undefined;
     if (!silent) {
       if (name === "staff") staff = Number(own.get("n"));
       else if (name === "layer" && kind === "start")
@@ -160,14 +167,16 @@ function staffLengths(
         const tag = measure.slice(start, end);
         meters.set(staff, meterOf("", tag) ?? []);
       } else if (layer && (TIMED.has(name) || UNTIMED.has(name))) {
-        layer.sum += TIMED.has(name) ? durationOf(own) * factor : NaN;
+        const length = TIMED.has(name) ? durationOf(own) * factor : NaN;
+        layer.sum += length;
         layer.events++;
+        if (!own.has("dots")) dot = length / 2;
       }
     }
     // The notes of a chord or a tablature group have its duration.
     const timed = TIMED.has(name);
     if (kind === "start")
-      stack.push({ name, factor, silent: silent || timed, versions: 0 });
+      stack.push({ name, factor, silent: silent || timed, versions: 0, dot });
   }
   return lengths;
 }

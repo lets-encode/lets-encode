@@ -25,7 +25,8 @@
     preparationOf,
   } from "$lib/campaign-finish.svelte.ts";
   import type { Preparation } from "$lib/campaign-init.ts";
-  import { campaignPieces, formatRanges, pieceName } from "$lib/pieces.ts";
+  import { campaignPieces, pieceName } from "$lib/pieces.ts";
+  import { formatRanges } from "$lib/util.ts";
   import WizardCard from "./WizardCard.svelte";
   import Notice, { splitMessage } from "./Notice.svelte";
   import ProgressSteps from "./ProgressSteps.svelte";

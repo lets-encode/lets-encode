@@ -16,7 +16,6 @@
     coverPages,
     createPiece,
     fillMetadata,
-    formatRanges,
     initialPieces,
     pagesCovered,
     pieceColour,
@@ -26,6 +25,7 @@
     suggestEncoding,
     type Piece,
   } from "$lib/pieces.ts";
+  import { formatRanges } from "$lib/util.ts";
   import { encodingSize } from "$lib/encoding-report.ts";
   import {
     wizard,

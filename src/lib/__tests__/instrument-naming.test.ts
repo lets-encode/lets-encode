@@ -766,7 +766,7 @@ test("instrumentScoreDef with opening transcriptions: clefs where each staff fir
       musicxml: transcribed[k],
     })),
   ]);
-  const opening = openingTranscriptions(named, pages, record);
+  const opening = openingTranscriptions(staffPlan(named, pages), pages, record);
   assert.equal(opening.firstSystem.length, 4);
   assert.equal(opening.firstSystem[0], null);
   const base = {

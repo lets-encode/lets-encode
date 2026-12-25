@@ -37,13 +37,13 @@
 
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
-  import { tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { auth } from "$lib/auth.svelte.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import type { Result } from "$lib/commands.ts";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import type { CommentRow } from "$lib/campaign-tables.ts";
-  import { buildThreads } from "$lib/campaign-board.ts";
+  import { buildThreads, requestCount } from "$lib/campaign-board.ts";
   import {
     DOCKED_MAX_CSS,
     DOCKED_QUERY,
@@ -56,7 +56,13 @@
   } from "$lib/side-panels.ts";
   import { keepFocus } from "$lib/keep-focus.ts";
   import { markHidden } from "$lib/scroll-edges.ts";
-  import { keepUnsent, takeUnsent } from "$lib/unsent-text.ts";
+  import {
+    keepUnsent,
+    storeUnsent,
+    takeRefusedComment,
+    takeUnsent,
+    type UnsentComment,
+  } from "$lib/unsent-text.ts";
   import Icon from "./Icon.svelte";
   import CommentCard from "./CommentCard.svelte";
   import CommentComposer from "./CommentComposer.svelte";
@@ -371,25 +377,36 @@
     folded = false;
   });
 
-  // An unsent comment is kept across a reload the app makes (unsent-text.ts);
-  // the field opens with it again, on the comment it replied to.
-  $effect(() =>
-    keepUnsent(`comment:${repoId}/${task}`, () =>
-      draft.trim() ? { text: draft, parent: replyTo?.comment_id ?? "" } : null,
-    ),
-  );
+  // An unsent comment is kept across a reload the app makes and while another
+  // view's panel takes the place of this one (unsent-text.ts); the field opens
+  // with it again, on the comment it replied to.
+  const unsentKey = $derived(`comment:${repoId}/${task}`);
+  const unsent = (): UnsentComment | null =>
+    draft.trim() ? { text: draft, parent: replyTo?.comment_id ?? "" } : null;
+  $effect(() => keepUnsent(unsentKey, unsent));
+  onDestroy(() => storeUnsent(unsentKey, auth.user?.login ?? null, unsent()));
   let keptParent = $state("");
   $effect(() => {
     if (!repoId) return;
-    const kept = takeUnsent<{ text: string; parent: string }>(
-      `comment:${repoId}/${task}`,
-      auth.user?.login ?? null,
-    );
+    const kept = takeUnsent<UnsentComment>(unsentKey, auth.user?.login ?? null);
     if (!kept) return;
     untrack(() => {
       draft = kept.text;
       keptParent = kept.parent;
-      openField();
+      showField();
+    });
+  });
+  // A refused comment comes back into the field once nothing else is written
+  // there, so it can be sent again; several come one after another.
+  $effect(() => {
+    void pendingVerdicts.entries;
+    if (!repoId || draft.trim() || replyTo) return;
+    const refused = takeRefusedComment(repoId, task, viewer);
+    if (!refused) return;
+    untrack(() => {
+      draft = refused.text;
+      keptParent = refused.parent;
+      fieldOpen = true;
     });
   });
   $effect(() => {
@@ -436,10 +453,13 @@
       ?.querySelector<HTMLTextAreaElement>(".composerwrap textarea")
       ?.focus();
   }
-  function openField() {
+  function showField() {
     open = true;
     tab = "comments";
     fieldOpen = true;
+  }
+  function openField() {
+    showField();
     focusField();
   }
   let composeSeen = untrack(() => compose);
@@ -622,9 +642,9 @@
       title={folded ? "Read what was requested" : undefined}
       onclick={() => (folded = !folded)}
       ><b
-        >{requests.length === 1
+        >{requestCount(requests) === 1
           ? "Change request"
-          : `${requests.length} change requests`}</b
+          : `${requestCount(requests)} change requests`}</b
       ><span>{folded ? foldedRequest.body : ""}</span><Icon
         name={folded ? "chevron-right" : "chevron-down"}
       /></button
@@ -797,9 +817,9 @@
           folded = false;
         }}
         ><b
-          >{requestsHere.length === 1
+          >{requestCount(requestsHere) === 1
             ? "Change request"
-            : `${requestsHere.length} change requests`}</b
+            : `${requestCount(requestsHere)} change requests`}</b
         ><span>{requestsHere[0].body}</span></button
       >
     {/if}

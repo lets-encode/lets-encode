@@ -8,7 +8,6 @@ import {
 } from "../mei-facsimile.ts";
 import {
   clefsAt,
-  openingClefs,
   pieceStaves,
   scoreMeasures,
   stavesBetween,
@@ -83,20 +82,6 @@ test("a clef correction applies across pages until the first clef read as someth
   );
   // The entries themselves keep what the model read.
   assert.match(staves[1].entries[0][0]!.musicxml!, /<sign>G<\/sign>/);
-});
-
-test("each score staff opens with the clef of the first box placed on it, as read", () => {
-  const { pages, record } = piece([C3, G]);
-  const parsed = { pages, scoreDef: def("F", 4) };
-  assert.deepEqual(openingClefs(pieceStaves(parsed, record, PLACED), 1), [
-    "C3",
-  ]);
-  // A staff no transcribed box shows has none.
-  record.pages[0].staves[0].musicxml = null;
-  record.pages[1].staves[0].musicxml = null;
-  assert.deepEqual(openingClefs(pieceStaves(parsed, record, PLACED), 1), [
-    null,
-  ]);
 });
 
 test("a box the record describes with another box has no entry", () => {

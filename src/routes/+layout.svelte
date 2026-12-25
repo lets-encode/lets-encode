@@ -69,16 +69,6 @@
     campaignTitle.campaign === page.params.campaign ? campaignTitle.title : "",
   );
 
-  // Surfaces fixed below the top bar offset themselves by its current height,
-  // read as --topbar-h; narrow viewports wrap it onto a second row.
-  let headerHeight = $state(56);
-  $effect(() => {
-    document.documentElement.style.setProperty(
-      "--topbar-h",
-      `${headerHeight}px`,
-    );
-  });
-
   // Resolve any existing broker session once the app mounts (client-only).
   onMount(() => {
     initAuth();
@@ -88,7 +78,7 @@
 <ConstructionNotice />
 <TouchTooltip />
 
-<header bind:offsetHeight={headerHeight}>
+<header>
   <a class="brand" href="/campaigns">
     <img
       class="brand-light"

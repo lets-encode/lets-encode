@@ -9,7 +9,6 @@
 <script lang="ts">
   import type { Result } from "$lib/commands.ts";
   import { auth } from "$lib/auth.svelte.ts";
-  import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
   import type { CommandRunner } from "$lib/command-runner.svelte.ts";
   import type { CommentRow } from "$lib/campaign-tables.ts";
   import { handle } from "$lib/campaign-graph.ts";
@@ -56,34 +55,11 @@
     const parent_id = replyTo?.comment_id ?? "";
     const result = await oncomment(kind, text, parent_id);
     if (result?.ok) {
-      if (result.background) sent = { text, replyTo };
       text = "";
       replyTo = null;
       focused = document.activeElement === field;
     }
   }
-
-  // A comment still being processed: back in the field, with its reply
-  // target, when its submission is rejected, so it can be sent again. A failed
-  // run is not a verdict: the submission is followed on until it is decided.
-  let sent: { text: string; replyTo: CommentRow | null } | null = null;
-  $effect(() =>
-    pendingVerdicts.onSettled((entry) => {
-      if (
-        !sent ||
-        entry.runFailed ||
-        entry.repoId !== repoId ||
-        entry.key.kind !== "comment" ||
-        entry.key.task !== task
-      )
-        return;
-      if (entry.state === "rejected" && !text.trim()) {
-        text = sent.text;
-        replyTo = sent.replyTo;
-      }
-      if (entry.state !== "timeout") sent = null;
-    }),
-  );
 
   function cancel() {
     text = "";

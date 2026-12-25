@@ -324,31 +324,3 @@ export function clefsAt(
     ).clefs;
   return clefs;
 }
-
-/**
- * The clef each score staff opens with in the recognition: the first clef of
- * the first box placed on it, in page and system order, as the model read it
- * (no corrections applied); null for a staff no transcribed box shows.
- */
-export function openingClefs(
-  pages: PageStaves[],
-  staffCount: number,
-): (string | null)[] {
-  const clefs: (string | null)[] = Array.from(
-    { length: staffCount },
-    () => null,
-  );
-  for (const staves of pages) {
-    staves.entries.forEach((system, s) =>
-      system.forEach((entry, i) => {
-        const n = staves.assigned[s][i];
-        const clef = entry?.musicxml
-          ? /<clef\b[^>]*>[\s\S]*?<\/clef>/.exec(entry.musicxml)?.[0]
-          : undefined;
-        if (n > 0 && n <= staffCount && clefs[n - 1] === null && clef)
-          clefs[n - 1] = staffClefToken(clef);
-      }),
-    );
-  }
-  return clefs;
-}

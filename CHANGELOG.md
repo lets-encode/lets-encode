@@ -7,6 +7,13 @@ parentheses.
 
 - The wizard's buttons stand in its card again, at one place in every step.
 - The staves of a rendered page that is not full are spread over the page, as on the facsimile beside it.
+- A change request or comment being written stays when the page is read anew, another view opens or its submission is refused.
+- Submitting a setup task saves the last changes first, so they are there when the submission is refused.
+- A campaign or review page stays in view when one refresh fails.
+- In a recognised piece a change of clef is no longer taken for a misread clef, so its notes keep their place.
+- Uploaded files with a time signature of their own symbol, dots written as elements or triplets without a bracket are read rightly.
+- An overloaded image server no longer holds up the loading of all pages.
+- The campaign list counts a change request on several segments once, and Ctrl+Y redoes in the encoding alignment.
 
 ## 2026-12-24
 

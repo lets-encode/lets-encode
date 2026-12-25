@@ -243,19 +243,37 @@ function parseRows<T>(text: string, columns: string[]): T[] {
     );
 }
 
+/** `rows` as CSV lines with their values of `columns`, each line ended. */
+const csvLines = (columns: readonly string[], rows: object[]): string =>
+  rows
+    .map((row) => {
+      const cells = row as Record<string, string | undefined>;
+      return `${csvRow(columns.map((col) => cells[col] ?? ""))}\n`;
+    })
+    .join("");
+
+/** A table's text: its header and one line per row. */
+const serializeRows = (columns: readonly string[], rows: object[]): string =>
+  `${csvRow([...columns])}\n${csvLines(columns, rows)}`;
+
+/** A table's text with `rows` after it; the lines it has are kept verbatim. */
+function appendRows(
+  text: string,
+  columns: readonly string[],
+  rows: object[],
+): string {
+  if (text === "") return serializeRows(columns, rows);
+  return `${text}${text.endsWith("\n") ? "" : "\n"}${csvLines(columns, rows)}`;
+}
+
 /** Parse task.csv into task/subtask definition rows. */
 export function parseTaskCsv(text: string): TaskRow[] {
   return parseRows<TaskRow>(text, TASK_COLUMNS);
 }
 
 /** Serialise task rows back to task.csv text (header + one line per row). */
-export function serializeTaskCsv(rows: TaskRow[]): string {
-  const lines = [
-    csvRow(TASK_COLUMNS),
-    ...rows.map((r) => csvRow(TASK_COLUMNS.map((c) => r[c as keyof TaskRow]))),
-  ];
-  return `${lines.join("\n")}\n`;
-}
+export const serializeTaskCsv = (rows: TaskRow[]): string =>
+  serializeRows(TASK_COLUMNS, rows);
 
 /**
  * Parse state.csv. Returns { header, validationColumns, rows } where each row
@@ -278,16 +296,10 @@ export function parseStateCsv(text: string): ParsedState {
 }
 
 /** Serialise a parsed state table ({ header, rows }) back to state.csv text. */
-export function serializeStateCsv({
+export const serializeStateCsv = ({
   header,
   rows,
-}: Pick<ParsedState, "header" | "rows">): string {
-  const lines = [
-    csvRow(header),
-    ...rows.map((r) => csvRow(header.map((col) => r[col] ?? ""))),
-  ];
-  return `${lines.join("\n")}\n`;
-}
+}: Pick<ParsedState, "header" | "rows">): string => serializeRows(header, rows);
 
 /** Parse lock.csv into lock rows. */
 export function parseLockCsv(text: string): LockRow[] {
@@ -295,13 +307,8 @@ export function parseLockCsv(text: string): LockRow[] {
 }
 
 /** Serialise lock rows back to lock.csv text (header + one line per row). */
-export function serializeLockCsv(rows: LockRow[]): string {
-  const lines = [
-    csvRow(LOCK_COLUMNS),
-    ...rows.map((r) => csvRow(LOCK_COLUMNS.map((c) => r[c as keyof LockRow]))),
-  ];
-  return `${lines.join("\n")}\n`;
-}
+export const serializeLockCsv = (rows: LockRow[]): string =>
+  serializeRows(LOCK_COLUMNS, rows);
 
 /** Parse history.csv into history rows. */
 export function parseHistoryCsv(text: string): HistoryRow[] {
@@ -309,23 +316,8 @@ export function parseHistoryCsv(text: string): HistoryRow[] {
 }
 
 /** Append rows to history.csv text (append-only — existing lines are kept verbatim). */
-export function appendHistory(text: string, rows: HistoryRow[]): string {
-  const base =
-    text === ""
-      ? `${csvRow(HISTORY_COLUMNS)}\n`
-      : text.endsWith("\n")
-        ? text
-        : `${text}\n`;
-  return (
-    base +
-    rows
-      .map(
-        (r) =>
-          `${csvRow(HISTORY_COLUMNS.map((c) => r[c as keyof HistoryRow]))}\n`,
-      )
-      .join("")
-  );
-}
+export const appendHistory = (text: string, rows: HistoryRow[]): string =>
+  appendRows(text, HISTORY_COLUMNS, rows);
 
 /** Parse comment.csv into comment rows. */
 export function parseCommentCsv(text: string): CommentRow[] {
@@ -333,34 +325,12 @@ export function parseCommentCsv(text: string): CommentRow[] {
 }
 
 /** Serialise comment rows back to comment.csv text (header + one line per row). */
-export function serializeCommentCsv(rows: CommentRow[]): string {
-  const lines = [
-    csvRow(COMMENT_COLUMNS),
-    ...rows.map((r) =>
-      csvRow(COMMENT_COLUMNS.map((c) => r[c as keyof CommentRow])),
-    ),
-  ];
-  return `${lines.join("\n")}\n`;
-}
+export const serializeCommentCsv = (rows: CommentRow[]): string =>
+  serializeRows(COMMENT_COLUMNS, rows);
 
 /** Append rows to comment.csv text (existing lines are kept verbatim). */
-export function appendComments(text: string, rows: CommentRow[]): string {
-  const base =
-    text === ""
-      ? `${csvRow(COMMENT_COLUMNS)}\n`
-      : text.endsWith("\n")
-        ? text
-        : `${text}\n`;
-  return (
-    base +
-    rows
-      .map(
-        (r) =>
-          `${csvRow(COMMENT_COLUMNS.map((c) => r[c as keyof CommentRow]))}\n`,
-      )
-      .join("")
-  );
-}
+export const appendComments = (text: string, rows: CommentRow[]): string =>
+  appendRows(text, COMMENT_COLUMNS, rows);
 
 /** The row addressing (task_id, subtask_id), or undefined. */
 export function findRow<T extends { task_id: string; subtask_id: string }>(

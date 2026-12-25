@@ -12,6 +12,7 @@ import {
 } from "../mei-facsimile.ts";
 import { transOf, transposes, unpitched } from "../staff-edit.ts";
 import { keysigText, soundsText, toCustom } from "../transposition.ts";
+import { formatRanges } from "../util.ts";
 import { METER_NAMES } from "./score-def.ts";
 import { changeValues, type KeyMeter } from "./segment-definitions.ts";
 
@@ -71,17 +72,6 @@ export function statedText(change: DefChangeModel): string {
 export const changeText = (before: KeyMeter, after: KeyMeter): string =>
   statedText(changeValues(before, after)) || "not set";
 
-/** "1–3, 5" */
-function ranges(numbers: number[]): string {
-  const runs: [number, number][] = [];
-  for (const n of numbers) {
-    const last = runs.at(-1);
-    if (last && last[1] === n - 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
-}
-
 /** The staves with a value of their own, by their numbers: "8–11, 13: None ·
     14: 2♭"; '' for none. `own` gives each staff's, undefined for none. */
 function ownText(own: (string | undefined)[]): string {
@@ -91,7 +81,7 @@ function ownText(own: (string | undefined)[]): string {
       staves.set(value, [...(staves.get(value) ?? []), i + 1]);
   });
   return [...staves]
-    .map(([value, numbers]) => `${ranges(numbers)}: ${value}`)
+    .map(([value, numbers]) => `${formatRanges(numbers)}: ${value}`)
     .join(" · ");
 }
 

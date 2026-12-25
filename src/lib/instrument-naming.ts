@@ -1049,18 +1049,17 @@ export interface OpeningTranscriptions {
 
 /**
  * The opening transcriptions of the named pages in `record`: for each score
- * staff of the staff plan (staffPlan) the transcription of the first box
- * placed on it that reads a clef, in page, system and staff order, where the
- * staff's opening clef is printed; and the piece's first system, where the
+ * staff of the staff plan `plan` (staffPlan) the transcription of the first box
+ * placed on it that opens with a clef, in page, system and staff order, where
+ * the staff's opening clef is printed; and the piece's first system, where the
  * key and time signatures are printed. A box the record describes with other
  * corners has none.
  */
 export function openingTranscriptions(
-  named: LayoutInstruments,
+  plan: StaffPlan,
   pages: NamingPage[],
   record: OmrRecord,
 ): OpeningTranscriptions {
-  const plan = staffPlan(named, pages);
   const placed = plannedBoxes(plan, pages.length);
   const byStaff = new Map<string, string>();
   let firstSystem: (string | null)[] | null = null;

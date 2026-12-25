@@ -557,12 +557,15 @@ export class CanvasFailure extends Error {}
 const LIMIT_MARKER = "x-lets-encode-limit";
 
 /**
- * Whether a failed relay request is re-attempted, after RELAY_RETRY_WAITS_MS.
+ * Whether a failed relay request is re-attempted, after RELAY_RETRY_WAITS_MS:
+ * where the relay itself refused it, not the source.
  * The pass as a whole waits, not just the refused request: the budget a 429
  * reports exhausted is shared by every request in the pass.
  */
 const reattempt = (res: Response) =>
-  res.status === 429 && res.headers.get(LIMIT_MARKER) !== "daily";
+  res.status === 429 &&
+  !fromUpstream(res, "iiif") &&
+  res.headers.get(LIMIT_MARKER) !== "daily";
 
 /**
  * Why a relayed request failed, naming the server that refused it. The relay

@@ -5,6 +5,7 @@
 //
 // Pure data and helpers — no DOM, forge or network access.
 
+import { formatRanges } from "./util.ts";
 import type { Preparation } from "./campaign-init.ts";
 import { emptySourceMetadata, type SourceMetadata } from "./source-metadata.ts";
 import { pieceIdLabel } from "./campaign-tables.ts";
@@ -158,22 +159,6 @@ export function pagesToDetect(
   return [
     ...new Set(pieces.filter(detects).flatMap((piece) => pagesCovered(piece))),
   ].sort((a, b) => a - b);
-}
-
-/**
- * Ascending numbers without repeats, written as ranges: [1, 2, 3, 7, 8] becomes
- * "1–3, 7–8". A run of one number stays a single number.
- */
-export function formatRanges(numbers: number[]): string {
-  const runs: Array<[number, number]> = [];
-  for (const n of numbers) {
-    const last = runs.at(-1);
-    if (last && n === last[1] + 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  return runs
-    .map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`))
-    .join(", ");
 }
 
 /** Whether two regions share any area of the same page. */

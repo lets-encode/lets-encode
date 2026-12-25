@@ -83,6 +83,7 @@ import {
 import {
   instrumentScoreDef,
   openingTranscriptions,
+  staffPlan,
 } from "../instrument-naming.ts";
 import type { CommandContext, CommandDef, Result } from "./core.ts";
 import { workSource } from "./task-branch.ts";
@@ -470,7 +471,11 @@ function facsimileScore(
                 parsed.scoreDef,
                 pages,
                 record
-                  ? openingTranscriptions(instruments, pages, record)
+                  ? openingTranscriptions(
+                      staffPlan(instruments, pages),
+                      pages,
+                      record,
+                    )
                   : undefined,
               )
             : parsed.scoreDef,

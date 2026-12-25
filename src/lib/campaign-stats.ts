@@ -16,7 +16,7 @@ import type {
   TaskNode,
   WorkStage,
 } from "./campaign-graph.ts";
-import { cardTitle } from "./campaign-board.ts";
+import { cardTitle, requestCount } from "./campaign-board.ts";
 import {
   configFlag,
   configNumber,
@@ -31,7 +31,6 @@ import {
   parseStateCsv,
   parseTaskCsv,
   pieceNamesOf,
-  piecePreparationsOf,
   resolveLogins,
   DEFAULT_STALE_MINUTES,
   COMMENT_PATH,
@@ -46,7 +45,6 @@ import type {
   HistoryRow,
   LockRow,
   PieceNames,
-  PiecePreparations,
   StateRow,
   TaskRow,
 } from "./campaign-tables.ts";
@@ -87,9 +85,7 @@ export interface CampaignStats {
   /** Tasks with a validation slot open to claim right now. */
   toValidate: number;
   nearlyDone: boolean;
-  /** Distinct account ids the history records, most recent first. */
-  contributorIds: string[];
-  /** Account id → login for the ids above (missing = show the id). */
+  /** Account id → login for the ids the tables hold (missing = show the id). */
   logins: Record<string, string>;
   /** ISO timestamp of the last history entry; '' when there is none. */
   lastActivity: string;
@@ -101,8 +97,6 @@ export interface CampaignStats {
   claimMinutes: number;
   /** Fragment path → piece display name, from the config's pieces list. */
   pieceNames: PieceNames;
-  /** Fragment path → the piece's preparation, from the config's pieces list. */
-  piecePreparations: PiecePreparations;
   // The raw tables, for the my-work projections.
   taskDefs: TaskRow[];
   rows: StateRow[];
@@ -452,12 +446,6 @@ async function buildStats(
   const tasks = state.rows.filter((r) => r.subtask_id === "");
   const done = tasks.filter((r) => r.status === "completed").length;
 
-  // Contributors, most recent first.
-  const contributorIds: string[] = [];
-  for (let i = history.length - 1; i >= 0; i--) {
-    const id = history[i].user_id;
-    if (id && !contributorIds.includes(id)) contributorIds.push(id);
-  }
   // Everyone the campaign list may need to name; lookups are memoised in the
   // forge client.
   const logins = await resolveLogins((n) => f.getUserLogin(n), {
@@ -493,7 +481,6 @@ async function buildStats(
       allowSelfValidation: configFlag(yaml, "allow_self_validation"),
     }),
     nearlyDone: isNearlyDone(done, tasks.length),
-    contributorIds,
     logins,
     lastActivity: history.at(-1)?.timestamp ?? "",
     createdAt: summary.created_at || history[0]?.timestamp || "",
@@ -504,7 +491,6 @@ async function buildStats(
       DEFAULT_STALE_MINUTES,
     ),
     pieceNames: pieceNamesOf(configPieces(yaml)),
-    piecePreparations: piecePreparationsOf(configPieces(yaml)),
     taskDefs,
     rows: state.rows,
     validationColumns: state.validationColumns,
@@ -525,7 +511,6 @@ export interface MyTask {
   group: "encoding" | "validating" | "awaiting" | "done";
   campaign: string;
   campaignSlug: string;
-  repoPath: string;
   task: string;
   /** The held review slot's subtask id (validating group); '' otherwise. */
   subtask: string;
@@ -547,11 +532,8 @@ export interface MyTask {
   /** Awaiting group: the reviews have to come from someone other than the
       viewer, the task's encoder. */
   needsAnother: boolean;
-  /** Slot dots for the awaiting group. */
-  dots: Array<"pass" | "open">;
   /** When the encoding was submitted (awaiting/done groups). */
   submittedAt: string;
-  logins: Record<string, string>;
 }
 
 /** One entry of the comments feed: a comment on a task the viewer encoded. */
@@ -563,7 +545,7 @@ export interface FeedComment {
   logins: Record<string, string>;
 }
 
-/** Unresolved change requests (fail comments) on unfinished tasks. */
+/** The notes (fail comments) of unresolved change requests on unfinished tasks. */
 function openChangeRequests(stats: CampaignStats) {
   const done = new Set(
     stats.rows
@@ -591,7 +573,7 @@ export function changeRequestTasks(
 
 /** The number of unresolved change requests on unfinished tasks. */
 export function attentionCount(stats: CampaignStats): number {
-  return openChangeRequests(stats).length;
+  return requestCount(openChangeRequests(stats));
 }
 
 /** The viewer's tasks in one campaign, grouped by what needs doing. */
@@ -609,13 +591,9 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
     const reviewLocks = stats.locks.filter(
       (l) => l.kind === "validation" && l.task_id === task,
     );
-    const dots = cells.map((cell) =>
-      isPassVerdict(cell) ? ("pass" as const) : ("open" as const),
-    );
     return {
       campaign: stats.title,
       campaignSlug: stats.name,
-      repoPath: `${stats.owner}/${stats.repo}`,
       task,
       subtask: "",
       locator: def?.locator ?? "",
@@ -623,14 +601,12 @@ export function myTasksIn(stats: CampaignStats, viewer: string): MyTask[] {
       title: def ? titleOf(stats, def) : task,
       claimedAt: "",
       expiresAt: "",
-      passes: dots.filter((d) => d === "pass").length,
+      passes: cells.filter(isPassVerdict).length,
       threshold: taskThreshold(stats.passThreshold, subRows.length),
       myReviews: reviewLocks.filter((l) => l.user_id === viewer).length,
       otherReviews: reviewLocks.filter((l) => l.user_id !== viewer).length,
       needsAnother: !stats.allowSelfValidation,
-      dots,
       submittedAt: findRow(stats.rows, task, "")?.encoded_at ?? "",
-      logins: stats.logins,
     };
   };
 
