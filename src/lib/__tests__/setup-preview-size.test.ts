@@ -9,7 +9,7 @@ import {
   SHEET_PAD,
   type Rendering,
 } from "../setup/preview-size.ts";
-import { firstMeasureOf } from "../setup/source-frame.ts";
+import { measureFrameOf } from "../setup/source-frame.ts";
 
 const PITCH = 0.22;
 /** `count` staves of a rendering, as fractions of its width. */
@@ -22,14 +22,17 @@ const rendering = (count: number): Rendering => ({
   aspect: 0.35 + PITCH * (count - 1),
 });
 /** The first measure of a page 1000 pixels wide, 400 pixels of staves high. */
-const frame = firstMeasureOf([
-  {
-    image: "a.png",
-    width: 1000,
-    height: 1500,
-    zones: [{ box: { ulx: 100, uly: 200, lrx: 500, lry: 600 }, label: "1" }],
-  } as unknown as PageModel,
-])!;
+const frame = measureFrameOf(
+  [
+    {
+      image: "a.png",
+      width: 1000,
+      height: 1500,
+      zones: [{ box: { ulx: 100, uly: 200, lrx: 500, lry: 600 }, label: "1" }],
+    } as unknown as PageModel,
+  ],
+  { page: 0, zone: 0 },
+);
 const source = { frame, pageWidth: 1000, width: 500, height: 600 };
 const room = { width: 400, height: 580 };
 

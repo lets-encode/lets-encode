@@ -1,12 +1,10 @@
 <script lang="ts">
   import { anchorCell } from "$lib/campaign-submit.ts";
   import { isReviewed } from "$lib/campaign-graph.ts";
-  import { commentAnchor } from "$lib/campaign-tables.ts";
   import { page } from "$app/state";
-  import { auth } from "$lib/auth.svelte.ts";
   import AbandonButton from "$lib/components/AbandonButton.svelte";
-  import type { CommentRow } from "$lib/campaign-tables.ts";
   import { DOCKED_QUERY, readSidePanel } from "$lib/side-panels.ts";
+  import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import PreTaskPage from "$lib/components/PreTaskPage.svelte";
   import PreTaskPanel from "$lib/components/PreTaskPanel.svelte";
@@ -14,34 +12,15 @@
   import ReviewActions from "$lib/components/ReviewActions.svelte";
   import DraftBubble from "$lib/components/DraftBubble.svelte";
   import { PreTaskSession } from "$lib/pre-task-session.svelte.ts";
-  import type { StaffGroupModel } from "$lib/mei-facsimile.ts";
-  import { SetupEditor } from "$lib/setup/setup-editor.svelte.ts";
-  import SetupSourcePane from "$lib/components/setup/SetupSourcePane.svelte";
-  import SetupPreviewPane from "$lib/components/setup/SetupPreviewPane.svelte";
-  import SetupSummary from "$lib/components/setup/SetupSummary.svelte";
-  import SetupForm from "$lib/components/setup/SetupForm.svelte";
-  import SetupSteps from "$lib/components/setup/SetupSteps.svelte";
-  import SetupToolbar from "$lib/components/setup/SetupToolbar.svelte";
-  import ChangesDesk from "$lib/components/setup/ChangesDesk.svelte";
-  import ChangesPart from "$lib/components/setup/ChangesPart.svelte";
-  import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
-  import { ChangesView } from "$lib/setup/changes-view.svelte.ts";
-  import AddStaff from "$lib/components/setup/AddStaff.svelte";
+  import LostMarks from "$lib/components/setup/LostMarks.svelte";
+  import ScoreDesk from "$lib/components/setup/score/ScoreDesk.svelte";
   import SetupFooter from "$lib/components/setup/SetupFooter.svelte";
+  import ZoneViewerToolbar from "$lib/components/zones/ZoneViewerToolbar.svelte";
   import { invoke } from "$lib/commands.ts";
   import { setupCommands } from "$lib/setup-commands.ts";
-  import { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
-  import { SetupHistory } from "$lib/setup/setup-history.svelte.ts";
-  import { setupHelp } from "$lib/setup/setup-help.ts";
-  import EditorHelp from "$lib/components/EditorHelp.svelte";
-  import { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
-  import PageNav from "$lib/components/PageNav.svelte";
-  import StaffPick from "$lib/components/setup/StaffPick.svelte";
-  import { withoutNames } from "$lib/setup/score-def.ts";
-  import { stavesNamed } from "$lib/setup/setup-text.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import SegmentStepList from "$lib/components/SegmentStepList.svelte";
-  import { SetupWalk } from "$lib/setup/setup-walk.svelte.ts";
+  import { ScoreEditor } from "$lib/setup/score-editor.svelte.ts";
   import { scopeText } from "$lib/zones/segments.ts";
 
   // The URL carries the campaign name and task; the repo is resolved from the
@@ -62,211 +41,85 @@
           d.status === "encoding_required" &&
           !d.workSource &&
           session.openRequests.length === 0;
-        changes.load(d);
-        defs.load(d, d.proposal, d.encoding, fresh);
-        history.reset();
-        walk.load({ ...session.stepsRecord(), noted: requested });
-        // A request on the staves names no measure.
-        if (
-          walk.opens &&
-          session.openRequests.some(
-            (r) => !r.measure_start && walk.segmentFor(r)?.id === openId,
-          )
-        )
-          walk.goPart("staves");
+        editor.load(
+          d,
+          { transcription: d.proposal, encoding: d.encoding, fresh },
+          () => ({ ...session.stepsRecord(), noted: requested }),
+        );
       },
     },
   );
   const runner = session.runner;
   const data = $derived(session.data);
-  // The open part's fields, which a double click in the preview leads to.
-  let form = $state<SetupForm>();
-  let changesPart = $state<ChangesPart>();
-  // The setup: its working copy, preview, group marking and staff list.
-  const editor: SetupEditor = new SetupEditor({
+  // Only the volunteer holding the task edits it; everyone else, and everyone
+  // once it is done, sees its values read-only without the editing buttons.
+  const canEdit = $derived(session.canEdit);
+
+  // The side panel is docked below the score as a sheet (DOCKED_QUERY).
+  const dockedQuery = new MediaQuery(DOCKED_QUERY, false);
+  const docked = $derived(dockedQuery.current);
+  let sidePanel = $state(readSidePanel());
+  let sheetOpen = $state(false);
+
+  const editor: ScoreEditor = new ScoreEditor({
     data: () => data,
     canEdit: () => canEdit,
+    stavesFixed: () => !!data?.stavesFixed,
     taskId: () => taskId,
-    picking: () => reviewAsking,
-    pickStaff: (i) => pickStaff(i),
-    draft: () => {
-      if (session.canEdit && defs.movements.length > 0)
-        session.draft({ definitions: defs.draftValues });
-    },
-    measure: () =>
-      changes.at?.at ??
-      staves.place ??
-      defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.at ??
-      null,
-    opening: () => changes.opening,
-    changeDef: () => {
-      if (!changes.at) return undefined;
-      const def = defs.defAt(changes.at.measure);
-      return def && docked ? withoutNames(def) : def;
-    },
-    level: () => (changes.at ? changes.level : undefined),
-    hasStaves: () => changes.change !== null,
-    openField: (i, field) =>
-      void (changes.at ? changesPart : form)?.edit(i, field),
-    music: () => staves.music,
-    tall: () => docked,
-    restaffed: (from) => defs.restaff(from),
-  });
-  const { model, preview, marking, staffList } = editor;
-  // The changes of key and time signature are held by the measures of the
-  // pages.
-  const defs: DefinitionStarts = new DefinitionStarts(model, {
-    pages: () => changes.pages.model.pages,
-  });
-  // The staves of the piece's uploaded encoding, checked with the measure
-  // shown and its music.
-  const staves: EncodingStaves = new EncodingStaves(model, defs, staffList, {
-    data: () => data,
-    preview: () => preview,
-    unnamed: () => docked,
-    at: () => changes.at?.measure ?? null,
-  });
-  const encoded = $derived(defs.movement !== null);
-  const encoding = $derived(encoded ? staves : null);
-  function showMeasure(i: number) {
-    staves.shown = i;
-    editor.anchorPage = null;
-    sheetOpen = false;
-  }
-  // The segments as steps with their parts, and what comes next.
-  const walk: SetupWalk = new SetupWalk({
-    model: () => data?.model ?? null,
-    defs: () => defs,
-    changes: () => changes,
-    editor: () => editor,
-    opened: (measure) => {
-      staves.shown = measure;
-      staves.picked = null;
-      // Undo changes nothing of another segment.
-      history.reset();
+    runner,
+    draft: (definitions) => {
+      if (session.canEdit) session.draft({ definitions });
     },
     closeSheet: () => {
       if (docked) sheetOpen = false;
     },
   });
-  const { steps: segSteps } = walk;
-  const scopes = $derived(walk.scopes);
-  const openId = $derived(segSteps.current?.id ?? "");
-  const nested = $derived(segSteps.steps.length > 1);
-  const part = $derived(walk.part);
-  const inChanges = $derived(walk.inChanges);
-  const changes: ChangesView = new ChangesView(
-    {
-      segment: () => walk.segment,
-      open: () => walk.inChanges,
-      canEdit: () => canEdit,
-      docked: () => docked,
-      runner: session.runner,
-      taskId: () => taskId,
-    },
-    () => defs,
-    () => editor,
-  );
-  const history: SetupHistory = new SetupHistory({
-    canEdit: () => canEdit,
-    state: () => defs.snapshot(),
-    restore: (state) => editor.restore(() => defs.restore(state)),
-    busy: () => staffList.reorder.dragging !== null,
-    show: (edit) => {
-      panelTab = "selection";
-      void walk.showEdit(edit);
-    },
-  });
-  const extentOf = (id: string) => {
-    const s = scopes.find((s) => s.id === id);
-    return s && data ? scopeText(s, data.model.pages) : "";
-  };
-  // The segments the change request names, and those with a note in the
+  const { defs, changes, walk, history } = editor;
+  const { steps } = walk;
+  const lost = $derived(editor.encoding?.changes ?? []);
+  const openId = $derived(steps.current?.id ?? "");
+  const several = $derived(steps.steps.length > 1);
+
+  // The movements the change request names, and those with a note in the
   // reviewer's open form.
   const requested = $derived(
-    session.openRequests.flatMap((r) => walk.segmentFor(r)?.id ?? []),
+    session.openRequests.flatMap((r) => walk.movementFor(r)?.id ?? []),
   );
   let writing = $state<string[]>([]);
   const noted = $derived(session.footerMode === "review" ? writing : requested);
   const scope = $derived(session.pieceName || campaign);
-  const firstMeasure = $derived(editor.firstMeasure);
-  const anchorPage = $derived(editor.anchorPage);
-  const shownPage = $derived(editor.shownPage);
-  const setupStep = $derived(editor.step);
-  const markable = $derived(editor.markable);
-  const holds = $derived(session.holds);
-  // Only the volunteer holding the task edits it; everyone else, and everyone
-  // once it is done, sees its values read-only without the editing buttons.
-  const canEdit = $derived(session.canEdit);
   const busy = $derived(session.busy);
   const repoId = $derived(session.campaign.repoId);
 
-  // ------------------------------------------------------------- comments
-  // The side panel beside the tool. Posting and resolving refresh the tables
-  // only: a full reload would discard unsubmitted form values.
-  let sidePanel = $state(readSidePanel());
-  // A comment on a measure shows it in the part "Changes", a request on staves
-  // shows them in the part that sets them; one on a page alone shows the page
-  // whole in the open part until the fit button returns.
-  async function showAnchorFor(c: CommentRow) {
-    const staves = !c.measure_start && stavesNamed(c.body);
-    if (staves) {
-      await walk.showStaves(staves, Number(c.page));
-      return;
-    }
-    const id = walk.segmentFor(c)?.id;
-    const i = segSteps.steps.findIndex((s) => s.id === id);
-    if (i >= 0 && i !== segSteps.open) walk.openSegment(i);
-    if (inChanges || c.measure_start) {
-      walk.goPart("changes");
-      await changes.showAnchorFor(c);
-      return;
-    }
-    const p = commentAnchor(c).page - 1;
-    editor.anchorPage =
-      data && p >= 0 && p < data.model.pages.length ? p : null;
-  }
-  // The anchor a change request opens with: the page shown and the selected
-  // measure, or the page the movement starts on.
-  const reviewPrefill = () => ({
-    page: String((changes.at?.at.page ?? shownPage) + 1),
-    m1: anchorCell(changes.selected?.label ?? ""),
-    m2: "",
+  // A change request names the place that is open in the score: it opens with
+  // it, and while its form is open every place opened next is put into it.
+  let actions = $state<ReviewActions>();
+  let asking = $state(false);
+  const reviewing = $derived(session.footerMode === "review");
+  let staffPick = $state.raw<{ text: string; page: string } | null>(null);
+  $effect(() => {
+    if (!reviewing || !asking || !editor.surface.choice) return;
+    untrack(() => {
+      const at = editor.requested();
+      if (at) staffPick = { text: at.staff, page: `${at.page}` };
+    });
   });
+  const reviewPrefill = () => {
+    const at = editor.requested();
+    return {
+      page: `${at?.page ?? (changes.at?.at.page ?? changes.page) + 1}`,
+      m1: anchorCell(at?.label ?? changes.selected?.label ?? ""),
+      m2: "",
+      staff: at?.staff ?? "",
+    };
+  };
   const measurePick = $derived(
     changes.selected && {
       page: String(changes.selected.at.page + 1),
       m1: anchorCell(changes.selected.label),
     },
   );
-  // A comment button counts up to open the panel's comment field.
-  let compose = $state(0);
 
-  // The divider moves the boundary between the source and the preview; each
-  // keeps at least a fifth of the width.
-  let desk = $state<HTMLDivElement>();
-
-  // The form sits in the side panel. Docked below the score as a sheet
-  // (DOCKED_QUERY) it shows one section at a time, chosen by a switch.
-  const dockedQuery = new MediaQuery(DOCKED_QUERY, false);
-  const docked = $derived(dockedQuery.current);
-  let panelTab = $state<"selection" | "comments">("selection");
-
-  // While a reviewer's change request form is open (ReviewActions), a click
-  // on a staff (on the page or in the summary) or on a group in the summary
-  // fills its staff field.
-  let formOpen = $state(false);
-  const reviewAsking = $derived(formOpen && session.footerMode === "review");
-  let staffPick = $state<{ text: string } | null>(null);
-  function pickStaff(i: number) {
-    if (!reviewAsking) return;
-    const label = model.staves[i]?.label;
-    staffPick = { text: label ? `${i + 1} (${label})` : `${i + 1}` };
-  }
-  function pickGroup(g: StaffGroupModel) {
-    if (!reviewAsking) return;
-    staffPick = { text: `${g.start}–${g.end} (${g.symbol})` };
-  }
   let submittingDefs = $state(false);
   async function submitDefinitions() {
     submittingDefs = true;
@@ -284,22 +137,11 @@
       submittingDefs = false;
     }
   }
-
-  const coarseQuery = new MediaQuery("(pointer: coarse)", false);
-  const tapWord = $derived(coarseQuery.current ? "Tap" : "Click");
-  // Docked, the sheet shows the marking line or the open group until it is
-  // opened; the list of groups is in the opened sheet.
-  let sheetOpen = $state(false);
-  const compact = $derived(docked && !sheetOpen);
 </script>
 
 <svelte:window
   onpointerdown={changes.pages.closeViewOutside}
-  onkeydown={(e) => {
-    if (history.keydown(e)) return;
-    if (inChanges) changes.pages.keydown(e);
-    else if (e.key === "Escape") editor.escape();
-  }}
+  onkeydown={editor.keydown}
 />
 
 <svelte:head>
@@ -308,221 +150,62 @@
 
 <PreTaskPage {session} {campaign} loading="the score">
   {#snippet children(data)}
-    <!-- The work area: the source's first measure beside the preview of
-         the setup, split by a divider that moves the boundary. A piece
-         without page images has the preview alone. -->
+    <!-- The work area: the pages of the movement beside the score. -->
     <div class="workmain">
       <h1 class="vh">Score definition · {scope}</h1>
       <!-- In the panel's task box; a closed sheet hides that. -->
       {#if docked}
         <div class="runrow"><TaskRunState task={taskId} {repoId} /></div>
       {/if}
-      {#if inChanges}
-        <ChangesDesk
-          {changes}
-          {editor}
-          {docked}
-          lit={marking.lit}
-          empty={staves.empty}
-          groupsValid={model.groupsValid}
-          movementValid={model.meterValid}
-          onshowall={model.showAllStaves}
-          {toolbar}
-        />
-      {:else}
-        <!-- In a sheet the toolbar stands there, and only the help here. -->
-        <div class="setupbar" class:bare={docked}>
-          <div class="barbox">
-            {#if !docked}{@render setupBar()}{/if}
-            {#if editor.helpOpen}
-              <EditorHelp
-                id="setup-help"
-                groups={setupHelp({
-                  groups: part === "groups",
-                  canEdit,
-                  coarse: coarseQuery.current,
-                  encoded,
-                  stavesFixed: !!data.stavesFixed,
-                })}
-                onclose={() => (editor.helpOpen = false)}
-              />
-            {/if}
-          </div>
-        </div>
-        <div class="desk" bind:this={desk}>
-          {#if firstMeasure && data.imageUrls[shownPage]}
-            <SetupSourcePane
-              url={data.imageUrls[shownPage]}
-              page={data.model.pages[shownPage]}
-              {shownPage}
-              {firstMeasure}
-              {anchorPage}
-              measureName={encoded
-                ? `measure ${staves.label}`
-                : `measure ${defs.movements[defs.movementAt(walk.segment?.from ?? 0)]?.label ?? 1}`}
-              {preview}
-              {desk}
-            />
-          {/if}
-          <SetupPreviewPane
-            {preview}
-            meterValid={model.meterValid}
-            groupsValid={model.groupsValid}
-            {markable}
-            picking={reviewAsking}
-            lit={marking.lit}
-            onpointerdown={(e) => marking.sheetDown(e)}
-            onpointermove={(e) => marking.sheetMove(e)}
-            onclick={editor.sheetClick}
-            ondblclick={editor.sheetDblClick}
-            label={encoded
-              ? docked
-                ? "Preview"
-                : "Preview · with the encoding's music"
-              : undefined}
-            empty={staves.empty}
-            onshowall={model.showAllStaves}
-            pickable={editor.pickable}
-          />
-        </div>
-      {/if}
+      <ScoreDesk
+        {editor}
+        {canEdit}
+        stavesFixed={!!data.stavesFixed}
+        {docked}
+        {toolbar}
+        onrequest={reviewing && !asking
+          ? () => void actions?.openForm()
+          : undefined}
+      />
       <DraftBubble {session} />
     </div>
 
-    <!-- The measure shown on the page and in the preview, and its
-         neighbours. -->
-    {#snippet measureNav()}
-      <PageNav
-        item="measure"
-        label={`Measure ${staves.label}`}
-        total={0}
-        atStart={!staves.canStep(-1)}
-        atEnd={!staves.canStep(1)}
-        ongo={(dir) => {
-          editor.anchorPage = null;
-          staves.step(dir);
-        }}
-      />
-    {/snippet}
-
-    <!-- The toolbar of the parts "Staves" and "Groups": above the source and
-         the preview, or on a phone at the top of the sheet. -->
-    {#snippet setupBar()}
-      <SetupToolbar
-        {editor}
-        coarse={coarseQuery.current}
-        {docked}
-        history={canEdit ? history : undefined}
-        end={encoded ? measureNav : undefined}
-      />
-    {/snippet}
-    {#snippet setupSheetBar()}
-      <div class="sheetbar">{@render setupBar()}</div>
-    {/snippet}
-
-    <!-- The page toolbar of the part "Changes": above the pages, or on a phone
-         at the top of the sheet. -->
+    <!-- The page toolbar: above the pages, or on a phone at the top of the
+         sheet. -->
     {#snippet toolbar(narrow: boolean)}
       <ZoneViewerToolbar corrector={changes.pages} {narrow} {history} />
     {/snippet}
-
-    {#snippet pageBar()}
+    {#snippet bar()}
       <div class="sheetbar">{@render toolbar(true)}</div>
     {/snippet}
 
-    <!-- The open part, in the side panel's Setup tab. -->
-    {#snippet setupForm()}
-      {#if inChanges}
-        <ChangesPart
-          bind:this={changesPart}
-          {defs}
-          segment={openId}
-          selected={changes.selected}
-          {preview}
-          {canEdit}
-          {docked}
-          {compact}
-          {tapWord}
-          onselect={walk.select}
-          onstep={changes.step}
-          canStep={(dir) =>
-            dir < 0 ? changes.pages.sel.hasPrev : changes.pages.sel.hasNext}
-          onlist={(open) => (sheetOpen = open)}
-          oncompose={auth.user ? () => compose++ : undefined}
-          ondeselect={docked && canEdit
-            ? undefined
-            : () => changes.pages.ed.select(0, null)}
-        />
-      {:else if !holds && encoding && compact && !reviewAsking}
-        <StaffPick
-          {model}
-          {encoding}
-          canEdit={false}
-          {tapWord}
-          onlist={() => (sheetOpen = true)}
-          onedit={() => {}}
-        />
-      {:else if !holds}
-        <SetupSummary
-          step={part === "groups" ? 2 : 1}
-          {model}
-          {preview}
-          {marking}
-          picking={reviewAsking}
-          onpickstaff={pickStaff}
-          onpickgroup={pickGroup}
-          {encoding}
-          onshow={showMeasure}
-        />
-      {:else}
-        <SetupForm
-          bind:this={form}
-          {model}
-          {staffList}
-          {marking}
-          {preview}
-          {canEdit}
-          stavesFixed={data?.stavesFixed}
-          {docked}
-          step={setupStep}
-          {markable}
-          {compact}
-          {tapWord}
-          {encoding}
-          onlist={() => (sheetOpen = true)}
-          onshow={showMeasure}
-        />
-      {/if}
-    {/snippet}
-
-    <!-- The parts of the open segment. -->
-    {#snippet parts()}
-      <SetupSteps
-        parts={walk.parts}
-        {part}
-        onpick={(to) =>
-          to === "changes"
-            ? void walk.goPage(changes.page + 1)
-            : walk.goPart(to)}
-        {nested}
-      />
-    {/snippet}
-
-    <!-- The task tools: the segments as steps. -->
+    <!-- The task tools: the movements as steps where there are several, and what
+         the choice of staves changes. -->
     {#snippet tools()}
       <SegmentStepList
-        steps={segSteps}
-        extent={extentOf}
+        {steps}
+        extent={(id) => {
+          const s = walk.scopes.find((s) => s.id === id);
+          return s ? scopeText(s, data.model.pages) : "";
+        }}
         content={walk.content}
         {noted}
         wrong={walk.wrong}
         wrongText="to correct"
         {docked}
         summary={!sheetOpen}
-        onopen={walk.openSegment}
+        onopen={walk.open}
         onlist={(open) => (sheetOpen = open)}
-        {parts}
       />
+      {#if lost.length}
+        <LostMarks
+          changes={lost}
+          onshow={(m) => {
+            const place = defs.placeAt(m);
+            if (place) void walk.select(place);
+          }}
+        />
+      {/if}
     {/snippet}
 
     <!-- The task's action at the panel's bottom. -->
@@ -533,41 +216,25 @@
       />
     {/snippet}
 
-    {#snippet addStaff()}
-      <AddStaff
-        count={model.staves.length}
-        editor={staffList}
-        stavesFixed={data?.stavesFixed}
-        encoded={!!encoding}
-        onopen={() => (panelTab = "selection")}
-      />
-    {/snippet}
-
     {#snippet footer()}
       <SetupFooter
         {status}
-        {model}
         {canEdit}
         reviewed={!session.card || isReviewed(session.card)}
         {busy}
         checking={submittingDefs && runner.busy && !runner.overlay}
         next={walk.next}
-        pages={walk.pageLine}
-        tool={part === "staves" && canEdit && !docked ? addStaff : undefined}
+        counts={walk.counts}
         onsubmit={submitDefinitions}
         problem={walk.problem?.text ?? null}
         onshow={walk.showProblem}
       />
     {/snippet}
 
-    <!-- Approve's place until every page was shown: the next part or page. -->
+    <!-- Approve's place until every page was shown: the next page. -->
     {#snippet reviewNext()}
       {#if walk.next}
-        <SegmentNext
-          segment={walk.next}
-          action="Approve"
-          until="part and page was shown"
-        />
+        <SegmentNext segment={walk.next} action="Approve" />
       {/if}
     {/snippet}
 
@@ -575,17 +242,18 @@
     {#snippet reviewFooter()}
       {#if session.card && session.reviewSub !== undefined}
         <ReviewActions
+          bind:this={actions}
           {repoId}
           task={session.card.task}
           sub={session.reviewSub}
           runner={session.runner}
           prefill={reviewPrefill}
-          measures={inChanges}
-          staffs={!inChanges}
+          staffs
+          staffHint="Click a place in the score to fill this in."
           {staffPick}
           {measurePick}
-          bind:asking={formOpen}
-          places={segSteps.steps}
+          bind:asking
+          places={steps.steps}
           place={openId}
           bind:noted={writing}
           approveBlock={walk.next
@@ -603,22 +271,20 @@
       {session}
       {taskId}
       bind:panel={sidePanel}
-      tools={docked && changes.change ? undefined : tools}
-      requestHere={nested
-        ? (r) => walk.segmentFor(r)?.id === openId
+      tools={several || lost.length ? tools : undefined}
+      requestHere={several
+        ? (r) => walk.movementFor(r)?.id === openId
         : undefined}
-      selection={setupForm}
-      selectionLabel="Setup"
-      selectionActive={canEdit || inChanges || (docked && encoded)}
-      selected={changes.pages.sel.selected}
-      {compose}
+      instruction={canEdit
+        ? "Click what differs from the page. Where the key or time signature changes later, click the measure on the page."
+        : null}
+      selected={changes.selected}
       composerHint={changes.selected
         ? `Comment on measure ${changes.selected.label}…`
         : ""}
-      bar={inChanges ? pageBar : setupSheetBar}
-      bind:tab={panelTab}
+      bar={changes.pages.view.inSheet ? bar : undefined}
       bind:open={sheetOpen}
-      onanchor={showAnchorFor}
+      onanchor={walk.showAnchorFor}
       {footer}
       {reviewFooter}
       commentAnchor={() =>
@@ -628,10 +294,9 @@
 </PreTaskPage>
 
 <style>
-  /* The whole tool (.workshell, ui.css): the form and its preview on the
-     desk, with the comments panel — carrying the task box — beside it. The
-     app's navigation bar and footer come from the layout, as on every other
-     page. */
+  /* The whole tool (.workshell, ui.css): the pages and the score on the desk,
+     with the comments panel — carrying the task box — beside it. The app's
+     navigation bar and footer come from the layout, as on every other page. */
   /* The run state's pill above the work area; takes room only while shown. */
   .runrow {
     flex: none;
@@ -639,35 +304,10 @@
   .runrow:has(:global(.runstate)) {
     padding: 12px 16px 0;
   }
-  /* The toolbar where that of the part "Changes" stands (ChangesDesk). */
-  .setupbar {
-    flex: none;
-    padding: 12px 16px 0;
-    container-type: inline-size;
-  }
-  .setupbar.bare {
-    padding-top: 0;
-  }
-  /* The help opens below the toolbar, over the page and the preview. */
-  .barbox {
-    position: relative;
-    z-index: 2;
-  }
-  /* The source's first measure on the left, the preview of the setup
-     beside it, both at the work area's full height, the divider (.pane-grip
-     in ui.css) between them. */
-  .desk {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    padding: 8px 16px 12px;
-    box-sizing: border-box;
-    overflow: hidden;
-  }
-  @media (orientation: portrait) and (max-width: 1100px) {
-    .desk {
-      padding: 8px;
+  /* Over the pages, clear of the buttons below the score. */
+  @media not all and (orientation: portrait) and (max-width: 1100px) {
+    .workmain :global(.draftanchor .bubble) {
+      left: 25%;
     }
   }
-  /* Banner styles are shared app-wide in ui.css. */
 </style>

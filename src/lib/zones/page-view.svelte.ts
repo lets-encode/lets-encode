@@ -60,6 +60,8 @@ export interface PageViewHost {
 
 export class PageView {
   zoom = $state(1);
+  /** The largest zoom. */
+  most = $state(ZOOM_MAX);
   // The fit in force, if any: it keeps the zoom at the fit as the desk
   // resizes or the view changes, until the slider is moved. Each freshly
   // loaded task opens at one page per row and the whole-page fit; on a
@@ -100,6 +102,8 @@ export class PageView {
   // What the desk shows, read from the scroll position.
   rowIndex = $state(0);
   shownRows = $state<number[]>([]);
+  /** The desk's width when that was read. */
+  shownW = $state(0);
   nearPages = $state<number[]>([]);
   atTop = $state(true);
   atEnd = $state(true);
@@ -281,6 +285,7 @@ export class PageView {
     const rows = this.rowEls.slice(0, this.spreads.length);
     const v = rowView(this.desk, rows);
     this.rowIndex = v.current;
+    this.shownW = this.desk.clientWidth;
     if (v.shown.join() !== this.shownRows.join()) this.shownRows = v.shown;
     this.atTop = v.atTop;
     this.atEnd = v.atEnd;

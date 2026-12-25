@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-25
 
+- The score definition is edited in the rendered score itself, and a change of key or time by a click on its measure on the page.
 - A submission whose run failed or never started is started again at once, by the app that sent it or by an owner's next visit.
 - Repeats, endings, barlines and signs stand out on the page, also beside the open segment, and are listed with their symbols.
 - In the segmentation a new movement and a new section are two switches of their own, so the first section can start at the first measure.

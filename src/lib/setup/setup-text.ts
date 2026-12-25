@@ -1,7 +1,6 @@
-// The score definition editor's values as text: a group's symbol and line, a
-// staff's transposition, a change of key or time signature.
+// The score definition editor's values as text: a group's symbol, a
+// change of key or time signature.
 
-import type { MusicGlyphName } from "../components/MusicGlyph.svelte";
 import {
   staffKeysig,
   type DefChangeModel,
@@ -10,41 +9,15 @@ import {
   type TimeSignature,
   type TimesInForce,
 } from "../mei-facsimile.ts";
-import { transOf, transposes, unpitched } from "../staff-edit.ts";
-import { keysigText, soundsText, toCustom } from "../transposition.ts";
+import { unpitched } from "../staff-edit.ts";
+import { keysigText } from "../transposition.ts";
 import { formatRanges } from "../util.ts";
+import type { Choice } from "./score-surface.svelte.ts";
 import { METER_NAMES } from "./score-def.ts";
 import { changeValues, type KeyMeter } from "./segment-definitions.ts";
 
 export const symbolName = (symbol: string) =>
   symbol === "brace" ? "Brace" : "Bracket";
-
-export const symbolGlyph = (symbol: string): MusicGlyphName =>
-  symbol === "brace" ? "brace" : "bracket";
-
-/** "staves 7–8 · Pianoforte · one instrument · barlines through" */
-export const groupText = (g: StaffGroupModel) =>
-  [
-    `staves ${g.start}–${g.end}`,
-    g.label.trim(),
-    g.symbol === "brace"
-      ? g.oneInstrument
-        ? "one instrument"
-        : "separate staves"
-      : "",
-    g.barThru ? "barlines through" : "barlines per staff",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-/** "in B♭, sounds a major 2nd lower", or '' for a staff that does not transpose. */
-export function transText(staff: StaffModel): string {
-  if (!transposes(staff)) return "";
-  const c = toCustom(transOf(staff));
-  const pitch =
-    c && !(c.pitch === "C" && c.octaves > 0) ? `in ${c.pitch}, ` : "";
-  return `${pitch}sounds ${soundsText(transOf(staff))}`;
-}
 
 /** "3/4", "common time". */
 export const meterText = (m: TimeSignature): string =>
@@ -117,6 +90,35 @@ export const singleTimesText = (times: TimesInForce): string => {
 /** "3/4", with the staves that have another: "3/4, staff 2: 6/8". */
 export const timesText = (times: TimesInForce): string =>
   [meterText(times), singleTimesText(times)].filter(Boolean).join(", ");
+
+/** What a change request names for a place of the score, as its staff field holds
+    it: "4 (Klarinette in A), clef" or "2–3 (brace)"; '' for a measure. */
+export function placeText(
+  choice: Choice,
+  { staves, groups }: { staves: StaffModel[]; groups: StaffGroupModel[] },
+): string {
+  if (choice.kind === "group") {
+    const { start, end, symbol } = choice.group;
+    return `${start}–${end} (${symbolName(symbol).toLowerCase()})`;
+  }
+  if (!("staff" in choice)) return "";
+  const n = staves.indexOf(choice.staff) + 1;
+  // A staff without a name of its own has that of the group around it.
+  const label = [
+    choice.staff,
+    ...groups.filter((g) => g.start <= n && n <= g.end),
+  ]
+    .map((named) => named.label.trim())
+    .find(Boolean);
+  const what = {
+    staff: "",
+    name: "name",
+    clef: "clef",
+    key: "key signature",
+    time: "time signature",
+  }[choice.kind];
+  return [`${n}${label ? ` (${label})` : ""}`, what].filter(Boolean).join(", ");
+}
 
 /** The staves (from 1) a change request names in front of its text: "Staff 3
     (Violine I): …" or "Staves 2–3 (brace): …" (ReviewActions); null for none. */

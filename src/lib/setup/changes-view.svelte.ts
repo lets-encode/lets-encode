@@ -1,11 +1,8 @@
-// The pages of the open segment in the score definition's part "Changes": the
-// measure editor of the repeats and endings (Corrector) with its boxes locked,
-// whose undo history holds the changes; the selected measure and the one whose
-// key and time signature the preview shows; and where that measure's staves
-// stand on the page, which the preview is drawn level with. The part opens with
-// the whole page in view, and a selected measure enlarges the page there to the
-// size the other parts have. On a phone the page is alone at its width until a
-// change is selected, then enlarged at its measure beside the preview.
+// The pages of a movement beside its score in the score definition: the measure
+// editor of the repeats and endings (Corrector) with its boxes locked; the
+// selected measure; and where its staves stand on the page, which the score is
+// drawn level with. A page is shown whole, and a selected measure enlarges it
+// there until its staves are as large as those of the score.
 
 import { tick, untrack } from "svelte";
 import type { UnitWork } from "../editor-units.ts";
@@ -21,45 +18,37 @@ import type { SetupEditor } from "./setup-editor.svelte.ts";
 import type { StaffLevel } from "./setup-preview.svelte.ts";
 import { changeText } from "./setup-text.ts";
 
-// On a phone, beside the preview: the height a staff takes at least, the share
-// of the column's width the measure takes at least, and the room left before
-// it, in CSS pixels.
-const STAFF_PITCH = 44;
-const MEASURE_SHARE = 0.75;
+// The room left before the system, in CSS pixels.
 const LEAD = 24;
-// Elsewhere a selected measure enlarges the page only by at least this factor:
-// the one system of an orchestral page fills the view as it is.
+// A selected measure enlarges the page only by at least this factor: the one
+// system of an orchestral page fills the view as it is.
 const ENLARGE_LEAST = 1.25;
 
 export interface ChangesViewHost {
-  /** The open segment. */
-  segment(): SegmentScope | null;
-  /** The part "Changes" is open. */
-  open(): boolean;
+  /** The open movement. */
+  movement(): SegmentScope | null;
   canEdit(): boolean;
-  /** The panel is docked as a sheet below the pages. */
-  docked(): boolean;
   runner: UnitWork;
   taskId(): string;
+  /** The score is shown alone. */
+  hidden(): boolean;
 }
 
 export class ChangesView {
-  /** The pages, their selection and the undo history of the changes. */
+  /** The pages and their selection. */
   readonly pages: Corrector;
   #host: ChangesViewHost;
   #defs: () => DefinitionStarts;
   #editor: () => SetupEditor;
   #input = $state.raw<CorrectorInput | null>(null);
-  // On a phone, the page is enlarged at a change; a zoom of the viewer's own is
-  // left as it is.
-  #enlarged = $state(false);
-  // Elsewhere the zoom the page was enlarged to at the selected measure; null
-  // while it is not.
+  // The zoom the page was enlarged to at the selected measure; null while it is
+  // not.
   #zoomedTo = $state.raw<number | null>(null);
-  // A measure is being selected on a page turned to for it, or the pages are
-  // laid out anew: what the desk shows meanwhile was not looked at.
+  // The measure the size of the page was last settled for.
+  #placed = $state<number | null>(null);
+  // A measure is being selected on a page turned to for it: what the desk shows
+  // meanwhile was not looked at.
   #turning = $state(0);
-  #docked = false;
   /** Where the shown measure's staves stand on the page. */
   level = $state.raw<StaffLevel | null>(null);
 
@@ -75,7 +64,7 @@ export class ChangesView {
       data: () => this.#input,
       omr: () => false,
       naming: () => false,
-      segment: () => host.segment(),
+      segment: () => host.movement(),
       canEdit: () => host.canEdit(),
       runner: host.runner,
       taskId: () => host.taskId(),
@@ -84,11 +73,11 @@ export class ChangesView {
       layoutModel: { name: "", version: "" },
     }));
 
-    // The preview follows the page as it is scrolled, zoomed and resized.
+    // The score follows the page as it is scrolled, zoomed and resized.
     $effect(() => {
       const { view } = pages;
       const { desk } = view;
-      if (!host.open() || !desk) return;
+      if (!desk) return;
       void [view.zoom, view.deskW, view.deskH, view.canvasW.join()];
       void [this.at, view.nearPages, editor().preview.sheetEl];
       void editor().preview.sheetH;
@@ -101,56 +90,47 @@ export class ChangesView {
     // PageView gives newly loaded pages a size of its own, in an effect before
     // this one.
     $effect(() => {
-      void [host.docked(), this.#input];
-      if (host.open()) untrack(() => this.#showWhole());
+      void this.#input;
+      untrack(() => this.#showWhole());
     });
 
-    // A selected measure enlarges the page there; without one the page is whole
-    // again. On a phone a selected change does, and without one the page has
-    // its width.
+    // A selected measure enlarges the page there, anew when the pages have more or
+    // less room; without one the page is whole again.
     $effect(() => {
-      void [host.open(), this.beside, this.#selectedMeasure];
-      const docked = host.docked();
-      const turned = docked !== this.#docked;
-      this.#docked = docked;
-      untrack(() => void (turned ? this.#layOut() : this.#showSelected()));
+      void [this.#selectedMeasure, this.#room];
+      untrack(() => {
+        if (this.#room !== null) this.#placed = this.#selectedMeasure;
+        void (this.selected ? this.#zoomIn() : this.#zoomOut());
+      });
     });
-  }
-
-  #showSelected() {
-    const { beside } = this;
-    if (!this.#host.open()) return;
-    if (!this.#host.docked()) {
-      void (this.selected ? this.#zoomIn() : this.#zoomOut());
-      return;
-    }
-    if (beside) void this.#enlarge();
-    else if (this.#enlarged) this.pages.view.fit = "width";
-    this.#enlarged = beside;
-  }
-  // The panel became a sheet or stands beside the pages again: their size is
-  // known a frame after the layout.
-  async #layOut() {
-    this.#turning++;
-    await tick();
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    this.#enlarged = false;
-    this.#showSelected();
-    await tick();
-    this.#turning--;
   }
 
   /** The pages that count as shown: not one enlarged at a measure, of which only
       a part is in view, until it is shown whole or at a size of the viewer's
       own. */
-  shownPages = $derived.by((): number[] => {
+  shownPages = $derived.by((): number[] =>
+    this.#host.hidden() ||
+    this.#turning ||
+    this.enlarged ||
+    this.#small ||
+    (this.selected && this.#placed !== this.#selectedMeasure)
+      ? []
+      : this.pages.view.shownPages,
+  );
+  // Beside the score a narrow tool column draws the pages too small to be looked
+  // through.
+  #small = $derived.by(() => {
     const { view } = this.pages;
-    const enlarged = this.#host.docked()
-      ? this.#enlarged
-      : this.#zoomedTo !== null &&
-        view.fit === null &&
-        view.zoom >= this.#zoomedTo;
-    return this.#turning || enlarged ? [] : view.shownPages;
+    return view.narrow && view.shownW < 0.8 * view.toolW;
+  });
+  /** The page is enlarged at the selected measure. */
+  enlarged = $derived.by((): boolean => {
+    const { view } = this.pages;
+    return (
+      this.#zoomedTo !== null &&
+      view.fit === null &&
+      view.zoom >= this.#zoomedTo
+    );
   });
 
   /** Take a loaded task's pages; the changes are put on them after it
@@ -168,22 +148,25 @@ export class ChangesView {
   /** The selected measure; null for none. */
   selected = $derived.by((): DefinitionPlace | null => {
     const at = this.pages.sel.selectedItem;
-    return at && this.#host.open() ? this.#placeOf(at.p, at.z) : null;
+    return at && this.#placeOf(at.p, at.z);
   });
   #selectedMeasure = $derived(this.selected?.measure ?? null);
-  /** The change at the selected measure. */
-  change = $derived.by(() =>
-    this.selected ? this.#defs().changeAt(this.selected.measure) : null,
-  );
-  /** Whether the preview stands beside the page. */
-  beside = $derived.by(() => !this.#host.docked() || this.change !== null);
+  // The size of the pages' column once it is known how large the staves of the
+  // score are, which a page without an image is not measured by; null before.
+  #room = $derived.by((): string | null => {
+    const { preview } = this.#editor();
+    const image = this.#input?.imageUrls[this.at?.at.page ?? 0];
+    return (image ? preview.pageWidth : preview.rendering)
+      ? `${preview.facsW} ${preview.facsH}`
+      : null;
+  });
 
   /** The page in view (0-based). */
   page = $derived.by(() => {
     const { view } = this.pages;
     return (
       view.spreads[view.rowIndex]?.pages[0] ??
-      this.#host.segment()?.pages[0] ??
+      this.#host.movement()?.pages[0] ??
       0
     );
   });
@@ -194,23 +177,26 @@ export class ChangesView {
     return view.spreads[view.rowIndex]?.pages.at(-1) ?? this.page;
   });
 
-  /** The measure whose key and time signature the preview shows: the selected
-      one, else the segment's first on the page in view. */
+  /** The selected measure, else the movement's first on the page in view. */
   at = $derived.by((): DefinitionPlace | null => {
-    if (!this.#host.open()) return null;
     if (this.selected) return this.selected;
-    const segment = this.#host.segment();
+    const movement = this.#host.movement();
     const pages = this.pages.model.pages;
-    if (!segment || !pages[this.page]) return null;
-    const first = pages
-      .slice(0, this.page)
-      .reduce((n, page) => n + page.zones.length, 0);
-    const z = Math.max(0, segment.from - first);
+    if (!movement || !pages[this.page]) return null;
+    const z = Math.max(0, movement.from - this.measures[0]);
     return pages[this.page].zones[z] ? this.#placeOf(this.page, z) : null;
   });
 
-  /** The first measure of the movement the shown measure lies in; null while
-      the part is closed. */
+  /** The measures on the page in view: from, and up to but excluding, to. */
+  measures = $derived.by((): [number, number] => {
+    const pages = this.pages.model.pages;
+    const from = pages
+      .slice(0, this.page)
+      .reduce((n, page) => n + page.zones.length, 0);
+    return [from, from + (pages[this.page]?.zones.length ?? 0)];
+  });
+
+  /** The first measure of the movement the shown measure lies in. */
   opening = $derived.by(() => {
     const defs = this.#defs();
     return this.at && defs.movements[defs.movementAt(this.at.measure)].at;
@@ -247,12 +233,7 @@ export class ChangesView {
     this.#turnTo(() => {
       const { view, sel } = this.pages;
       if (!view.shownPages.includes(at.page)) view.showPage(at.page);
-      sel.showMeasure({ p: at.page, z: at.zone }, !this.#host.docked());
-      if (this.#host.docked() && !this.beside)
-        void view.revealBox(
-          at.page,
-          this.pages.model.pages[at.page].zones[at.zone].box,
-        );
+      sel.showMeasure({ p: at.page, z: at.zone });
     });
   /** Show the page of a comment and select its measure. */
   showAnchorFor = (c: { page: string; measure_start: string }) =>
@@ -260,24 +241,24 @@ export class ChangesView {
   async #turnTo(select: () => void) {
     this.#turning++;
     try {
-      // The part has been opened.
       await tick();
       select();
       await tick();
       // The measure may have been the selected one before.
-      if (this.selected && !this.#host.docked()) void this.#zoomIn();
+      if (this.selected) void this.#zoomIn();
     } finally {
       this.#turning--;
     }
   }
-  /** Select the measure before or after the selected one, turning to its
-      page. */
-  step = (dir: -1 | 1) => void this.pages.sel.stepSelection(dir);
 
-  /** Another segment was opened: its page `page`, nothing selected. */
-  async openPage(page: number) {
+  /** Another movement was opened: its page `page`, with the measure `place`
+      selected, else nothing. */
+  async openPage(page: number, place?: DefinitionPlace) {
+    this.#turning++;
     this.pages.segmentOpened(page);
     await this.showPage(page);
+    if (place) await this.select(place);
+    this.#turning--;
   }
   /** Turn to a page (0-based) and show it whole. */
   async showPage(page: number) {
@@ -286,18 +267,18 @@ export class ChangesView {
     this.pages.view.showPage(page);
   }
 
-  // The size at which the part opens; a narrow tool column and a phone give the
-  // page its width (PageView).
+  // A narrow tool column gives the page its width (PageView).
   #showWhole() {
     this.#zoomedTo = null;
-    this.pages.view.fit = this.#host.docked() ? "width" : "page";
+    const { view } = this.pages;
+    view.fit = view.narrow ? "width" : "page";
   }
   // The page is shown whole, or in a narrow tool column at its width.
   get #whole() {
     const { view } = this.pages;
     return view.fit === "page" || (view.narrow && view.fit === "width");
   }
-  // From the whole page to the size of the other parts, at the selected
+  // From the whole page to the size of the score's staves, at the selected
   // measure. At a size of the viewer's own the measure is only brought into view.
   async #zoomIn() {
     const { view, model } = this.pages;
@@ -305,9 +286,12 @@ export class ChangesView {
     if (!selected) return;
     const { page, zone } = selected.at;
     const { pageWidth } = this.#editor().preview;
-    const zoom = Math.min(ZOOM_MAX, pageWidth / this.#pageBasis());
+    const zoom = pageWidth / this.#pageBasis();
+    // The staves of a whole orchestra need more in half the width of a phone.
+    view.most = Math.max(ZOOM_MAX, zoom);
     const whole = view.narrow ? 1 : view.fitZoom();
-    if (!this.#whole || zoom < whole * ENLARGE_LEAST) {
+    const own = !this.#whole && view.zoom !== this.#zoomedTo;
+    if (own || zoom < whole * ENLARGE_LEAST) {
       void view.revealBox(page, model.pages[page].zones[zone].box);
       return;
     }
@@ -320,7 +304,7 @@ export class ChangesView {
     const enlarged = view.fit === null && view.zoom === this.#zoomedTo;
     this.#zoomedTo = null;
     if (!enlarged) return;
-    view.fit = "page";
+    view.fit = view.narrow ? "width" : "page";
     await tick();
     view.showPage(view.anchor.page);
   }
@@ -337,31 +321,38 @@ export class ChangesView {
     get: () => this.pages.view.zoom,
     set: (zoom: number) => {
       const { view } = this.pages;
-      view.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+      view.zoom = Math.min(view.most, Math.max(ZOOM_MIN, zoom));
       view.fit = null;
     },
   };
 
-  /** Scroll to the start of the system of the selected measure where it is out
-      of view, and on to the measure. */
+  /** Scroll to the start of the system of the selected measure, in a narrow
+      tool column of the measure, where it is out of view, and on to the
+      measure. */
   async #showSystem() {
     await tick();
     await new Promise(requestAnimationFrame);
     const { view, model } = this.pages;
-    const { firstMeasure } = this.#editor();
+    const { firstMeasure, preview } = this.#editor();
     const svg = firstMeasure && view.svgEls[firstMeasure.page];
     if (!svg || !view.desk) return;
     const page = svg.getBoundingClientRect();
     const desk = view.desk.getBoundingClientRect();
     const k = page.height / model.pages[firstMeasure.page].height;
-    view.desk.scrollLeft += page.left - desk.left - LEAD;
+    const left = view.narrow ? firstMeasure.box.ulx * k : 0;
+    view.desk.scrollLeft += page.left + left - desk.left - LEAD;
     const { uly, lry } = firstMeasure.anchor;
+    // The score has room above its first staff to stand level with this one.
+    const top =
+      2 * LEAD +
+      Math.max(desk.top, preview.sheetEl?.getBoundingClientRect().top ?? 0);
     if (
-      page.top + uly * k < desk.top ||
+      page.top + uly * k < top ||
       page.top + Math.min(lry, uly + desk.height / k / 2) * k > desk.bottom
     )
-      view.desk.scrollTop += page.top + uly * k - desk.top - 2 * LEAD;
-    if (this.selected) void view.revealBox(firstMeasure.page, firstMeasure.box);
+      view.desk.scrollTop += page.top + uly * k - top;
+    if (this.selected && !view.narrow)
+      void view.revealBox(firstMeasure.page, firstMeasure.box);
   }
 
   #measureLevel() {
@@ -379,40 +370,5 @@ export class ChangesView {
       top: top + firstMeasure.anchor.uly * k,
       bottom: top + firstMeasure.anchor.lry * k,
     };
-  }
-
-  async #enlarge() {
-    const { view, model } = this.pages;
-    // The page has given room to the preview.
-    await tick();
-    const { firstMeasure, preview, model: form } = this.#editor();
-    if (!firstMeasure || !view.desk) return;
-    const { anchor, box, page } = firstMeasure;
-    const height = anchor.lry - anchor.uly;
-    const { width } = model.pages[page];
-    const inner = view.desk.clientWidth - 16;
-    // Page pixels to screen pixels: staves and measure at their least size, but
-    // no larger than leaves the preview its column.
-    const r = preview.rendering;
-    const k = Math.min(
-      Math.max(
-        (STAFF_PITCH * Math.max(1, form.staves.length - 1)) / height,
-        (MEASURE_SHARE * inner) / (box.lrx - box.ulx),
-      ),
-      r && preview.sheetW
-        ? (preview.sheetW * (r.bottom - r.top)) / height
-        : Infinity,
-    );
-    view.fit = null;
-    view.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (k * width) / inner));
-    await tick();
-    await new Promise(requestAnimationFrame);
-    const svg = view.svgEls[page];
-    if (!svg || !view.desk || !this.beside) return;
-    const at = svg.getBoundingClientRect();
-    const desk = view.desk.getBoundingClientRect();
-    const scale = at.width / width;
-    view.desk.scrollLeft += at.left + box.ulx * scale - desk.left - LEAD;
-    view.desk.scrollTop += at.top + anchor.uly * scale - desk.top - 2 * LEAD;
   }
 }

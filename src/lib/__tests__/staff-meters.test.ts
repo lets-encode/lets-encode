@@ -40,7 +40,7 @@ import {
   mergeScoreDefinition,
   type UploadedEncoding,
 } from "../segment-submission.ts";
-import { staffTimeChoices, withoutStaves } from "../setup/score-def.ts";
+import { withoutStaves } from "../setup/score-def.ts";
 import {
   appliedChange,
   changeValues,
@@ -55,7 +55,6 @@ import { meterText, ownTimesText, timesText } from "../setup/setup-text.ts";
 import { stitchPage } from "../omr-stitch.ts";
 import { buildPieceHead, emptySourceMetadata } from "../source-metadata.ts";
 import type { EditPage } from "../zones/edit-pages.ts";
-import type { GroupMarking } from "../setup/group-marking.svelte.ts";
 import {
   loadMeiValidator,
   validateMei,
@@ -536,11 +535,7 @@ function open(file: string, count: number, signs = false) {
   const defs = new DefinitionStarts(form, {
     pages: () => pages,
   });
-  const list = new StaffListEditor(
-    form,
-    { clearMark() {} } as unknown as GroupMarking,
-    (from) => defs.restaff(from),
-  );
+  const list = new StaffListEditor(form, (from) => defs.restaff(from));
   defs.load(input, null, { upload: file, record, staves: {} }, true);
   flushSync();
   const submit = (base = score) => {
@@ -737,9 +732,9 @@ test("a single staff's time signature is the score's", () => {
   const taken = { ...form.staves[0] };
   list.removeStaff(0);
   flushSync();
-  assert.deepEqual([form.meterCount, form.meterUnit], ["6", "8"]);
+  assert.deepEqual([form.time.meterCount, form.time.meterUnit], ["6", "8"]);
   assert.equal(timesText(statedTimes(form.scoreDef)), "6/8");
-  assert.equal(defs.fieldsAt(1).meterCount, "12");
+  assert.equal(defs.fieldsAt(1).scoreTime.meterCount, "12");
   assert.deepEqual(timesOf(submit()), ["6/8", "12/16", "12/16"]);
   // Staff 1 taken back has its own again.
   list.addStaff(taken, 0);
@@ -748,10 +743,8 @@ test("a single staff's time signature is the score's", () => {
   assert.equal(timesText(defs.inForceAt(1)), "3/4, staff 2: 12/16");
   list.removeStaff(0);
   flushSync();
-  form.meterCount = "2";
-  form.meterUnit = "4";
-  defs.fieldsAt(1).meterCount = "3";
-  defs.fieldsAt(1).meterUnit = "8";
+  form.setTime(time("2/4"));
+  defs.fieldsAt(1).setTime(time("3/8"));
   flushSync();
   assert.deepEqual(timesOf(submit()), ["2/4", "3/8", "3/8"]);
 });
@@ -768,20 +761,18 @@ test("a staff set to the score's time signature stays with it", () => {
     return timesText(defs.inForceAt(1));
   };
   fields.setStaffTime(2, fields.scoreTime);
-  fields.meterCount = "";
-  fields.meterCount = "2";
+  fields.setTime(time("/4"));
+  fields.setTime(time("2/4"));
   assert.equal(now(), "2/4");
-  fields.meterType = "cut";
+  fields.setTime({ ...time("/"), meterSym: "cut" });
   assert.equal(now(), "cut time");
-  fields.meterType = "numeric";
-  fields.meterUnit = "4";
-  fields.meterCount = "3";
+  fields.setTime(time("3/4"));
   assert.equal(now(), "3/4");
   // Without that choice, the one before takes it back to its own.
   fields.setStaffTime(2, undefined);
-  fields.meterCount = "2";
+  fields.setTime(time("2/4"));
   assert.equal(now(), "2/4");
-  fields.meterCount = "3";
+  fields.setTime(time("3/4"));
   assert.equal(now(), "3/4, staff 2: 6/8");
   assert.match(defs.problems[0]?.text ?? "", /are the same as before/);
 });
@@ -805,20 +796,12 @@ test("a change's fields give a staff its time signature, and give it back", () =
   assert.equal(timesText(keyMeterOf(defs.defAt(2)!)), "3/4");
   // With a change of the score's it follows that one.
   fields.setStaffTime(2, undefined);
-  fields.meterCount = "2";
+  fields.setTime(time("2/4"));
   flushSync();
   assert.equal(meterText(fields.followedTime(2)), "2/4");
   fields.setStaffTime(2, time("4/8"));
   flushSync();
   assert.equal(timesText(defs.inForceAt(2)), "2/4, staff 2: 4/8");
-});
-
-test("the time signatures offered begin with those as long as the score's", () => {
-  const first = (text: string, count: number) =>
-    staffTimeChoices(time(text)).slice(0, count).map(meterText);
-  assert.deepEqual(first("3/4", 3), ["3/4", "6/8", "12/16"]);
-  assert.deepEqual(first("4/4", 4), ["common time", "cut time", "2/2", "4/4"]);
-  assert.deepEqual(first("7/8", 2), ["7/8", "14/16"]);
 });
 
 // --- Beats -------------------------------------------------------------------

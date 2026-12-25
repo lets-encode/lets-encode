@@ -10,7 +10,11 @@
   import EditorHelp from "$lib/components/EditorHelp.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PageSpreadControls from "$lib/components/PageSpreadControls.svelte";
-  import { helpGroups, overlapTitle } from "$lib/zones/editor-help.ts";
+  import {
+    helpGroups,
+    overlapTitle,
+    type HelpGroup,
+  } from "$lib/zones/editor-help.ts";
   import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import { atViewButton } from "$lib/view-menu.ts";
 
@@ -18,15 +22,15 @@
     corrector: c,
     bar,
     repeats = false,
-    changes = false,
+    help,
   }: {
     corrector: Corrector;
     /** The toolbar, given whether it is one row at touch size. */
     bar: Snippet<[boolean]>;
     /** The task sets the repeats and endings. */
     repeats?: boolean;
-    /** The task sets the changes of key and time signature. */
-    changes?: boolean;
+    /** The score definition's help: its pages have no overlaps to show. */
+    help?: HelpGroup[];
   } = $props();
 
   const { view, boxName, segmentation } = $derived(c);
@@ -35,16 +39,16 @@
 
   // The editing hints and outline legend, shown by the toolbar's help icon.
   const groups = $derived(
-    helpGroups({
-      step4,
-      canEdit: c.canEdit,
-      coarse: c.coarse,
-      boxName,
-      omr: c.steps.steps.includes(1),
-      segmentation,
-      repeats,
-      changes,
-    }),
+    help ??
+      helpGroups({
+        step4,
+        canEdit: c.canEdit,
+        coarse: c.coarse,
+        boxName,
+        omr: c.steps.steps.includes(1),
+        segmentation,
+        repeats,
+      }),
   );
 </script>
 
@@ -77,7 +81,7 @@
           title="Show or hide the boxes on the page"
           onclick={view.toggleBoxes}>Show the boxes</button
         >
-        {#if !segmentation && !repeats && !changes}<button
+        {#if !segmentation && !repeats && !help}<button
             type="button"
             class="tbtn"
             class:on={view.showOverlaps}

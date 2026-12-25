@@ -1,36 +1,23 @@
 <!--
-  A staff's transposition and key signature, as the score definition editor
-  edits them: the transposition from a list (or "Other…", whose pitch fields
-  StaffCustomPitch shows), and the key, which follows the score's unless one is
-  chosen for the staff alone.
+  A staff's transposition, as the score definition editor edits it: a list, and
+  "Other…", whose pitch fields StaffCustomPitch shows.
 -->
 <script lang="ts">
   import type { StaffModel } from "$lib/mei-facsimile.ts";
   import type { StaffPitchEditor } from "$lib/staff-pitch.svelte.ts";
-  import StaffKeySelect from "$lib/components/StaffKeySelect.svelte";
-  import {
-    followedKey,
-    settleKey,
-    transOf,
-    transposes,
-  } from "$lib/staff-edit.ts";
+  import { transOf, transposes } from "$lib/staff-edit.ts";
   import { COMMON_TRANSPOSITIONS, soundsText } from "$lib/transposition.ts";
 
   let {
     editor,
     staff,
-    scoreKey,
     name,
   }: {
     editor: StaffPitchEditor;
     staff: StaffModel;
-    /** The score's key signature. */
-    scoreKey: string;
-    /** The staff's name for the controls' accessible names. */
+    /** The staff's name for the control's accessible name. */
     name: string;
   } = $props();
-
-  const followed = $derived(followedKey(scoreKey, staff));
 </script>
 
 <select
@@ -48,14 +35,3 @@
   {/each}
   <option value="other">Other…</option>
 </select>
-<StaffKeySelect
-  value={staff.keysig}
-  {followed}
-  transposing={transposes(staff)}
-  {name}
-  onchange={(key) => {
-    if (key === undefined) delete staff.keysig;
-    else staff.keysig = key;
-    settleKey(scoreKey, staff);
-  }}
-/>

@@ -12,6 +12,9 @@ export interface SetupHistoryHost {
   canEdit(): boolean;
   /** What is entered. */
   state(): DefinitionState;
+  /** Leave what is being edited, before a step is taken: what was entered there
+      is a step of its own. */
+  leave(): void;
   restore(state: DefinitionState): void;
   /** A staff is being dragged. */
   busy(): boolean;
@@ -155,6 +158,7 @@ export class SetupHistory {
   redo = () => this.#go(1);
   #go(dir: -1 | 1) {
     if (this.#host.busy()) return;
+    this.#host.leave();
     this.#typing = false;
     this.#record();
     const from = this.#steps[this.#at];

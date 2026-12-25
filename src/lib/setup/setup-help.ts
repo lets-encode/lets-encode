@@ -1,68 +1,51 @@
-// The help of the score definition's parts "Staves" and "Groups", shown by their
-// toolbar's ? button. That of the part "Changes" is the pages' (editor-help.ts).
+// The help of the score definition, shown by its toolbar's ? button.
 
-import { MOD, SHIFT, type HelpGroup } from "../zones/editor-help.ts";
+import { mac, MOD, SHIFT, type HelpGroup } from "../zones/editor-help.ts";
+
+const ALT = mac ? "⌥" : "Alt+";
 
 /** What the help says depends on. */
-export interface SetupHelpState {
-  groups: boolean;
+export interface ScoreHelpState {
   canEdit: boolean;
   /** A touch screen. */
   coarse: boolean;
-  /** The piece has an uploaded encoding. */
-  encoded: boolean;
   /** The piece's staves come from the staff naming. */
   stavesFixed: boolean;
 }
 
-const stavesLines = (s: SetupHelpState): string[] => [
-  "One row for each staff of the first system, from top to bottom, with the name as printed. The second staff of a piano or harp has no name.",
-  "Key signature and transposition: only where a staff differs from the score. A name with a pitch, like Clarinetto in B, sets the transposition.",
-  s.stavesFixed
-    ? "The staves come from the staff naming. They cannot be added or removed here."
-    : `Enter in the last name adds the next staff. ${s.coarse ? "Drag" : "Drag, or move with the arrow keys,"} the handle under a number to change the order.`,
-];
-const groupsLines = (s: SetupHelpState): string[] => [
-  `${s.coarse ? "Tap" : "Click"} the first and the last staff of a group in the preview, then choose the symbol.`,
-  "A brace joins the staves of one instrument, like a piano, or of a pair, like Horn 1 and 2. A bracket joins a section, like the strings.",
-  "A group can lie inside one other group, such as the violins inside the strings.",
-];
-
-export function setupHelp(s: SetupHelpState): HelpGroup[] {
-  const compare = s.groups
-    ? "The preview should show the braces, brackets and barlines the page prints before and through the staves. If it prints none, there is nothing to enter."
-    : "The preview should show the names, clefs, key and time signature the page prints.";
+export function scoreHelp(s: ScoreHelpState): HelpGroup[] {
+  const click = s.coarse ? "Tap" : "Click";
   const group = (title: string, lines: string[]): HelpGroup => ({
     title,
     lines: lines.map((line) => [line]),
   });
   return [
-    group("Page and preview", [
-      compare,
-      ...(s.encoded && !s.groups
-        ? [
-            "The music is that of the encoding. Compare the notes of each staff with the page, also at other measures.",
-          ]
-        : []),
-      ...(s.groups ? [] : ["The eye hides a staff in the preview only."]),
-    ]),
     ...(s.canEdit
       ? [
-          s.groups
-            ? group("Groups", groupsLines(s))
-            : group("Staves", stavesLines(s)),
+          group("In the score", [
+            `${click} a name, a clef, a key or a time signature to change it. Key and Time above the score set it for all staves.`,
+            `${click} a staff's number to ${s.stavesFixed ? "hide it" : "move, hide or remove it"}. ${s.coarse ? "" : "Drag over the numbers to select several. "}`,
+            `${s.coarse ? "Tap" : "Drag over the staves, or click,"} between the names and the clefs to join staves with a brace or bracket.`,
+          ]),
         ]
       : []),
+    group("On the pages", [
+      s.canEdit
+        ? `${click} a measure where the key or time signature changes. It stands in the score then, where its key and time signature are set.`
+        : `${click} a measure to see its key and time signature in the score.`,
+      "A measure where the key or time signature changes has a line at its start and the new values above it.",
+    ]),
     s.coarse
       ? group("Touch", ["Drag: scroll · pinch: zoom"])
-      : group("Keys and mouse", [
-          ...(s.groups
-            ? []
-            : [
-                `Click a staff in the preview: marks its row${s.canEdit ? " · double click: into the field" : ""}`,
-              ]),
-          `${MOD}scroll or a pinch: zoom · Esc: deselect`,
-          ...(s.canEdit ? [`${MOD}Z: undo · ${MOD}${SHIFT}Z: redo`] : []),
+      : group("Keys", [
+          "In the score: arrow keys go from sign to sign, Enter opens it, Esc closes it.",
+          ...(s.canEdit
+            ? [
+                `G: join staves${s.stavesFixed ? "" : ` · ${ALT}↑ ${ALT}↓: move the staff · Delete: remove it`}`,
+              ]
+            : []),
+          "On the pages: A D: the previous and next measure · ← →: change pages · Esc: deselect",
+          `${MOD}scroll or a pinch: zoom${s.canEdit ? ` · ${MOD}Z: undo · ${MOD}${SHIFT}Z: redo` : ""}`,
         ]),
   ];
 }

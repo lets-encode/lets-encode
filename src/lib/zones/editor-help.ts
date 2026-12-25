@@ -1,6 +1,6 @@
 // The help of the page viewers, shown by their toolbar's ? button: the measure
 // correction's, the staff layout's and naming's, the segmentation's, the repeats
-// and endings', the changes' and the encoding alignment's, each as groups of
+// and endings' and the encoding alignment's, each as groups of
 // short lines.
 
 // Shortcut names as the viewer's keyboard labels them.
@@ -36,8 +36,6 @@ export interface HelpState {
   readonly segmentation: boolean;
   /** The task sets the repeats and endings. */
   readonly repeats: boolean;
-  /** The task sets the changes of key and time signature. */
-  readonly changes?: boolean;
 }
 
 const UNDO = `${MOD}Z: undo · ${MOD}${SHIFT}Z: redo`;
@@ -69,29 +67,17 @@ const selectingKeys = (
         ],
       };
 
-// The repeats and endings and the changes of key and time signature are set on
-// the measures of the open segment.
+// The repeats and endings are set on the measures of the open segment.
 const measuresHelp = (s: HelpState): HelpGroup[] => [
   {
     title: "On the page",
     lines: [
-      ...(s.changes
-        ? [
-            [
-              "A measure where the key or time signature changes has a line at its start and the new values above it.",
-            ],
-            [
-              "The preview shows the key and time signature in force at the selected measure, else at the first measure of the page. If the page prints something else, a change is missing.",
-            ],
-          ]
-        : [
-            [
-              "Repeats, double and final barlines: a purple line at their edge of the measure, with the sign above it.",
-            ],
-            [
-              "Ending: a bracket with its number over its measures. Segno, coda, D.C., D.S., Fine and To Coda: above the measure.",
-            ],
-          ]),
+      [
+        "Repeats, double and final barlines: a purple line at their edge of the measure, with the sign above it.",
+      ],
+      [
+        "Ending: a bracket with its number over its measures. Segno, coda, D.C., D.S., Fine and To Coda: above the measure.",
+      ],
       ["Measures outside the open segment are dimmed and cannot be selected."],
     ],
   },
@@ -276,7 +262,7 @@ const boxKeys = (s: HelpState): HelpGroup => ({
 export const helpGroups = (s: HelpState): HelpGroup[] =>
   s.segmentation
     ? segmentationHelp(s)
-    : s.repeats || s.changes
+    : s.repeats
       ? measuresHelp(s)
       : s.step4
         ? namingHelp(s)

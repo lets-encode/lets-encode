@@ -39,12 +39,7 @@ import type { SegmentRange } from "../mei-segments.ts";
 import { groupsValid as groupsFit } from "../staff-groups.ts";
 import type { EditPage, EditZone } from "../zones/edit-pages.ts";
 import type { SetupInput } from "./host.ts";
-import {
-  meterFields,
-  meterTypeOf,
-  meterValidOf,
-  type MeterType,
-} from "./score-def.ts";
+import { meterFields, meterTypeOf, meterValidOf } from "./score-def.ts";
 import {
   appliedChange,
   changeValues,
@@ -111,9 +106,8 @@ const sameState = (a: KeyMeter, b: KeyMeter): boolean =>
 export const edited = ({ after, proposed }: ChangeState): boolean =>
   !!proposed && !sameState(proposed, after);
 
-/** A change's key and time signature as KeyTimeFields binds them, and those of
-    single staves: the values in force after the change; setting one
-    states it. */
+/** A change's key and time signature and those of single staves: the values in
+    force after the change; setting one states it. */
 export class ChangeFields {
   #state: () => ChangeState;
   #set: (own: DefChangeModel) => void;
@@ -136,10 +130,6 @@ export class ChangeFields {
       ? followedStaffKey(before, after.keysig, staves[n - 1], n)
       : staffKeysig(after.keysig, staves[n - 1]);
   }
-  /** The key set for staff `n` here; undefined for none. */
-  staffKey(n: number): string | undefined {
-    return this.#state().own.staffKeys?.[n];
-  }
   setStaffKey(n: number, key: string | undefined) {
     const { [n]: _, ...others } = this.#state().own.staffKeys ?? {};
     this.#state_({
@@ -155,10 +145,6 @@ export class ChangeFields {
   followedTime(n: number): TimeSignature {
     const { before, own } = this.#state();
     return followedStaffTime(before, own, n);
-  }
-  /** The time signature set for staff `n` here; undefined for none. */
-  staffTime(n: number): TimeSignature | undefined {
-    return this.#state().own.staffMeters?.[n];
   }
   setStaffTime(n: number, time: TimeSignature | undefined) {
     const { [n]: _, ...others } = this.#state().own.staffMeters ?? {};
@@ -177,31 +163,15 @@ export class ChangeFields {
       value === this.#state().before.keysig ? own : { ...own, keysig: value },
     );
   }
-  get meterType(): MeterType {
-    return meterTypeOf(this.#state().after.meterSym);
-  }
-  set meterType(type: MeterType) {
-    this.#setMeter(type, this.meterCount, this.meterUnit);
-  }
-  get meterCount() {
-    return this.#state().after.meterCount;
-  }
-  set meterCount(count: string) {
-    this.#setMeter("numeric", count, this.meterUnit);
-  }
-  get meterUnit() {
-    return this.#state().after.meterUnit;
-  }
-  set meterUnit(unit: string) {
-    this.#setMeter("numeric", this.meterCount, unit);
-  }
-  get meterValid() {
-    return meterValid(this.#state());
-  }
-
-  #setMeter(type: MeterType, count: string, unit: string) {
+  /** Set the score's time signature. */
+  setTime({
+    meterSym: symbol,
+    meterCount: count,
+    meterUnit: unit,
+  }: TimeSignature) {
     const { own, before, staves } = this.#state();
     const { meterSym, meterCount, meterUnit, staffMeters, ...others } = own;
+    const type = meterTypeOf(symbol);
     const now = this.scoreTime;
     const time = meterFields(type, count, unit);
     // A staff set to the score's stays with it.
@@ -327,7 +297,7 @@ export class DefinitionStarts {
   /** The definition movement `i` follows while nothing in it is changed: that
       of the movement before it, with what the transcription reads here. */
   #followedAt(i: number): ScoreDefModel {
-    const before = withoutIds(this.#definitionOf(i - 1));
+    const before = withoutIds(this.definitionOf(i - 1));
     const held = this.#encoding?.held;
     if (held)
       return proposedDefinition(held[i], {
@@ -349,7 +319,7 @@ export class DefinitionStarts {
   }
 
   /** The definition of movement `i`: its own, else the one it follows. */
-  #definitionOf(i: number): ScoreDefModel {
+  definitionOf(i: number): ScoreDefModel {
     return i === this.#inForm
       ? this.#model.scoreDef
       : (this.#kept[i] ?? this.#followedAt(i));
@@ -372,7 +342,7 @@ export class DefinitionStarts {
     return this.#stated.map((change) => {
       if (change.movement !== movement) {
         movement = change.movement;
-        const def = this.#definitionOf(movement);
+        const def = this.definitionOf(movement);
         inForce = keyMeterOf(def);
         staves = def.staves;
       }
@@ -408,7 +378,7 @@ export class DefinitionStarts {
             this.#proposal,
             this.movements.map(({ measure }, i) => ({
               measure,
-              staves: this.#definitionOf(i).staves,
+              staves: this.definitionOf(i).staves,
             })),
           ),
         ].flatMap(([measure, change]) => {
@@ -426,7 +396,7 @@ export class DefinitionStarts {
   }
   /** What the encoding or transcription has at `measure`; null for no change. */
   #proposedAt(measure: number): DefChangeModel | null {
-    const { staves } = this.#definitionOf(this.movementAt(measure));
+    const { staves } = this.definitionOf(this.movementAt(measure));
     return this.#proposal && proposedChange(this.#proposal, measure, staves);
   }
   /** Set a change at `measure`, with the values in force there and the keys and
@@ -501,21 +471,26 @@ export class DefinitionStarts {
     return change
       ? { ...change.after, since: change }
       : {
-          ...keyMeterOf(this.#definitionOf(movement)),
+          ...keyMeterOf(this.definitionOf(movement)),
           since: this.movements[movement],
         };
   }
 
+  /** The movement in the form, by its index. */
+  get inForm(): number {
+    return this.#inForm;
+  }
+
   /** The definition in force at measure `measure` of the movement in the
-      form; null while a value is invalid. */
+      form, also with a time signature that cannot be read; null while the
+      groups are invalid. */
   defAt(measure: number): ScoreDefModel | null {
     const def = this.#model.scoreDef;
-    if (!this.#model.meterValid || !this.#model.groupsValid) return null;
+    if (!this.#model.groupsValid) return null;
     const change = this.changes.findLast(
       (c) => c.movement === this.#inForm && c.measure <= measure,
     );
     if (!change) return def;
-    if (!meterValid(change)) return null;
     const { after } = change;
     return withKeyMeter(def, {
       ...after,
@@ -536,7 +511,7 @@ export class DefinitionStarts {
       // A copy is made when the score is built.
       this.#follows(i) && !this.#read[i] && (draft || !this.#encoding)
         ? []
-        : [{ kind: "movement", measure, scoreDef: this.#definitionOf(i) }],
+        : [{ kind: "movement", measure, scoreDef: this.definitionOf(i) }],
     ),
     ...this.changes.map(
       ({ measure, before, after }): DefinitionValue => ({
@@ -602,7 +577,7 @@ export class DefinitionStarts {
   }
 
   /** The name of movement `i`. */
-  #nameOf(i: number): string {
+  nameOf = (i: number): string => {
     const at = this.movements[i]?.measure;
     const first = this.segments.find(({ from }) => from === at);
     return (
@@ -610,14 +585,14 @@ export class DefinitionStarts {
       (first?.kind === "mdiv" && first.label) ||
       `Movement ${i + 1}`
     );
-  }
+  };
   /** Why the submission is refused, in score order, each with the measure to go
       to: the values no renderer can read, and the changes that change nothing.
       `part` is what to open there. */
   problems = $derived.by((): DefinitionProblem[] => {
     const problems = this.movements.flatMap(({ measure }, i) => {
-      const def = this.#definitionOf(i);
-      const name = this.#nameOf(i);
+      const def = this.definitionOf(i);
+      const name = this.nameOf(i);
       const refuse = (
         part: "staves" | "groups",
         text: string,
@@ -631,7 +606,7 @@ export class DefinitionStarts {
     const changes = this.changes.flatMap((change): DefinitionProblem[] => {
       const { measure, label } = change;
       const movement =
-        this.movements.length > 1 ? this.#nameOf(change.movement) : "";
+        this.movements.length > 1 ? this.nameOf(change.movement) : "";
       const text = !meterValid(change)
         ? `Measure ${label}${movement && ` of ${movement}`}: ${METER_PROBLEM}`
         : changesNothing(change)
@@ -642,39 +617,12 @@ export class DefinitionStarts {
     return [...problems, ...changes].sort((a, b) => a.measure - b.measure);
   });
 
-  /** The segment with the xml:id `id`. */
-  segmentOf = (id: string): SegmentRange | undefined =>
-    this.segments.find((s) => s.id === id);
-  /** Whether segment `id` is the first of its movement. */
-  opens = (id: string): boolean => {
-    const from = this.segmentOf(id)?.from;
-    return this.movements.some(({ measure }) => measure === from);
-  };
-  /** The changes in segment `id`. */
-  changesIn = (id: string): ChangeState[] => {
-    const s = this.segmentOf(id);
-    return s
-      ? this.changes.filter((c) => c.measure >= s.from && c.measure < s.to)
-      : [];
-  };
-
-  /** What segment `id` sets, for the step list: the number of staves of the
-      movement it starts, and of its changes. */
-  summary = (id: string): string => {
-    const n = this.changesIn(id).length;
-    const changes = n ? `${n} change${n === 1 ? "" : "s"}` : "no changes";
-    const from = this.segmentOf(id)?.from ?? 0;
-    if (!this.opens(id)) return changes;
-    const staves = this.#definitionOf(this.movementAt(from)).staves.length;
-    return `${staves} ${staves === 1 ? "staff" : "staves"} · ${changes}`;
-  };
-
   /** Take the definition of the movement measure `measure` lies in into the
       form. */
   openMovement(measure: number) {
     const movement = this.movementAt(measure);
     if (movement === this.#inForm) return;
-    const def = this.#definitionOf(movement);
+    const def = this.definitionOf(movement);
     const left = this.#inForm;
     this.#kept = this.#kept.with(
       left,

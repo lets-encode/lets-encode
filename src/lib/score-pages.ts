@@ -31,6 +31,10 @@ const SCALE = 40;
 // (scoreDef@optimize). "auto" does so in every score with a brace inside or
 // beside a bracket, down to no staves in a system without notes.
 const CONDENSE = "encoded";
+// The least space between two staves, in half spaces of a staff: Verovio's own,
+// and that of a row of a few measures (loadRow).
+const SPACING = 12;
+const ROW_SPACING = 8;
 
 // For a score with breaks before its movements (withBreaksBeforeMovements),
 // what each page's content needs below its lowest staff line, by toolkit.
@@ -63,7 +67,10 @@ export function loadScore(
   const moved = !emptyStaves && optimizes(mei);
   if (moved) mei = withBreaksBeforeMovements(mei);
   roomBelow.delete(tk);
-  tk.setOptions({ condense: emptyStaves ? "none" : CONDENSE });
+  tk.setOptions({
+    condense: emptyStaves ? "none" : CONDENSE,
+    spacingStaff: SPACING,
+  });
   const height = Math.round(PAGE_WIDTH * aspect);
   const breaks = encodedBreaks ? "encoded" : "auto";
   const margin = encodedBreaks ? ENCODED_PAGE_MARGIN : PAGE_MARGIN;
@@ -164,11 +171,12 @@ function spread(needs: number[], room: number): number {
 }
 
 /**
- * Load a snippet for a single trimmed render, such as a score definition's
- * blank first system: the page is cut to the content's height and width,
- * without the title.
+ * Load a row of a few measures for a single trimmed render: the page is cut to
+ * the content's height and width, without the title. The measures stand in one
+ * line, however long, and the staves closer together than in a score, so they
+ * are drawn larger at the same height.
  */
-export function loadSnippet(tk: VerovioToolkit, mei: string): boolean {
+export function loadRow(tk: VerovioToolkit, mei: string): boolean {
   roomBelow.delete(tk);
   tk.setOptions({
     ...pageMargins(PAGE_MARGIN),
@@ -179,7 +187,8 @@ export function loadSnippet(tk: VerovioToolkit, mei: string): boolean {
     header: "none",
     justifyVertically: false,
     scale: SCALE,
-    breaks: "auto",
+    breaks: "none",
+    spacingStaff: ROW_SPACING,
     condense: CONDENSE,
   });
   return tk.loadData(mei);

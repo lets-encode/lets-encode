@@ -12,7 +12,7 @@
   e.g. a brace over several rows.
 -->
 <script module lang="ts">
-  const GLYPHS = {
+  export const GLYPHS = {
     gClef: {
       box: "-1 -1083 647 1738",
       em: 1.4,

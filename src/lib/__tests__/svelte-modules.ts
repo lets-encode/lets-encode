@@ -1,8 +1,8 @@
-// Lets a test import a `.svelte.ts` module: its runes are compiled for the
-// browser, and Svelte is resolved to its browser build, whose effects run
-// without a DOM. The public environment SvelteKit provides is empty, and its
-// navigation goes nowhere. Import it before such a module, which is then
-// imported with import().
+// Lets a test import a `.svelte.ts` module, and what the module script of a
+// component exports: its runes are compiled for the browser, and Svelte is
+// resolved to its browser build, whose effects run without a DOM. The public
+// environment SvelteKit provides is empty, and its navigation goes nowhere.
+// Import it before such a module, which is then imported with import().
 
 import { createRequire, registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
@@ -76,9 +76,16 @@ registerHooks({
       : resolved;
   },
   load(url, context, next) {
-    if (!url.split("?")[0].endsWith(".svelte.ts")) return next(url, context);
-    const filename = fileURLToPath(url.split("?")[0]);
-    const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
+    const [path] = url.split("?");
+    if (!/\.svelte(\.ts)?$/.test(path)) return next(url, context);
+    const filename = fileURLToPath(path);
+    const file = readFileSync(filename, "utf8");
+    // Of a component only what its module script exports.
+    const source = path.endsWith(".svelte")
+      ? (/<script[^>]*\bmodule\b[^>]*>([\s\S]*?)<\/script>/.exec(file)?.[1] ??
+        "")
+      : file;
+    const { outputText } = ts.transpileModule(source, {
       compilerOptions: {
         target: ts.ScriptTarget.ESNext,
         module: ts.ModuleKind.ESNext,

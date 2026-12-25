@@ -52,13 +52,14 @@ export function scalePerWidth(r: Rendering, frame: FirstMeasure): number {
  * of its part below it and the preview's staves with a staff's height of room
  * below the last. That height is centred in the pane, which gives the place of
  * the first staff on both sides. With `pitch` each staff takes at least that
- * height, up to the sheet's width.
+ * height, up to the sheet's width. `most` is the greatest height of a staff.
  */
 export function automaticSize(
   r: Rendering,
   room: { width: number; height: number },
   source: SourceRoom | null,
   pitch = 0,
+  most = STAFF_MAX,
 ): {
   /** The preview's width. */
   width: number;
@@ -69,7 +70,7 @@ export function automaticSize(
   /** Whether the source is lined up with the preview. */
   level: boolean;
 } {
-  let width = Math.min(room.width, STAFF_MAX / Math.max(r.staffHeight, 1e-6));
+  let width = Math.min(room.width, most / Math.max(r.staffHeight, 1e-6));
   const atPitch = (w: number) =>
     pitch && r.count > 1
       ? Math.min(
@@ -81,7 +82,7 @@ export function automaticSize(
     width = atPitch(Math.min(width, room.height / r.aspect));
     return { width, offset: 0, scale: 0, level: false };
   }
-  const { frame: box, anchor, pin } = source.frame;
+  const { frame: box, anchor } = source.frame;
   const inner = fitRoom(source.width, source.height);
   const kw = scalePerWidth(r, source.frame);
   const above = (anchor.uly - box.uly) * kw;
@@ -89,24 +90,23 @@ export function automaticSize(
     (box.lry - anchor.uly) * kw,
     r.bottom - r.top + r.staffHeight,
   );
-  const beside = pin?.lrx ?? 0;
   width = atPitch(
     Math.min(
       width,
-      inner.width / ((box.lrx - box.ulx + beside) * kw),
+      inner.width / ((box.lrx - box.ulx) * kw),
       inner.height / (above + below),
     ),
   );
-  const fitted = fittedScale(box, source.width, source.height, beside);
+  const fitted = fittedScale(box, source.width, source.height);
   const staffTop =
     inner.top +
     Math.max(0, (inner.height - (above + below) * width) / 2) +
     above * width;
   const narrow = Math.max(
     0,
-    FRAME_LEAST * source.pageWidth - (box.lrx - box.ulx + beside),
+    FRAME_LEAST * source.pageWidth - (box.lrx - box.ulx),
   );
-  const like = fittedScale(box, source.width, source.height, beside + narrow);
+  const like = fittedScale(box, source.width, source.height, narrow);
   const level = width * kw >= like * LEVEL_LEAST;
   return {
     width,
@@ -119,7 +119,8 @@ export function automaticSize(
 /**
  * The top margin that puts the preview's first staff at the height `top` of its
  * pane. The preview moves up by what does not fit below it, or until its first
- * staff has room for its clef above it, and down by the room below it; one higher than
+ * staff has the room `keep` above it, a share of the width like the rendering's
+ * own and else that for its clef, and down by the room below it; one higher than
  * the sheet (`height`, inside its padding) until its first staff is halfway
  * down. So some of it is always in view.
  */
@@ -128,9 +129,10 @@ export function levelOffset(
   width: number,
   height: number,
   top: number,
+  keep = 0.6 * r.staffHeight,
 ): number {
   const room = height - width * r.aspect;
-  const above = Math.max(0, r.top - 0.6 * r.staffHeight) * width;
+  const above = Math.max(0, r.top - keep) * width;
   const least = Math.min(room, -above);
   const most = room >= 0 ? room : Math.max(0, height / 2 - r.top * width);
   const offset = top - r.top * width - SHEET_PAD.top;

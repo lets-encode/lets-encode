@@ -1,4 +1,4 @@
-// Staves hidden in the score definition editor's preview: only the preview
+// Staves hidden in the score definition editor: only the rendering
 // leaves them out, and a staff keeps its state when the staves change.
 
 import "./svelte-modules.ts";
@@ -10,7 +10,6 @@ import { parseFacsimileMei, type ScoreDefModel } from "../mei-facsimile.ts";
 import { newGroup, plainStaff, withoutStaves } from "../setup/score-def.ts";
 import { encodedPiece } from "../unit-pages/encoded-piece.ts";
 import type { EditPage } from "../zones/edit-pages.ts";
-import type { GroupMarking } from "../setup/group-marking.svelte.ts";
 
 const { SetupModel } = await import("../setup/setup-model.svelte.ts");
 const { StaffListEditor } = await import("../setup/staff-list.svelte.ts");
@@ -30,8 +29,7 @@ function open() {
   const model = parseFacsimileMei(score);
   const input = { model, imageUrls: ["", ""], hasNotation: true };
   const form = new SetupModel({ canEdit: () => true, taskId: () => "T" });
-  const marking = { clearMark() {} } as unknown as GroupMarking;
-  const list = new StaffListEditor(form, marking);
+  const list = new StaffListEditor(form);
   const defs = new DefinitionStarts(form, {
     pages: () => model.pages as unknown as EditPage[],
   });
@@ -39,8 +37,6 @@ function open() {
   const stop = effect_root(() => {
     encoding = new EncodingStaves(form, defs, list, {
       data: () => input,
-      preview: () => ({ pickedStaff: null }),
-      unnamed: () => false,
     });
   });
   defs.load(input, null, { upload, record, staves: {} }, true);
@@ -64,21 +60,22 @@ test("hiding staves changes nothing that is submitted or counted", () => {
       form.groups,
       encoding.changes,
       encoding.unused,
-      encoding.empty,
       encoding.sourceText(form.staves[3]),
       defs.problems,
     ]);
   const before = state();
-  const music = encoding.music!;
+  const music = () =>
+    encoding.columnAt(1, withoutStaves(defs.defAt(1)!, form.hiddenStaves))
+      .music!;
+  const whole = music();
   form.toggleStaff(1);
   form.toggleStaff(4);
   flushSync();
   assert.equal(state(), before);
-  assert.notEqual(encoding.music, music);
-  assert.equal(encoding.music!.match(/<staffDef/g)!.length, 3);
-  assert.equal(encoding.music!.match(/<staff\b/g)!.length, 3);
+  assert.equal(whole.match(/<staff\b/g)!.length, 5);
+  assert.equal(music().match(/<staff\b/g)!.length, 3);
   form.showAllStaves();
-  assert.equal(encoding.music, music);
+  assert.equal(music(), whole);
   stop();
 });
 

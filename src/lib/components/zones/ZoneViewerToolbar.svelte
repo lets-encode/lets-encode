@@ -72,6 +72,7 @@
       }
       bind:fit={view.fit}
       fitPage={view.narrow ? undefined : view.fitZoom() * 100}
+      most={Math.round(view.most * 100)}
       {layout}
       onfitpage={view.fitWholePage}
     />{/if}

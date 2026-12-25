@@ -20,7 +20,7 @@
     session,
     taskId,
     panel = $bindable(),
-    tab = $bindable(),
+    tab = $bindable("selection"),
     open = $bindable(),
     footer,
     reviewFooter,

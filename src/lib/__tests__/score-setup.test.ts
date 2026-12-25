@@ -3,17 +3,8 @@ import assert from "node:assert/strict";
 
 import type { PageModel, StaffModel } from "../mei-facsimile.ts";
 import { newGroup, plainStaff } from "../setup/score-def.ts";
-import {
-  groupText,
-  symbolGlyph,
-  symbolName,
-  transText,
-} from "../setup/setup-text.ts";
-import {
-  firstMeasureOf,
-  measureFrameOf,
-  staffMatch,
-} from "../setup/source-frame.ts";
+import { placeText, stavesNamed } from "../setup/setup-text.ts";
+import { measureFrameOf, staffMatch } from "../setup/source-frame.ts";
 
 const staff = (change: Partial<StaffModel> = {}): StaffModel => ({
   ...plainStaff(),
@@ -49,40 +40,6 @@ test("a new brace guesses one instrument from the staves; a bracket never does",
   assert.equal(newGroup(1, 2, "bracket", piano).oneInstrument, false);
 });
 
-test("a group's symbol and line as text", () => {
-  assert.equal(symbolName("brace"), "Brace");
-  assert.equal(symbolName("bracket"), "Bracket");
-  assert.equal(symbolGlyph("brace"), "brace");
-  assert.equal(symbolGlyph("line"), "bracket");
-  assert.equal(
-    groupText({ ...newGroup(1, 2, "brace", piano), label: " Pianoforte " }),
-    "staves 1–2 · Pianoforte · one instrument · barlines through",
-  );
-  assert.equal(
-    groupText({
-      ...newGroup(3, 5, "bracket", piano),
-      barThru: false,
-    }),
-    "staves 3–5 · barlines per staff",
-  );
-  assert.equal(
-    groupText({ ...newGroup(1, 2, "brace", piano), oneInstrument: false }),
-    "staves 1–2 · separate staves · barlines through",
-  );
-});
-
-test("a staff's transposition as text names the pitch unless it is an octave of C", () => {
-  assert.equal(transText(staff()), "");
-  assert.equal(
-    transText(staff({ transDiat: -1, transSemi: -2 })),
-    "in B♭, sounds a major 2nd lower",
-  );
-  assert.equal(
-    transText(staff({ transDiat: -7, transSemi: -12 })),
-    "sounds an octave lower",
-  );
-});
-
 const zone = (box: PageModel["zones"][number]["box"]) => ({
   box,
   label: "1",
@@ -97,47 +54,24 @@ const page = (change: Partial<PageModel> = {}): PageModel => ({
   ...change,
 });
 
-test("the first measure is the first zone of the first page with zones", () => {
-  assert.equal(firstMeasureOf(undefined), null);
-  assert.equal(firstMeasureOf([page()]), null);
+const frameOf = (page: PageModel) =>
+  measureFrameOf([page], { page: 0, zone: 0 });
+
+test("without staff boxes a measure's staves run over its zone", () => {
   const box = { ulx: 200, uly: 100, lrx: 400, lry: 300 };
-  const fm = firstMeasureOf([page(), page({ zones: [zone(box)] })]);
-  assert.deepEqual(fm, {
-    page: 1,
+  assert.deepEqual(frameOf(page({ zones: [zone(box)] })), {
+    page: 0,
     box,
     staves: null,
     anchor: { uly: 100, lry: 300 },
     // A tenth of the zone's height above and below, half that past its end.
     frame: { ulx: 0, uly: 80, lrx: 410, lry: 320 },
-    pin: null,
   });
-});
-
-test("pinned, a later measure is framed beside the start of its system", () => {
-  const box = (ulx: number) => ({ ulx, uly: 100, lrx: ulx + 200, lry: 300 });
-  const pages = [
-    page({
-      zones: [
-        { ...zone(box(200)), pb: true },
-        { ...zone(box(400)), pb: false },
-        { ...zone(box(200)), sb: true },
-      ],
-    }),
-  ];
-  const at = (zone: number, pinned = true) =>
-    measureFrameOf(pages, { page: 0, zone }, pinned);
-  // A share of the page's width (1000) into the first measure.
-  assert.deepEqual(at(1).pin, { keep: 200, lrx: 260 });
-  assert.equal(at(1).frame.ulx, 395);
-  assert.equal(at(1, false).pin, null);
-  assert.equal(at(1, false).frame.ulx, 0);
-  assert.equal(at(0).pin, null);
-  assert.equal(at(2).pin, null);
 });
 
 test("with staff boxes the first measure's staves run over its system, framed within the page", () => {
   const box = { ulx: 200, uly: 20, lrx: 990, lry: 400 };
-  const fm = firstMeasureOf([
+  const fm = frameOf(
     page({
       zones: [zone(box)],
       staves: [
@@ -145,8 +79,7 @@ test("with staff boxes the first measure's staves run over its system, framed wi
         { ulx: 100, uly: 200, lrx: 990, lry: 250 },
       ],
     }),
-  ]);
-  assert.ok(fm);
+  );
   assert.equal(fm.staves?.length, 2);
   assert.deepEqual(fm.anchor, { uly: 30, lry: 250 });
   // 0.6 of a staff box's height (50): 30 above and below, 15 past the end,
@@ -156,7 +89,7 @@ test("with staff boxes the first measure's staves run over its system, framed wi
 
 test("the source's staves meet the preview's: first and last with as many, else at the preview's spacing", () => {
   const box = { ulx: 200, uly: 100, lrx: 400, lry: 300 };
-  const zoneOnly = firstMeasureOf([page({ zones: [zone(box)] })])!;
+  const zoneOnly = frameOf(page({ zones: [zone(box)] }));
   const span = { top: 50, lastTop: 150, bottom: 170, count: 3 };
   assert.deepEqual(staffMatch(span, zoneOnly), {
     uly: 100,
@@ -164,7 +97,7 @@ test("the source's staves meet the preview's: first and last with as many, else 
     top: 50,
     bottom: 170,
   });
-  const twoStaves = firstMeasureOf([
+  const twoStaves = frameOf(
     page({
       zones: [zone(box)],
       staves: [
@@ -172,7 +105,7 @@ test("the source's staves meet the preview's: first and last with as many, else 
         { ulx: 100, uly: 200, lrx: 990, lry: 240 },
       ],
     }),
-  ])!;
+  );
   assert.deepEqual(staffMatch({ ...span, count: 2 }, twoStaves), {
     uly: 100,
     lry: 240,
@@ -187,4 +120,46 @@ test("the source's staves meet the preview's: first and last with as many, else 
     top: 50,
     bottom: 120,
   });
+});
+
+test("a change request names a place of the score by its staff and what stands there", () => {
+  const staves = [
+    staff({ label: "Flöte" }),
+    staff({ label: "Klarinette in A" }),
+  ];
+  const [, clarinet] = staves;
+  const score = { staves, groups: [] };
+  assert.equal(
+    placeText({ kind: "clef", staff: clarinet }, score),
+    "2 (Klarinette in A), clef",
+  );
+  assert.equal(
+    placeText({ kind: "staff", staff: clarinet }, score),
+    "2 (Klarinette in A)",
+  );
+  assert.equal(
+    placeText(
+      { kind: "key", staff: staves[0], measure: 4, scope: "all" },
+      score,
+    ),
+    "1 (Flöte), key signature",
+  );
+  const group = newGroup(1, 2, "bracket", staves);
+  assert.equal(placeText({ kind: "group", group }, score), "1–2 (bracket)");
+  assert.equal(placeText({ kind: "measure", measure: 4 }, score), "");
+  const lower = [...staves, staff(), staff()];
+  const harp = { ...newGroup(3, 4, "brace", lower), label: "Harfe" };
+  assert.equal(
+    placeText(
+      { kind: "clef", staff: lower[3] },
+      { staves: lower, groups: [harp] },
+    ),
+    "4 (Harfe), clef",
+  );
+  // The request's text leads back to the staves.
+  assert.deepEqual(
+    stavesNamed("Staff 2 (Klarinette in A), clef: Bass clef."),
+    [2, 2],
+  );
+  assert.deepEqual(stavesNamed("Staves 1–2 (bracket): None."), [1, 2]);
 });

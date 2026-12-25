@@ -63,35 +63,6 @@ export const meterFields = (
 export const meterValidOf = (type: MeterType, count: string): boolean =>
   type !== "numeric" || /^[1-9]\d*$/.test(count.trim());
 
-const COMMON_TIMES =
-  "2/2 3/2 4/2 2/4 3/4 4/4 5/4 6/4 7/4 9/4 12/4 2/8 3/8 4/8 5/8 6/8 7/8 8/8 9/8 12/8 4/16 6/16 9/16 12/16 24/16";
-const numeric = (count: number | string, unit: number | string) => ({
-  meterCount: String(count),
-  meterUnit: String(unit),
-  meterSym: "",
-});
-
-/** The time signatures offered for a single staff in a score in `score`: those
-    whose measures are as long, then common ones; some stand in both. */
-export function staffTimeChoices(score: TimeSignature): TimeSignature[] {
-  const length = measureLength(score);
-  const symbols = (["common", "cut"] as const).map((type) =>
-    meterFields(type, "", ""),
-  );
-  const common = COMMON_TIMES.split(" ").map((text) => {
-    const [count, unit] = text.split("/");
-    return numeric(count, unit);
-  });
-  return [
-    ...(length === 1 ? symbols : []),
-    ...[2, 4, 8, 16].flatMap((unit) =>
-      Number.isInteger(length * unit) ? [numeric(length * unit, unit)] : [],
-    ),
-    ...common,
-    ...symbols,
-  ];
-}
-
 export const plainStaff = (): StaffModel => ({
   clefShape: "G",
   clefLine: 2,

@@ -112,14 +112,6 @@ export const clefOption = (staff: StaffModel) =>
   );
 export const unpitched = (staff: StaffModel): boolean =>
   staff.clefShape === "perc" || staff.clefShape === "TAB";
-/** The symbol of a staff's clef: its option's, else its shape's. */
-export function clefGlyph(staff: StaffModel): MusicGlyphName | undefined {
-  const option = clefOption(staff);
-  if (option) return "glyph" in option ? option.glyph : undefined;
-  return (
-    { G: "gClef", F: "fClef", C: "cClef" } as Record<string, MusicGlyphName>
-  )[staff.clefShape];
-}
 /** A staff's clef as text. */
 export function clefText(staff: StaffModel): string {
   const option = clefOption(staff);

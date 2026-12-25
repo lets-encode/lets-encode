@@ -32,31 +32,17 @@ export function fittedScale(
   );
 }
 
-/** How far the pinned start of a system reaches into its first measure, as a
-    share of the page's width. */
-const PIN_INTO = 0.06;
-
-/** The first measure is the first zone of the first page with zones. */
-export function firstMeasureOf(pages: PageModel[] | undefined) {
-  const i = pages?.findIndex((p) => p.zones.length > 0) ?? -1;
-  return pages && i >= 0 ? measureFrameOf(pages, { page: i, zone: 0 }) : null;
-}
-
 /**
  * The measure of zone `at.zone` on page `at.page`. Its staves (`anchor`) run
  * from the first staff of its system to the last where the layout has staff
  * boxes (an OMR-prepared piece), else over the measure's zone. The frame
  * takes in the page from its left edge to the measure's end and the staves
  * with room above and below: 0.6 of a staff box's height, or a tenth of the
- * zone's. With `pinned`, a later measure of its system is framed alone, and
- * `pin` is the start of the system that stays beside it: from the page's left
- * edge to a little way into the system's first measure, which takes in the
- * names of the staves and their clefs.
+ * zone's.
  */
 export function measureFrameOf(
   pages: PageModel[],
   at: { page: number; zone: number },
-  pinned = false,
 ) {
   const i = at.page;
   const pg = pages[i];
@@ -83,25 +69,12 @@ export function measureFrameOf(
     lrx: Math.min(pg.width, box.lrx + pad / 2),
     lry: Math.min(pg.height, anchor.lry + pad),
   };
-  let first = at.zone;
-  while (first > 0 && !pg.zones[first].pb && !pg.zones[first].sb) first--;
-  const start = pg.zones[first].box;
-  const pin =
-    pinned && first !== at.zone
-      ? {
-          keep: start.ulx,
-          lrx: Math.min(start.lrx, start.ulx + PIN_INTO * pg.width),
-        }
-      : null;
   return {
     page: i,
     box,
     staves: staffBoxes,
     anchor,
-    frame: pin
-      ? { ...frame, ulx: Math.max(pin.lrx, box.ulx - pad / 4) }
-      : frame,
-    pin,
+    frame,
   };
 }
 

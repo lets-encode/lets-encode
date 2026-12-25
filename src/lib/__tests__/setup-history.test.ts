@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { alignEncoding } from "../encoding-merge.ts";
 import { parseFacsimileMei } from "../mei-facsimile.ts";
-import type { SetupPreview } from "../setup/setup-preview.svelte.ts";
+import { newGroup } from "../setup/score-def.ts";
 import type { EditedPlace } from "../setup/setup-history.svelte.ts";
 import { encodedPiece } from "../unit-pages/encoded-piece.ts";
 import type { EditPage } from "../zones/edit-pages.ts";
@@ -30,7 +30,6 @@ function fire(type: string, target: EventTarget = field) {
 
 const { SetupModel } = await import("../setup/setup-model.svelte.ts");
 const { StaffListEditor } = await import("../setup/staff-list.svelte.ts");
-const { GroupMarking } = await import("../setup/group-marking.svelte.ts");
 const { EncodingStaves } = await import("../setup/encoding-staves.svelte.ts");
 const { DefinitionStarts } =
   await import("../setup/definition-starts.svelte.ts");
@@ -47,7 +46,7 @@ const { proxy, effect_root, user_effect } = (await import(
 
 /** The task on the second movement of the piece, which has two changes and one
     of a single staff. */
-async function open() {
+async function open(leave = () => {}) {
   const { score, upload } = encodedPiece(4);
   const { record } = alignEncoding({ current: score, upload, pins: [] });
   const model = parseFacsimileMei(score);
@@ -55,17 +54,10 @@ async function open() {
   const form = new SetupModel({ canEdit: () => true, taskId: () => "T" });
   const pages = proxy(structuredClone(model.pages)) as unknown as EditPage[];
   const defs = new DefinitionStarts(form, { pages: () => pages });
-  const marking = new GroupMarking(
-    form,
-    { pointedStaff: null } as unknown as SetupPreview,
-    {
-      markable: () => true,
-      step: () => 2,
-      picking: () => false,
-      pickStaff() {},
-    },
-  );
-  const list = new StaffListEditor(form, marking, (from) => defs.restaff(from));
+  const join = (start: number, end: number, symbol: string) => {
+    form.groups = [...form.groups, newGroup(start, end, symbol, form.staves)];
+  };
+  const list = new StaffListEditor(form, (from) => defs.restaff(from));
   const shown: EditedPlace[] = [];
   let encoding!: InstanceType<typeof EncodingStaves>;
   let history!: InstanceType<typeof SetupHistory>;
@@ -74,13 +66,12 @@ async function open() {
   const stop = effect_root(() => {
     encoding = new EncodingStaves(form, defs, list, {
       data: () => input,
-      preview: () => ({ pickedStaff: null }),
-      unnamed: () => false,
     });
     user_effect(() => form.followInstrumentGuess());
     history = new SetupHistory({
       canEdit: () => true,
       state: () => defs.snapshot(),
+      leave,
       restore: (state) => defs.restore(state),
       busy: () => list.reorder.dragging !== null,
       show: (edit) => shown.push(edit),
@@ -105,7 +96,7 @@ async function open() {
   return {
     form,
     defs,
-    marking,
+    join,
     list,
     encoding,
     history,
@@ -116,9 +107,15 @@ async function open() {
   };
 }
 
+const time = (meterCount: string, meterUnit: string, meterSym = "") => ({
+  meterCount,
+  meterUnit,
+  meterSym,
+});
+
 test("every kind of edit is one step, undone and redone", async () => {
   const task = await open();
-  const { form, defs, marking, list, encoding, history, settle, state } = task;
+  const { form, defs, join, list, encoding, history, settle, state } = task;
   const change = (measure: number) => defs.fieldsAt(measure);
   const brace = () => form.groups.find((g) => g.symbol === "brace")!;
   const typed = (enter: () => void) => {
@@ -128,10 +125,10 @@ test("every kind of edit is one step, undone and redone", async () => {
   };
   const edits: [string, EditedPlace["part"], () => void][] = [
     ["key", "staves", () => (form.keysig = "3f")],
-    ["symbol of the time", "staves", () => (form.meterType = "cut")],
-    ["time in numbers", "staves", () => (form.meterType = "numeric")],
-    ["beats", "staves", () => typed(() => (form.meterCount = "6"))],
-    ["beat unit", "staves", () => (form.meterUnit = "8")],
+    ["symbol of the time", "staves", () => form.setTime(time("", "", "cut"))],
+    ["time in numbers", "staves", () => form.setTime(time("5", "4"))],
+    ["beats", "staves", () => typed(() => form.setTime(time("6", "4")))],
+    ["beat unit", "staves", () => form.setTime(time("6", "8"))],
     [
       "a staff's time",
       "staves",
@@ -169,16 +166,8 @@ test("every kind of edit is one step, undone and redone", async () => {
     ["staff moved", "staves", () => list.moveStaff(0, 3)],
     ["staff removed", "staves", () => list.removeStaff(2)],
     ["staff used again", "staves", () => encoding.use(encoding.unused[0].n)],
-    ["group added", "groups", () => marking.addGroup()],
-    [
-      "group marked",
-      "groups",
-      () => {
-        marking.markFrom = 2;
-        marking.markTo = 5;
-        marking.addMarked("bracket");
-      },
-    ],
+    ["group added", "groups", () => join(1, 2, "brace")],
+    ["another group", "groups", () => join(3, 6, "bracket")],
     ["group's last staff", "groups", () => (form.groups[1].end = 7)],
     ["group's name", "groups", () => typed(() => (brace().label = "Harfe"))],
     [
@@ -188,14 +177,18 @@ test("every kind of edit is one step, undone and redone", async () => {
     ],
     ["barlines", "groups", () => (brace().barThru = !brace().barThru)],
     ["group's symbol", "groups", () => (brace().symbol = "bracket")],
-    ["group removed", "groups", () => marking.removeGroup(form.groups[0])],
+    ["group removed", "groups", () => (form.groups = form.groups.slice(1))],
     ["staff of a group removed", "staves", () => list.removeStaff(4)],
     ["change removed", "changes", () => defs.remove(5)],
     ["change used again", "changes", () => defs.use(5)],
     ["change added", "changes", () => defs.add(4)],
     ["its key", "changes", () => (change(4).keysig = "2s")],
-    ["its beats", "changes", () => typed(() => (change(4).meterCount = "5"))],
-    ["its symbol", "changes", () => (change(4).meterType = "common")],
+    [
+      "its beats",
+      "changes",
+      () => typed(() => change(4).setTime(time("5", "4"))),
+    ],
+    ["its symbol", "changes", () => change(4).setTime(time("", "", "common"))],
     ["a staff's key in it", "changes", () => change(4).setStaffKey(2, "5s")],
     [
       "a staff's time in it",
@@ -279,19 +272,19 @@ test("a drag is one step, typing is one until its field is left, and an edit aft
 });
 
 test("a staff put back is the same one, so what is hidden and open stays so", async () => {
-  const { form, list, marking, history, settle, stop } = await open();
+  const { form, list, join, history, settle, stop } = await open();
   form.toggleStaff(1);
-  marking.addGroup();
+  join(1, 2, "brace");
   await settle();
   const [, hidden] = form.staves;
-  const group = marking.openG;
+  const [group] = form.groups;
   form.keysig = "1f";
   await settle();
   history.undo();
   await settle();
   assert.equal(form.staves[1], hidden);
   assert.deepEqual(form.hiddenStaves, [1]);
-  assert.equal(marking.openG, group);
+  assert.equal(form.groups[0], group);
   list.removeStaff(1);
   await settle();
   assert.deepEqual(form.hiddenStaves, []);
@@ -337,4 +330,23 @@ test("a press ends the typing before a drag it begins, also where the focus stay
     assert.equal(history.canUndo, false);
     stop();
   }
+});
+
+test("a field left by the undo itself makes no step of its own", async () => {
+  // The choices close, and their field loses the focus.
+  const { form, history, settle, state, stop } = await open(() =>
+    fire("focusout"),
+  );
+  const start = state();
+  form.keysig = "5s";
+  await settle();
+  const changed = state();
+  history.undo();
+  await settle();
+  assert.equal(state(), start);
+  assert.equal(history.canRedo, true);
+  history.redo();
+  await settle();
+  assert.equal(state(), changed);
+  stop();
 });

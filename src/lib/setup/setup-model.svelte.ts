@@ -19,12 +19,7 @@ import {
 } from "../staff-groups.ts";
 import { setClef as setStaffClef } from "../staff-edit.ts";
 import { StaffPitchEditor } from "../staff-pitch.svelte.ts";
-import {
-  meterFields,
-  meterTypeOf,
-  meterValidOf,
-  type MeterType,
-} from "./score-def.ts";
+import { meterFields, meterTypeOf } from "./score-def.ts";
 
 /** The form's values as the undo history keeps them: each staff and group with
     the object that holds it, which stays the same when they are put back. */
@@ -70,7 +65,7 @@ export class SetupModel {
   // The staves hidden in the preview, held by the staff itself: it takes its
   // state along when it is moved, and a loaded definition has none.
   readonly #hidden = new SvelteSet<StaffModel>();
-  /** The staves' transposition fields (StaffPitchSelects, StaffCustomPitch). */
+  /** The staves' transposition fields (StaffTransposeSelect, StaffCustomPitch). */
   readonly pitch = new StaffPitchEditor(() => this.keysig);
   #labelsReadFor = $state<string | null>(null);
   /** Whether the loaded score holds notation (SetupInput). */
@@ -84,35 +79,10 @@ export class SetupModel {
     const [only, ...more] = this.staves;
     return timeOf((more.length ? null : only?.meter) ?? this.#time);
   });
-  #setTime(type: MeterType, count: string, unit: string) {
+  setTime(time: TimeSignature) {
     if (this.staves.length === 1) this.staves[0].meter = undefined;
-    this.#time = {
-      meterCount: count,
-      meterUnit: unit,
-      meterSym: type === "numeric" ? "" : type,
-    };
+    this.#time = timeOf(time);
   }
-  get meterType(): MeterType {
-    return meterTypeOf(this.time.meterSym);
-  }
-  set meterType(type: MeterType) {
-    this.#setTime(type, this.meterCount, this.meterUnit);
-  }
-  get meterCount() {
-    return this.time.meterCount;
-  }
-  set meterCount(count: string) {
-    this.#setTime(this.meterType, count, this.meterUnit);
-  }
-  get meterUnit() {
-    return this.time.meterUnit;
-  }
-  set meterUnit(unit: string) {
-    this.#setTime(this.meterType, this.meterCount, unit);
-  }
-
-  // The submission waits for a whole number of beats above zero.
-  meterValid = $derived(meterValidOf(this.meterType, this.meterCount));
 
   // Groups must fit the staves and nest without crossing (staff-groups.ts).
   groupsValid = $derived(groupsFit(this.groups, this.staves.length));
@@ -121,7 +91,11 @@ export class SetupModel {
     staves: this.staves.map((s) => ({ ...s, label: s.label.trim() })),
     groups: this.groups.map((g) => ({ ...g, label: g.label.trim() })),
     keysig: this.keysig,
-    ...meterFields(this.meterType, this.meterCount, this.meterUnit),
+    ...meterFields(
+      meterTypeOf(this.time.meterSym),
+      this.time.meterCount,
+      this.time.meterUnit,
+    ),
   });
 
   /** The groups in staff order, an outer group before the groups inside it. */

@@ -2,11 +2,9 @@
 // the groups following each move. Reordering is by a staff's handle, its number
 // (HandleReorder).
 
-import { tick } from "svelte";
 import { HandleReorder } from "../handle-reorder.svelte.ts";
 import type { StaffModel } from "../mei-facsimile.ts";
 import { removeStaffFromGroups, StaffMove } from "../staff-groups.ts";
-import type { GroupMarking } from "./group-marking.svelte.ts";
 import { MAX_STAVES, plainStaff } from "./score-def.ts";
 import type { SetupModel } from "./setup-model.svelte.ts";
 
@@ -15,7 +13,6 @@ export class StaffListEditor {
   list = $state<HTMLOListElement | null>(null);
   readonly reorder: HandleReorder;
   #model: SetupModel;
-  #marking: GroupMarking;
   // The drag, and the steps by key or button that came last, which a further
   // step goes on with.
   #drag: StaffMove | null = null;
@@ -28,11 +25,9 @@ export class StaffListEditor {
       with the place each staff had before, null for a new one. */
   constructor(
     model: SetupModel,
-    marking: GroupMarking,
     restaffed: (from: (number | null)[]) => void = () => {},
   ) {
     this.#model = model;
-    this.#marking = marking;
     this.#restaffed = restaffed;
     this.reorder = new HandleReorder({
       rows: () => [
@@ -75,21 +70,6 @@ export class StaffListEditor {
     this.#steps = null;
   }
 
-  /** The name field of the last staff. */
-  lastName = (): HTMLInputElement | null | undefined =>
-    [...(this.list?.querySelectorAll(".staffrow") ?? [])]
-      .at(-1)
-      ?.querySelector("input");
-  /** Add a staff below the last one, bring its row into view and put the cursor
-      into its name. */
-  addToEdit = async () => {
-    this.addStaff();
-    await tick();
-    const name = this.lastName();
-    name?.closest(".staffrow")?.scrollIntoView({ block: "nearest" });
-    name?.focus({ preventScroll: true });
-  };
-
   // Removing or moving a staff by other means drops a staff picked to move.
   removeStaff(i: number) {
     if (this.#model.staves.length <= 1) return;
@@ -97,7 +77,6 @@ export class StaffListEditor {
     this.#steps = null;
     this.onremove?.(i);
     this.#model.groups = removeStaffFromGroups(this.#model.groups, i);
-    this.#marking.clearMark();
     const places = this.#model.staves.map((_, n) => n);
     this.#model.staves = this.#model.staves.filter((_, n) => n !== i);
     // The removed staff was the last one shown in the preview.
@@ -124,7 +103,6 @@ export class StaffListEditor {
 
   #moveOn(move: StaffMove, from: number, to: number) {
     this.#model.groups = move.to(to);
-    this.#marking.clearMark();
     const next = this.#model.staves.map((staff, place) => ({ staff, place }));
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);

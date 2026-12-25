@@ -201,8 +201,10 @@
   let failButton = $state<HTMLButtonElement>();
   // A text of the form is asked about before it is thrown away.
   let discarding = $state(false);
-  async function openForm() {
-    notes = { [place]: newNote() };
+  /** Opens the note form, or goes on in the open one. */
+  export async function openForm() {
+    if (!notes && (runner.busy || processing)) return;
+    notes ??= { [place]: newNote() };
     await tick();
     noteField?.focus();
   }

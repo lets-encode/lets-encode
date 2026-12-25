@@ -51,7 +51,7 @@
         view.step4Fit = null;
         return;
       }
-      view.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+      view.zoom = Math.min(view.most, Math.max(ZOOM_MIN, z));
       view.fit = null;
     },
     onpinchstart: () => ed.hold(),

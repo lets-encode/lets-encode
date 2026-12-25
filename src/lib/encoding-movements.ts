@@ -32,12 +32,14 @@ import {
   buildBlankScoreMei,
   DEFAULT_SCORE_DEF,
   sameTime,
+  staffKeysig,
   withoutIds,
   type ScoreDefModel,
   type StaffModel,
 } from "./mei-facsimile.ts";
 import { addXmlIds } from "./mei-ids.ts";
 import { tagsIn } from "./mei-xml.ts";
+import { writtenKeysig } from "./transposition.ts";
 
 /** Per staff of a score definition, the encoding's staff (1-based) its music
     comes from, null for an empty staff. */
@@ -97,7 +99,7 @@ export interface MovementRange {
 /** What an uploaded encoding holds for a movement of the score. */
 export interface EncodingMovement extends MovementRange {
   /** The definition in force at its first measure from the encoding, in the
-      encoding's staves, without ids. */
+      encoding's staves, without ids (withCommonKey). */
   def: ScoreDefModel;
   /**
    * The encoding's staves a staff of the movement can take its music from, by
@@ -105,6 +107,44 @@ export interface EncodingMovement extends MovementRange {
    * it (`defined` false).
    */
   staves: { n: number; staff: StaffModel; defined: boolean }[];
+}
+
+const KEYSIGS = ["0", ..."1234567"].flatMap((n) =>
+  n === "0" ? [n] : [`${n}s`, `${n}f`],
+);
+
+/** A `def` whose score has no key, as where each staff states its own, with the
+    key most of its staves are written in, read against their transpositions, as
+    the score's; the others keep theirs as their own, a staff without pitches
+    none. */
+export function withCommonKey(def: ScoreDefModel): ScoreDefModel {
+  if (def.keysig !== "0") return def;
+  const unpitched = ({ clefShape }: StaffModel) =>
+    clefShape === "perc" || clefShape === "TAB";
+  const follows = (key: string, staff: StaffModel) =>
+    staffKeysig(def.keysig, staff) ===
+    writtenKeysig(key, {
+      diat: staff.transDiat ?? 0,
+      semi: staff.transSemi ?? 0,
+    });
+  const count = (key: string) =>
+    def.staves.filter((staff) => !unpitched(staff) && follows(key, staff))
+      .length;
+  const keysig = KEYSIGS.reduce((best, key) =>
+    count(key) > count(best) ? key : best,
+  );
+  return {
+    ...def,
+    keysig,
+    staves: def.staves.map((staff) => {
+      if (unpitched(staff))
+        return keysig === "0" ? staff : { keysig: "0", ...staff };
+      const { keysig: _, ...plain } = staff;
+      return follows(keysig, staff)
+        ? plain
+        : { ...plain, keysig: staffKeysig(def.keysig, staff) };
+    }),
+  };
 }
 
 /** What `placed` holds for the measures of `range`. */
@@ -118,9 +158,11 @@ export function encodingMovement(
     .slice(0, from)
     .flatMap((s) => (s ? [s.measure] : []))
     .at(-1);
-  const def = withoutIds(
-    (states[held[0] ?? before ?? 0]?.def as ScoreDefModel | undefined) ??
-      DEFAULT_SCORE_DEF,
+  const def = withCommonKey(
+    withoutIds(
+      (states[held[0] ?? before ?? 0]?.def as ScoreDefModel | undefined) ??
+        DEFAULT_SCORE_DEF,
+    ),
   );
   const noted = new Set(
     held.flatMap((m) =>
@@ -422,6 +464,29 @@ function changedClefs(
   return clefs;
 }
 
+/** `def` with the clefs that are in force at measure `at` of `movement` on the
+    staves that take their music from the encoding. */
+export function withClefsAt(
+  placed: PlacedEncoding,
+  movement: EncodingMovement,
+  at: number,
+  def: ScoreDefModel,
+): ScoreDefModel {
+  const slot = placed.matches[at];
+  const first = placed.matches
+    .slice(movement.from, at + 1)
+    .find((s) => s !== null);
+  if (!slot || !first) return def;
+  const clefs = changedClefs(placed, first.measure, slot.measure);
+  return {
+    ...def,
+    staves: def.staves.map((staff) => ({
+      ...staff,
+      ...(staff.source ? clefs.get(staff.source) : {}),
+    })),
+  };
+}
+
 /**
  * Measure `at` (its index in the score) of `movement` alone, as a score to
  * render: with the notation the staves of `def` take from the encoding, under
@@ -437,22 +502,9 @@ export function measurePreview(
 ): string {
   const sources = sourcesOf(def);
   const slot = placed.matches[at];
-  const first = placed.matches
-    .slice(movement.from, at + 1)
-    .find((s) => s !== null);
-  const clefs =
-    slot && first
-      ? changedClefs(placed, first.measure, slot.measure)
-      : new Map<number, Clef>();
   const blank = buildBlankScoreMei(
     headXml,
-    withoutSources({
-      ...def,
-      staves: def.staves.map((staff) => ({
-        ...staff,
-        ...(staff.source ? clefs.get(staff.source) : {}),
-      })),
-    }),
+    withoutSources(withClefsAt(placed, movement, at, def)),
   );
   const measure = slot && placed.measures[slot.measure];
   const text = measure ? placed.upload.slice(measure.start, measure.end) : "";

@@ -283,7 +283,7 @@ export interface SegmentScope {
 
 /** `segments` with their names and pages, where `pages` are the score's. */
 export function segmentScopes(
-  segments: SegmentRange[],
+  segments: Pick<SegmentRange, "id" | "label" | "movement" | "from" | "to">[],
   pages: PageModel[],
 ): SegmentScope[] {
   const pageOf = (i: number) => {

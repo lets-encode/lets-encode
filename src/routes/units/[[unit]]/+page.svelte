@@ -24,13 +24,9 @@
           name: "Measure correction",
           load: () => import("$lib/unit-pages/CorrectorUnit.svelte"),
         },
-        setup: {
+        "score-editor": {
           name: "Score definition",
-          load: () => import("$lib/unit-pages/SetupUnit.svelte"),
-        },
-        "setup-encoding": {
-          name: "Score definition from an uploaded encoding",
-          load: () => import("$lib/unit-pages/SetupEncodingUnit.svelte"),
+          load: () => import("$lib/unit-pages/ScoreEditorUnit.svelte"),
         },
       }
     : {};

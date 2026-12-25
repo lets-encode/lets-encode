@@ -1,34 +1,29 @@
 <!--
-  The score definition editor's action at the side panel's bottom: a summary
-  line with the open part's button at its right end, the draft's state, and the
-  button that goes on to the next part, page or segment, or, once all were shown,
-  "Submit score definition" with the reason the submission is refused.
+  The score definition editor's action at the side panel's bottom: what the open
+  movement holds, the draft's state, and the button that goes on to the next page
+  or movement, or, once all were shown, "Submit score definition" with the reason
+  the submission is refused.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { SetupModel } from "$lib/setup/setup-model.svelte.ts";
-  import type { SetupStep } from "$lib/setup/setup-walk.svelte.ts";
+  import type { ScoreStep } from "$lib/setup/score-walk.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
-  import { meterText } from "$lib/setup/setup-text.ts";
 
   let {
     status,
-    model,
     canEdit,
     reviewed,
     busy,
     checking,
-    next = null,
-    pages = "",
-    tool,
+    next,
+    counts,
     onsubmit,
-    problem = null,
+    problem,
     onshow,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
-    model: SetupModel;
     canEdit: boolean;
     /** The submission is reviewed. */
     reviewed: boolean;
@@ -36,61 +31,34 @@
     busy: boolean;
     /** The submitted setup is being checked. */
     checking: boolean;
-    /** The next part, page or segment not shown yet; null after the last. */
-    next?: SetupStep | null;
-    /** In the part "Changes", the page shown and the number of changes; ''
-        else. */
-    pages?: string;
-    /** The open part's button, e.g. "Add staff". */
-    tool?: Snippet;
+    /** The next page or movement not shown yet; null after the last. */
+    next: ScoreStep | null;
+    /** What the open movement holds: "18 staves · 4 groups · 2 changes". */
+    counts: string;
     onsubmit: () => void;
     /** Why the submission is refused; null when it is not. */
-    problem?: string | null;
+    problem: string | null;
     /** Goes to what `problem` is about; absent when it is shown. */
     onshow?: () => void;
   } = $props();
-
-  const activeProblem = $derived(
-    problem ??
-      (!model.meterValid
-        ? "Enter a valid time signature (at least 1 beat per measure)."
-        : !model.groupsValid
-          ? "Fix the staff groups before submitting."
-          : null),
-  );
 </script>
 
 <WorkspaceFooter
   class="presses-docked setupfoot"
   {status}
-  problem={canEdit ? activeProblem : null}
-  onshow={problem ? onshow : undefined}
+  problem={canEdit ? problem : null}
+  {onshow}
 >
-  {#snippet summary()}
-    <span
-      >{#if pages}
-        {pages}
-      {:else}
-        {model.staves.length}
-        {model.staves.length === 1 ? "staff" : "staves"}
-        · {meterText(model.scoreDef)}
-      {/if}</span
-    >
-    {@render tool?.()}
-  {/snippet}
+  {#snippet summary()}<span>{counts}</span>{/snippet}
   {#if next}
-    <SegmentNext
-      segment={next}
-      action="Submission"
-      until="part and page was shown"
-    />
+    <SegmentNext segment={next} action="Submission" />
   {:else}
     <button
       type="button"
       class="btn btn-primary btn-pre"
       onclick={onsubmit}
-      disabled={busy || !canEdit || !!activeProblem}
-      title={activeProblem ??
+      disabled={busy || !canEdit || !!problem}
+      title={problem ??
         `Submit the staves, clefs, key signature and time signature${reviewed ? " for review" : ""}`}
     >
       {#if checking}
@@ -105,12 +73,7 @@
 </WorkspaceFooter>
 
 <style>
-  :global(.setupfoot .wsum) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  /* A phone's sheet has the page in its toolbar and the counts above. */
+  /* A phone's closed sheet keeps its height for the page and the score. */
   @media (orientation: portrait) and (max-width: 559px) {
     :global(.setupfoot .wsum) {
       display: none;

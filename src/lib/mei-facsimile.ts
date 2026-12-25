@@ -753,7 +753,7 @@ export function initialFacsimileModel(pages: FacsimilePage[]): FacsimileModel {
 }
 
 /** A meter's attributes, each with a space before it. */
-const meterAttributes = (time: TimeSignature): string =>
+export const meterAttributes = (time: TimeSignature): string =>
   time.meterSym
     ? ` meter.sym="${xmlEscape(time.meterSym)}"`
     : ` meter.count="${xmlEscape(time.meterCount)}" meter.unit="${xmlEscape(time.meterUnit)}"`;
