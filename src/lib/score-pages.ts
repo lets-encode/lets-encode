@@ -42,7 +42,8 @@ const roomBelow = new WeakMap<VerovioToolkit, number[]>();
  * facsimile page it stands next to. One page size serves the whole score:
  * A4-sized, or grown as a whole (in Verovio's units, so the notation and the
  * margins keep their proportion to each other) until the densest page's content
- * fits, so no page runs over. The staves of a page that is not full are spread
+ * fits, so no page runs over. With automatic breaks only a system taller than a
+ * page needs that. The staves of a page that is not full are spread
  * over it (spread).
  * `emptyStaves` shows or hides the staves without notes in every system but
  * the first of each movement; without it the score decides (@optimize).
@@ -66,13 +67,12 @@ export function loadScore(
   const height = Math.round(PAGE_WIDTH * aspect);
   const breaks = encodedBreaks ? "encoded" : "auto";
   const margin = encodedBreaks ? ENCODED_PAGE_MARGIN : PAGE_MARGIN;
-  let grown = 1;
-  // A page's content takes up to half the page more than its own height.
-  let justificationMaxVertical = 0.5;
-  if (encodedBreaks) {
-    // Only encoded breaks can overflow a page — automatic ones paginate to
-    // fit. Trimmed pages first, to measure the height each one's content
-    // needs; the trimmed page's viewBox is that height at the output scale.
+  const margins = 2 * margin;
+  const room = height - margins;
+  // The pages trimmed to their content, to measure the height each one's needs:
+  // the trimmed page's viewBox is that height at the output scale. Null when
+  // Verovio cannot parse the MEI.
+  const measure = (): { needs: number[]; below: number[] } | null => {
     tk.setOptions({
       ...pageMargins(margin),
       pageWidth: PAGE_WIDTH,
@@ -84,8 +84,7 @@ export function loadScore(
       scale: SCALE,
       breaks,
     });
-    if (!tk.loadData(mei)) return false;
-    const margins = 2 * margin;
+    if (!tk.loadData(mei)) return null;
     const needs: number[] = [];
     const below: number[] = [];
     for (let p = 1; p <= tk.getPageCount(); p++) {
@@ -94,24 +93,62 @@ export function loadScore(
       needs.push(need);
       if (moved) below.push(need - lowestStaffLine(svg));
     }
-    const room = height - margins;
-    grown = Math.max(1, ...needs.map((need) => need / room));
-    justificationMaxVertical = spread(needs, room * grown);
-    if (moved) roomBelow.set(tk, below);
+    return { needs, below };
+  };
+  const load = (grown: number, justificationMaxVertical: number): boolean => {
+    tk.setOptions({
+      ...pageMargins(Math.round(margin * grown)),
+      pageWidth: Math.round(PAGE_WIDTH * grown),
+      pageHeight: Math.ceil(height * grown),
+      adjustPageHeight: false,
+      adjustPageWidth: false,
+      header: "auto",
+      justifyVertically: true,
+      justificationMaxVertical,
+      scale: SCALE,
+      breaks,
+    });
+    return tk.loadData(mei);
+  };
+  const growth = (needs: number[]) =>
+    Math.max(1, ...needs.map((need) => need / room));
+
+  if (encodedBreaks) {
+    const measured = measure();
+    if (!measured) return false;
+    const grown = growth(measured.needs);
+    if (moved) roomBelow.set(tk, measured.below);
+    return load(grown, spread(measured.needs, room * grown));
   }
-  tk.setOptions({
-    ...pageMargins(Math.round(margin * grown)),
-    pageWidth: Math.round(PAGE_WIDTH * grown),
-    pageHeight: Math.ceil(height * grown),
-    adjustPageHeight: false,
-    adjustPageWidth: false,
-    header: "auto",
-    justifyVertically: true,
-    justificationMaxVertical,
-    scale: SCALE,
-    breaks,
-  });
-  return tk.loadData(mei);
+  // A page's content takes up to half the page more than its own height.
+  if (!load(1, 0.5)) return false;
+  // A movement's first system has all of its staves: a score is measured only
+  // where the first page, or the one on which a later movement with more staves
+  // begins, has no room for them.
+  const pages = [
+    1,
+    ...largerMovements(mei).map((m) => tk.getPageWithElement(m)),
+  ];
+  if (pages.every((p) => !p || lowestContent(tk.renderToSVG(p)) <= room))
+    return true;
+  const grown = growth(measure()?.needs ?? []);
+  return load(grown, 0.5);
+}
+
+// The first measure (xml:id) of each movement with more staves than those before.
+function largerMovements(mei: string): string[] {
+  let most = 0;
+  return mei
+    .split(/<mdiv\b/)
+    .slice(1)
+    .flatMap((movement) => {
+      const [head] = movement.split(/<measure\b/, 1);
+      const staves = head.match(/<staffDef\b/g)?.length ?? 0;
+      const larger = most > 0 && staves > most;
+      most = Math.max(most, staves);
+      const id = /<measure\b[^>]*\sxml:id="([^"]+)"/.exec(movement)?.[1];
+      return larger && id ? [id] : [];
+    });
 }
 
 /**
@@ -161,6 +198,17 @@ function lowestStaffLine(svg: string): number {
   ))
     for (const [, y] of staff.matchAll(/d="M\d+ (\d+) L/g))
       lowest = Math.max(lowest, Number(y) / 10);
+  return lowest;
+}
+
+// The y of a drawing's lowest line, sign or text, in page units from the top
+// margin.
+function lowestContent(svg: string): number {
+  let lowest = 0;
+  for (const [, sign, text, line] of svg.matchAll(
+    /<use [^>]*translate\(-?\d+, (-?\d+)\)|<text [^>]*\by="(-?\d+)"|<path d="M-?\d+ (-?\d+)/g,
+  ))
+    lowest = Math.max(lowest, Number(sign ?? text ?? line) / 10);
   return lowest;
 }
 

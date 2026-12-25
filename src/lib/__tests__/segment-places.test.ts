@@ -8,6 +8,7 @@ import {
 } from "../mei-facsimile.ts";
 import {
   firstElementOfSegment,
+  pagesToShow,
   segmentPagesLabel,
   segmentPlace,
   segmentPlaces,
@@ -120,4 +121,14 @@ test("segmentPagesLabel and segmentSize: one page or a range", () => {
   assert.equal(segmentSize(two), "5 measures · pages 1–2");
   assert.equal(segmentSize({ measures: 1, pages: [] }), "1 measure");
   assert.equal(segmentPagesLabel({ measures: 1, pages: [] }), "");
+});
+
+test("pagesToShow: the segment's pages, or all, less those shown", () => {
+  const two = segmentPlace(mei, "section-1-2")!;
+  assert.deepEqual(pagesToShow(two, 3, [0]), [1]);
+  assert.deepEqual(pagesToShow(two, 3, [0, 1]), []);
+  // A page the viewer does not have cannot be waited for.
+  assert.deepEqual(pagesToShow(two, 1, []), [0]);
+  assert.deepEqual(pagesToShow(null, 3, [1]), [0, 2]);
+  assert.deepEqual(pagesToShow({ measures: 2, pages: [] }, 2, []), [0, 1]);
 });

@@ -10,7 +10,7 @@
   editors, not here.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { auth, login } from "$lib/auth.svelte.ts";
@@ -44,7 +44,7 @@
   import type { MeasureAnchor } from "$lib/editor-units.ts";
   import type { CommentRow } from "$lib/campaign-tables.ts";
   import { preTaskHref, segmentOfLocator } from "$lib/campaign-graph.ts";
-  import { segmentPlace } from "$lib/segment-places.ts";
+  import { pagesToShow, segmentPlace } from "$lib/segment-places.ts";
   import { buildRecord, cardAction } from "$lib/campaign-board.ts";
   import { workMode } from "$lib/work-mode.ts";
   import { pendingVerdicts } from "$lib/pending-verdicts.svelte.ts";
@@ -61,6 +61,7 @@
   import TaskBox from "$lib/components/TaskBox.svelte";
   import ClaimFooter from "$lib/components/ClaimFooter.svelte";
   import ReviewActions from "$lib/components/ReviewActions.svelte";
+  import SegmentNext from "$lib/components/SegmentNext.svelte";
   import MeasureSelection from "$lib/components/MeasureSelection.svelte";
 
   // The URL carries the campaign name and task; the repo is resolved from the
@@ -163,6 +164,26 @@
   const focus = $derived(
     segment ? segment.pages.flatMap((p) => p.measures) : null,
   );
+
+  // The pages in view and those shown of this version of the score: Approve
+  // waits until every page of the segment, or of a piece without segments, was
+  // on screen.
+  let inView = $state.raw<{ pages: number[]; total: number }>({
+    pages: [],
+    total: 0,
+  });
+  let seen = $state.raw<number[]>([]);
+  let previewFailed = $state(false);
+  $effect(() => {
+    void [taskId, encodedAt];
+    seen = [];
+  });
+  $effect(() => {
+    void [taskId, encodedAt];
+    const { pages } = inView;
+    untrack(() => (seen = [...new Set([...seen, ...pages])]));
+  });
+  const unseen = $derived(pagesToShow(segment, inView.total, seen));
 
   // The score viewer, bound for the anchor jump and the fail-form prefill.
   const coarse = new MediaQuery("(pointer: coarse)", false);
@@ -329,6 +350,8 @@
             onmeasureselect={(label, at) =>
               (selected = label === null ? null : { label, at })}
             onunmark={() => (anchor = null)}
+            onpagesshown={(pages, total) => (inView = { pages, total })}
+            onfailed={(failed) => (previewFailed = failed)}
           />
         {/if}
       {:else}
@@ -363,6 +386,16 @@
         />
       {/if}
     {/snippet}
+    <!-- Approve's place until every page was shown. -->
+    {#snippet reviewNext()}
+      <SegmentNext
+        segment={{
+          label: `page ${unseen[0] + 1}`,
+          go: () => preview?.showPage(unseen[0]),
+        }}
+        action="Approve"
+      />
+    {/snippet}
     <!-- The viewer's verdict and Give back task, at the panel's bottom. -->
     {#snippet reviewFooter()}
       {#if reviewSub !== undefined}
@@ -373,6 +406,12 @@
           {runner}
           {prefill}
           {measurePick}
+          approveBlock={fragment &&
+          !previewFailed &&
+          (!inView.total || unseen.length)
+            ? "Look at every page before approving."
+            : null}
+          instead={unseen.length ? reviewNext : undefined}
           onvalidate={actions.validate}
           onreviewedit={reviewEdit}
           onabandon={actions.abandon}

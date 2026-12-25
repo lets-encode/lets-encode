@@ -28,7 +28,7 @@
 -->
 <script module lang="ts">
   // Whether resolved threads are hidden; held for the session across views.
-  let hideResolved = $state(false);
+  let hideResolved = $state(true);
   // The height a closed sheet was lowered to, 0 for its lowest (the bar and
   // the tools only), or null for its full closed height; held for the
   // session across views.

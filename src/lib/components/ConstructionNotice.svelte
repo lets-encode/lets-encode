@@ -43,8 +43,13 @@
     closed = true;
   }
 
+  let understood = $state<HTMLButtonElement>();
   function open() {
-    if (dialog && !dialog.open) dialog.showModal();
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    // Not the first link; the notice stays at its start.
+    understood?.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   }
 
   function confirm() {
@@ -183,8 +188,11 @@
           <a class="btn" href={reportHref} target="_blank" rel="noopener"
             >Report a bug</a
           >
-          <button type="button" class="btn btn-primary" onclick={confirm}
-            >I understand</button
+          <button
+            bind:this={understood}
+            type="button"
+            class="btn btn-primary"
+            onclick={confirm}>I understand</button
           >
         </div>
       </div>

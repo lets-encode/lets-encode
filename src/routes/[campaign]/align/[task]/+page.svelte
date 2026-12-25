@@ -18,6 +18,7 @@
   import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
   import { invoke, type CommentAnchorInput } from "$lib/commands.ts";
+  import { keepFocus } from "$lib/keep-focus.ts";
   import { setupCommands } from "$lib/setup-commands.ts";
   import {
     commentAnchor,
@@ -103,6 +104,7 @@
     if (!data) return;
     const pages = editor.boxes();
     let z = editor.selectedBox;
+    sheetOpen = false;
     boxInput = {
       model: { ...data.model, pages },
       imageUrls: data.imageUrls,
@@ -126,7 +128,7 @@
   async function closeBoxes() {
     boxInput = null;
     await tick();
-    alignSelection?.focusBoxes();
+    alignSelection?.entry()?.focus();
   }
   function useBoxes() {
     editor.useBoxes(c.pageModels());
@@ -172,6 +174,8 @@
   function showMeasures(measures: number[] | null) {
     anchor = measures;
     if (!measures) return;
+    // An open sheet covers the pages.
+    setSheet(false);
     preview?.setZones(true);
     const page = preview?.pageOfMeasure("", measures[0]) ?? -1;
     if (page >= 0) preview?.showPage(page);
@@ -271,6 +275,24 @@
   // A comment button counts up to open the panel's comment field.
   let compose = $state(0);
   let sheetOpen = $state(false);
+  // The panel's controls are drawn anew as the sheet opens or closes: the
+  // keyboard goes on at the pressed Show, else at Correct boxes or List, else at
+  // the first control.
+  function setSheet(open: boolean) {
+    if (open === sheetOpen) return;
+    void keepFocus(
+      () => {
+        if (open) panelTab = "selection";
+        sheetOpen = open;
+      },
+      () =>
+        document.querySelector<HTMLElement>(
+          ".spsel .btn[aria-pressed='true']",
+        ) ??
+        alignSelection?.entry() ??
+        document.querySelector<HTMLElement>(".spsel button"),
+    );
+  }
 </script>
 
 <svelte:window onkeydown={undoKeys} />
@@ -366,6 +388,8 @@
             {shown}
             onshow={showMeasures}
             oncorrectboxes={openBoxes}
+            compact={c.view.docked && !sheetOpen}
+            onlist={() => setSheet(true)}
           />{/if}
       {/snippet}
 

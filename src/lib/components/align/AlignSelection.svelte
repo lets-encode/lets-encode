@@ -1,9 +1,10 @@
 <!--
   The encoding alignment's panel: the selected measure with the encoding measure it
   holds, chosen and anchored in rows that keep their place, and the edits of the
-  file's measures behind one button; below them the measure boxes, the problems
-  worth a look, the repeats the file writes out, the anchored measures and the
-  changes to the file's measures.
+  file's measures behind one button; below them the problems worth a look, the
+  repeats the file writes out, the anchored measures, the changes to the file's
+  measures and the measure boxes. On a closed sheet (compact) List stands for
+  what follows the problems.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -24,6 +25,8 @@
     shown,
     onshow,
     oncorrectboxes,
+    compact = false,
+    onlist,
   }: {
     editor: AlignEditor;
     canEdit: boolean;
@@ -43,6 +46,10 @@
     /** Opens the pages for correcting the measure boxes; absent where the
         boxes cannot be corrected here. */
     oncorrectboxes?: () => void;
+    /** The panel is a closed sheet. */
+    compact?: boolean;
+    /** Opens the sheet with everything the panel lists. */
+    onlist?: () => void;
   } = $props();
 
   const aligned = $derived(editor.aligned!);
@@ -51,13 +58,14 @@
   let changeButton = $state<HTMLButtonElement>();
   let boxesButton = $state<HTMLButtonElement>();
   let releaseButton = $state<HTMLButtonElement>();
-  /** Focus "Correct boxes": the correction it opened was left. */
-  export function focusBoxes() {
-    boxesButton?.focus();
+  let listButton = $state<HTMLButtonElement>();
+  /** "Correct boxes", or List where that holds it. */
+  export function entry(): HTMLElement | undefined {
+    return boxesButton ?? listButton;
   }
   // The keyboard goes to "Correct boxes" from a line that goes away with what
   // it does.
-  const settle = (action: () => void) => keepFocus(action, () => boxesButton);
+  const settle = (action: () => void) => keepFocus(action, entry);
   // Without a measure left to remove the button is off.
   async function removeHeld() {
     editor.act(() => editor.leaveOut([editor.selectedMatch!.measure]));
@@ -440,37 +448,6 @@
 {#each editor.emptyLines as line (line)}
   <p class="compare below" role="status">{line}</p>
 {/each}
-{#if editor.boxList || (canEdit && oncorrectboxes)}
-  <div class="filechanges">
-    <p class="selgroup">Measure boxes</p>
-    <div class="fixedline">
-      <span class="ptext"
-        >{editor.boxList?.text ?? "As in the measure correction"}</span
-      >
-      {@render showing(editor.boxList?.measures ?? [])}
-      {#if canEdit && editor.pages}
-        <button
-          type="button"
-          class="btn btn-icon btn-small"
-          onclick={() => settle(editor.dropBoxes)}
-          aria-label="Take back the corrected boxes"
-          title="Take back the corrected boxes: the pages have those of the measure correction again"
-          ><Icon name="undo" /></button
-        >
-      {/if}
-      {#if canEdit && oncorrectboxes}
-        <button
-          bind:this={boxesButton}
-          type="button"
-          class="btn btn-small"
-          onclick={oncorrectboxes}
-          title="A box is missing, stands over two measures or is no measure: correct it on the pages"
-          >Correct boxes</button
-        >
-      {/if}
-    </div>
-  </div>
-{/if}
 {#if aligned.summary.kind === "different"}
   <div class="different">
     <Notice
@@ -480,143 +457,197 @@
     />
   </div>
 {/if}
-{#if editor.problems.length}
+{#if editor.problems.length || compact}
   <div class="filechanges">
-    <p class="selgroup">To check</p>
-    <ul class="problems">
-      {#each editor.problems as problem, i (i)}
-        <li>
-          <Icon name="warning" size={14} />
-          <span class="ptext" title={problem.title}>{problem.text}</span>
-          {@render showing(problem.measures)}
-          {#if canEdit && problem.unplaced}
-            <button
-              type="button"
-              class="btn btn-small"
-              onclick={() => settle(() => editor.leaveOut(problem.unplaced!))}
-              title="Take these measures out of the encoding. Each can be put back in the list of changes."
-              >Leave out</button
-            >
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </div>
-{/if}
-{#if editor.passageList.length || editor.foundPassages.length}
-  <div class="filechanges">
-    <p class="selgroup">Written-out repeats</p>
-    <ul class="problems">
-      {#each editor.passageList as passage (passage.key)}
-        <li>
-          <span
-            class="ptext"
-            title="The pages print this passage once. The score holds its first time; the repeat signs are proposed in the repeats and endings task."
-            >{passage.text}{#if passage.differences.length}<span class="pdiff"
-                >The second time has {passage.differences.join(", ")}; the score
-                holds the first</span
-              >{/if}</span
-          >
-          {@render showing(passage.measures)}
-          {#if canEdit}
-            <button
-              type="button"
-              class="btn btn-icon btn-small"
-              onclick={() => settle(passage.undo)}
-              aria-label="Do not assign this passage"
-              title="Do not assign this passage: its measures get places of their own"
-              ><Icon name="undo" /></button
-            >
-          {/if}
-        </li>
-      {/each}
-      {#each editor.foundPassages as passage (passage.key)}
-        <li>
-          <span
-            class="ptext"
-            title={canEdit
-              ? "Where the pages print this passage once, with repeat signs, assign it to the measures of its first time. Where they print it twice, leave it as it is."
-              : "Where the pages print this passage once, with repeat signs, it belongs to the measures of its first time."}
-            >{passage.text}</span
-          >
-          {@render showing(passage.measures)}
-          {#if canEdit}
-            <button
-              type="button"
-              class="btn btn-small btn-pre"
-              onclick={() => settle(passage.assign)}>Assign</button
-            >
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </div>
-{/if}
-{#if editor.fixedBoxes.length}
-  <div class="filechanges">
-    <p class="selgroup">Anchored measures</p>
     <div class="fixedline">
-      <span class="ptext">{labelRanges(aligned.layout, editor.fixedBoxes)}</span
-      >
-      {#if canEdit && !askingRelease}
+      <p class="selgroup ptext">
+        {editor.problems.length
+          ? "To check"
+          : aligned.summary.kind === "different"
+            ? ""
+            : "Nothing to check"}
+      </p>
+      {#if compact}
         <button
-          bind:this={releaseButton}
+          bind:this={listButton}
           type="button"
           class="btn btn-small"
-          onclick={() => (askingRelease = true)}
-          title="Place all measures automatically again, also those whose encoding measure was chosen by hand"
-          ><Icon name="wand" />Release all</button
+          onclick={onlist}
+          title="Show the anchored measures, the measure boxes and the changes to the encoding"
+          >List</button
         >
       {/if}
     </div>
-    {#if canEdit && askingRelease}
-      <ConfirmInline
-        question="Place all measures automatically again?"
-        confirm="Release all"
-        onconfirm={() =>
-          settle(() => {
-            askingRelease = false;
-            editor.releaseAll();
-          })}
-        oncancel={async () => {
-          askingRelease = false;
-          await tick();
-          releaseButton?.focus();
-        }}
-        small
-      />
+    {#if editor.problems.length}
+      <ul class="problems">
+        {#each editor.problems as problem, i (i)}
+          <li>
+            <Icon name="warning" size={14} />
+            <span class="ptext" title={problem.title}>{problem.text}</span>
+            {@render showing(problem.measures)}
+            {#if canEdit && problem.unplaced}
+              <button
+                type="button"
+                class="btn btn-small"
+                onclick={() => settle(() => editor.leaveOut(problem.unplaced!))}
+                title="Take these measures out of the encoding. Each can be put back in the list of changes."
+                >Leave out</button
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {/if}
   </div>
 {/if}
-{#if editor.fileChanges.length}
-  <div class="filechanges">
-    <p class="selgroup">Changes to the encoding's measures</p>
-    <ul class="problems">
-      {#each editor.fileChanges as change (change.key)}
-        <li>
-          <span class="ptext">{change.text}</span>
-          {#if canEdit}
-            <button
-              type="button"
-              class="btn btn-icon btn-small"
-              onclick={() => settle(change.undo)}
-              aria-label={change.undoName}
-              title={change.undoName}><Icon name={change.icon} /></button
+{#if !compact}
+  {#if editor.passageList.length || editor.foundPassages.length}
+    <div class="filechanges">
+      <p class="selgroup">Written-out repeats</p>
+      <ul class="problems">
+        {#each editor.passageList as passage (passage.key)}
+          <li>
+            <span
+              class="ptext"
+              title="The pages print this passage once. The score holds its first time; the repeat signs are proposed in the repeats and endings task."
+              >{passage.text}{#if passage.differences.length}<span class="pdiff"
+                  >The second time has {passage.differences.join(", ")}; the
+                  score holds the first</span
+                >{/if}</span
             >
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </div>
-{/if}
-{#if editor.comparison}
-  {@const { file, pages, title, numbers } = editor.comparison}
-  <div class="filechanges">
-    <p class="selgroup">Encoding and pages</p>
-    <p class="compare" {title}>
-      Encoding: {file}<br />Pages: {pages}{#if numbers}<br />{numbers}{/if}
-    </p>
-  </div>
+            {@render showing(passage.measures)}
+            {#if canEdit}
+              <button
+                type="button"
+                class="btn btn-icon btn-small"
+                onclick={() => settle(passage.undo)}
+                aria-label="Do not assign this passage"
+                title="Do not assign this passage: its measures get places of their own"
+                ><Icon name="undo" /></button
+              >
+            {/if}
+          </li>
+        {/each}
+        {#each editor.foundPassages as passage (passage.key)}
+          <li>
+            <span
+              class="ptext"
+              title={canEdit
+                ? "Where the pages print this passage once, with repeat signs, assign it to the measures of its first time. Where they print it twice, leave it as it is."
+                : "Where the pages print this passage once, with repeat signs, it belongs to the measures of its first time."}
+              >{passage.text}</span
+            >
+            {@render showing(passage.measures)}
+            {#if canEdit}
+              <button
+                type="button"
+                class="btn btn-small btn-pre"
+                onclick={() => settle(passage.assign)}>Assign</button
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  {#if editor.fixedBoxes.length}
+    <div class="filechanges">
+      <p class="selgroup">Anchored measures</p>
+      <div class="fixedline">
+        <span class="ptext"
+          >{labelRanges(aligned.layout, editor.fixedBoxes)}</span
+        >
+        {#if canEdit && !askingRelease}
+          <button
+            bind:this={releaseButton}
+            type="button"
+            class="btn btn-small"
+            onclick={() => (askingRelease = true)}
+            title="Place all measures automatically again, also those whose encoding measure was chosen by hand"
+            ><Icon name="wand" />Release all</button
+          >
+        {/if}
+      </div>
+      {#if canEdit && askingRelease}
+        <ConfirmInline
+          question="Place all measures automatically again?"
+          confirm="Release all"
+          onconfirm={() =>
+            settle(() => {
+              askingRelease = false;
+              editor.releaseAll();
+            })}
+          oncancel={async () => {
+            askingRelease = false;
+            await tick();
+            releaseButton?.focus();
+          }}
+          small
+        />
+      {/if}
+    </div>
+  {/if}
+  {#if editor.fileChanges.length}
+    <div class="filechanges">
+      <p class="selgroup">Changes to the encoding's measures</p>
+      <ul class="problems">
+        {#each editor.fileChanges as change (change.key)}
+          <li>
+            <span class="ptext">{change.text}</span>
+            {#if canEdit}
+              <button
+                type="button"
+                class="btn btn-icon btn-small"
+                onclick={() => settle(change.undo)}
+                aria-label={change.undoName}
+                title={change.undoName}><Icon name={change.icon} /></button
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  {#if editor.boxList || (canEdit && oncorrectboxes)}
+    <div class="filechanges">
+      <p class="selgroup">Measure boxes</p>
+      <div class="fixedline">
+        <span class="ptext"
+          >{editor.boxList?.text ?? "As in the measure correction"}</span
+        >
+        {@render showing(editor.boxList?.measures ?? [])}
+        {#if canEdit && editor.pages}
+          <button
+            type="button"
+            class="btn btn-icon btn-small"
+            onclick={() => settle(editor.dropBoxes)}
+            aria-label="Take back the corrected boxes"
+            title="Take back the corrected boxes: the pages have those of the measure correction again"
+            ><Icon name="undo" /></button
+          >
+        {/if}
+        {#if canEdit && oncorrectboxes}
+          <button
+            bind:this={boxesButton}
+            type="button"
+            class="btn btn-small"
+            onclick={oncorrectboxes}
+            title="A box is missing, stands over two measures or is no measure: correct it on the pages"
+            >Correct boxes</button
+          >
+        {/if}
+      </div>
+    </div>
+  {/if}
+  {#if editor.comparison}
+    {@const { file, pages, title, numbers } = editor.comparison}
+    <div class="filechanges">
+      <p class="selgroup">Encoding and pages</p>
+      <p class="compare" {title}>
+        Encoding: {file}<br />Pages: {pages}{#if numbers}<br />{numbers}{/if}
+      </p>
+    </div>
+  {/if}
 {/if}
 
 <style>

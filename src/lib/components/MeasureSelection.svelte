@@ -3,7 +3,7 @@
   its name and page (SelectionPanel), stepping to the previous and next
   measure (also A and D), commenting on it and clearing the selection. Without a selection it shows `empty`. A view
   adds what it says about the measure below the heading (`children`), its
-  own actions left of Comment (`actions`) and what stands below them
+  own actions (`actions`) and what stands below them
   (`details`).
 -->
 <script lang="ts">

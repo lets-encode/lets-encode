@@ -267,6 +267,7 @@
         <CampaignOpenWork
           stats={list.stats}
           {viewer}
+          user={auth.user}
           {now}
           wide={wide.current}
           loading={list.loading}

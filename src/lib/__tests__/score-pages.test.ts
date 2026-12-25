@@ -8,7 +8,7 @@ import { createToolkit } from "../verovio-toolkit.ts";
     the staves that play in its one measure. */
 function score(staves: number, movements: number[][][][]): string {
   const measure = (n: number, playing: number[]) =>
-    `<measure n="${n}">${Array.from(
+    `<measure xml:id="m${n}" n="${n}">${Array.from(
       { length: staves },
       (_, i) =>
         `<staff n="${i + 1}"><layer n="1">${playing.includes(i + 1) ? '<note dur="1" pname="c" oct="4"/>' : "<mRest/>"}</layer></staff>`,
@@ -116,4 +116,36 @@ test("a page Verovio breaks itself is filled too", async () => {
   );
   assert.ok(first.above > 0.02 && first.above < 0.12, `above ${first.above}`);
   assert.ok(first.below > 0.02 && first.below < 0.12, `below ${first.below}`);
+});
+
+test("the pages grow with a system taller than a page", async () => {
+  const unbroken = (mei: string) => mei.replace(/<[ps]b\/>/g, "");
+  const systems = (staves: number, measures: number) => [
+    Array.from({ length: measures }, () => all(staves)),
+  ];
+  const tall = unbroken(score(24, [systems(24, 40)]));
+  // The first movement fits its page, the second defines more staves.
+  const second = tall.replace(
+    "<body>",
+    `<body>${/<mdiv>.*<\/mdiv>/.exec(unbroken(score(4, [systems(4, 20)])).replaceAll('xml:id="m', 'xml:id="a'))![0]}`,
+  );
+  for (const mei of [tall, second])
+    for (const { above, below } of await margins(mei, {
+      encodedBreaks: false,
+    })) {
+      assert.ok(above > 0.02, `above ${above}`);
+      assert.ok(below > 0.02, `below ${below}`);
+    }
+});
+
+test("the pages grow where only the notes below the last staff run over", async () => {
+  const mei = score(16, [[Array.from({ length: 20 }, () => all(16))]])
+    .replace(/<[ps]b\/>/g, "")
+    .replace(
+      /(<staff n="16"><layer n="1"><note dur="1" pname="c" oct=)"4"/g,
+      '$1"1"',
+    );
+  const [{ below }] = await margins(mei, { encodedBreaks: false });
+  // The lowest line is a ledger line.
+  assert.ok(below > 0.015, `below ${below}`);
 });

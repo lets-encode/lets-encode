@@ -510,6 +510,8 @@
                     columns={model.scopedColumns}
                     laneTab={selection.laneTab}
                     boardScope={model.boardScope}
+                    allDone={model.board.total > 0 &&
+                      model.board.done === model.board.total}
                     {repoId}
                     {viewer}
                     logins={data.logins}

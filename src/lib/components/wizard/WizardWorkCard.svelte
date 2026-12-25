@@ -258,7 +258,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: 14px;
+    gap: 8px 14px;
   }
   /* The heading with its info button beside it, outside the heading so the
      button's label is not read as part of it. */

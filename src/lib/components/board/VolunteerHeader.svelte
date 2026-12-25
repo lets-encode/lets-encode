@@ -93,8 +93,8 @@
   }
   /* Narrow column: the header wraps its title over the count. */
   @container (max-width: 700px) {
-    /* Two lines: the title beside the score button, the viewer's standing
-       beside the progress. */
+    /* The title, of two lines at most, beside the score button, and below it
+       the viewer's standing beside the progress. */
     .volhead {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -106,9 +106,12 @@
     .volhead h1 {
       grid-area: 1 / 1;
       align-self: center;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
     .scorebtn {
       grid-area: 1 / 2;

@@ -123,13 +123,12 @@ a.btn[aria-disabled="true"] {
   }
 }
 /* A primary that cannot be pressed yet drops its fill, so the one solid
-   button on a surface is always one that acts. */
+   button on a surface is always one that acts; it is faded as any other. */
 .btn-primary:disabled,
 .btn-primary.btn-finish:disabled,
 .btn-primary.btn-pre:disabled,
 .btn-primary.btn-review:disabled {
-  opacity: 1;
-  color: var(--ink-faint);
+  color: var(--ink);
   background: var(--btn-bg, var(--soft));
   box-shadow: none;
 }
@@ -1521,7 +1520,7 @@ select.ctl:disabled {
    of the panel: the item as the heading (its name, for a measure the number
    field, where it is, and previous, next and deselect at the right end); what
    the view says about it, on one line (.selflagtext); its actions on one row
-   (.selactions of labelled buttons, .selcomment at the right end); its on/off
+   (.selactions of labelled buttons, .selend at the right end); its on/off
    properties (.selflags of .chip-switch, in two or three columns with
    .selgrid). Lists stand below. Markup: <div class="selpanel"><div
    class="selhead"><span class="selname"/> <span class="selwhere"/> <span
@@ -1565,6 +1564,11 @@ select.ctl:disabled {
   width: 28px;
   min-height: 28px;
 }
+/* Deselect stands apart from the stepping buttons, which are pressed many
+   times. */
+.selnav .btn-icon + .deselect {
+  margin-left: 8px;
+}
 /* The narrowest panel has no room for the glyph beside the name. */
 @container spsel (max-width: 249px) {
   .selhead .selname > svg {
@@ -1597,7 +1601,7 @@ select.ctl:disabled {
 .selflags {
   flex-wrap: wrap;
 }
-.selcomment {
+.selend {
   margin-left: auto;
 }
 /* Toggles or buttons in two columns, or three (.three), as wide as the

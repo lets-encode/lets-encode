@@ -101,7 +101,10 @@ export class StaffTranscription {
               )})${result.runErrors.length ? `; the staff pipeline reported: ${result.runErrors.join("; ")}` : ""}.`,
             error: true,
           }
-        : { text: `All ${total} staves are transcribed.`, error: false };
+        : {
+            text: `The notes of all ${total} staves are transcribed.`,
+            error: false,
+          };
     } catch (e) {
       this.transcription = {
         text: `The transcription failed: ${(e as Error).message}`,

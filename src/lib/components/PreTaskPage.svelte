@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import { auth } from "$lib/auth.svelte.ts";
   import { recordCampaignTitle } from "$lib/campaign-title.svelte.ts";
   import type { FacsimileTaskData } from "$lib/setup-commands.ts";
@@ -65,6 +66,8 @@
     <PageState loggedOut />
   {:else if session.loading}
     <PageState {loading} />
+  {:else if session.missing}
+    <PageState missingTask={page.params.task} {campaign} />
   {:else if session.loadError}
     <PageState error={session.loadError} onretry={() => session.load()} />
   {:else if session.data}

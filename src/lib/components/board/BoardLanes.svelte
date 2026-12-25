@@ -15,6 +15,7 @@
     columns,
     laneTab,
     boardScope,
+    allDone,
     repoId,
     viewer,
     logins,
@@ -32,6 +33,8 @@
     /** The lane the lane tabs show. */
     laneTab: ColumnKey;
     boardScope: BoardScope;
+    /** Every task of the campaign is done. */
+    allDone: boolean;
     repoId: number;
     viewer: string;
     logins: Record<string, string>;
@@ -83,9 +86,9 @@
 </div>
 {#if boardScope === "open" && columns.every((c) => c.cards.length === 0)}
   <p class="note">
-    No tasks are open right now: every task is claimed,{reviewed
-      ? " in review,"
-      : ""} waiting for an earlier task, or done.
+    {allDone
+      ? "All tasks of this campaign are done."
+      : `No tasks are open right now: every task is claimed,${reviewed ? " in review," : ""} waiting for an earlier task, or done.`}
   </p>
 {/if}
 <div class="board" class:stacked bind:offsetWidth={width}>

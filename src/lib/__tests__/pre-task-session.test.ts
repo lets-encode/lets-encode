@@ -196,3 +196,19 @@ test("giving the task back drops the waiting draft", async (t) => {
   await settled();
   assert.deepEqual(drafts, []);
 });
+
+test("a task the campaign does not have is missing, one that could not be read is not", async (t) => {
+  const { session } = await openPage(t, true);
+  assert.equal(session.missing, false);
+  t.mock.method(setupCommands.readFacsimile, "run", async () => {
+    throw new Error("Unknown task.");
+  });
+  await session.load();
+  assert.equal(session.missing, true);
+  t.mock.method(commands.readTables, "run", async () => {
+    throw new Error("The network failed.");
+  });
+  await session.load();
+  assert.equal(session.missing, false);
+  assert.match(session.loadError ?? "", /^Could not load P0002/);
+});

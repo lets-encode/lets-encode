@@ -105,8 +105,9 @@
     onmeasureselect?: (label: string | null, index: number | null) => void;
     /** Takes the mark of `anchor` away: Escape, once no measure is selected. */
     onunmark?: () => void;
-    /** Reports the pages in view (0-based) whenever they change. */
-    onpagesshown?: (pages: number[]) => void;
+    /** Reports the pages in view (0-based) whenever they change, and how many
+        there are. */
+    onpagesshown?: (pages: number[], total: number) => void;
     /** Reports whether the score cannot be shown. */
     onfailed?: (failed: boolean) => void;
     /** Asks for new addresses of the page images, as `score.pages`, once one
@@ -197,6 +198,9 @@
       caller's undo and redo and the help need further room. */
   const PV_FOLD = 700;
   const foldW = $derived(PV_FOLD + (history ? 90 : 0) + (help ? 50 : 0));
+  /** Below this preview width the help beside the caller's undo and redo is in
+      the ⋯ menu as well. */
+  const PV_HELP = 660;
   // The fit in force, if any: it keeps the zoom at the fit as the pane
   // resizes or the view changes, until the slider is moved.
   let pvFit = $state<"width" | "page" | null>("page");
@@ -212,6 +216,12 @@
   // On a phone the menu holds the caller's undo, redo and help too.
   const pvPhoneMenu = $derived(pvNarrow && !!(history || help));
   const pvMenu = $derived(pvFolded || pvPhoneMenu);
+  const pvHelpInMenu = $derived(
+    !!help && (pvNarrow || (pvFolded && !!history && pvW < PV_HELP)),
+  );
+  const menuName = $derived(
+    pvPhoneMenu || pvHelpInMenu ? "View options and help" : "View options",
+  );
   const uid = $props.id();
   let viewOpen = $state(false);
   let helpOpen = $state(false);
@@ -285,7 +295,8 @@
   $effect(() => {
     if (!preview || preview.loading || preview.error) return;
     const pages = pvShownRows.flatMap((r) => pvSpreads[r]?.pages ?? []);
-    untrack(() => onpagesshown?.(pages));
+    const total = pvPageTotal;
+    untrack(() => onpagesshown?.(pages, total));
   });
 
   const pvRows = () => pvRowEls.slice(0, pvSpreads.length);
@@ -903,7 +914,7 @@
           type="button"
           class="tbtn tbtn-icon viewbtn"
           class:on={viewOpen}
-          aria-label={pvPhoneMenu ? "View options and help" : "View options"}
+          aria-label={menuName}
           aria-expanded={viewOpen}
           aria-controls={`${uid}-view`}
           onclick={() => {
@@ -923,7 +934,7 @@
           atEnd={pvAtEnd}
           ongo={pvGo}
         />
-        {#if help && !pvNarrow}
+        {#if help && !pvHelpInMenu}
           <span class="vline"></span>
           <button
             type="button"
@@ -953,7 +964,7 @@
         class="popover viewmenu presses-docked"
         {@attach atViewButton}
         role="group"
-        aria-label={pvPhoneMenu ? "View options and help" : "View options"}
+        aria-label={menuName}
       >
         {#if pvPhoneMenu}
           {#if preview?.facs?.length}{@render zonesButton(false)}{/if}
@@ -972,18 +983,18 @@
               disabled={!history.canRedo}><Icon name="redo" />Redo</button
             >
           {/if}
-          {#if help}
-            <button
-              type="button"
-              class="btn"
-              onclick={() => {
-                helpOpen = true;
-                viewOpen = false;
-              }}><Icon name="help" size={16} />Help</button
-            >
-          {/if}
         {:else}
           {@render viewOptions(false)}
+        {/if}
+        {#if pvHelpInMenu}
+          <button
+            type="button"
+            class="btn"
+            onclick={() => {
+              helpOpen = true;
+              viewOpen = false;
+            }}><Icon name="help" size={16} />Help</button
+          >
         {/if}
       </div>
     {/if}

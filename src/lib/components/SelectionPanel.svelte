@@ -2,9 +2,9 @@
   The selected item's block in the side panel's Selection tab (.selpanel,
   ui.css): its glyph, name and page, stepping to the previous and next item,
   and clearing the selection at the heading's right end, then what the view says
-  about it on one line (`children`), its actions on one row (the view's own at
-  the left, Comment at the right end; without any of its own Comment is an icon
-  in the heading) and its properties (`details`). Every row
+  about it on one line (`children`), its actions on one row (one that deletes at
+  the right end, .selend) and its properties (`details`). Comment is an icon in
+  the heading. Every row
   is the same at every width of the panel. The keys named in `keys` go into the
   stepping buttons' titles.
 -->
@@ -49,7 +49,7 @@
     keys?: [string, string];
     /** A button before the stepping buttons. */
     tool?: Snippet;
-    /** The view's own actions, left of Comment. */
+    /** The view's own actions. */
     actions?: Snippet;
     /** Opens the comment composer; without it there is no Comment button. */
     oncomment?: () => void;
@@ -73,10 +73,10 @@
       ><StepGlyph kind={glyph} {tone} size={20} />{@render name()}</span
     >
     {#if page >= 0}<span class="selwhere">page {page + 1}</span>{/if}
-    {#if onstep || ondeselect || (oncomment && !actions)}
+    {#if onstep || ondeselect || oncomment}
       <span class="selnav">
         {@render tool?.()}
-        {#if oncomment && !actions}
+        {#if oncomment}
           <button
             type="button"
             class="btn btn-icon"
@@ -103,7 +103,7 @@
         {#if ondeselect}
           <button
             type="button"
-            class="btn btn-icon"
+            class="btn btn-icon deselect"
             onclick={ondeselect}
             aria-label="Deselect"
             title={deselectTitle}><Icon name="close" /></button
@@ -114,18 +114,7 @@
   </div>
   {@render children?.()}
   {#if actions}
-    <div class="selactions">
-      {@render actions()}
-      {#if oncomment}
-        <button
-          type="button"
-          class="btn btn-small selcomment"
-          onclick={oncomment}
-          aria-label={commentTitle}
-          title={commentTitle}><Icon name="comment" />Comment</button
-        >
-      {/if}
-    </div>
+    <div class="selactions">{@render actions()}</div>
   {/if}
   {@render details?.()}
 </div>

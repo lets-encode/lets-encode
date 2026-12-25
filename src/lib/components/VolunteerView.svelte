@@ -266,19 +266,21 @@
     return `width:${page.width * scale}px;transform:translate(${-box.ulx * scale}px,${-box.uly * scale}px)`;
   });
 
-  // The expanded piece's tasks: actionable ones first, then blocked, then
-  // merged, keeping the board order within each group.
-  const groupOrder: Record<string, number> = {
+  // The expanded piece's tasks: those the viewer holds first, then the other
+  // actionable ones, then blocked, then merged, keeping the board order within
+  // each group.
+  const groupOrder: Record<BoardCard["column"], number> = {
     ready: 0,
     encoding: 0,
     validation: 0,
     blocked: 1,
     done: 2,
   };
+  const orderOf = (c: BoardCard) => (mine(c) ? -1 : groupOrder[c.column]);
   const pieceTasks = (index: number) =>
     cards
       .filter((c) => (pieceIndex.get(c.task) ?? 0) === index)
-      .toSorted((a, b) => groupOrder[a.column] - groupOrder[b.column]);
+      .toSorted((a, b) => orderOf(a) - orderOf(b));
   // A piece's open work by stage: preparation and encoding tasks open to
   // claim, and reviews with a free slot.
   const stageCounts = (index: number) => {
@@ -347,7 +349,8 @@
       >
       <span class="spiece" title={card.piece}>{clipTitle(card.piece)}</span>
     </span>
-    {@render end?.(card)}
+    {#if end}{@render end(card)}{:else}<span class="vspacer"></span>{/if}
+    <span class="chev"><Icon name="chevron-right" /></span>
   </div>
 {/snippet}
 
@@ -413,12 +416,14 @@
             {@render failChip(featured)}
             <TaskRunState task={featured.task} {repoId} large />
             <!-- A card whose action only opens the task leaves it to the task's
-                 panel while that shows it. -->
+                 panel while that shows it. Beside another task's panel, which has
+                 the solid button, this one is soft. -->
             {#if !completedCard && !(featured.task === shownTask && actLabel(featured) === "Open task")}
               <div class="nextacts">
                 <button
                   type="button"
-                  class="btn btn-primary press-touch {stageClass(featured)}"
+                  class="btn press-touch {stageClass(featured)}"
+                  class:btn-primary={!shownTask || shownTask === featured.task}
                   onclick={() => (viewer === "" ? login() : onact(featured))}
                   disabled={busy ||
                     pendingVerdicts.taskProcessing(featured.task, repoId)}
@@ -494,9 +499,11 @@
 
     {#if !featured && openCards.length === 0}
       <span class="note small none"
-        >{waitingCards.length > 0
-          ? "No tasks are open for you right now."
-          : `No tasks are open right now: every task is claimed,${reviewed ? " in review," : ""} waiting for an earlier task, or done.`}
+        >{cards.length > 0 && cards.every((c) => c.column === "done")
+          ? "All tasks of this campaign are done."
+          : waitingCards.length > 0
+            ? "No tasks are open for you right now."
+            : `No tasks are open right now: every task is claimed,${reviewed ? " in review," : ""} waiting for an earlier task, or done.`}
         <a href="/campaigns?filter=open">Find open tasks in other campaigns</a
         ></span
       >
@@ -549,6 +556,7 @@
                     >
                   {/if}
                 {/if}
+                {#if lone}<span class="vspacer"></span>{/if}
                 {#if counts.enc > 0}
                   <span class="countpill scount enc">{counts.enc} open</span>
                 {/if}
@@ -562,8 +570,8 @@
                 {#if counts.pre > 0}
                   <span class="countpill scount pre">{counts.pre} setup</span>
                 {/if}
-                <span class="vspacer"></span>
                 {#if !lone}
+                  <span class="vspacer"></span>
                   <span class="chev pchev"
                     ><Icon
                       name={open ? "chevron-down" : "chevron-right"}
@@ -831,7 +839,7 @@
     bottom: 8px;
     font-size: 11px;
     font-weight: 600;
-    color: var(--ink);
+    color: rgb(var(--paper-ink));
     background: rgba(var(--paper-label), 0.9);
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -888,7 +896,9 @@
   .tlist {
     overflow: hidden;
   }
-  .trow {
+  /* A task's row, in these lists and below its piece. */
+  .trow,
+  .taskrow {
     position: relative;
     display: flex;
     align-items: center;
@@ -896,11 +906,13 @@
     padding: 9px 12px;
     transition: background-color var(--dur-short) var(--ease);
   }
-  .trow + .trow {
+  .trow + .trow,
+  .taskrow + :is(.taskrow, .donefold) {
     border-top: 1px solid var(--line);
   }
   @media (hover: hover) {
-    .trow:hover {
+    .trow:hover,
+    .taskrow:not(.still):hover {
       background: var(--accent-tint);
     }
   }
@@ -1016,26 +1028,9 @@
     justify-content: center;
   }
   .piecetasks {
-    padding: 8px 12px 10px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
     border-top: 1px solid color-mix(in srgb, var(--piece-tint) 25%, var(--line));
-  }
-  .taskrow {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 7px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    transition: border-color var(--dur-short) var(--ease);
-  }
-  @media (hover: hover) {
-    .taskrow:not(.still):hover {
-      border-color: var(--accent);
-    }
   }
   .tasktitle {
     font-size: 13px;
@@ -1062,7 +1057,7 @@
     align-items: center;
     gap: 8px;
     min-height: 32px;
-    padding: 0 10px;
+    padding: 0 12px;
     font-size: 12.5px;
     font-weight: 600;
     color: var(--ink-soft);
@@ -1104,6 +1099,20 @@
     .trow .vspacer,
     .prow .vspacer {
       display: none;
+    }
+    /* The chevron keeps the row's right end, whatever wraps, and leaves the
+       press to the row's title button. */
+    .trow,
+    .taskrow:not(.still) {
+      padding-right: 40px;
+    }
+    .trow .chev,
+    .taskrow .chev {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      pointer-events: none;
+      translate: 0 -50%;
     }
     .stitle {
       flex: 1;

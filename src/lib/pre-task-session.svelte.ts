@@ -66,6 +66,8 @@ export class PreTaskSession {
 
   loading = $state(false);
   loadError = $state<string | null>(null);
+  /** The campaign has no such task. */
+  missing = $state(false);
   data = $state<FacsimileTaskData | null>(null);
   /** The campaign tables behind the side panel, refreshed on their own. */
   tables = $state<CampaignTables | null>(null);
@@ -550,10 +552,12 @@ export class PreTaskSession {
     const task = this.#taskId();
     this.loading = true;
     this.loadError = null;
+    this.missing = false;
+    const tables = invoke(commands.readTables, {}, this.ctx(f));
     try {
       const [d, t] = await Promise.all([
         invoke(setupCommands.readFacsimile, { task_id: task }, this.ctx(f)),
-        invoke(commands.readTables, {}, this.ctx(f)),
+        tables,
       ]);
       this.data = d;
       this.tables = t;
@@ -566,6 +570,9 @@ export class PreTaskSession {
       this.#draftTried = null;
       this.#hooks.loaded(d);
     } catch (e) {
+      const read = await tables.catch(() => null);
+      this.missing =
+        !!read && !read.notInitialised && !findRow(read.taskDefs, task, "");
       this.loadError =
         e instanceof RateLimitError
           ? campaignLoadFailure(e)

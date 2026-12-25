@@ -200,19 +200,27 @@
 
   // A strip is drawn at the smallest scale that keeps its field rows apart
   // (ROW_PX between the centres of neighbouring units) and its staves at
-  // least STAFF_PX high, and never above the image's own size.
+  // least STAFF_PX high. Only the rows enlarge it above the image's own size,
+  // to MAX_SCALE at most. A narrow column shrinks it as far as the rows allow.
   const ROW_PX = 38;
   const STAFF_PX = 24;
+  const MAX_SCALE = 2;
 
-  // The scale of a strip whose rows are `list`'s units; null for none.
-  function scaleFor(list: NamingUnit[]): number | null {
+  // The scale of a strip whose rows are `list`'s units, and the one its rows
+  // need (`least`); null for none.
+  type StripScale = { scale: number; least: number };
+  function scaleFor(list: NamingUnit[]): StripScale | null {
     if (!list.length) return null;
     const pg = naming[list[0].page];
     const boxes = list.flatMap((u) => u.staves.map((i) => pg.staves[i]));
     const centres = list.map(centre).sort((a, b) => a - b);
     const gap = Math.min(...centres.slice(1).map((c, k) => c - centres[k]));
     const staffHeight = Math.min(...boxes.map((b) => b.lry - b.uly));
-    return Math.min(1, Math.max(ROW_PX / gap, STAFF_PX / staffHeight));
+    const least = Math.min(MAX_SCALE, ROW_PX / gap);
+    return {
+      least,
+      scale: Math.max(least, Math.min(1, STAFF_PX / staffHeight)),
+    };
   }
 
   // The strips: per page, per system, the part of the page shown, its scale
@@ -226,7 +234,7 @@
     const scales = naming.map((_, p) =>
       scaleFor(units.filter((u) => u.page === p)),
     );
-    const fallback = Math.max(0, ...scales.map((k) => k ?? 0)) || 0.3;
+    const fallback = Math.max(0, ...scales.map((k) => k?.scale ?? 0)) || 0.3;
     return naming.map((_, p) => ({
       page: p,
       systems: [
@@ -234,11 +242,14 @@
           system: -1,
           units: shownUnits.filter((u) => u.page === p),
           view: { ulx: 0, uly: 0, lrx: pages[p].width, lry: pages[p].height },
-          scale: scales[p] ?? fallback,
+          ...(scales[p] ?? { scale: fallback, least: 0 }),
         },
       ],
     }));
   }
+  // Each strip's picture height as drawn, without a sideways scrollbar below
+  // it: the fields and marks are placed by shares of it.
+  let drawnH = $state<Record<string, number>>({});
   function openingStrips() {
     return shownPages.map((p) => {
       const pg = naming[p];
@@ -272,7 +283,7 @@
             system: s,
             units: list,
             view: { ulx: 0, uly, lrx, lry },
-            scale: scaleFor(list) ?? 1,
+            ...scaleFor(list)!,
           };
         }),
       };
@@ -660,13 +671,15 @@
             {@const v = strip.view}
             {@const w = v.lrx - v.ulx}
             {@const h = v.lry - v.uly}
+            {@const place = `${p}/${strip.system}`}
+            {@const drawn = drawnH[place] ? `${drawnH[place]}px` : undefined}
             <div
               class="strip"
               class:whole
               class:zoomed={zoom > 1}
               class:readonly={!canEdit}
             >
-              <div class="fields">
+              <div class="fields" style:height={drawn}>
                 {#each strip.units as unit (unit.staves.join("-"))}
                   {@const shown = shownOf(unit)}
                   {@const key = keyOf(unit)}
@@ -917,7 +930,7 @@
                   </div>
                 {/each}
               </div>
-              <div class="structure" aria-hidden="true">
+              <div class="structure" style:height={drawn} aria-hidden="true">
                 {#each marksOf(strip.units, v) as m, i (i)}
                   <span
                     class="mark {m.kind}"
@@ -935,11 +948,12 @@
                   </span>
                 {/each}
               </div>
-              <div class="cropbox">
+              <div class="cropbox" bind:clientHeight={drawnH[place]}>
                 <svg
                   class="sheet crop"
                   viewBox={`${v.ulx} ${v.uly} ${w} ${h}`}
                   style:width={`${w * strip.scale * zoom}px`}
+                  style:min-width={`${w * strip.least}px`}
                   role="img"
                   aria-label={whole
                     ? `Page ${p + 1}`
@@ -1220,8 +1234,9 @@
   }
   /* A whole page keeps the size its rows need, an enlarged picture its own, and
      both scroll sideways in their box; a system's opening shrinks to the
-     column. */
+     column, but not below the size its rows need. */
   .cropbox {
+    align-self: start;
     min-width: 0;
     overflow-x: auto;
   }

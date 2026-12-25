@@ -348,7 +348,7 @@
         }}
       >
         <label
-          >p. <input
+          >Page <input
             class="ctl"
             size="3"
             maxlength={MAX_ANCHOR_LENGTH}
@@ -357,7 +357,7 @@
         >
         {#if staffs || failForm.staff}
           <label class="stafflabel"
-            >staff <input
+            >Staff <input
               class="ctl staffin"
               bind:value={failForm.staff}
               placeholder={staffHint
@@ -369,21 +369,19 @@
         {/if}
         {#if measures || failForm.m1 || failForm.m2}
           <label
-            >m. <input
+            >Measure <input
               class="ctl"
               size="4"
               maxlength={MAX_ANCHOR_LENGTH}
               bind:value={failForm.m1}
-              placeholder="from"
             /></label
           >
           <label
-            >– <input
+            >to <input
               class="ctl"
               size="4"
               maxlength={MAX_ANCHOR_LENGTH}
               bind:value={failForm.m2}
-              placeholder="to"
             /></label
           >
         {/if}

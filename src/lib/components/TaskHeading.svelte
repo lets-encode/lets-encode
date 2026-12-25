@@ -21,11 +21,14 @@
     /** The task id; '' leaves it out. */
     task: string;
   } = $props();
+
+  // A number stays on the line of its word: "Section 1".
+  const scopeText = $derived(scope.replace(/ (?=\d)/g, "\u00a0"));
 </script>
 
 <div class="taskheading">
   <h3 class="sectitle name">
-    {description}{#if scope}<span class="scope">{` · ${scope}`}</span>{/if}
+    {description}{#if scope}<span class="scope">{` · ${scopeText}`}</span>{/if}
   </h3>
   <div class="pieceline">
     {#if piece}

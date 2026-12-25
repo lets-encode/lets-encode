@@ -100,7 +100,7 @@
   >
   <button
     type="button"
-    class="btn btn-small btn-danger"
+    class="btn btn-small btn-danger selend"
     onclick={() => remove(() => ed.deleteSelection())}
     aria-label={`Delete the ${boxName}`}
     title={`Delete the ${boxName}`}><Icon name="trash" />Delete</button
@@ -143,7 +143,7 @@
       >
       <button
         type="button"
-        class="btn btn-small btn-danger"
+        class="btn btn-small btn-danger selend"
         onclick={() => remove(() => ed.deleteSelection())}
         aria-label={`Delete the ${groupZs.length} ${boxNames}`}
         title={`Delete the ${groupZs.length} ${boxNames}`}

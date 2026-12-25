@@ -20,10 +20,12 @@
   import type { CampaignStats, MyTask } from "$lib/campaign-stats.ts";
   import {
     WORK_MAX,
+    attentionItems,
     claimEndsSoon,
     claimMeta,
     contributingSince,
     doneTasks,
+    openComments,
     reviewMeta,
     toDoOrder,
     viewerTasks,
@@ -33,6 +35,7 @@
   let {
     stats,
     viewer,
+    user,
     now,
     wide,
     loading,
@@ -47,6 +50,7 @@
     stats: CampaignStats[];
     /** The viewer's account id; empty when logged out. */
     viewer: string;
+    user: { login: string } | null;
     /** The clock claim expiries and times count against. */
     now: number;
     /** A wide screen: a side-column panel rather than a folding bar. */
@@ -76,6 +80,10 @@
   // The viewer's first recorded action anywhere, for "contributing since".
   const since = $derived(contributingSince(stats, viewer));
   const toDo = $derived(toDoOrder(encoding, validating));
+  // "Needs your attention" above lists something (CampaignAttention).
+  const requested = $derived(
+    attentionItems(stats, user, openComments(stats, viewer)).length > 0,
+  );
   const waiting = $derived(
     [...awaiting].sort(
       (a, b) =>
@@ -132,7 +140,11 @@
               Your open tasks <span class="countpill">{toDo.length}</span>
             </h3>
             {#if toDo.length === 0}
-              <p class="note">Nothing to do. Claim a task from a campaign.</p>
+              <p class="note">
+                {requested
+                  ? "No task claimed."
+                  : "Nothing to do. Claim a task from a campaign."}
+              </p>
             {/if}
             {#each toDo as t (`${t.group}:${t.campaignSlug}:${t.task}:${t.subtask}`)}
               {@const soon = claimEndsSoon(t, now)}

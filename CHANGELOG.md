@@ -10,6 +10,15 @@ parentheses.
 - In the segmentation a new movement and a new section are two switches of their own, so the first section can start at the first measure.
 - The wizard's buttons stand in its card again, at one place in every step.
 - The staves of a rendered page that is not full are spread over the page, as on the facsimile beside it.
+- In the staff naming the fields no longer overlap in narrow windows and on phones.
+- The review of an encoding can be approved once every page of the segment was shown.
+- On a phone the campaign's title has two lines, and the score view shows the whole name of the piece.
+- In the encoding alignment what is to be checked stands directly below the selected measure, and on a phone the other lists open with List.
+- In the list of a campaign's tasks one's own claimed task comes first, and the rows look the same in every campaign.
+- Resolved comments are hidden at first.
+- In the measure correction and the staff layout Delete stands apart at the right end, and Comment is an icon beside the selected measure everywhere.
+- The form of a change request names its fields Page, Measure and to.
+- A score without page breaks shows all of its staves, however many it has.
 - A change request or comment being written stays when the page is read anew, another view opens or its submission is refused.
 - Submitting a setup task saves the last changes first, so they are there when the submission is refused.
 - A campaign or review page stays in view when one refresh fails.

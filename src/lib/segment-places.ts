@@ -182,6 +182,22 @@ export function firstElementOfSegment(
   return null;
 }
 
+/**
+ * The pages (0-based) a review still has to show: those of the segment, or all
+ * `total` pages without one, less those `shown`. A page the viewer does not
+ * have is left out.
+ */
+export function pagesToShow(
+  place: SegmentPlace | null,
+  total: number,
+  shown: number[],
+): number[] {
+  const pages = place?.pages.length
+    ? place.pages.map((p) => p.page - 1)
+    : Array.from({ length: total }, (_, p) => p);
+  return pages.filter((p) => p < total && !shown.includes(p));
+}
+
 /** The pages of a place as a range: "3" or "3–5"; "" without pages. */
 const pageRange = (place: SegmentPlace): string => {
   const first = place.pages[0]?.page;

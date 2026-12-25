@@ -193,7 +193,9 @@
     >
       {clipTitle(pieceLabel(piece))}
     </h1>
-    <span class="scamp">{campaignTitle}</span>
+    {#if campaignTitle !== pieceLabel(piece)}
+      <span class="scamp">{campaignTitle}</span>
+    {/if}
     <button
       type="button"
       class="btn panelbtn on-tint"
@@ -294,6 +296,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A phone has room for the piece's name only; the back link leads to the
+     campaign. */
+  @media (max-width: 560px) {
+    .scamp {
+      display: none;
+    }
   }
   .panelbtn {
     flex: none;

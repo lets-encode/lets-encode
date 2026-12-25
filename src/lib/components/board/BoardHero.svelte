@@ -230,6 +230,16 @@
     .hero-line {
       gap: 8px 10px;
     }
+    /* The title takes two lines at most. */
+    .hero-line h1 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
     /* The stats reduce to the attention count when there is one and the
        filter, on one plain line without the card. */
     .hero-stats {
