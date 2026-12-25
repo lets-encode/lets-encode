@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ScoreStep } from "$lib/setup/score-walk.svelte.ts";
+  import type { ScoreFix, ScoreStep } from "$lib/setup/score-walk.svelte.ts";
   import SegmentNext from "$lib/components/SegmentNext.svelte";
   import WorkspaceFooter from "$lib/components/WorkspaceFooter.svelte";
 
@@ -20,7 +20,7 @@
     counts,
     onsubmit,
     problem,
-    onshow,
+    solve,
   }: {
     /** The host's status: the claim or the draft state and give back. */
     status: Snippet;
@@ -38,8 +38,8 @@
     onsubmit: () => void;
     /** Why the submission is refused; null when it is not. */
     problem: string | null;
-    /** Goes to what `problem` is about; absent when it is shown. */
-    onshow?: () => void;
+    /** The button beside `problem`: goes to it or puts it right. */
+    solve?: ScoreFix;
   } = $props();
 </script>
 
@@ -47,7 +47,9 @@
   class="presses-docked setupfoot"
   {status}
   problem={canEdit ? problem : null}
-  {onshow}
+  onshow={solve?.go}
+  showLabel={solve?.label}
+  showTitle={solve?.title}
 >
   {#snippet summary()}<span>{counts}</span>{/snippet}
   {#if next}

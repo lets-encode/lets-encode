@@ -23,7 +23,8 @@
   }: {
     /** Show the owner's details too. */
     full: boolean;
-    scoreHead: ScoreHead;
+    /** The score's header; null in a campaign of several pieces. */
+    scoreHead: ScoreHead | null;
     history: HistoryRow[];
     logins: Record<string, string>;
     owner: string;
@@ -81,14 +82,14 @@
   </div>
   {#if full}
     <div class="isec">
-      <span class="seclabel">Score</span>
-      {#if scoreHead.state === "loading"}
+      {#if scoreHead}<span class="seclabel">Score</span>{/if}
+      {#if scoreHead?.state === "loading"}
         <span class="muted inote">Loading the score header…</span>
-      {:else if scoreHead.state === "error"}
+      {:else if scoreHead?.state === "error"}
         <span class="muted inote">Could not read the score.</span>
-      {:else if scoreHead.state === "done" && !scoreHead.head}
+      {:else if scoreHead?.state === "done" && !scoreHead.head}
         <span class="muted inote">The score has no MEI header.</span>
-      {:else if scoreHead.head}
+      {:else if scoreHead?.head}
         <div class="irow">
           <span>Title</span>
           <span>{scoreHead.head.title || "—"}</span>

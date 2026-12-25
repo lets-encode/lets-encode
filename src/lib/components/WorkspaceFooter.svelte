@@ -3,7 +3,8 @@
   columns that does not wrap, the host's status (Give back task) at the left and
   the task's forward button at the right end. Above it, each on a line of its
   own, the task's summary, what is to be done before the submission and why it
-  is refused, with Show where the host can lead there. A question asked in the
+  is refused, with Show where the host can lead there, or a button that puts it
+  right. A question asked in the
   status takes a row of its own, so the forward button keeps its place. The
   line is announced when it changes. Where Show goes away with the keyboard on
   it, the focus goes to what it showed. A label too long for the narrowest panel
@@ -18,6 +19,8 @@
     todo = null,
     problem = null,
     onshow,
+    showLabel = "Show",
+    showTitle,
     lines,
     status,
     children,
@@ -33,6 +36,9 @@
     problem?: string | null;
     /** Leads to what `todo` or `problem` is about; absent where it is shown. */
     onshow?: () => void;
+    /** The label and the tooltip of a button that does something else about it. */
+    showLabel?: string;
+    showTitle?: string;
     /** Further lines of the task above the buttons. */
     lines?: Snippet;
     /** The host's status, left of the forward button. */
@@ -70,11 +76,16 @@
           <button
             type="button"
             class="btn btn-small"
+            title={showTitle}
+            onkeydown={(e) => e.repeat && e.preventDefault()}
             onclick={(e) => {
+              // Another action can take the button's place: a double click or a
+              // held Enter does the first alone.
+              if (e.detail > 1) return;
               pressed = e.detail === 0;
               onshow();
             }}
-            onblur={(e) => left(e.currentTarget)}>Show</button
+            onblur={(e) => left(e.currentTarget)}>{showLabel}</button
           >
         {/if}
       </p>

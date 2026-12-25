@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 
 import type { PageModel, StaffModel } from "../mei-facsimile.ts";
 import { newGroup, plainStaff } from "../setup/score-def.ts";
-import { placeText, stavesNamed } from "../setup/setup-text.ts";
+import {
+  changeText,
+  placeText,
+  printedKey,
+  stavesNamed,
+} from "../setup/setup-text.ts";
 import { measureFrameOf, staffMatch } from "../setup/source-frame.ts";
 
 const staff = (change: Partial<StaffModel> = {}): StaffModel => ({
@@ -162,4 +167,57 @@ test("a change request names a place of the score by its staff and what stands t
     [2, 2],
   );
   assert.deepEqual(stavesNamed("Staves 1–2 (bracket): None."), [1, 2]);
+});
+
+test("a measure within its system is framed from its start, one that starts a system from the page's edge", () => {
+  const at = (n: number, change = {}) => ({
+    ...zone({ ulx: 300 * n, uly: 100, lrx: 300 * (n + 1), lry: 300 }),
+    pb: n === 0,
+    ...change,
+  });
+  const left = (zones: PageModel["zones"]) =>
+    measureFrameOf([page({ zones })], { page: 0, zone: 2 }).frame.ulx;
+  assert.equal(left([at(0), at(1), at(2)]), 590);
+  assert.equal(left([at(0), at(1), at(2, { sb: true })]), 0);
+});
+
+test("a change names the score's key, or the first staff's that follows it where no staff prints the score's", () => {
+  const trumpet = staff({
+    label: "Trompete in B",
+    transDiat: -1,
+    transSemi: -2,
+  });
+  const drum = staff({ label: "Trommel", clefShape: "perc", clefLine: 3 });
+  const horn = staff({ label: "Horn", keysig: "0" });
+  const time = { meterCount: "3", meterUnit: "4", meterSym: "" };
+  const state = (keysig: string, staffKeys?: Record<number, string>) => ({
+    keysig,
+    ...time,
+    ...(staffKeys ? { staffKeys } : {}),
+  });
+  const shown = (keysig: string, staves: StaffModel[]) => {
+    const { keysig: key, as } = printedKey(state(keysig), staves);
+    return [key, as];
+  };
+  assert.deepEqual(shown("2f", [trumpet, drum]), ["0", "Trompete in B"]);
+  assert.deepEqual(shown("2f", [drum, trumpet, staff()]), ["2f", ""]);
+  assert.deepEqual(shown("2f", [drum]), ["2f", ""]);
+  assert.deepEqual(shown("1f", [horn, trumpet]), ["1s", "Trompete in B"]);
+  assert.deepEqual(shown("1f", [horn]), ["0", "Horn"]);
+  // The horn has no key in any case.
+  assert.deepEqual(shown("0", [horn, trumpet]), ["2s", "Trompete in B"]);
+  assert.deepEqual(shown("2f", [{ ...trumpet, label: "" }]), ["0", "staff 1"]);
+  // A staff the change gives the score's key prints it.
+  assert.equal(
+    printedKey(state("2f", { 1: "2f" }), [trumpet, drum]).keysig,
+    "2f",
+  );
+  assert.equal(
+    changeText(state("0"), { ...state("2f"), meterCount: "2" }, [
+      trumpet,
+      drum,
+    ]),
+    "None · 2/4",
+  );
+  assert.equal(changeText(state("0"), state("2f"), [staff()]), "2♭");
 });

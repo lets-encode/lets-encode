@@ -16,7 +16,7 @@ import type { SetupInput } from "./host.ts";
 import type { DefinitionPlace } from "./segment-definitions.ts";
 import type { SetupEditor } from "./setup-editor.svelte.ts";
 import type { StaffLevel } from "./setup-preview.svelte.ts";
-import { changeText } from "./setup-text.ts";
+import { changeText, printedKey } from "./setup-text.ts";
 
 // The room left before the system, in CSS pixels.
 const LEAD = 24;
@@ -218,14 +218,23 @@ export class ChangesView {
   #texts = $derived.by(
     () =>
       new Map(
-        this.#defs().changes.map(({ at, before, after }) => [
-          `${at.page} ${at.zone}`,
-          changeText(before, after),
-        ]),
+        this.#defs().changes.map(({ at, before, after, staves }) => {
+          const text = changeText(before, after, staves);
+          const { as } = printedKey(after, staves);
+          const keyed = after.keysig !== before.keysig;
+          return [
+            `${at.page} ${at.zone}`,
+            {
+              text,
+              title: `change: ${text}${keyed && as ? `, the key as ${as} is written` : ""}`,
+            },
+          ];
+        }),
       ),
   );
-  /** What the change at a measure changes, for its label; null for none. */
-  text = (p: number, z: number): string | null =>
+  /** What the change at a measure changes, for its label and its tooltip; null
+      for none. */
+  text = (p: number, z: number): { text: string; title: string } | null =>
     this.#texts.get(`${p} ${z}`) ?? null;
 
   /** Select a measure and show it. */

@@ -6,7 +6,7 @@
   filled label above the box, a section start a single bar and a label on
   paper (a movement start also its first section's name, when it has one). The
   score viewer draws the label alone, on `--label-on` where the measure is
-  marked.
+  marked. In the score definition the label stands above the box (`at`).
 -->
 <svelte:options namespace="svg" />
 
@@ -20,6 +20,7 @@
     system,
     on,
     seg = null,
+    at,
   }: {
     zone: Pick<EditZone, "box" | "label">;
     /** The label's font size in page pixels. */
@@ -33,11 +34,14 @@
     seg?: {
       start: { movement: boolean; text: string; section?: string } | null;
     } | null;
+    /** The label's upper left corner; absent for the box's, with an inset. */
+    at?: { x: number; y: number };
   } = $props();
 
   const lbl = $derived(zone.label);
   const label = $derived(numberLabel(lbl, fs, system));
-  const inset = $derived(label.inset);
+  const left = $derived(at?.x ?? zone.box.ulx + label.inset);
+  const top = $derived(at?.y ?? zone.box.uly + label.inset);
   // Before the number: a system start's bracket.
   const pre = $derived(system ? fs * 0.6 : 0);
   const lblW = $derived(label.w);
@@ -49,15 +53,15 @@
   class="labelbg"
   class:on
   class:segon={on && seg}
-  x={zone.box.ulx + inset}
-  y={zone.box.uly + inset}
+  x={left}
+  y={top}
   width={lblW}
   height={label.h}
   rx={fs * 0.28}
 />
 {#if system}
-  {@const sx = zone.box.ulx + inset + fs * 0.45}
-  {@const sy0 = zone.box.uly + inset + fs * 0.3}
+  {@const sx = left + fs * 0.45}
+  {@const sy0 = top + fs * 0.3}
   <path
     aria-hidden="true"
     class="sysmark"
@@ -70,8 +74,8 @@
   aria-hidden="true"
   class="zonelabel"
   class:on
-  x={zone.box.ulx + inset + pre + (lblW - pre) / 2}
-  y={zone.box.uly + inset + fs * 1.12}
+  x={left + pre + (lblW - pre) / 2}
+  y={top + fs * 1.12}
   text-anchor="middle"
   font-size={fs}>{lbl}</text
 >

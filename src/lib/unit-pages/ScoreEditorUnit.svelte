@@ -126,7 +126,7 @@
     counts={walk.counts}
     onsubmit={() => (submitted = JSON.stringify(defs.values, null, 2))}
     problem={walk.problem?.text ?? null}
-    onshow={walk.showProblem}
+    solve={walk.solve}
   />
   {#if submitted}<pre class="submitted">{submitted}</pre>{/if}
 {/snippet}

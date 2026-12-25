@@ -103,6 +103,12 @@
       sign && sign.measure !== surface.opening
         ? `measure ${defs.placeAt(sign.measure)?.label ?? ""}`
         : "";
+    const whose =
+      sign?.heading && model.staves.length > 1
+        ? "all staves"
+        : at || sign?.heading
+          ? ""
+          : stavesText;
     switch (choice.kind) {
       case "name":
         return sheet || !canEdit ? [`Staff ${i + 1}`, ""] : ["", ""];
@@ -112,7 +118,7 @@
       case "time":
         return [
           choice.kind === "key" ? "Key signature" : "Time signature",
-          at || (choice.heading ? "" : stavesText),
+          [whose, at].filter(Boolean).join(", "),
         ];
       case "staff":
         return several
@@ -142,6 +148,13 @@
   const GAP = 7;
   const EDGE = 8;
 
+  /** The sign of a place; without the names shown, a staff's number stands for its
+      name. */
+  const elementOf = (cell: string) =>
+    document.querySelector<HTMLElement>(`[data-cell="${cell}"]`) ??
+    document.querySelector<HTMLElement>(
+      `[data-cell="${cell.replace("name", "staff")}"]`,
+    );
   function anchor(): DOMRect | undefined {
     if (!choice) return undefined;
     if (choice.kind === "join")
@@ -152,12 +165,8 @@
       );
       if (heading) return heading.getBoundingClientRect();
     }
-    // Without the names shown, a staff's number stands for its name.
     const cell = surface.cellOfChoice(choice);
-    return (
-      document.querySelector(`[data-cell="${cell}"]`) ??
-      document.querySelector(`[data-cell="${cell?.replace("name", "staff")}"]`)
-    )?.getBoundingClientRect();
+    return cell ? elementOf(cell)?.getBoundingClientRect() : undefined;
   }
   function put() {
     const at = anchor();
@@ -254,15 +263,14 @@
   });
 
   /** Closes the choices; reached with the keyboard, the sign has the focus. */
-  async function close() {
+  async function close(
+    back = surface.byKeyboard || !!panel?.contains(document.activeElement),
+  ) {
     if (!choice) return;
     const cell = surface.cellOfChoice(choice);
-    const back =
-      surface.byKeyboard || !!panel?.contains(document.activeElement);
     surface.close();
     await tick();
-    if (back && cell)
-      document.querySelector<HTMLElement>(`[data-cell="${cell}"]`)?.focus();
+    if (back && cell) elementOf(cell)?.focus();
   }
   /** Shows the measure whose number was typed, and goes on at its key. */
   async function show(place: DefinitionPlace) {
@@ -324,7 +332,7 @@
           class="btn btn-icon btn-small"
           aria-label="Close"
           title="Close (Esc)"
-          onclick={close}><Icon name="close" /></button
+          onclick={() => close()}><Icon name="close" /></button
         >
       </div>
     {/if}
@@ -354,6 +362,7 @@
           source={encoding ? encoding.sourceText(staff) : ""}
           onname={sheet ? (name) => surface.typeName(staff, name) : undefined}
           onenter={() => surface.nextName(staff)}
+          onclose={() => void close(true)}
         />
       {:else if choice.kind === "clef"}
         {@const { staff } = choice}

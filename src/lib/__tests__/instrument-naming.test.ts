@@ -38,6 +38,7 @@ import {
   DEFAULT_SCORE_DEF,
   parseScoreDef,
 } from "../mei-facsimile.ts";
+import { staffClefToken } from "../omr-musicxml.ts";
 import { omrRecord } from "./omr-record-fixture.ts";
 
 const box = (uly: number, lry: number) => ({ ulx: 100, uly, lrx: 900, lry });
@@ -805,6 +806,50 @@ test("instrumentScoreDef with opening transcriptions: clefs where each staff fir
     "C1",
   );
   assert.equal(unread.keysig, DEFAULT_SCORE_DEF.keysig);
+});
+
+test("openingTranscriptions: a staff named as percussion opens with the percussion clef, unless it is read with a key signature", () => {
+  const xml = (sign: string, line: number, fifths: number) =>
+    `<score-partwise version="3.1"><part id="P1"><measure><attributes><key><fifths>${fifths}</fifths></key><clef><sign>${sign}</sign><line>${line}</line></clef></attributes></measure></part></score-partwise>`;
+  const rows: [string, string, string, string | undefined][] = [
+    ["Becken", xml("F", 4, 0), "perc", undefined],
+    ["Violine", xml("G", 2, 2), "G2", undefined],
+    ["Horn in F", xml("G", 2, 0), "G2", "0"],
+    ["Triangel", xml("G", 2, 2), "G2", undefined],
+    ["Pauken und Becken", xml("F", 4, 0), "F4", "0"],
+    ["Bass Drum", xml("F", 4, 0), "perc", undefined],
+    ["Kettle Drums", xml("F", 4, 0), "F4", "0"],
+    ["Kleine Trommel, Becken u. Triangel", xml("F", 4, 0), "perc", undefined],
+    ["Tamburo militare", xml("G", 2, 0), "perc", undefined],
+    // A pitched instrument beside it, or a compound that names one.
+    ["Flöte und Triangel", xml("G", 2, 0), "G2", "0"],
+    ["Violino e Tamburo", xml("G", 2, 0), "G2", "0"],
+    ["Flauto (Triangolo)", xml("G", 2, 0), "G2", "0"],
+    ["Trommelflöte", xml("G", 2, 0), "G2", "0"],
+    ["Violoncello", xml("F", 4, 2), "F4", undefined],
+  ];
+  const staves = rows.map((_, i) => box(110 + 100 * i, 170 + 100 * i));
+  const pages: NamingPage[] = [
+    { zones: [zone(100, 2000, true, false)], staves },
+  ];
+  const named = nameAll(
+    pages,
+    rows.map(([name], i): [number, string, string] => [i, name, ""]),
+  );
+  const record = omrRecord([
+    rows.map(([, musicxml], i) => ({ box: staves[i], musicxml })),
+  ]);
+  const def = instrumentScoreDef(
+    named,
+    DEFAULT_SCORE_DEF,
+    pages,
+    openingTranscriptions(staffPlan(named, pages), pages, record),
+  );
+  assert.equal(def.keysig, "2s");
+  assert.deepEqual(
+    def.staves.map((s) => [staffClefToken(s), s.keysig]),
+    rows.map(([, , clef, key]) => [clef, key]),
+  );
 });
 
 test("doubleNamings: parts of one instrument named as instruments of their own", () => {

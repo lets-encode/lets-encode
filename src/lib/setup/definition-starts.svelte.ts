@@ -87,13 +87,13 @@ export interface ChangeState extends DefinitionPlace {
 }
 
 /** Which of `count` staves have a time signature in `times` that no renderer can
-    read and that they did not have in `before`: "staff 3", '' for all of them;
-    null for none. */
+    read and that they did not have in `before`: "staff 3" with the first of
+    them, by its place, or '' and "all"; null for none. */
 function unreadTime(
   count: number,
   times: TimesInForce,
   before?: TimesInForce,
-): string | null {
+): { text: string; time: number | "all" } | null {
   const staves = Array.from({ length: count }, (_, i) => i + 1).filter((n) => {
     const time = times.staffMeters?.[n] ?? times;
     const was = before && (before.staffMeters?.[n] ?? before);
@@ -104,8 +104,11 @@ function unreadTime(
   });
   if (!staves.length) return null;
   return staves.length === count
-    ? ""
-    : `${staves.length > 1 ? "staves" : "staff"} ${formatRanges(staves)}`;
+    ? { text: "", time: "all" }
+    : {
+        text: `${staves.length > 1 ? "staves" : "staff"} ${formatRanges(staves)}`,
+        time: staves[0] - 1,
+      };
 }
 
 /** Whether a change leaves the key and time signature as they are. */
@@ -219,6 +222,9 @@ interface DefinitionProblem {
   measure: number;
   part: "staves" | "groups" | "changes";
   text: string;
+  /** What puts it right there: another time signature for this staff, by its
+      place, or for all, or the change removed. */
+  fix?: { time: number | "all" } | "remove";
 }
 
 /** What a movement is loaded with (DefinitionStarts.load). */
@@ -704,7 +710,8 @@ export class DefinitionStarts {
       problems.push({
         measure,
         part: "staves",
-        text: capital(`${unread && `${unread}: `}${METER_PROBLEM}`),
+        text: capital(`${unread.text && `${unread.text}: `}${METER_PROBLEM}`),
+        fix: { time: unread.time },
       });
     else if (!groupsFit(def.groups, def.staves.length))
       problems.push({
@@ -716,13 +723,20 @@ export class DefinitionStarts {
       if (change.movement !== this.#inForm) continue;
       const { measure, label, before, after, staves } = change;
       const unread = unreadTime(staves.length, after, before);
-      const text =
-        unread !== null
-          ? `Measure ${label}${unread && `, ${unread}`}: ${METER_PROBLEM}`
-          : changesNothing(change)
-            ? emptyChangeProblem(label)
-            : null;
-      if (text) problems.push({ measure, part: "changes", text });
+      if (unread)
+        problems.push({
+          measure,
+          part: "changes",
+          text: `Measure ${label}${unread.text && `, ${unread.text}`}: ${METER_PROBLEM}`,
+          fix: { time: unread.time },
+        });
+      else if (changesNothing(change))
+        problems.push({
+          measure,
+          part: "changes",
+          text: emptyChangeProblem(label),
+          fix: "remove",
+        });
     }
     return problems;
   });

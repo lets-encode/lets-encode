@@ -33,10 +33,15 @@ import {
   labelScore,
   suggestStaffAssignment,
 } from "./omr-staff-assign.ts";
-import { proposeScoreDef, readAttributes } from "./omr-musicxml.ts";
+import {
+  percussionStaff,
+  proposeScoreDef,
+  readAttributes,
+} from "./omr-musicxml.ts";
 import { sameBox, type OmrRecord } from "./omr-record.ts";
 import { xmlEscape } from "./mei-xml.ts";
 import type { UnprintedStaff } from "./omr-draft.ts";
+import { clefOfName } from "./setup/instrument-guess.ts";
 
 /** The boxes of one page that the naming reads. */
 export interface NamingPage {
@@ -1067,7 +1072,9 @@ export interface OpeningTranscriptions {
  * placed on it that opens with a clef, in page, system and staff order, where
  * the staff's opening clef is printed; and the piece's first system, where the
  * key and time signatures are printed. A box the record describes with other
- * corners has none.
+ * corners has none. A staff named as a percussion instrument and read without a
+ * key signature is one of percussion (percussionStaff): the model does not know
+ * its clef.
  */
 export function openingTranscriptions(
   plan: StaffPlan,
@@ -1083,7 +1090,14 @@ export function openingTranscriptions(
     const xmlOf = (box: StaffBox) => {
       const zone = `staff-zone-${p + 1}-${staves.indexOf(box) + 1}`;
       const entry = entries.find((e) => e.zone === zone);
-      return entry && sameBox(entry.box, box) ? entry.musicxml : null;
+      const xml = entry && sameBox(entry.box, box) ? entry.musicxml : null;
+      const n = placed[p].get(staves.indexOf(box));
+      return xml &&
+        n &&
+        clefOfName(plan.staves[n - 1].instrument.name) === "perc" &&
+        !readAttributes(xml).fifths
+        ? percussionStaff(xml, "G2").musicxml
+        : xml;
     };
     for (const system of pageSystems({ zones: pg.zones, staves }).systems) {
       if (!system.length) continue;

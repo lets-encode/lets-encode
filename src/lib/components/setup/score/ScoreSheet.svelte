@@ -17,6 +17,7 @@
     openingTimes,
     staffKeysig,
     type StaffGroupModel,
+    type StaffModel,
   } from "$lib/mei-facsimile.ts";
   import type { DefinitionStarts } from "$lib/setup/definition-starts.svelte.ts";
   import type { EncodingStaves } from "$lib/setup/encoding-staves.svelte.ts";
@@ -84,7 +85,15 @@
   const { reorder } = $derived(staffList);
   const geometry = $derived(surface.geometry);
   const choice = $derived(surface.choice);
-  const open = $derived(choice && surface.cellOfChoice(choice));
+  // The heading the choices for all staves were opened from, else the place.
+  const openHeading = $derived(
+    choice && "heading" in choice && choice.heading
+      ? `${choice.kind}:${choice.measure}`
+      : null,
+  );
+  const open = $derived(
+    choice && !openHeading ? surface.cellOfChoice(choice) : null,
+  );
   const follow = $derived(preview.levelled ? pages : null);
   const size = $derived(preview.previewSize);
   // The names are as large as beside the printed staves, within what is legible
@@ -95,6 +104,9 @@
       Math.min(19, Math.max(12.5, 0.85 * Math.max(0, ...lines))),
     );
   });
+  // The height of the lines below a name: its transposition, its short name.
+  const SUB_LINE = 12.6;
+  const SHORT_LINE = 13.2;
   const LANE = $derived(names ? 48 : 34);
   /** The column of the staff's handle and number. */
   const numbers = $derived(!names ? 28 : touch ? 34 : 48);
@@ -159,8 +171,15 @@
       .filter(Boolean)
       .join(" · ");
   };
+  /** The short name of a staff where its row, `height` high, has a line for it
+      besides those of the name and of `sub`. */
+  const shortName = (staff: StaffModel, sub: string, height: number) =>
+    height - 4 >= 1.1 * nameSize + (sub ? SUB_LINE : 0) + SHORT_LINE
+      ? (staff.labelAbbr?.trim() ?? "")
+      : "";
   // The names' column is as wide as they need, within bounds: the staves' names
-  // at its right edge, the name of a group before those of its staves.
+  // at its right edge, the name of a group before those of its staves. A short
+  // name takes the room there is.
   const pen = document.createElement("canvas").getContext("2d");
   const widthOf = (text: string, font: string) => {
     if (!pen || !text) return 0;
@@ -262,6 +281,15 @@
 
   // ------------------------------------------------------- pointer and keys
   let scrolled = $state(0);
+  // The buttons below the last staff take their height from the score's.
+  let sheetH = $state(0);
+  let belowH = $state(0);
+  const below = $derived(
+    names && !!geometry && (surface.restaffable || !!encoding?.unused.length),
+  );
+  $effect(() => {
+    preview.sheetH = Math.max(0, sheetH - (below ? belowH : 0));
+  });
   // A press with the mouse on a number selects, one beside the staves joins, and
   // the staves it is dragged over are taken with it; the end of an open group is
   // dragged to another staff.
@@ -497,6 +525,7 @@
                 role={canEdit ? "button" : undefined}
                 type={canEdit ? "button" : undefined}
                 class:headbtn={canEdit}
+                class:open={openHeading === `${kind}:${column.measure}`}
                 data-heading={`${kind}:${column.measure}`}
                 tabindex={canEdit && column.first ? 0 : -1}
                 style:left="{at.left + 2}px"
@@ -506,7 +535,9 @@
                   : undefined}
                 onclick={canEdit
                   ? (e: MouseEvent) =>
-                      surface.openHeading(kind, column.measure, keyboard(e))
+                      openHeading === `${kind}:${column.measure}`
+                        ? surface.close()
+                        : surface.openHeading(kind, column.measure, keyboard(e))
                   : undefined}>{kind === "key" ? "Key" : "Time"}</svelte:element
               >
             {/if}
@@ -567,7 +598,7 @@
     class:gone={!preview.previewSvg || !model.groupsValid}
     bind:this={preview.sheetEl}
     bind:clientWidth={preview.sheetW}
-    bind:clientHeight={preview.sheetH}
+    bind:clientHeight={sheetH}
     onscroll={(e) => (scrolled = e.currentTarget.scrollLeft)}
     onkeydown={keydown}
     onclick={(e) => {
@@ -597,360 +628,380 @@
       onpinchstart: () => (pan = null),
     })}
   >
-    <div class="content" style:margin-top="{size?.offset ?? 0}px">
-      <div class="drawing" style:margin-left="{lead}px" bind:this={notation}>
-        <div
-          class="notation"
-          style:width={size ? `${size.width}px` : null}
-          style:height={geometry ? `${geometry.height}px` : null}
-        >
-          <!-- Rendered by Verovio and sanitised in verovio-render.ts. -->
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html preview.previewSvg}
-        </div>
-        {#if geometry}
-          {@const shown = columns.find(
-            (c) => c.measure === surface.selectedMeasure,
-          )}
-          {#if shown && columns.length > 1}
-            <div
-              class="shown"
-              style:left="{shown.extent.left}px"
-              style:width="{shown.extent.right - shown.extent.left}px"
-              style:top="{geometry.staves[0].from}px"
-              style:height="{geometry.staves.at(-1)!.to -
-                geometry.staves[0].from}px"
-            ></div>
-          {/if}
-          {#each geometry.staves as place (place.staff)}
-            {@const i = place.staff}
-            {@const staff = model.staves[i]}
-            {#if staff}
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div
-                class="row"
-                class:pointed={preview.hoveredStaff === i}
-                class:selected={surface.selected.has(staff)}
-                style:top="{place.from}px"
-                style:height="{place.to - place.from}px"
-                onmouseenter={() => (preview.hoveredStaff = i)}
-                onmouseleave={() => (preview.hoveredStaff = null)}
-              >
-                {#if canEdit && model.staves.length > 1}
-                  <button
-                    type="button"
-                    class="lane"
-                    tabindex="-1"
-                    style:left="{geometry.start - LANE}px"
-                    style:width="{LANE - 10}px"
-                    aria-label={`${nameOf(i)}: join with a brace or bracket`}
-                    title="Drag over the staves a brace or bracket joins, or click"
-                    onpointerdown={(e) => press("join", i, e)}
-                    onclick={(e) => clickLane(i, e)}
-                  ></button>
-                {/if}
-                {@render sign("clef", i, geometry.clef, clefText(staff), false)}
-                {#each columns as column (column.measure)}
-                  {@render sign(
-                    "key",
-                    i,
-                    column.key,
-                    keysigText(keyAt(column, i)),
-                    emptyKey(column, i),
-                    column,
-                  )}
-                  {@render sign(
-                    "time",
-                    i,
-                    column.time,
-                    timeAt(column, i),
-                    emptyTime(column, i),
-                    column,
-                    badTime(column, i),
-                  )}
-                {/each}
-                {#if encoding && !staff.source}
-                  <span
-                    class="emptymark"
-                    style:left="{(columns[0]?.time.right ?? 0) +
-                      ((columns[0]?.extent.right ?? 0) -
-                        (columns[0]?.time.right ?? 0)) /
-                        2}px"
-                    title="The encoding lacks this staff. It is filled in the encoding task."
-                    >empty</span
-                  >
-                {/if}
-              </div>
-            {/if}
-          {/each}
-          {#each model.ordered as group (group)}
-            {@const inside = geometry.staves.filter(
-              (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
+    <div class="rows">
+      <div class="content" style:margin-top="{size?.offset ?? 0}px">
+        <div class="drawing" style:margin-left="{lead}px" bind:this={notation}>
+          <div
+            class="notation"
+            style:width={size ? `${size.width}px` : null}
+            style:height={geometry ? `${geometry.height}px` : null}
+          >
+            <!-- Rendered by Verovio and sanitised in verovio-render.ts. -->
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            {@html preview.previewSvg}
+          </div>
+          {#if geometry}
+            {@const shown = columns.find(
+              (c) => c.measure === surface.selectedMeasure,
             )}
-            {@const cell = groupCell(group)}
-            {#if inside.length > 1}
-              <button
-                type="button"
-                class="group"
-                class:open={open === cell}
-                data-cell={cell}
-                tabindex={surface.focused === cell ? 0 : -1}
-                style:left="{geometry.start -
-                  25 -
-                  (groupDepth(model.groups, group) === 0 &&
-                  model.groups.some(
-                    (g) =>
-                      groupDepth(model.groups, g) > 0 &&
-                      g.start >= group.start &&
-                      g.end <= group.end,
-                  )
-                    ? 11
-                    : 0)}px"
-                style:top="{inside[0].top - 4}px"
-                style:height="{inside.at(-1)!.bottom - inside[0].top + 8}px"
-                aria-label={`${symbolName(group.symbol)}, staves ${group.start} to ${group.end}`}
-                aria-haspopup={canEdit ? "dialog" : undefined}
-                title={`${symbolName(group.symbol)} over staves ${group.start}–${group.end}`}
-                onfocus={() => (surface.focused = cell)}
-                onclick={(e) => {
-                  if (open === cell) surface.close();
-                  else surface.open({ kind: "group", group }, keyboard(e));
-                }}
-              ></button>
-            {/if}
-          {/each}
-          {#if canEdit && choice?.kind === "group"}
-            {@const { group } = choice}
-            {@const inside = geometry.staves.filter(
-              (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
-            )}
-            {#if inside.length > 1}
-              {#each ["start", "end"] as const as kind (kind)}
-                <!-- The fields of the group's choices are the way without a drag. -->
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <span
-                  class="groupend"
-                  style:left="{geometry.start - 13}px"
-                  style:top="{kind === 'start'
-                    ? inside[0].top
-                    : inside.at(-1)!.bottom}px"
-                  title="Drag to the group's {kind === 'start'
-                    ? 'first'
-                    : 'last'} staff"
-                  onpointerdown={(e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    dragged = false;
-                    drag = { kind, group, y: e.clientY };
-                  }}
-                ></span>
-              {/each}
-            {/if}
-          {/if}
-          {#if choice?.kind === "join"}
-            {@const from = geometry.staves.find((s) => s.staff >= choice.from)}
-            {@const to = geometry.staves.findLast((s) => s.staff <= choice.to)}
-            {#if from && to}
+            {#if shown && columns.length > 1}
               <div
-                class="joining"
-                data-joining
-                style:left="{geometry.start - LANE}px"
-                style:width="{LANE - 10}px"
-                style:top="{from.from + 2}px"
-                style:height="{Math.max(0, to.to - from.from - 4)}px"
+                class="shown"
+                style:left="{shown.extent.left}px"
+                style:width="{shown.extent.right - shown.extent.left}px"
+                style:top="{geometry.staves[0].from}px"
+                style:height="{geometry.staves.at(-1)!.to -
+                  geometry.staves[0].from}px"
               ></div>
             {/if}
-          {/if}
-        {/if}
-      </div>
-
-      <!-- The names, numbers and handles; they stay while the row is scrolled. -->
-      <div class="fixed names" style:font-size="{nameSize}px">
-        {#if geometry}
-          <ol bind:this={staffList.list}>
-            {#each model.staves as staff, i (staff)}
-              {@const place = geometry.staves.find((s) => s.staff === i)}
-              {@const cell = cellOf("name", i)}
-              {@const sub = subText(i)}
-              <li
-                class="staffrow"
-                class:gone={!place}
-                class:pointed={preview.hoveredStaff === i}
-                class:selected={surface.selected.has(staff)}
-                class:dragged={reorder.dragging === i && reorder.picked < 0}
-                class:picked={reorder.picked === i}
-                style:top="{place?.from ?? 0}px"
-                style:height="{place ? place.to - place.from : 0}px"
-                onmouseenter={() => (preview.hoveredStaff = i)}
-                onmouseleave={() => (preview.hoveredStaff = null)}
-              >
-                {#if surface.restaffable && !touch}
-                  <button
-                    type="button"
-                    class="handle staffgrip"
-                    tabindex="-1"
-                    aria-label={`${nameOf(i)}: move`}
-                    title={staffList.handleTitle(i)}
-                    onpointerdown={(e) => reorder.down(i, e)}
-                    onpointermove={(e) => reorder.pointerMove(e)}
-                    onpointerup={() => reorder.up()}
-                    onpointercancel={() => reorder.up()}
-                    onclick={() => reorder.click(i)}
-                    ><Icon name="grip" /></button
-                  >
-                {/if}
-                <button
-                  type="button"
-                  class="number"
-                  class:open={open === cellOf("staff", i)}
-                  data-cell={cellOf("staff", i)}
-                  tabindex={surface.focused === cellOf("staff", i) ? 0 : -1}
-                  aria-label={nameOf(i)}
-                  aria-haspopup={canEdit ? "dialog" : undefined}
-                  title={canEdit
-                    ? "Move, hide or remove this staff. Drag over the numbers or Shift-click to select several."
-                    : undefined}
-                  onfocus={() => (surface.focused = cellOf("staff", i))}
-                  onpointerdown={(e) => press("select", i, e)}
-                  onclick={(e) => clickNumber(i, e)}>{i + 1}</button
+            {#each geometry.staves as place (place.staff)}
+              {@const i = place.staff}
+              {@const staff = model.staves[i]}
+              {#if staff}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="row"
+                  class:pointed={preview.hoveredStaff === i}
+                  class:selected={surface.selected.has(staff)}
+                  style:top="{place.from}px"
+                  style:height="{place.to - place.from}px"
+                  onmouseenter={() => (preview.hoveredStaff = i)}
+                  onmouseleave={() => (preview.hoveredStaff = null)}
                 >
-                {#if !names}{:else if naming === staff && place && canEdit && !sheet}
-                  <input
-                    class="namefield"
-                    type="text"
-                    bind:this={field}
-                    data-cell={cell}
-                    value={staff.label}
-                    placeholder="Name"
-                    autocomplete="off"
-                    autocorrect="off"
-                    spellcheck="false"
-                    aria-label={`Staff ${i + 1}: name`}
-                    oninput={(e) =>
-                      surface.typeName(staff, e.currentTarget.value)}
-                    onkeydown={(e) => {
-                      // In Safari the Enter that confirms composed text comes
-                      // after the composition, with the key code of one.
-                      if (
-                        e.key === "Enter" &&
-                        !e.isComposing &&
-                        e.keyCode !== 229
-                      ) {
-                        e.preventDefault();
-                        // The name is a step of its own in the undo history.
-                        e.currentTarget.blur();
-                        surface.nextName(staff);
-                      } else if (e.key === "Tab" && !e.shiftKey) {
-                        const next = document.querySelector<HTMLElement>(
-                          ".choices.name :is(input, select)",
-                        );
-                        if (!next) return;
-                        e.preventDefault();
-                        next.focus();
-                      }
-                    }}
-                  />
-                {:else}
-                  <button
-                    type="button"
-                    class="cell name"
-                    class:empty={!staff.label.trim()}
-                    data-cell={cell}
-                    tabindex={surface.focused === cell ? 0 : -1}
-                    aria-label={`Staff ${i + 1}: name, ${staff.label.trim() || "none"}${sub ? `, ${sub}` : ""}`}
-                    aria-haspopup={canEdit ? "dialog" : undefined}
-                    title={canEdit
-                      ? "Change the name or the transposition"
-                      : undefined}
-                    onfocus={() => (surface.focused = cell)}
-                    onclick={(e) => clickSign(cell, e)}
-                    >{#if staff.label.trim()}<span class="label"
-                        >{staff.label}</span
-                      >{:else if canEdit && !grandLower[i] && !inNamedGroup(i)}<span
-                        class="none">Name</span
-                      >{/if}{#if sub}<small>{sub}</small>{/if}</button
-                  >
-                {/if}
-              </li>
-              {#if surface.canAdd && place && !touch}
-                <li class="between" style:top="{place.from}px">
-                  <button
-                    type="button"
-                    tabindex="-1"
-                    aria-label={`Add a staff above staff ${i + 1}`}
-                    title="Add a staff here"
-                    onclick={() => surface.addStaff(i)}
-                    ><Icon name="plus" size={12} /></button
-                  >
-                </li>
+                  {#if canEdit && model.staves.length > 1}
+                    <button
+                      type="button"
+                      class="lane"
+                      tabindex="-1"
+                      style:left="{geometry.start - LANE}px"
+                      style:width="{LANE - 10}px"
+                      aria-label={`${nameOf(i)}: join with a brace or bracket`}
+                      title="Drag over the staves a brace or bracket joins, or click"
+                      onpointerdown={(e) => press("join", i, e)}
+                      onclick={(e) => clickLane(i, e)}
+                    ></button>
+                  {/if}
+                  {@render sign(
+                    "clef",
+                    i,
+                    geometry.clef,
+                    clefText(staff),
+                    false,
+                  )}
+                  {#each columns as column (column.measure)}
+                    {@render sign(
+                      "key",
+                      i,
+                      column.key,
+                      keysigText(keyAt(column, i)),
+                      emptyKey(column, i),
+                      column,
+                    )}
+                    {@render sign(
+                      "time",
+                      i,
+                      column.time,
+                      timeAt(column, i),
+                      emptyTime(column, i),
+                      column,
+                      badTime(column, i),
+                    )}
+                  {/each}
+                  {#if encoding && !staff.source}
+                    <span
+                      class="emptymark"
+                      style:left="{(columns[0]?.time.right ?? 0) +
+                        ((columns[0]?.extent.right ?? 0) -
+                          (columns[0]?.time.right ?? 0)) /
+                          2}px"
+                      title="The encoding lacks this staff. It is filled in the encoding task."
+                      >empty</span
+                    >
+                  {/if}
+                </div>
               {/if}
             {/each}
-          </ol>
-          {#each names ? namedGroups : [] as { group, right } (group)}
-            {@const inside = geometry.staves.filter(
-              (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
-            )}
-            {#if inside.length}
+            {#each model.ordered as group (group)}
+              {@const inside = geometry.staves.filter(
+                (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
+              )}
               {@const cell = groupCell(group)}
-              <button
-                type="button"
-                class="groupname"
-                class:open={open === cell}
-                tabindex="-1"
-                title={canEdit
-                  ? "Change the name or the group"
-                  : `${symbolName(group.symbol)} over staves ${group.start}–${group.end}`}
-                style:right="{6 + right}px"
-                style:max-width="{Math.max(
-                  0,
-                  namesWidth - right - numbers - 12,
-                )}px"
-                style:top="{(inside[0].top + inside.at(-1)!.bottom) / 2}px"
-                onclick={(e) =>
-                  open === cell
-                    ? surface.close()
-                    : surface.open({ kind: "group", group }, keyboard(e))}
-                >{group.label}</button
-              >
+              {#if inside.length > 1}
+                <button
+                  type="button"
+                  class="group"
+                  class:open={open === cell}
+                  data-cell={cell}
+                  tabindex={surface.focused === cell ? 0 : -1}
+                  style:left="{geometry.start -
+                    25 -
+                    (groupDepth(model.groups, group) === 0 &&
+                    model.groups.some(
+                      (g) =>
+                        groupDepth(model.groups, g) > 0 &&
+                        g.start >= group.start &&
+                        g.end <= group.end,
+                    )
+                      ? 11
+                      : 0)}px"
+                  style:top="{inside[0].top - 4}px"
+                  style:height="{inside.at(-1)!.bottom - inside[0].top + 8}px"
+                  aria-label={`${symbolName(group.symbol)}, staves ${group.start} to ${group.end}`}
+                  aria-haspopup={canEdit ? "dialog" : undefined}
+                  title={`${symbolName(group.symbol)} over staves ${group.start}–${group.end}`}
+                  onfocus={() => (surface.focused = cell)}
+                  onclick={(e) => {
+                    if (open === cell) surface.close();
+                    else surface.open({ kind: "group", group }, keyboard(e));
+                  }}
+                ></button>
+              {/if}
+            {/each}
+            {#if canEdit && choice?.kind === "group"}
+              {@const { group } = choice}
+              {@const inside = geometry.staves.filter(
+                (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
+              )}
+              {#if inside.length > 1}
+                {#each ["start", "end"] as const as kind (kind)}
+                  <!-- The fields of the group's choices are the way without a drag. -->
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <span
+                    class="groupend"
+                    style:left="{geometry.start - 13}px"
+                    style:top="{kind === 'start'
+                      ? inside[0].top
+                      : inside.at(-1)!.bottom}px"
+                    title="Drag to the group's {kind === 'start'
+                      ? 'first'
+                      : 'last'} staff"
+                    onpointerdown={(e) => {
+                      if (e.button !== 0) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      dragged = false;
+                      drag = { kind, group, y: e.clientY };
+                    }}
+                  ></span>
+                {/each}
+              {/if}
             {/if}
-          {/each}
-        {/if}
+            {#if choice?.kind === "join"}
+              {@const from = geometry.staves.find(
+                (s) => s.staff >= choice.from,
+              )}
+              {@const to = geometry.staves.findLast(
+                (s) => s.staff <= choice.to,
+              )}
+              {#if from && to}
+                <div
+                  class="joining"
+                  data-joining
+                  style:left="{geometry.start - LANE}px"
+                  style:width="{LANE - 10}px"
+                  style:top="{from.from + 2}px"
+                  style:height="{Math.max(0, to.to - from.from - 4)}px"
+                ></div>
+              {/if}
+            {/if}
+          {/if}
+        </div>
+
+        <!-- The names, numbers and handles; they stay while the row is scrolled. -->
+        <div class="fixed names" style:font-size="{nameSize}px">
+          {#if geometry}
+            <ol bind:this={staffList.list}>
+              {#each model.staves as staff, i (staff)}
+                {@const place = geometry.staves.find((s) => s.staff === i)}
+                {@const cell = cellOf("name", i)}
+                {@const sub = subText(i)}
+                {@const short = place
+                  ? shortName(staff, sub, place.to - place.from)
+                  : ""}
+                <li
+                  class="staffrow"
+                  class:gone={!place}
+                  class:pointed={preview.hoveredStaff === i}
+                  class:selected={surface.selected.has(staff)}
+                  class:dragged={reorder.dragging === i && reorder.picked < 0}
+                  class:picked={reorder.picked === i}
+                  style:top="{place?.from ?? 0}px"
+                  style:height="{place ? place.to - place.from : 0}px"
+                  onmouseenter={() => (preview.hoveredStaff = i)}
+                  onmouseleave={() => (preview.hoveredStaff = null)}
+                >
+                  {#if surface.restaffable && !touch}
+                    <button
+                      type="button"
+                      class="handle staffgrip"
+                      tabindex="-1"
+                      aria-label={`${nameOf(i)}: move`}
+                      title={staffList.handleTitle(i)}
+                      onpointerdown={(e) => reorder.down(i, e)}
+                      onpointermove={(e) => reorder.pointerMove(e)}
+                      onpointerup={() => reorder.up()}
+                      onpointercancel={() => reorder.up()}
+                      onclick={() => reorder.click(i)}
+                      ><Icon name="grip" /></button
+                    >
+                  {/if}
+                  <button
+                    type="button"
+                    class="number"
+                    class:open={open === cellOf("staff", i)}
+                    data-cell={cellOf("staff", i)}
+                    tabindex={surface.focused === cellOf("staff", i) ? 0 : -1}
+                    aria-label={nameOf(i)}
+                    aria-haspopup={canEdit ? "dialog" : undefined}
+                    title={canEdit
+                      ? "Move, hide or remove this staff. Drag over the numbers or Shift-click to select several."
+                      : undefined}
+                    onfocus={() => (surface.focused = cellOf("staff", i))}
+                    onpointerdown={(e) => press("select", i, e)}
+                    onclick={(e) => clickNumber(i, e)}>{i + 1}</button
+                  >
+                  {#if !names}{:else if naming === staff && place && canEdit && !sheet}
+                    <input
+                      class="namefield"
+                      type="text"
+                      bind:this={field}
+                      data-cell={cell}
+                      value={staff.label}
+                      placeholder="Name"
+                      autocomplete="off"
+                      autocorrect="off"
+                      spellcheck="false"
+                      aria-label={`Staff ${i + 1}: name`}
+                      oninput={(e) =>
+                        surface.typeName(staff, e.currentTarget.value)}
+                      onkeydown={(e) => {
+                        // In Safari the Enter that confirms composed text comes
+                        // after the composition, with the key code of one.
+                        if (
+                          e.key === "Enter" &&
+                          !e.isComposing &&
+                          e.keyCode !== 229
+                        ) {
+                          e.preventDefault();
+                          // The name is a step of its own in the undo history.
+                          e.currentTarget.blur();
+                          surface.nextName(staff);
+                        } else if (e.key === "Tab" && !e.shiftKey) {
+                          const next = document.querySelector<HTMLElement>(
+                            ".choices.name :is(input, select)",
+                          );
+                          if (!next) return;
+                          e.preventDefault();
+                          next.focus();
+                        }
+                      }}
+                    />
+                  {:else}
+                    <button
+                      type="button"
+                      class="cell name"
+                      class:empty={!staff.label.trim()}
+                      data-cell={cell}
+                      tabindex={surface.focused === cell ? 0 : -1}
+                      aria-label={`Staff ${i + 1}: name, ${staff.label.trim() || "none"}${staff.labelAbbr?.trim() ? `, short name ${staff.labelAbbr.trim()}` : ""}${sub ? `, ${sub}` : ""}`}
+                      aria-haspopup={canEdit ? "dialog" : undefined}
+                      title={canEdit
+                        ? "Change the name or the transposition"
+                        : undefined}
+                      onfocus={() => (surface.focused = cell)}
+                      onclick={(e) => clickSign(cell, e)}
+                      >{#if staff.label.trim()}<span class="label"
+                          >{staff.label}</span
+                        >{:else if canEdit && !grandLower[i] && !inNamedGroup(i)}<span
+                          class="none">Name</span
+                        >{/if}{#if short}<span class="shortname">{short}</span
+                        >{/if}{#if sub}<small>{sub}</small>{/if}</button
+                    >
+                  {/if}
+                </li>
+                {#if surface.canAdd && place && !touch}
+                  <li class="between" style:top="{place.from}px">
+                    <button
+                      type="button"
+                      tabindex="-1"
+                      aria-label={`Add a staff above staff ${i + 1}`}
+                      title="Add a staff here"
+                      onclick={() => surface.addStaff(i)}
+                      ><Icon name="plus" size={12} /></button
+                    >
+                  </li>
+                {/if}
+              {/each}
+            </ol>
+            {#each names ? namedGroups : [] as { group, right } (group)}
+              {@const inside = geometry.staves.filter(
+                (s) => s.staff + 1 >= group.start && s.staff + 1 <= group.end,
+              )}
+              {#if inside.length}
+                {@const cell = groupCell(group)}
+                <button
+                  type="button"
+                  class="groupname"
+                  class:open={open === cell}
+                  tabindex="-1"
+                  title={canEdit
+                    ? "Change the name or the group"
+                    : `${symbolName(group.symbol)} over staves ${group.start}–${group.end}`}
+                  style:right="{6 + right}px"
+                  style:max-width="{Math.max(
+                    0,
+                    namesWidth - right - numbers - 12,
+                  )}px"
+                  style:top="{(inside[0].top + inside.at(-1)!.bottom) / 2}px"
+                  onclick={(e) =>
+                    open === cell
+                      ? surface.close()
+                      : surface.open({ kind: "group", group }, keyboard(e))}
+                  >{group.label}</button
+                >
+              {/if}
+            {/each}
+          {/if}
+        </div>
       </div>
-    </div>
-  </div>
-  {#if names && geometry && (surface.restaffable || encoding?.unused.length)}
-    <div class="below">
-      {#if surface.restaffable}
-        <button
-          type="button"
-          class="btn btn-small"
-          disabled={!surface.canAdd}
-          title={encoding
-            ? "Add an empty staff below the last one: one the encoding lacks."
-            : "Add a staff below the last one."}
-          onclick={() => surface.addStaff(model.staves.length)}
-          ><Icon name="plus" />Add staff</button
+      {#if below}
+        <div
+          class="below"
+          bind:offsetHeight={belowH}
+          style:width="{preview.sheetW}px"
         >
-      {/if}
-      {#if encoding?.unused.length}
-        <span class="unused"
-          >Not used:
-          {#each encoding.unused as { n, staff } (n)}
+          {#if surface.restaffable}
             <button
               type="button"
               class="btn btn-small"
               disabled={!surface.canAdd}
-              title="Put this staff of the encoding back where it stood"
-              aria-label={`Use encoding staff ${n}${staff.label ? `, ${staff.label}` : ""}`}
-              onclick={() => encoding.use(n)}
-              ><Icon name="plus" />{staff.label || `Staff ${n}`}</button
+              title={encoding
+                ? "Add an empty staff below the last one: one the encoding lacks."
+                : "Add a staff below the last one."}
+              onclick={() => surface.addStaff(model.staves.length)}
+              ><Icon name="plus" />Add staff</button
             >
-          {/each}</span
-        >
+          {/if}
+          {#if encoding?.unused.length}
+            <span class="unused"
+              >Not used:
+              {#each encoding.unused as { n, staff } (n)}
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  disabled={!surface.canAdd}
+                  title="Put this staff of the encoding back where it stood"
+                  aria-label={`Use encoding staff ${n}${staff.label ? `, ${staff.label}` : ""}`}
+                  onclick={() => encoding.use(n)}
+                  ><Icon name="plus" />{staff.label || `Staff ${n}`}</button
+                >
+              {/each}</span
+            >
+          {/if}
+        </div>
       {/if}
     </div>
-  {/if}
+  </div>
   {#if preview.hiddenCount}
     <button
       type="button"
@@ -1077,12 +1128,14 @@
   .rowsheet.gone {
     visibility: hidden;
   }
+  .rows {
+    width: max-content;
+    min-width: 100%;
+  }
   .content {
     display: flex;
     flex-direction: row-reverse;
     justify-content: flex-end;
-    width: max-content;
-    min-width: 100%;
   }
   .drawing {
     position: relative;
@@ -1223,15 +1276,20 @@
     line-height: 1.1;
     overflow: hidden;
   }
-  .cell.name :is(.label, small, .none) {
+  .cell.name :is(.label, .shortname, small, .none) {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .cell.name :is(small, .shortname) {
+    color: #4d5468;
+  }
   .cell.name small {
     font: 10.5px/1.2 var(--font);
-    color: #4d5468;
+  }
+  .cell.name .shortname {
+    font-size: 12px;
   }
   .cell.name .none {
     font: 12px var(--font);
@@ -1412,13 +1470,20 @@
     background: var(--facsimile-paper);
   }
   /* --------------------------------------------------------------- below */
+  /* Below the last staff, from the names' left edge on; under a score higher than
+     the sheet at the sheet's lower edge. */
   .below {
-    flex: none;
+    position: sticky;
+    left: 0;
+    bottom: -1px;
+    z-index: 3;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 16px;
-    padding: 8px 2px 0;
+    box-sizing: border-box;
+    padding: 10px 6px 8px var(--numbers);
+    background: linear-gradient(transparent, var(--facsimile-paper) 10px);
   }
   .below .btn {
     --btn-bg: var(--card);

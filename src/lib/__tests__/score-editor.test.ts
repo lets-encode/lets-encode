@@ -126,7 +126,14 @@ test("a comment and what the submission is refused for lead out of it too", asyn
   editor.changes.pages.ed.clear();
   editor.setup.model.setTime({ meterCount: "", meterUnit: "4", meterSym: "" });
   await settle();
-  await leads(() => editor.walk.showProblem?.());
+  // The time signature that cannot be read opens with it.
+  const button = () => editor.walk.solve?.label;
+  await leads(() => editor.walk.solve?.go());
+  const { choice } = editor.surface;
+  assert.equal(choice?.kind === "time" && choice.scope, "all");
+  assert.equal(button(), undefined);
+  editor.surface.close();
+  assert.equal(button(), "Show");
   stop();
 });
 

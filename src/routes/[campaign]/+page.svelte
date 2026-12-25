@@ -278,7 +278,7 @@
 {#snippet campaignInfo()}
   <CampaignInfo
     full={data.canPush}
-    {scoreHead}
+    scoreHead={data.pieces.length > 1 ? null : scoreHead}
     history={data.history}
     logins={data.logins}
     {owner}

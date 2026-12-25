@@ -422,8 +422,9 @@ export class ScoreSurface {
   }
   /** Open the key or time signature of staff `i` at `measure`: for all staves,
       unless the staff has one of its own or several are selected. The key of a
-      percussion staff is always its own. */
+      percussion staff is always its own. A hidden staff is shown again. */
   openSign(kind: "key" | "time", i: number, measure: number, keyboard = false) {
+    if (this.#model.hiddenStaves.includes(i)) this.#model.toggleStaff(i);
     const staff = this.#model.staves[i];
     const several = this.selected.size > 1 && this.selected.has(staff);
     // The signature of the only staff is the score's.

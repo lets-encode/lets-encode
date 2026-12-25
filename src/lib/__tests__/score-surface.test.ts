@@ -121,6 +121,18 @@ test("a sign opened on one of several staves is set for all of these", () => {
   stop();
 });
 
+test("a sign of a hidden staff opens with the staff shown again", () => {
+  const { form, surface, stop } = open([{}, {}]);
+  surface.hideStaves([1]);
+  assert.deepEqual(form.hiddenStaves, [1]);
+  surface.openSign("time", 1, 0);
+  assert.deepEqual(form.hiddenStaves, []);
+  assert.ok(
+    surface.choice?.kind === "time" && surface.choice.staff === form.staves[1],
+  );
+  stop();
+});
+
 test("a change is made by its first value and goes with its last", () => {
   const { form, defs, surface, stop } = open([{}, {}]);
   const before = defs.inForceAt(1).keysig;

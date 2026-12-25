@@ -33,8 +33,9 @@ export const SHEET_PAD = { top: 9, x: 36, y: 16 };
 /** The source is lined up with the preview unless that shrinks it below this
     share of the size at which its frame fits. */
 const LEVEL_LEAST = 0.5;
-/** That size counts for a frame at least this share of the page wide: a narrow
-    measure, such as a pickup, fits larger than its staves are drawn. */
+/** That size counts for a frame at least this share of the page wide, one within
+    a system from the page's left edge: a narrow measure, such as a pickup, fits
+    larger than its staves are drawn. */
 const FRAME_LEAST = 0.4;
 
 /** The height of the source's staves in image pixels, per unit of the
@@ -97,15 +98,13 @@ export function automaticSize(
       inner.height / (above + below),
     ),
   );
-  const fitted = fittedScale(box, source.width, source.height);
+  const fitted = fittedScale(box, source.width, source.height, box.ulx);
   const staffTop =
     inner.top +
     Math.max(0, (inner.height - (above + below) * width) / 2) +
     above * width;
-  const narrow = Math.max(
-    0,
-    FRAME_LEAST * source.pageWidth - (box.lrx - box.ulx),
-  );
+  const narrow =
+    Math.max(box.lrx, FRAME_LEAST * source.pageWidth) - (box.lrx - box.ulx);
   const like = fittedScale(box, source.width, source.height, narrow);
   const level = width * kw >= like * LEVEL_LEAST;
   return {

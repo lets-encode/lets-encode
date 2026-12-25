@@ -59,3 +59,49 @@ export const numberLabel = (label: string, fs: number, system: boolean) => ({
   w: labelWidth(label.length, fs) + (system ? fs * 0.6 : 0),
   h: fs * 1.55,
 });
+
+type Size = { w: number; h: number };
+type Place = { x: number; y: number };
+
+/** Where the labels above the boxes of a page's measures stand in the score
+    definition, in page pixels: their upper left corners. A number stands at its
+    box's left edge, the `change` of key or time signature beside it, or where
+    another label lies there above it, else below it. In the upper margin of
+    `area`, the part of the page that is shown, they move down into the box. */
+export function labelsAbove(
+  measures: { box: MeasureBox; number: Size; change: Size | null }[],
+  fs: number,
+  area: Pick<MeasureBox, "ulx" | "uly" | "lrx">,
+): { number: Place; change: Place | null }[] {
+  const gap = fs * 0.3;
+  const across = (x: number, w: number) =>
+    Math.max(area.ulx, Math.min(x, area.lrx - w));
+  const numbers = measures.map(({ box, number }) => ({
+    x: across(box.ulx, number.w),
+    y: Math.max(area.uly, box.uly - gap - number.h),
+    ...number,
+  }));
+  const taken = [...numbers];
+  const free = ({ x, y }: Place, { w, h }: Size) =>
+    x >= area.ulx &&
+    y >= area.uly &&
+    x + w <= area.lrx &&
+    taken.every(
+      (t) => x >= t.x + t.w || t.x >= x + w || y >= t.y + t.h || t.y >= y + h,
+    );
+  return measures.map(({ box, change }, i) => {
+    const { x, y, w, h } = numbers[i];
+    if (!change) return { number: { x, y }, change: null };
+    const left = across(box.ulx, change.w);
+    const steps = Array.from({ length: 12 }, (_, k) => (k * change.h) / 3);
+    const below = { x: left, y: y + h + gap };
+    const at =
+      [
+        { x: x + w + gap, y: Math.max(area.uly, box.uly - gap - change.h) },
+        ...steps.map((d) => ({ x: left, y: y - gap - change.h - d })),
+        ...steps.map((d) => ({ x: left, y: below.y + d })),
+      ].find((place) => free(place, change)) ?? below;
+    taken.push({ ...at, ...change });
+    return { number: { x, y }, change: at };
+  });
+}

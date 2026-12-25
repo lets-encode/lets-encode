@@ -36,9 +36,9 @@ export function fittedScale(
  * The measure of zone `at.zone` on page `at.page`. Its staves (`anchor`) run
  * from the first staff of its system to the last where the layout has staff
  * boxes (an OMR-prepared piece), else over the measure's zone. The frame
- * takes in the page from its left edge to the measure's end and the staves
- * with room above and below: 0.6 of a staff box's height, or a tenth of the
- * zone's.
+ * takes in the page from its left edge to the measure's end, for a measure
+ * within its system from the measure's start, and the staves with room above and
+ * below: 0.6 of a staff box's height, or a tenth of the zone's.
  */
 export function measureFrameOf(
   pages: PageModel[],
@@ -63,8 +63,10 @@ export function measureFrameOf(
     ? (0.6 * staffBoxes.reduce((sum, b) => sum + b.lry - b.uly, 0)) /
       staffBoxes.length
     : 0.1 * (box.lry - box.uly);
+  const { pb, sb } = pg.zones[at.zone];
+  const within = at.zone > 0 && !pb && !sb;
   const frame = {
-    ulx: 0,
+    ulx: within ? Math.max(0, box.ulx - pad / 2) : 0,
     uly: Math.max(0, anchor.uly - pad),
     lrx: Math.min(pg.width, box.lrx + pad / 2),
     lry: Math.min(pg.height, anchor.lry + pad),

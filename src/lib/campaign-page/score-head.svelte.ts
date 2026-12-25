@@ -1,5 +1,6 @@
 // The score's <meiHead> fields, for the campaign details in the owner's
-// side panel, read once the owner's tables are loaded.
+// side panel, read once the owner's tables are loaded; not in a campaign of
+// several pieces, each of which has its own.
 //
 // Constructed during a component's initialisation: the effect runs for the
 // component's lifetime.
@@ -22,7 +23,7 @@ export class ScoreHead {
     this.#owner = owner;
     this.#repo = repo;
     $effect(() => {
-      if (data.loaded && data.canPush) this.load();
+      if (data.loaded && data.canPush && data.pieces.length < 2) this.load();
     });
   }
 

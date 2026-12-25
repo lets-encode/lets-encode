@@ -204,7 +204,7 @@
         counts={walk.counts}
         onsubmit={submitDefinitions}
         problem={walk.problem?.text ?? null}
-        onshow={walk.showProblem}
+        solve={walk.solve}
       />
     {/snippet}
 

@@ -5,6 +5,7 @@ parentheses.
 
 ## 2026-12-25
 
+- In the score definition the measure numbers stand above the measures, clear of the printed clef and key.
 - In a recognised piece every movement is read in the clefs of its own score definition, and transposing staves follow the key in later movements.
 - A page of the score definition counts as looked at only once it was in view.
 - A staff with a percussion clef has no key signature unless one is set for it.

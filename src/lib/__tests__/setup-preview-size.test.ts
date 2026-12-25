@@ -85,3 +85,30 @@ test("beside a narrow measure the preview is still lined up", () => {
   assert.equal(automaticSize(rendering(5), room, flat).level, true);
   assert.equal(automaticSize(rendering(1), room, flat).level, false);
 });
+
+test("a movement that starts within a system is drawn no larger than its staves are edited, level with the score", () => {
+  const box = { ulx: 1600, uly: 200, lrx: 1900, lry: 266 };
+  const within = measureFrameOf(
+    [
+      {
+        image: "a.png",
+        width: 2000,
+        height: 2800,
+        zones: [
+          { box: { ...box, ulx: 100, lrx: 1600 }, label: "8" },
+          { box, label: "1" },
+        ],
+      } as unknown as PageModel,
+    ],
+    { page: 0, zone: 1 },
+  );
+  for (const width of [450, 900, 1400]) {
+    const auto = automaticSize(
+      rendering(1),
+      { width: Infinity, height: 680 },
+      { frame: within, pageWidth: 2000, width, height: 700 },
+    );
+    assert.equal(auto.level, true, `${width}`);
+    assert.ok(66 * auto.scale <= 44.001, `${width}: ${66 * auto.scale}`);
+  }
+});

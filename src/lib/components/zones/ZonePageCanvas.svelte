@@ -6,8 +6,8 @@
   and a Shift+drag's rectangle; over the page the selected box's handles. With
   the boxes locked a click selects a measure, a click beside the boxes
   deselects it, and no box is drawn or changed. In the score definition a
-  change of key or time signature stands above its measure, and a click on the
-  selected measure deselects it. In the segmentation the measures take their
+  measure's number and its change of key or time signature stand above it, clear
+  of the printed key, and a click on the selected measure deselects it. In the segmentation the measures take their
   segment's colour, the pieces' colours in turn, with their divisions' bars
   and labels. In a task limited to one segment the measures outside it are
   veiled, with their numbers and their marks in grey, and cannot be selected.
@@ -32,6 +32,7 @@
   import type { Corrector } from "$lib/zones/corrector.svelte.ts";
   import {
     labelFont,
+    labelsAbove,
     numberLabel,
     zoneLabelFont,
   } from "$lib/zones/measure-label.ts";
@@ -53,8 +54,10 @@
     /** The barlines, repeats, endings and signs are drawn. */
     marks: boolean;
     /** The score definition: what the change of key or time signature at a
-        measure changes, null for none. */
-    changeText: ((p: number, z: number) => string | null) | null;
+        measure changes, for its label and its tooltip, null for none. */
+    changeText:
+      | ((p: number, z: number) => { text: string; title: string } | null)
+      | null;
   } = $props();
 
   const { ed, model, view, sel, canEdit, coarse, locked, segmentation } =
@@ -107,7 +110,9 @@
   const drawn = $derived({
     shownW: view.canvasW[p] ?? 0,
     pageW: pg.width,
-    damp: view.damp,
+    // Above the box a label does not grow with the zoom: a larger one would cover
+    // the last staff of the system before.
+    damp: changeText ? Math.min(1, view.damp) : view.damp,
   });
   // The marks of the measures in the open segment, or outside it.
   const placesOf = (inside: boolean) =>
@@ -123,6 +128,32 @@
         return { right: box.ulx + inset + w, top, bottom: top + h };
       },
     });
+
+  // In the score definition, per measure where the labels above it stand and what
+  // its change says.
+  const changeWidth = (text: string) => text.length * 0.56 + 0.9;
+  const above = $derived.by(() => {
+    if (!changeText) return [];
+    const fs = labelFont(drawn);
+    const texts = pg.zones.map((_, z) =>
+      sel.inScope(p, z) ? changeText(p, z)?.text : undefined,
+    );
+    return labelsAbove(
+      pg.zones.map(({ box, label }, z) => ({
+        box,
+        number: numberLabel(
+          label,
+          zoneLabelFont(drawn, box, label.length),
+          sbActive(pages, p, z),
+        ),
+        change: texts[z]
+          ? { w: changeWidth(texts[z]) * fs, h: fs * 1.55 }
+          : null,
+      })),
+      fs,
+      v,
+    ).map((at, z) => ({ ...at, text: texts[z] }));
+  });
 
   // Paint order for a page's zones: the selected zone is moved to the end so it
   // renders on top. SVG has no z-index, so an earlier zone would otherwise sit
@@ -240,6 +271,9 @@
         {#each view.showBoxes && tool === "measures" ? paintOrder(pg, p) : [] as { zone, z } (z)}
           {#if !sel.inScope(p, z)}
             {@const fs = zoneLabelFont(drawn, zone.box, zone.label.length)}
+            {@const at = changeText
+              ? above[z].number
+              : { x: zone.box.ulx + fs * 0.15, y: zone.box.uly + fs * 0.6 }}
             <rect
               class="veil"
               vector-effect="non-scaling-stroke"
@@ -252,16 +286,14 @@
             <text
               aria-hidden="true"
               class="veilnum"
-              x={zone.box.ulx + fs * 0.6}
-              y={zone.box.uly + fs * 1.72}
+              x={at.x + fs * 0.45}
+              y={at.y + fs * 1.12}
               font-size={fs}>{zone.label}</text
             >
           {:else}
             {@const change = changeText?.(p, z) ?? null}
             {@const title = changeText
-              ? change === null
-                ? ""
-                : `change: ${change}`
+              ? (change?.title ?? "")
               : segmentation
                 ? (startOf(p, z)?.title ?? "")
                 : zoneTitle(pages, p, z)}
@@ -322,6 +354,7 @@
               fs={zoneLabelFont(drawn, zone.box, zone.label.length)}
               system={sbActive(pages, p, z)}
               on={sel.inSelection(p, z)}
+              at={changeText ? above[z].number : undefined}
               seg={segmentation
                 ? {
                     start: startOf(p, z) && {
@@ -337,13 +370,10 @@
         <!-- The changes of key or time signature: a line where each starts
              and its values above the box, over the boxes around it. -->
         {#each view.showBoxes && changeText ? pg.zones : [] as { box }, z (z)}
-          {@const text = sel.inScope(p, z) ? changeText!(p, z) : null}
-          {#if text !== null}
+          {@const { change, text } = above[z]}
+          {#if change && text}
             {@const fs = labelFont(drawn)}
-            {@const h = fs * 1.55}
-            {@const w = text.length * fs * 0.56 + fs * 0.9}
-            {@const x = Math.max(0, Math.min(box.ulx, pg.width - w))}
-            {@const y = Math.max(0, box.uly - fs * 0.3 - h)}
+            {@const { x, y } = change}
             <g
               aria-hidden="true"
               class="change"
@@ -353,15 +383,15 @@
                 vector-effect="non-scaling-stroke"
                 x1={box.ulx}
                 x2={box.ulx}
-                y1={y + h}
+                y1={box.uly - fs * 0.3}
                 y2={box.lry}
               />
               <rect
                 vector-effect="non-scaling-stroke"
                 {x}
                 {y}
-                width={w}
-                height={h}
+                width={changeWidth(text) * fs}
+                height={fs * 1.55}
                 rx={fs * 0.28}
               />
               <text x={x + fs * 0.45} y={y + fs * 1.12} font-size={fs}

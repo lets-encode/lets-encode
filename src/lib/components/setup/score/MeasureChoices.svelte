@@ -14,9 +14,12 @@
     meterText,
     ownKeysText,
     ownTimesText,
+    printedKey,
+    printedKeyTitle,
     statedText,
     timesText,
   } from "$lib/setup/setup-text.ts";
+  import type { KeyMeter } from "$lib/setup/segment-definitions.ts";
   import { keysigText } from "$lib/transposition.ts";
 
   let {
@@ -34,13 +37,16 @@
   const inForce = $derived(defs.inForceAt(measure));
   const unused = $derived(defs.unused.find((u) => u.measure === measure));
   const origin = $derived(defs.origin ?? "encoding");
+  const staves = $derived(defs.definitionOf(defs.movementAt(measure)).staves);
+  const keyOf = (state: KeyMeter) =>
+    keysigText(printedKey(state, staves).keysig);
   const originText = $derived(
     !change || !defs.origin
       ? ""
       : !change.proposed
         ? `Not in the ${origin}.`
         : edited(change)
-          ? `The ${origin} has ${keysigText(change.proposed.keysig)} · ${meterText(change.proposed)}.`
+          ? `The ${origin} has ${keyOf(change.proposed)} · ${meterText(change.proposed)}.`
           : `From the ${origin}.`,
   );
   const single = $derived(
@@ -56,9 +62,17 @@
 {#if change}
   <dl>
     <dt>Changes to</dt>
-    <dd>{changeText(change.before, change.after)}</dd>
+    <dd
+      title={change.after.keysig === change.before.keysig
+        ? undefined
+        : printedKeyTitle(change.after, staves)}
+    >
+      {changeText(change.before, change.after, staves)}
+    </dd>
     <dt>Before</dt>
-    <dd>{keysigText(change.before.keysig)} · {timesText(change.before)}</dd>
+    <dd title={printedKeyTitle(change.before, staves)}>
+      {keyOf(change.before)} · {timesText(change.before)}
+    </dd>
     {#if single.length}
       <dt>Single staves</dt>
       <dd>{single.join(" · ")}</dd>
@@ -76,8 +90,8 @@
     </div>
   {/if}
 {:else}
-  <p class="state">
-    <b>{keysigText(inForce.keysig)} · {timesText(inForce)}</b> since measure
+  <p class="state" title={printedKeyTitle(inForce, staves)}>
+    <b>{keyOf(inForce)} · {timesText(inForce)}</b> since measure
     {inForce.since.label}
   </p>
   {#if onremove}
@@ -90,7 +104,7 @@
         class="btn btn-small"
         title={`Set the change the ${origin} has here`}
         onclick={() => defs.use(measure)}
-        ><Icon name="plus" />Use {statedText(unused.change)} from the {origin}</button
+        ><Icon name="plus" />Use {statedText(unused.change, staves)} from the {origin}</button
       >
     </div>
   {/if}

@@ -322,9 +322,10 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
   const below = randomFrom(7);
   const pick = <T>(list: T[]) => list[below(list.length)];
   // How often a clef was taken from the definition for a staff that enters
-  // later, and how often it stood as read against it.
-  const seen = { taken: 0, stood: 0 };
-  for (let run = 0; run < 1500; run++) {
+  // later or is printed at the start without a clef read, how often it stood as
+  // read against it, and how often such a staff had a real change of clef.
+  const seen = { taken: 0, stood: 0, changed: 0 };
+  for (let run = 0; run < 2500; run++) {
     const count = 1 + below(3);
     const systems = Array.from({ length: 2 + below(4) }, () => 1 + below(4));
     const length = systems.reduce((a, b) => a + b);
@@ -343,6 +344,11 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
     // Every staff is printed somewhere.
     for (const own of out)
       if (own.every((gone) => gone)) own[below(own.length)] = false;
+    // Whether staff `n` is printed anywhere in movement `k`.
+    const enters = (n: number, k: number) =>
+      out[n]
+        .slice(systemAt(starts[k]), systemAt((starts[k + 1] ?? length) - 1) + 1)
+        .some((gone) => !gone);
     // Per staff and movement the clef printed, the one the model reads for it,
     // the one of the definition, and the one its notes are to be read in. A clef
     // that stays is not printed again within a system.
@@ -350,9 +356,27 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
     const read: Clef[][] = [];
     const defined: Clef[][] = [];
     const wanted: Clef[][] = [];
+    // Per staff and movement whether no clef is read in the system it starts with,
+    // and the clef it then changes to in the next ones; null for none.
+    const unread: boolean[][] = [];
+    const changed: (Clef | null)[][] = [];
     for (let n = 0; n < count; n++) {
       const [own, model, def, want]: Clef[][] = [[], [], [], []];
+      const missed: boolean[] = [];
+      const change: (Clef | null)[] = [];
+      // Per movement the correction its first clef read is given; null for none,
+      // undefined where none is read.
+      const corrected: ({ read: Clef; to: Clef } | null | undefined)[] = [];
       starts.forEach((from, k) => {
+        const start = systemAt(from);
+        const later = out[n]
+          .slice(start + 1, systemAt((starts[k + 1] ?? length) - 1) + 1)
+          .some((gone) => !gone);
+        missed.push(
+          k > 0 && firsts[start] === from && !out[n][start] && later
+            ? !below(2)
+            : false,
+        );
         const clef =
           k && below(2) ? own[k - 1] : pick([...PITCHED, "perc" as Clef]);
         own.push(clef);
@@ -363,24 +387,56 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
               ? clef
               : pick(PITCHED),
         );
-        const opening = !out[n][systemAt(from)];
-        const before = out[n].slice(0, systemAt(from)).some((gone) => !gone);
+        const opening = !out[n][start] && !missed[k];
+        const before = out[n]
+          .slice(0, start)
+          .some(
+            (gone, p) =>
+              !gone && !missed.some((m, j) => m && systemAt(starts[j]) === p),
+          );
         // A staff that enters later was looked up there, or keeps its clef.
         const kept = k > 0 && !opening && before && below(2) > 0;
         def.push(kept ? def[k - 1] : clef);
-        const decided = opening || !before || def[k] !== def[k - 1];
+        // One corrected in the last movement it was read in is the same
+        // misreading again.
+        const last = corrected.findLast((c) => c !== undefined);
+        const known = (clef: Clef) => last?.read === clef && last.to === def[k];
+        // The definition is right for the first system, and the clef changes
+        // after it.
+        const other = pick(PITCHED);
+        const real =
+          kept &&
+          missed[k] &&
+          def[k] !== "perc" &&
+          other !== def[k] &&
+          !known(other) &&
+          below(2) > 0;
+        change.push(real ? other : null);
+        if (real) own[k] = model[k] = def[k];
+        const decided =
+          opening || !before || def[k] !== def[k - 1] || known(model[k]);
         want.push(decided || def[k] === "perc" ? def[k] : model[k]);
-        const enters = out[n]
-          .slice(systemAt(from), systemAt((starts[k + 1] ?? length) - 1) + 1)
-          .some((gone) => !gone);
-        if (!opening && enters && def[k] !== model[k])
+        corrected.push(
+          !enters(n, k)
+            ? undefined
+            : !real && want[k] !== model[k]
+              ? { read: model[k], to: want[k] }
+              : null,
+        );
+        if (real) seen.changed++;
+        else if (!opening && enters(n, k) && def[k] !== model[k])
           seen[want[k] === def[k] ? "taken" : "stood"]++;
       });
       printed.push(own);
       read.push(model);
       defined.push(def);
       wanted.push(want);
+      unread.push(missed);
+      changed.push(change);
     }
+    /** The clef changed to by system `p` of movement `k`; undefined for none. */
+    const changeAt = (n: number, k: number, p: number) =>
+      p > systemAt(starts[k]) ? (changed[n][k] ?? undefined) : undefined;
     // The place on the staff of the note of each measure.
     const places = Array.from({ length: count }, () =>
       Array.from({ length }, () => below(9)),
@@ -391,11 +447,14 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
       starts,
       (n, m, opens) => {
         const k = movementAt(m);
-        const shown =
-          opens || (starts[k] === m && printed[n][k] !== printed[n][k - 1]);
+        const shown = opens
+          ? !(starts[k] === m && unread[n][k])
+          : starts[k] === m &&
+            printed[n][k] !== (changed[n][k - 1] ?? printed[n][k - 1]);
+        const clef = changeAt(n, k, systemAt(m)) ?? read[n][k];
         return {
-          attributes: shown ? clefXmlOf(read[n][k]) : "",
-          notes: noteAt(read[n][k], places[n][m]),
+          attributes: shown ? clefXmlOf(clef) : "",
+          notes: noteAt(clef, places[n][m]),
         };
       },
       (n, p) => out[n][p],
@@ -421,16 +480,18 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
       // Read up to this movement, as for a draft, and with the later ones.
       for (const movements of [all.slice(0, k + 1), all]) {
         const staves = namedPieceStaves(parsed, record, plan, movements);
-        const told = `run ${run}, movement ${k + 1}: ${JSON.stringify({ systems, starts, out, printed, read, defined })}`;
+        const told = `run ${run}, movement ${k + 1}: ${JSON.stringify({ systems, starts, out, printed, read, defined, unread, changed })}`;
         const parts = stavesBetween(parsed, staves, measures, from, to);
         places.forEach((own, n) => {
           const found: number[] = [];
+          let p = systemAt(from);
           for (const { staves: part } of parts)
             part.transcriptions.forEach((system, s) => {
+              const want = changeAt(n, k, p++) ?? wanted[n][k];
               const xml = system[part.assigned[s].indexOf(n + 1)];
               if (!xml) return;
-              const { clefs, places } = placesIn(xml, wanted[n][k]);
-              for (const clef of clefs) assert.equal(clef, wanted[n][k], told);
+              const { clefs, places } = placesIn(xml, want);
+              for (const clef of clefs) assert.equal(clef, want, told);
               found.push(...places);
             });
           assert.deepEqual(
@@ -442,7 +503,10 @@ test("each movement is read in the clefs of its own definition, wherever in a sy
       }
     });
   }
-  assert.ok(seen.taken > 50 && seen.stood > 50, JSON.stringify(seen));
+  assert.ok(
+    Object.values(seen).every((times) => times > 50),
+    JSON.stringify(seen),
+  );
 });
 
 /** What a cello that enters in the second system of the second movement is
@@ -516,4 +580,142 @@ test("a staff that enters after a movement's first system keeps the clef read, a
     change: null,
     places: [4],
   });
+});
+
+/** The clefs and the places of its notes in `clef` that staff 2 is read with in
+    the last movement of a piece, a system for each of `systems`: the movement it
+    belongs to, the clef and key read for the staff there, null for none read, or
+    no `read` where it is not printed. `defined` are its clefs per movement. */
+function readLast(
+  systems: { movement: number; read?: [Clef | null, string] }[],
+  defined: Clef[],
+  clef: Clef,
+) {
+  const starts = defined.map((_, k) =>
+    systems.findIndex((s) => s.movement === k),
+  );
+  // Without a clef read the notes are those of the one the staff has.
+  const inForce = (p: number) =>
+    systems.slice(0, p + 1).findLast((s) => s.read?.[0])?.read![0] ?? "F4";
+  const { pages, named, record } = pieceOf(
+    [plain(0), plain(1)],
+    systems.map(() => 1),
+    starts,
+    (n, m) => {
+      const [own, keysig] = (n ? systems[m].read : null) ?? ["G2", "0"];
+      return {
+        attributes: keyXml(keysig) + (own ? clefXmlOf(own) : ""),
+        notes: noteAt(n ? inForce(m) : "G2", 4),
+      };
+    },
+    (n, p) => n === 1 && !systems[p].read,
+  );
+  const defs = defined.map((c) => defOf([plain(0), withClef(1, c)], "0"));
+  const from = starts.at(-1)!;
+  const parsed = {
+    pages,
+    scoreDef: defs[0],
+    movementDefs: Object.fromEntries(
+      starts.slice(1).map((start, k) => [start, defs[k + 1]]),
+    ),
+  } as unknown as ParsedFacsimile;
+  const staves = namedPieceStaves(
+    parsed,
+    record,
+    staffPlan(named, pages),
+    starts.map((start, k) => ({ from: start, scoreDef: defs[k] })),
+  );
+  return stavesBetween(
+    parsed,
+    staves,
+    scoreMeasures(parsed),
+    from,
+    systems.length,
+  ).flatMap(({ staves: { assigned, transcriptions } }) =>
+    transcriptions.flatMap((system, s) => {
+      const xml = system[assigned[s].indexOf(2)];
+      return xml ? [placesIn(xml, clef)] : [];
+    }),
+  );
+}
+
+test("a clef corrected in an earlier movement is corrected again where the staff enters later", () => {
+  // A viola read in the treble clef throughout.
+  assert.deepEqual(
+    readLast(
+      [
+        { movement: 0, read: ["G2", "0"] },
+        { movement: 1 },
+        { movement: 1, read: ["G2", "0"] },
+      ],
+      ["C3", "C3"],
+      "C3",
+    ),
+    [{ clefs: ["C3"], places: [4] }],
+  );
+  // A cello whose tenor clef stood as read in the second movement: it stands in
+  // the third as well.
+  assert.deepEqual(
+    readLast(
+      [
+        { movement: 0, read: ["F4", "0"] },
+        { movement: 1 },
+        { movement: 1, read: ["C4", "0"] },
+        { movement: 2 },
+        { movement: 2, read: ["C4", "0"] },
+      ],
+      ["F4", "F4", "F4"],
+      "C4",
+    ),
+    [{ clefs: ["C4"], places: [4] }],
+  );
+});
+
+test("a clef read rightly since it was corrected is no longer taken for the misreading", () => {
+  // A viola misread in the first movement only; in the third it enters in a
+  // treble clef.
+  assert.deepEqual(
+    readLast(
+      [
+        { movement: 0, read: ["G2", "0"] },
+        { movement: 1, read: ["C3", "0"] },
+        { movement: 2 },
+        { movement: 2, read: ["G2", "0"] },
+      ],
+      ["C3", "C3", "C3"],
+      "G2",
+    ),
+    [{ clefs: ["G2"], places: [4] }],
+  );
+});
+
+test("a percussion staff printed in a movement's first system stays one, also where no clef is read there", () => {
+  assert.deepEqual(
+    readLast(
+      [
+        { movement: 0, read: ["G2", "0"] },
+        { movement: 1, read: [null, "0"] },
+        { movement: 1, read: ["F4", "1s"] },
+      ],
+      ["perc", "perc"],
+      "perc",
+    ).map(({ clefs }) => clefs),
+    [[], ["perc"]],
+  );
+});
+
+test("a pitched staff printed at a movement's start without a clef read keeps the change of clef after it", () => {
+  // A cello in the bass clef, which the definition keeps, then in a tenor clef.
+  const read = (clef: Clef) =>
+    readLast(
+      [
+        { movement: 0, read: ["F4", "0"] },
+        { movement: 1, read: [null, "0"] },
+        { movement: 1, read: ["C4", "0"] },
+      ],
+      ["F4", "F4"],
+      clef,
+    );
+  assert.deepEqual(read("F4")[0], { clefs: [], places: [4] });
+  assert.deepEqual(read("C4")[1], { clefs: ["C4"], places: [4] });
 });

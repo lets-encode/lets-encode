@@ -62,32 +62,57 @@ export function namedPieceStaves(
     }
     return null;
   };
-  const corrections = movements.flatMap(({ from, scoreDef }, k) => {
+  const corrections: ClefCorrection[] = [];
+  // Per staff, the correction in the last movement so far that reads its clef;
+  // null for none there.
+  const last = new Map<number, ClefCorrection | null>();
+  for (const [k, { from, scoreDef }] of movements.entries()) {
     const end = zones.findIndex((z, i) => i > from && z.division === "mdiv");
     const to = end < 0 ? zones.length : end;
     const before = movements[k - 1]?.scoreDef;
-    return scoreDef.staves.flatMap((staff, i): ClefCorrection[] => {
+    const opening = rows.find((r) => from < r.start + r.count);
+    const printed = opening && staves[opening.page].assigned[opening.system];
+    for (const [i, staff] of scoreDef.staves.entries()) {
       const n = i + 1;
       const corrected = staffClefToken(staff);
       const first = readBetween(n, from, to);
       const read = first?.clef ?? "G2";
       const at = { staff: n, read, corrected, from, to };
-      if (!first) return isPercussion(staff) ? [at] : [];
-      if (read === corrected) return [];
-      // A staff that enters later was not there to compare. Where the
-      // definition only keeps its clef from the movement before, the one read
-      // stands; one read in no movement before was proposed as it is read.
+      const earlier = last.get(n);
+      if (first) last.set(n, null);
+      const correct = () => {
+        corrections.push(at);
+        if (first) last.set(n, at);
+      };
+      if (!first) {
+        if (isPercussion(staff)) correct();
+        continue;
+      }
+      if (read === corrected) continue;
+      // The clef of a staff that enters after the movement's first system was not
+      // there to compare. Where the definition only keeps the one of the movement
+      // before, the one read stands; one read in no movement before was proposed
+      // as it is read. A pitched staff whose clef is not read in that system
+      // counts as one that enters later: the next clef can be a real change. For
+      // a percussion staff, whose clef is never read, it is enough to be printed.
+      const compared = isPercussion(staff)
+        ? printed?.includes(n)
+        : first.opening;
       const kept =
-        !first.opening &&
+        !compared &&
         before?.staves[i] !== undefined &&
         staffClefToken(before.staves[i]) === corrected &&
         readBetween(n, 0, from) !== null;
       // One that is read with a key signature there is a pitched staff.
-      if (isPercussion(staff))
-        return kept && readAttributes(first.xml).fifths ? [] : [at];
-      return !kept && pitched(read) && pitched(corrected) ? [at] : [];
-    });
-  });
+      if (isPercussion(staff)) {
+        if (!kept || !readAttributes(first.xml).fifths) correct();
+        continue;
+      }
+      // A clef corrected where it was read last is the same misreading again.
+      const known = earlier?.read === read && earlier.corrected === corrected;
+      if ((!kept || known) && pitched(read) && pitched(corrected)) correct();
+    }
+  }
   return correctedStaves(parsed, staves, corrections);
 }
 

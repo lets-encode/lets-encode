@@ -4,6 +4,7 @@
 // submission is refused for.
 
 import { untrack } from "svelte";
+import { byKeyboard } from "../keep-focus.ts";
 import type { ParsedFacsimile } from "../mei-facsimile.ts";
 import { pagePart, partPage, SegmentSteps } from "../segment-steps.svelte.ts";
 import { segmentScopes, type SegmentScope } from "../zones/segments.ts";
@@ -20,6 +21,13 @@ const count = (n: number, one: string, more = `${one}s`) =>
 /** What comes next. */
 export interface ScoreStep {
   label: string;
+  go: () => void;
+}
+
+/** What is done about a problem with a button beside it. */
+export interface ScoreFix {
+  label: string;
+  title?: string;
   go: () => void;
 }
 
@@ -174,13 +182,40 @@ export class ScoreWalk {
 
   /** Why the submission is refused; null when it is not. */
   problem = $derived.by(() => this.#host.defs().problems[0] ?? null);
-  /** Goes to it; undefined while it is shown. */
-  showProblem = $derived.by((): (() => void) | undefined => {
+  /** The button beside it: `Show` goes to it, and opens the time signature that
+      cannot be read; once a change that changes nothing is shown, `Remove` takes
+      it away. Undefined where the choices are open. */
+  solve = $derived.by((): ScoreFix | undefined => {
     const { problem } = this;
+    const surface = this.#host.surface();
     const place = problem && this.#host.defs().placeAt(problem.measure);
-    if (!place || this.#host.changes().selected?.measure === place.measure)
-      return undefined;
-    return () => void this.select(place);
+    if (!place) return undefined;
+    const { measure } = place;
+    const shown = this.#host.changes().selected?.measure === measure;
+    const { fix } = problem;
+    if (typeof fix === "object") {
+      const { choice } = surface;
+      if (shown && choice?.kind === "time" && choice.measure === measure)
+        return undefined;
+      return {
+        label: "Show",
+        go: async () => {
+          const keyboard = byKeyboard();
+          await this.select(place);
+          if (fix.time === "all")
+            surface.openHeading("time", measure, keyboard);
+          else surface.openSign("time", fix.time, measure, keyboard);
+        },
+      };
+    }
+    if (!shown) return { label: "Show", go: () => void this.select(place) };
+    return fix === "remove"
+      ? {
+          label: "Remove",
+          title: "Remove the change. Undo brings it back.",
+          go: () => surface.removeChange(measure),
+        }
+      : undefined;
   });
   /** What the movement holds: "18 staves · 4 groups · 2 changes". */
   counts = $derived.by((): string => {

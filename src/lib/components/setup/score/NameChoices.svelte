@@ -18,6 +18,7 @@
     source = "",
     onname,
     onenter,
+    onclose,
   }: {
     staff: StaffModel;
     pitch: StaffPitchEditor;
@@ -29,7 +30,20 @@
     onname?: (label: string) => void;
     /** The name was entered. */
     onenter?: () => void;
+    /** The short name was entered: closes the fields. */
+    onclose: () => void;
   } = $props();
+
+  /** `then` runs once Enter ends a field's text. */
+  const entered = (then?: () => void) => (e: KeyboardEvent) => {
+    // In Safari the Enter that confirms composed text comes after the
+    // composition, with the key code of one.
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    // The text is a step of its own in the undo history.
+    (e.currentTarget as HTMLInputElement).blur();
+    then?.();
+  };
 </script>
 
 {#if onname}
@@ -45,15 +59,7 @@
         spellcheck="false"
         enterkeyhint="next"
         oninput={(e) => onname(e.currentTarget.value)}
-        onkeydown={(e) => {
-          // In Safari the Enter that confirms composed text comes after the
-          // composition, with the key code of one.
-          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
-          e.preventDefault();
-          // The name is a step of its own in the undo history.
-          e.currentTarget.blur();
-          onenter?.();
-        }}
+        onkeydown={entered(onenter)}
       />
     </label>
   {/key}
@@ -71,6 +77,8 @@
         (text) => (staff.labelAbbr = text || undefined)
       }
       placeholder="e.g. Kl."
+      enterkeyhint="done"
+      onkeydown={entered(onclose)}
       title="Printed before the staff from the second system on. Leave empty for none."
     />
   </label>

@@ -65,6 +65,7 @@ function walkThrough(starts: number[], own: number, count: number) {
     },
   };
   const staves: [number, number?][] = [];
+  const removed: number[] = [];
   const host = {
     model: () => ({ pages }),
     defs: () => ({
@@ -81,6 +82,7 @@ function walkThrough(starts: number[], own: number, count: number) {
     surface: () => ({
       close() {},
       select: (a: number, b?: number) => staves.push([a, b]),
+      removeChange: (measure: number) => removed.push(measure),
     }),
     showPages() {},
     closeSheet() {},
@@ -97,6 +99,7 @@ function walkThrough(starts: number[], own: number, count: number) {
     walk,
     view,
     staves,
+    removed,
     stop,
     settle,
     start: async () => {
@@ -146,13 +149,24 @@ test("a comment leads to the staves or the measure it names", async () => {
   stop();
 });
 
-test("Show goes to what the submission is refused for", async () => {
-  const { walk, view, start, settle, stop } = walkThrough([1, 3], 1, 4);
+test("Show goes to what the submission is refused for, Remove then takes a change without values away", async () => {
+  const { walk, view, removed, start, settle, stop } = walkThrough(
+    [1, 3],
+    1,
+    4,
+  );
   await start();
-  view.set("problems", [{ measure: 3, part: "changes", text: "Measure 4" }]);
-  walk.showProblem?.();
+  const problem = { measure: 3, part: "changes", text: "Measure 4" };
+  view.set("problems", [{ ...problem, fix: "remove" }]);
+  assert.equal(walk.solve?.label, "Show");
+  walk.solve?.go();
   await settle();
   assert.equal((view.get("selected") as { measure: number }).measure, 3);
-  assert.equal(walk.showProblem, undefined);
+  assert.deepEqual(removed, []);
+  assert.equal(walk.solve?.label, "Remove");
+  walk.solve?.go();
+  assert.deepEqual(removed, [3]);
+  view.set("problems", [problem]);
+  assert.equal(walk.solve, undefined);
   stop();
 });

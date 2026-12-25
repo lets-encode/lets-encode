@@ -3,13 +3,14 @@
 
 import {
   staffKeysig,
+  withStaffKeys,
   type DefChangeModel,
   type StaffGroupModel,
   type StaffModel,
   type TimeSignature,
   type TimesInForce,
 } from "../mei-facsimile.ts";
-import { isTablature } from "../staff-edit.ts";
+import { isTablature, unpitched } from "../staff-edit.ts";
 import { keysigText } from "../transposition.ts";
 import { formatRanges } from "../util.ts";
 import type { Choice } from "./score-surface.svelte.ts";
@@ -25,11 +26,59 @@ export const meterText = (m: TimeSignature): string =>
     ? METER_NAMES[m.meterSym as keyof typeof METER_NAMES].toLowerCase()
     : `${m.meterCount}/${m.meterUnit}`;
 
-/** What a change states: "2♯ · 3/4", "2 staves" where it states only values of
-    single staves; '' for nothing. */
-export function statedText(change: DefChangeModel): string {
+/** The key of `state` as it is compared with the page: the score's, or where none
+    of the `staves` that follow it prints that one, the key the first of them is
+    written in, `as` that staff ("Klarinette in B", "staff 1"); '' for the
+    score's. Where no staff follows, any pitched one counts. */
+export function printedKey(
+  state: Pick<KeyMeter, "keysig" | "staffKeys">,
+  staves: StaffModel[],
+): { keysig: string; as: string } {
+  const pitched = withStaffKeys(staves, state.staffKeys).flatMap((staff, i) =>
+    unpitched(staff)
+      ? []
+      : [
+          {
+            keysig: staffKeysig(state.keysig, staff),
+            as: staff.label.trim() || `staff ${i + 1}`,
+            follows: staff.keysig === undefined,
+          },
+        ],
+  );
+  const following = pitched.filter(({ follows }) => follows);
+  const among = following.length ? following : pitched;
+  const shown = among.some(({ keysig }) => keysig === state.keysig)
+    ? undefined
+    : among[0];
+  return shown
+    ? { keysig: shown.keysig, as: shown.as }
+    : { keysig: state.keysig, as: "" };
+}
+
+/** Whose key `state` shows (printedKey), for a tooltip; undefined for the
+    score's. */
+export function printedKeyTitle(
+  state: Pick<KeyMeter, "keysig" | "staffKeys">,
+  staves: StaffModel[],
+): string | undefined {
+  const { as } = printedKey(state, staves);
+  return as
+    ? `The key as ${as} is written. The score sounds in: ${keysigText(state.keysig)}.`
+    : undefined;
+}
+
+/** What a change of `staves` states: "2♯ · 3/4", "2 staves" where it states only
+    values of single staves; '' for nothing. Its key is the one printed
+    (printedKey). */
+export function statedText(
+  change: DefChangeModel,
+  staves: StaffModel[],
+): string {
+  const { keysig, staffKeys } = change;
   const texts = [
-    change.keysig === undefined ? "" : keysigText(change.keysig),
+    keysig === undefined
+      ? ""
+      : keysigText(printedKey({ keysig, staffKeys }, staves).keysig),
     change.meterSym || change.meterCount || change.meterUnit
       ? meterText({ meterCount: "", meterUnit: "", meterSym: "", ...change })
       : "",
@@ -42,8 +91,11 @@ export function statedText(change: DefChangeModel): string {
 
 /** What a change from `before` to `after` changes (statedText); "not set" for
     nothing. */
-export const changeText = (before: KeyMeter, after: KeyMeter): string =>
-  statedText(changeValues(before, after)) || "not set";
+export const changeText = (
+  before: KeyMeter,
+  after: KeyMeter,
+  staves: StaffModel[],
+): string => statedText(changeValues(before, after), staves) || "not set";
 
 /** The staves with a value of their own, by their numbers: "8–11, 13: None ·
     14: 2♭"; '' for none. `own` gives each staff's, undefined for none. */
