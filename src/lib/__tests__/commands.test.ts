@@ -1506,6 +1506,42 @@ test("openEditor does not open the branch of an earlier claim that cannot be del
   assert.equal(result.meiFriendUrl, undefined);
 });
 
+test("openEditor does not open the branch of an earlier claim that is still there after its deletion", async () => {
+  // The second look, before the deletion, finds another commit on it.
+  let looks = 0;
+  const files = editorFiles(claimed("2026-01-03T00:00:00Z"));
+  const forge = editorForge(files, {
+    getPullRequestHeadRepo: async () => FORK,
+    getRepoFile: async (owner, repo, path, ref) =>
+      ref?.startsWith("old") && path === "tracking/lock.csv"
+        ? lockCsv(claimed())
+        : withoutKeptWork(files)(owner, repo, path, ref),
+    getBranchHead: async () => `old${looks++}`,
+    createBranch: async () => {
+      throw new Error("Reference already exists (422 POST /git/refs)");
+    },
+    fastForwardBranch: async () => false,
+  });
+  const result = await openEditor("T0001", withDecision(forge, 3));
+  assert.match(result.error ?? "", /could not be replaced yet\. Try again/);
+  assert.equal(result.meiFriendUrl, undefined);
+});
+
+test("openEditor goes on with the branch another tab has just created", async () => {
+  let looks = 0;
+  const files = editorFiles(claimed());
+  const forge = editorForge(files, {
+    getPullRequestHeadRepo: async () => FORK,
+    getBranchHead: async () => (looks++ ? "work1" : null),
+    createBranch: async () => {
+      throw new Error("Reference already exists (422 POST /git/refs)");
+    },
+    fastForwardBranch: async () => true,
+  });
+  const result = await openEditor("T0001", withDecision(forge, 3));
+  assert.equal(result.ok, true);
+});
+
 test("openEditor refuses a task in review or completed that the viewer does not hold", async () => {
   for (const status of ["validation_required", "completed"]) {
     const files = {

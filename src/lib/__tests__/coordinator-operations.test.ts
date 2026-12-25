@@ -375,7 +375,7 @@ test("a release's comment names the task or what the rejection left", () => {
   );
   assert.match(
     releaseComment({ ok: false, reason: "claim_expired" }, intent, "bob"),
-    /^❌ Release rejected: `claim_expired` — .* any unsubmitted changes were kept\.$/,
+    /^❌ Release rejected: `claim_expired` — .* The task was given back\.$/,
   );
   assert.match(
     releaseComment(

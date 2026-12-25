@@ -707,6 +707,6 @@ export function submitComment(
   return verdict.ok
     ? `✅ Submission accepted (${kind === "validation" ? "review" : kind}).` +
         (verdict.detail ? ` ${verdict.detail}` : "")
-    : `❌ Submission rejected: ${kind === "encoding" && verdict.reason === "wrong_state" ? `\`wrong_state\` — ${ALREADY_SUBMITTED}` : explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, kind === "encoding")}` +
+    : `❌ Submission rejected: ${kind === "encoding" && verdict.reason === "wrong_state" ? `\`wrong_state\` — ${ALREADY_SUBMITTED}` : explainReason(verdict.reason)}. ${rejectionOutcome(verdict.reason, kind === "encoding", verdict.work)}` +
         (verdict.detail ? ` ${rejectionDetail(verdict.detail)}` : "");
 }

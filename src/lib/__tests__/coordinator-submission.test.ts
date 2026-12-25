@@ -652,7 +652,11 @@ test("a submission's comment says what was accepted or why not, with its detail"
     /this is not possible now/,
   );
   assert.match(
-    submitComment("encoding", { ok: false, reason: "claim_expired" }),
+    submitComment("encoding", {
+      ok: false,
+      reason: "claim_expired",
+      work: "kept",
+    }),
     /any unsubmitted changes were kept\.$/,
   );
   assert.match(

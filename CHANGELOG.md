@@ -35,6 +35,7 @@ parentheses.
 - Work under a new claim is no longer deleted by a tab that finishes an earlier submission late.
 - A task in review or completed can no longer be opened in mei-friend from an outdated page.
 - A submission opened just before its claim ran out is no longer refused when another claim is decided at that moment.
+- What is submitted after a claim ran out is kept while nobody has claimed the task, else the message says it was not.
 
 ## 2026-12-24
 

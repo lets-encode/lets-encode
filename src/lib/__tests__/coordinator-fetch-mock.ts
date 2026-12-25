@@ -29,6 +29,14 @@
 //   same change, #6.
 // - expiredWork: user 77's claim on T0001 ran out, and their task branch was
 //   made under it ("own") or under an earlier claim ("earlier").
+// - lapsed: with kind "encoding", the author's claim ran out and an earlier run
+//   dropped it, without work or with work kept; "in lock.csv": none has yet.
+//   With movedOnce, user 77 claims the task while the first commit is refused.
+// - claimed: user 77 claimed the task since.
+// - unchanged: PR #5 holds only the app's commit, made after the claim was
+//   dropped; pushedBefore: its commit is older than that.
+// - setupHead: PR #5 comes from a branch of its own, which starts from main.
+// - copyFails: the branch wip-T0001 cannot be written.
 // - oldBranches: the campaign has four claim branches with commits of
 //   2026-01-01: `a` whose pull request was closed an hour ago, `b` whose was
 //   closed eight days ago, `c` that never had one, `d` whose was reopened
@@ -52,6 +60,12 @@ const scenario: {
   ranOut?: boolean;
   twoClaims?: boolean;
   expiredWork?: "own" | "earlier";
+  lapsed?: "released" | "released_with_work" | "in lock.csv";
+  claimed?: boolean;
+  unchanged?: boolean;
+  copyFails?: boolean;
+  pushedBefore?: boolean;
+  setupHead?: boolean;
   ownRun?: "queued" | "in_progress" | "completed";
 } = JSON.parse(process.env.MOCK_SCENARIO ?? "{}");
 
@@ -126,6 +140,40 @@ const CLAIMS = [5, 6].map((number) => ({
 }));
 let ranOutAt = "";
 let pullLists = 0;
+const LAPSED = "T0001,,42,2026-11-16T09:00:00Z,encoding,2026-11-17T09:00:00Z\n";
+if (scenario.lapsed) {
+  const held = scenario.lapsed === "in lock.csv";
+  TABLES["tracking/lock.csv"] = scenario.claimed
+    ? lockTable("2026-11-18T09:00:00Z", "2099-01-01T00:00:00Z")
+    : LOCK_HEADER + (held ? LAPSED : "");
+  TABLES["tracking/history.csv"] +=
+    "2026-11-16T09:00:00Z,T0001,,42,claim_encoding,accepted,,,,,3\n" +
+    (held
+      ? ""
+      : `2026-11-17T09:10:00Z,T0001,,42,reap,${scenario.lapsed},encoding,,,,\n`) +
+    (scenario.claimed
+      ? "2026-11-18T09:00:00Z,T0001,,77,claim_encoding,accepted,,,,,4\n"
+      : "");
+}
+
+// The commits of PR #5, and the lock table its branch starts from.
+const COMMITS = [
+  {
+    commit: {
+      message: scenario.unchanged
+        ? "Let's Encode: T0001 completed without changes"
+        : "Work",
+      committer: {
+        date: scenario.pushedBefore
+          ? "2026-11-16T12:00:00Z"
+          : "2026-11-17T12:00:00Z",
+      },
+    },
+  },
+];
+const branchLocks = scenario.setupHead
+  ? TABLES["tracking/lock.csv"]
+  : LOCK_HEADER + LAPSED;
 
 let graphqlReads = 0;
 let branchReads = 0;
@@ -155,6 +203,14 @@ function answer(method: string, url: URL, body: unknown): Response {
       }
     ).variables;
     console.log(`[mock] mutation ${input.expectedHeadOid}`);
+    if (scenario.lapsed)
+      for (const { path, contents } of input.fileChanges.additions)
+        if (path === "tracking/history.csv")
+          console.log(
+            `[mock] recorded ${atob(contents)
+              .match(/,reap,\w+/g)
+              ?.join(" ")}`,
+          );
     const n = ++mutations;
     if (scenario.mutationRefused)
       return Response.json({
@@ -172,6 +228,14 @@ function answer(method: string, url: URL, body: unknown): Response {
       scenario.movedAlways ||
       (scenario.movedOnce && n === 1)
     ) {
+      if (scenario.lapsed) {
+        TABLES["tracking/lock.csv"] = lockTable(
+          "2026-11-18T09:00:00Z",
+          "2099-01-01T00:00:00Z",
+        );
+        TABLES["tracking/history.csv"] +=
+          "2026-11-18T09:00:00Z,T0001,,77,claim_encoding,accepted,,,,,4\n";
+      }
       if (scenario.ranOut) {
         ranOutAt = new Date().toISOString();
         TABLES["tracking/lock.csv"] = lockTable(
@@ -253,12 +317,14 @@ function answer(method: string, url: URL, body: unknown): Response {
   )
     return Response.json({ content: btoa("not mei"), encoding: "base64" });
   if (method === "GET" && path === "/repos/o/r/pulls/5/commits")
-    return Response.json([]);
+    return Response.json(scenario.lapsed ? COMMITS : []);
   if (method === "GET" && path === "/repos/o/r/pulls/5")
     return scenario.prMissing
       ? Response.json({ message: "Not Found" }, { status: 404 })
       : Response.json({
-          body: null,
+          body: scenario.setupHead
+            ? '<!-- lets-encode:command {"command":"campaign.submitZones","version":1,"user_id":"42","timestamp":"2026-11-18T10:00:00Z","input":{"task_id":"T0001"}} -->'
+            : null,
           changed_files: 1,
           commits: 1,
           created_at: openedAt,
@@ -268,7 +334,7 @@ function answer(method: string, url: URL, body: unknown): Response {
         });
   if (method === "GET" && path === "/repos/o/r/pulls/5/files")
     return Response.json(PR_FILES);
-  if (scenario.expiredWork) {
+  if (scenario.expiredWork || scenario.lapsed) {
     if (path === "/repos/o/r/pulls/3")
       return Response.json({
         state: "closed",
@@ -276,22 +342,29 @@ function answer(method: string, url: URL, body: unknown): Response {
         base: { sha: "base3" },
       });
     if (path.startsWith("/repos/o/r/compare/"))
-      return Response.json({ commits: [{ commit: { message: "Work" } }] });
-    if (path === "/repos/eva/r/contents/tracking/lock.csv")
+      return Response.json({ commits: COMMITS });
+    if (/^\/repos\/(eva|bob)\/r\/contents\/tracking\/lock.csv$/.test(path)) {
+      if (scenario.lapsed)
+        console.log(`[mock] work of ${url.searchParams.get("ref")}`);
       return Response.json({
         content: btoa(
-          scenario.expiredWork === "own"
-            ? EXPIRED
-            : lockTable("2026-11-01T09:00:00Z", "2026-11-02T09:00:00Z"),
+          scenario.lapsed
+            ? branchLocks
+            : scenario.expiredWork === "own"
+              ? EXPIRED
+              : lockTable("2026-11-01T09:00:00Z", "2026-11-02T09:00:00Z"),
         ),
         encoding: "base64",
       });
-    if (path.startsWith("/repos/eva/r/contents/"))
+    }
+    if (/^\/repos\/(eva|bob)\/r\/contents\//.test(path))
       return Response.json({ content: btoa("<mei/>"), encoding: "base64" });
     if (method === "GET" && path.startsWith("/repos/o/r/git/commits/"))
       return Response.json({ sha: "h1", tree: { sha: "t1" } });
     if (method === "PATCH" && path.startsWith("/repos/o/r/git/refs/heads/wip-"))
-      return Response.json({});
+      return scenario.copyFails
+        ? Response.json({ message: "Refused" }, { status: 403 })
+        : Response.json({});
   }
   if (scenario.oldBranches) {
     if (method === "GET" && path === "/repos/o/r/git/matching-refs/heads/")

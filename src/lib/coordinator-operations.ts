@@ -77,7 +77,14 @@ export interface ChangedFile {
 
 // A rejection's `reason` is the machine-readable code recorded in the history
 // table; `detail` is the human explanation behind it, for the PR comment only.
-export type Verdict = { ok: boolean; reason?: string; detail?: string };
+export type Verdict = {
+  ok: boolean;
+  reason?: string;
+  detail?: string;
+  /** What became of the changes in a submission whose claim had run out
+      (submittedWork). */
+  work?: "kept" | "lost";
+};
 
 /** The author as commit messages and verdict comments name them. */
 export const authorLabelOf = (pr: BoundPullRequest): string =>

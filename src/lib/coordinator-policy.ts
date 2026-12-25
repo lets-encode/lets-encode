@@ -404,17 +404,21 @@ export const withoutReasonCode = (comment: string): string =>
 
 /**
  * What a rejected operation left changed, for the coordinator's comment: a
- * claim that had run out is released in the same run, with any unsubmitted
- * work on an encoding claim's task branch kept; otherwise nothing changed.
+ * claim that had run out is released, in the same run or an earlier one, and
+ * `work` says what became of the changes made under an encoding claim, where
+ * that is known (submittedWork); otherwise nothing changed.
  */
 export function rejectionOutcome(
   reason: string | undefined,
   encodingClaim: boolean,
+  work?: "kept" | "lost",
 ): string {
   if (reason !== "claim_expired") return "No changes were made.";
-  return encodingClaim
-    ? "The task was given back, and any unsubmitted changes were kept."
-    : "The review was given back.";
+  if (!encodingClaim) return "The review was given back.";
+  if (!work) return "The task was given back.";
+  return work === "lost"
+    ? "The task was given back, and your latest changes were not kept."
+    : "The task was given back, and any unsubmitted changes were kept.";
 }
 
 /** The campaign branch holding the unsubmitted work of a task's expired claims. */
@@ -451,16 +455,95 @@ export function claimPullRequest(
   return null;
 }
 
+const CLAIM_ENDS = ["submit_encoding", "release_encoding"];
+const CLAIM_STARTS = ["claim_encoding", "review_edit"];
+
+/**
+ * What became of the changes in the encoding submission `pr`, rejected because
+ * its claim had run out, as the history with that rejection shows it. "kept":
+ * the run that decided it copied them, or an earlier copy of the task branch is
+ * newer than each of the author's own `commits`; "lost": there are such commits
+ * and no copy holds them. Undefined when neither is certain, and while the
+ * claim is not dropped yet. A branch `headRef` other than the task branch is
+ * copied only by the run that decides its submission.
+ */
+export function submittedWork(
+  history: HistoryRow[],
+  pr: number,
+  headRef: string,
+  commits: { message: string; date: string }[],
+): "kept" | "lost" | undefined {
+  const decided = priorDecision(history, pr)!;
+  const { task_id, user_id } = decided;
+  const events = history
+    .slice(0, history.indexOf(decided))
+    .filter(
+      (h) =>
+        h.task_id === task_id &&
+        h.user_id === user_id &&
+        (h.action === "reap"
+          ? h.detail === "encoding"
+          : h.outcome === "accepted" &&
+            [...CLAIM_STARTS, ...CLAIM_ENDS].includes(h.action)),
+    );
+  if (events.at(-1)?.action !== "reap") return undefined;
+  const copied = events
+    .filter((h) => h.outcome === "released_with_work")
+    .at(-1)?.timestamp;
+  if (copied === decided.timestamp) return "kept";
+  const own = commits.filter(({ message }) => !isAutomaticCommit(message));
+  if (!copied) return own.length ? "lost" : undefined;
+  if (own.some(({ date }) => Date.parse(date) > Date.parse(copied)))
+    return "lost";
+  return headRef === `encode-${task_id}` ? "kept" : undefined;
+}
+
+/**
+ * `user_id`'s encoding claim on the task that an earlier run dropped as
+ * expired, as the lock it was; null when they hold none such, or the task was
+ * claimed or submitted since.
+ */
+export function lapsedClaim(
+  history: HistoryRow[],
+  task_id: string,
+  user_id: string,
+): LockRow | null {
+  let dropped = false;
+  for (const h of [...history].reverse()) {
+    if (h.task_id !== task_id) continue;
+    if (h.action === "reap" && h.detail === "encoding") {
+      dropped ||= h.user_id === user_id;
+    } else if (h.outcome === "accepted") {
+      if (CLAIM_ENDS.includes(h.action)) return null;
+      if (CLAIM_STARTS.includes(h.action))
+        return dropped && h.user_id === user_id
+          ? {
+              task_id,
+              subtask_id: "",
+              user_id,
+              timestamp: h.timestamp,
+              kind: "encoding",
+              expires: "",
+            }
+          : null;
+    }
+  }
+  return null;
+}
+
 /**
  * The expired claims whose unsubmitted work the task carries: the
  * `released_with_work` rows since the task's last accepted submission or
- * review edit, oldest first.
+ * review edit, oldest first. Of several rows for one claim, whose work was kept
+ * again after a later push, only the last counts.
  */
 export function keptWorkSince(
   history: HistoryRow[],
   task_id: string,
 ): HistoryRow[] {
   const rows: HistoryRow[] = [];
+  // Whose claim, reached from its end, has its last row in `rows`.
+  const counted = new Set<string>();
   for (let i = history.length - 1; i >= 0; i--) {
     const h = history[i];
     if (h.task_id !== task_id) continue;
@@ -469,8 +552,11 @@ export function keptWorkSince(
       ["submit_encoding", "review_edit"].includes(h.action)
     )
       break;
-    if (h.action === "reap" && h.outcome === "released_with_work")
-      rows.unshift(h);
+    if (h.action === "claim_encoding" && h.outcome === "accepted")
+      counted.delete(h.user_id);
+    if (h.action !== "reap" || h.outcome !== "released_with_work") continue;
+    if (!counted.has(h.user_id)) rows.unshift(h);
+    counted.add(h.user_id);
   }
   return rows;
 }

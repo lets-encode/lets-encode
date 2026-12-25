@@ -20,16 +20,16 @@ import {
 import { ensureFork } from "./forks.ts";
 
 /**
- * The messages of a pull request's commits, oldest first. GitHub lists at
- * most 250 commits of a pull request.
+ * A pull request's commits, oldest first: their messages and when each was
+ * made (ISO). GitHub lists at most 250 commits of a pull request.
  */
-export async function getPullRequestCommitMessages(
+export async function getPullRequestCommits(
   token: string,
   owner: string,
   repo: string,
   number: number,
-): Promise<string[]> {
-  const messages: string[] = [];
+): Promise<{ message: string; date: string }[]> {
+  const commits: { message: string; date: string }[] = [];
   for (let page = 1; ; page++) {
     const data = await ghSend<unknown>(
       "GET",
@@ -38,9 +38,14 @@ export async function getPullRequestCommitMessages(
     );
     if (!Array.isArray(data))
       throw new Error("GitHub returned an invalid pull-request commit list.");
-    for (const c of data as { commit?: { message?: string } }[])
-      messages.push(c.commit?.message ?? "");
-    if (data.length < 100) return messages;
+    for (const { commit } of data as {
+      commit?: { message?: string; committer?: { date?: string } };
+    }[])
+      commits.push({
+        message: commit?.message ?? "",
+        date: commit?.committer?.date ?? "",
+      });
+    if (data.length < 100) return commits;
   }
 }
 

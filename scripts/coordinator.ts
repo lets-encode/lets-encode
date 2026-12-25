@@ -41,6 +41,7 @@ import { envelopeFromPrBody } from "../src/lib/command-envelope.ts";
 import type { CommandEnvelope } from "../src/lib/command-envelope.ts";
 import { checkRelease, claimOfBranch } from "../src/lib/campaign-claim.ts";
 import { sideFilesOf } from "../src/lib/campaign-submit.ts";
+import { claimOf, encodingOf } from "../src/lib/campaign-reaper.ts";
 import type { ReapLocksResult } from "../src/lib/campaign-reaper.ts";
 import { alignmentPath } from "../src/lib/piece-files.ts";
 import { acceptedRecord } from "../src/lib/submission-assembly.ts";
@@ -55,12 +56,14 @@ import {
   isOperationBranch,
   keptWorkBranch,
   keptWorkSince,
+  lapsedClaim,
   lockIntentFromRow,
   MAX_OPEN_PRS_PER_AUTHOR,
   pieceFieldForPath,
   priorDecision,
   removedRowFromPatch,
   shouldCleanupSubmission,
+  submittedWork,
   isCampaignOperation,
   joinsParts,
 } from "../src/lib/coordinator-policy.ts";
@@ -117,7 +120,7 @@ import {
 } from "../src/lib/coordinator-maintenance.ts";
 import {
   compareCommitMessages,
-  getPullRequestCommitMessages,
+  getPullRequestCommits,
   getPullRequestDetails,
   getRepoFile,
   getRepoHeadFiles,
@@ -295,18 +298,20 @@ const locksAtSubmission = (
 // Keep the unsubmitted work of expired encoding claims: the claimer's task
 // branch `encode-<task>` — in the repo their claim's pull request came from —
 // is copied to the campaign branch `wip-<task>` when it holds commits of
-// their own made under this claim. The copy starts from `main` at `sha` and carries the task's
-// score and side files; a later expiry moves `wip-<task>` to the new copy once
-// it exists. Returns the locks whose work was kept. A claim whose pull request,
-// repo or branch no longer exists has none. A failure a retry may get past
-// (retryable) throws, so the attempt is retried; any other failure, or any
-// failure on the decision's last attempt, is logged and its claim is released
-// without kept work.
+// their own made under this claim. The copy starts from `main` at `sha` and
+// carries the task's score and side files; a later expiry moves `wip-<task>` to
+// the new copy once it exists. Returns the locks whose work was kept. A claim
+// whose pull request, repo or branch no longer exists has none. For the task
+// `submitted`, the work of the bound pull request's author is what that pull
+// request holds. A failure a retry may get past (retryable) throws, so the
+// attempt is retried; any other failure, or any failure on the decision's last
+// attempt, is logged and its claim is released without kept work.
 async function keepExpiredWork(
   removed: LockRow[],
   tableFiles: Tables["files"],
   mainBranch: string,
   sha: string,
+  submitted?: string,
 ): Promise<Set<LockRow>> {
   const kept = new Set<LockRow>();
   const encoding = removed.filter((l) => l.kind === "encoding");
@@ -318,17 +323,22 @@ async function keepExpiredWork(
       const task = tasks.find(
         (t) => t.task_id === lock.task_id && t.subtask_id === "",
       );
-      const claimPr = claimPullRequest(history, lock.task_id, lock.user_id);
-      if (!task || claimPr === null) continue;
-      const { headRepo: workRepo } = await getPullRequestDetails(
-        token,
-        owner,
-        repo,
-        claimPr,
-      );
+      if (!task) continue;
+      let ref = headRef;
+      let workRepo: string | null = `${headOwner}/${headRepo}`;
+      if (lock.task_id !== submitted || lock.user_id !== author) {
+        ref = `encode-${lock.task_id}`;
+        const claimPr = claimPullRequest(history, lock.task_id, lock.user_id);
+        if (claimPr === null) continue;
+        ({ headRepo: workRepo } = await getPullRequestDetails(
+          token,
+          owner,
+          repo,
+          claimPr,
+        ));
+      }
       if (!workRepo) continue;
       const [workOwner, workName] = workRepo.split("/");
-      const ref = `encode-${lock.task_id}`;
       const messages = await compareCommitMessages(
         token,
         owner,
@@ -343,9 +353,12 @@ async function keepExpiredWork(
           getRepoFile(token, workOwner, workName, path, ref),
         ),
       );
-      // A branch left over from an earlier claim holds no work of this one, and
-      // may be older than what was accepted since.
+      // A task branch left over from an earlier claim holds no work of this one,
+      // and may be older than what was accepted since. A setup task's
+      // submission has a branch of its own, which starts from the campaign as
+      // it is then, with or without the claim.
       if (
+        ref === `encode-${lock.task_id}` &&
         branchLocks != null &&
         !claimOfBranch(branchLocks, lock.task_id, [lock])
       )
@@ -774,11 +787,11 @@ async function decideEncoding(
     ? pieceFieldForPath(configText, task.fragment, "encoding")
     : null;
   const recordPath = alignmentPath(task.fragment);
-  const [forkMei, baseMei, commitMessages, upload, record, submitted] =
+  const [forkMei, baseMei, commits, upload, record, submitted] =
     await Promise.all([
       getRepoFile(token, headOwner, headRepo, task.fragment, headSha),
       getRepoFile(token, owner, repo, task.fragment, sha),
-      getPullRequestCommitMessages(token, owner, repo, prNumber),
+      getPullRequestCommits(token, owner, repo, prNumber),
       uploadPath && getRepoFile(token, owner, repo, uploadPath, sha),
       uploadPath && getRepoFile(token, owner, repo, recordPath, sha),
       uploadPath &&
@@ -817,7 +830,7 @@ async function decideEncoding(
       contributions: encodingContributions({
         task,
         kept,
-        commitMessages,
+        commitMessages: commits.map(({ message }) => message),
         pr: boundPr(),
         pastHistory,
         now,
@@ -928,6 +941,19 @@ async function decideValidation(
   });
 }
 
+// The bound pull request's work copied after its claim was dropped.
+let keptLate: { pr: number; lock: LockRow } | null = null;
+
+// What became of the changes in the bound pull request, whose claim had run out
+// (submittedWork); `historyCsv` holds its decision.
+const workOf = async (historyCsv: string): Promise<Verdict["work"]> =>
+  submittedWork(
+    parseHistoryCsv(historyCsv),
+    prNumber,
+    headRef,
+    await getPullRequestCommits(token, owner, repo, prNumber),
+  );
+
 // One decide-and-apply pass, pinned to the branch head we read. Throws only if
 // the commit races (caller retries); returns the verdict otherwise.
 async function attemptSubmit(
@@ -946,8 +972,12 @@ async function attemptSubmit(
     COMMENT_PATH,
     CONFIG_PATH,
   ].map((path) => tableFiles[path]);
+  const history = parseHistoryCsv(historyCsv ?? "");
   const prior = priorVerdict(historyCsv);
-  if (prior) return prior;
+  if (prior)
+    return kind === "encoding" && prior.reason === "claim_expired"
+      ? { ...prior, work: await workOf(historyCsv!) }
+      : prior;
   const tasks = parseTaskCsv(taskCsv ?? "");
   const state = parseStateCsv(stateCsv ?? "");
   const now = new Date().toISOString();
@@ -982,19 +1012,55 @@ async function attemptSubmit(
           envelope,
           now,
           expired,
-          parseHistoryCsv(historyCsv ?? ""),
+          history,
           opening.expired,
         );
   logPhase("decide", decideStart);
   if (isAuditFree(outcome)) return outcome;
 
+  const lapsedTask =
+    kind === "encoding" && outcome.reason === "claim_expired"
+      ? outcome.history!.task_id
+      : undefined;
+  const kept = await keepExpiredWork(
+    removed,
+    tableFiles,
+    branch,
+    sha,
+    lapsedTask,
+  );
+  const key = lapsedTask && encodingOf(lapsedTask);
+  // A claim neither dropped here nor still in lock.csv was dropped by an
+  // earlier run. What was pushed since is kept too, while the task is still
+  // where the claim left it.
+  if (key && !claimOf([...removed, ...locks], key, author)) {
+    const lapsed = lapsedClaim(history, lapsedTask, author);
+    const late = await keepExpiredWork(
+      lapsed ? [lapsed] : [],
+      tableFiles,
+      branch,
+      sha,
+      lapsedTask,
+    );
+    if (lapsed && late.size) keptLate = { pr: prNumber, lock: lapsed };
+    // A row records the copy. When another claim was granted between the copy
+    // and this attempt, that one continues from it only if the history had
+    // named kept work already.
+    if (
+      keptLate?.pr === prNumber &&
+      (lapsed || keptWorkSince(history, lapsedTask).length)
+    ) {
+      removed.push(keptLate.lock);
+      kept.add(keptLate.lock);
+    }
+  }
   const commit = submitCommit({
     pr: boundPr(),
     kind,
     outcome,
     locks,
     removed,
-    keptWork: await keepExpiredWork(removed, tableFiles, branch, sha),
+    keptWork: kept,
     historyCsv,
     now,
     envelope,
@@ -1007,6 +1073,9 @@ async function attemptSubmit(
       headSha
   )
     throw new HeadMoved();
+  const work = lapsedTask
+    ? await workOf(commit.files.find((f) => f.path === HISTORY_PATH)!.content)
+    : undefined;
   await commitDecision(tables, commit);
   // The work kept from expired claims is part of the accepted submission.
   if (kind === "encoding" && outcome.ok) {
@@ -1019,7 +1088,7 @@ async function attemptSubmit(
       console.warn(`Kept-work branch cleanup skipped: ${e.message}`),
     );
   }
-  return outcome;
+  return work ? { ...outcome, work } : outcome;
 }
 
 async function runSubmit(

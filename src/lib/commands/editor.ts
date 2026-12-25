@@ -198,8 +198,13 @@ const openEditor: CommandDef<
         if (branch.state !== "held")
           await f.createBranch(workRepo.owner, workRepo.repo, ref, sha);
       } catch (e) {
-        // Another tab has just created it.
+        // Another tab has just created it, or the branch of an earlier claim is
+        // still there: its work is older than the score, and is not opened.
         if (!/already exists/i.test((e as Error).message)) throw e;
+        if ((await taskBranch(ctx, task_id)).state !== "held")
+          throw new Error(
+            "your work from an earlier claim could not be replaced yet. Try again.",
+          );
         branch.state = "held";
       }
       // The branch of an earlier open under this claim: if it is merely stale,

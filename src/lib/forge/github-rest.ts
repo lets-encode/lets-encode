@@ -74,7 +74,7 @@ export {
 } from "./github-rest/commits.ts";
 export { ForkDivergedError, ensureFork } from "./github-rest/forks.ts";
 export {
-  getPullRequestCommitMessages,
+  getPullRequestCommits,
   getPullRequestDetails,
   compareCommitMessages,
   getPullRequestFiles,

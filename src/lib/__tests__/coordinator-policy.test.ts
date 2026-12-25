@@ -10,6 +10,7 @@ import {
   isCampaignOperation,
   rejectionOutcome,
   splitContract,
+  submittedWork,
   claimPullRequest,
   classifyPullRequest,
   heldByOpenOperation,
@@ -17,6 +18,7 @@ import {
   isLeftoverOperationBranch,
   isReviewEdit,
   keptWorkSince,
+  lapsedClaim,
   lockIntentFromRow,
   locksAtOpening,
   touchesCampaignPaths,
@@ -436,6 +438,104 @@ test("claimPullRequest and keptWorkSince read the claim and the kept work from t
     keptWorkSince([...history, row("submit_encoding", "9")], "T0001"),
     [],
   );
+  // Kept again after a later push, also when another claim was granted in
+  // between: one contribution.
+  assert.equal(
+    keptWorkSince(
+      [...history, row("reap", "8", "released_with_work"), history[2]],
+      "T0001",
+    ).length,
+    2,
+  );
+  const twice = [...history.slice(0, 3), history[2]];
+  assert.deepEqual(keptWorkSince(twice, "T0001"), [history[2]]);
+});
+
+test("lapsedClaim finds the claim an earlier run dropped, until the task goes on without it", () => {
+  const row = (
+    action: string,
+    user_id: string,
+    outcome = "accepted",
+    timestamp = "t",
+  ) => ({
+    timestamp,
+    task_id: "T0001",
+    subtask_id: "",
+    user_id,
+    action,
+    outcome,
+    detail: action === "reap" ? "encoding" : "",
+  });
+  const claim = row("claim_encoding", "7", "accepted", "granted");
+  const dropped = [claim, row("reap", "7", "released")];
+  const found = lapsedClaim(dropped, "T0001", "7");
+  assert.equal(found?.timestamp, "granted");
+  assert.equal(
+    lapsedClaim(
+      [
+        ...dropped,
+        row("submit_encoding", "7", "rejected"),
+        row("reap", "7", "released_with_work"),
+        row("submit_encoding", "7", "rejected"),
+      ],
+      "T0001",
+      "7",
+    )?.timestamp,
+    "granted",
+  );
+  assert.equal(lapsedClaim([claim], "T0001", "7"), null);
+  assert.equal(lapsedClaim(dropped, "T0001", "8"), null);
+  assert.equal(lapsedClaim(dropped, "T0002", "7"), null);
+  for (const since of [
+    [row("claim_encoding", "8")],
+    [row("claim_encoding", "8"), row("reap", "8", "released")],
+    [row("claim_encoding", "7")],
+    [row("claim_encoding", "8"), row("submit_encoding", "8")],
+    [row("review_edit", "8")],
+  ])
+    assert.equal(lapsedClaim([...dropped, ...since], "T0001", "7"), null);
+});
+
+test("submittedWork says kept or lost only where the history and the commits show it", () => {
+  const row = (time: string, action: string, outcome: string, pr = "") => ({
+    timestamp: `2026-11-${time}T10:00:00Z`,
+    task_id: "T0001",
+    subtask_id: "",
+    user_id: "7",
+    action,
+    outcome,
+    detail: action === "reap" ? "encoding" : "claim_expired",
+    pr,
+  });
+  const claimed = row("01", "claim_encoding", "accepted", "1");
+  const rejected = row("20", "submit_encoding", "rejected", "5");
+  const work = (
+    rows: ReturnType<typeof row>[],
+    day: string,
+    message = "Work",
+    headRef = "encode-T0001",
+  ) =>
+    submittedWork([claimed, ...rows, rejected], 5, headRef, [
+      { message, date: `2026-11-${day}T09:00:00Z` },
+    ]);
+  const kept = row("10", "reap", "released_with_work");
+  const again = row("12", "claim_encoding", "accepted", "2");
+  const dropped = row("14", "reap", "released");
+  assert.equal(work([kept], "09"), "kept");
+  assert.equal(work([kept], "11"), "lost");
+  // Pushed to the branch of the first claim after a second one.
+  assert.equal(work([kept, again, dropped], "13"), "lost");
+  assert.equal(work([kept, again, dropped], "09"), "kept");
+  assert.equal(work([dropped], "09"), "lost");
+  assert.equal(work([dropped], "15", "Let's Encode: done"), undefined);
+  assert.equal(work([kept], "09", "Zones", "zones-T0001-ab"), undefined);
+  assert.equal(
+    work([row("20", "reap", "released_with_work")], "21", "Zones", "zones-1"),
+    "kept",
+  );
+  // The claim is not dropped yet.
+  assert.equal(work([], "09"), undefined);
+  assert.equal(work([kept, again], "13"), undefined);
 });
 
 test("rejectedSubmission finds a rejected submission under the holder's current claim", () => {
@@ -727,9 +827,17 @@ test("a verdict comment's contract line is split off", () => {
 
 test("a rejection says when an expired claim was released", () => {
   assert.equal(rejectionOutcome("mei_invalid", true), "No changes were made.");
-  assert.match(
+  assert.equal(
     rejectionOutcome("claim_expired", true),
+    "The task was given back.",
+  );
+  assert.match(
+    rejectionOutcome("claim_expired", true, "kept"),
     /given back, and any unsubmitted changes were kept/,
+  );
+  assert.match(
+    rejectionOutcome("claim_expired", true, "lost"),
+    /your latest changes were not kept/,
   );
   assert.equal(
     rejectionOutcome("claim_expired", false),
