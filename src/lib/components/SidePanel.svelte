@@ -368,8 +368,11 @@
   // The comment a reply targets, shared by the thread list and the composer;
   // cleared with the unsent comment when the panel changes task.
   let replyTo = $state<CommentRow | null>(null);
+  // The id by its value: the host reads `task` from a card that every refresh
+  // of the tables builds anew.
+  const shownTask = $derived(task);
   $effect.pre(() => {
-    void task;
+    void shownTask;
     replyTo = null;
     draft = "";
     open = false;

@@ -3,6 +3,10 @@
 All notable changes to the instigation platform. Commit hashes are given in
 parentheses.
 
+## 2026-12-26
+
+- While others work in a campaign, an open page no longer claims the task they give back, and an unsent comment stays.
+
 ## 2026-12-25
 
 - In the score definition the measure numbers stand above the measures, clear of the printed clef and key.

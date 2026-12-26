@@ -106,7 +106,8 @@ export class PreTaskSession {
   // Whether a load has been attempted for the current params; a failed load
   // stays on its error banner instead of retrying.
   #attempted = $state(false);
-  #autoClaimedFor = $state<string | null>(null);
+  // The task whose claim on opening was decided (constructor).
+  #openedFor = $state<string | null>(null);
   #taskId: () => string;
   #hooks: PreTaskHooks;
 
@@ -217,15 +218,14 @@ export class PreTaskSession {
       : null,
   );
   /** The review slot the viewer can claim, '' for the task itself; null for
-      neither. */
+      neither. Read from the tables, which are read again while the page is
+      open: the editor's data may be from before another person's claim or
+      release, or before a claim of the viewer's own, which claiming again
+      loads. */
   claimable = $derived.by((): string | null => {
     const { data: d, card } = this;
-    if (!d || !card) return null;
-    if (d.status === "encoding_required")
-      return !this.holds &&
-        (this.claimRanOut || (!d.blockedBy && !d.encodingLockUser))
-        ? ""
-        : null;
+    if (!d || !card || this.holds) return null;
+    if (card.claimable || card.worker?.mine) return "";
     return cardAction(card, this.viewer) === "claim-review"
       ? (card.slots.find((s) => s.claimable)?.sub ?? null)
       : null;
@@ -375,24 +375,22 @@ export class PreTaskSession {
 
     // Opening the editor claims the task, the same way opening a score in
     // mei-friend does — a read-only look is served by the app's score
-    // preview, so reaching the editor means intent to edit. Fire once per
-    // task, and only when the campaign automation would grant the claim and
-    // no submission on the task is still being processed — any other claim
-    // would only come back rejected.
+    // preview, so reaching the editor means intent to edit. Decided once per
+    // task, as its page opens and no submission on it is still being
+    // processed, and only when the campaign automation would grant the claim —
+    // any other would only come back rejected. A task that others give back,
+    // send back or unblock while its page is open is claimed with the footer's
+    // button.
     $effect(() => {
       const d = this.data;
       const t = this.tables;
+      if (!d || !t || this.busy || this.#openedFor === taskId()) return;
+      this.#openedFor = taskId();
       if (
-        d &&
-        t &&
-        !this.busy &&
-        this.#autoClaimedFor !== taskId() &&
         !d.holdsLock &&
         canClaim({ ...t, locks: liveLocks(t.locks) }, this.viewer, taskId())
-      ) {
-        this.#autoClaimedFor = taskId();
+      )
         this.claim();
-      }
     });
 
     // Work on a task that was submitted from another tab can no longer be

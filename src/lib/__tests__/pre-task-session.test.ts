@@ -21,7 +21,14 @@ const target = { repoId: 1, owner: "o", repo: "r", viewer: "7" };
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The page of P0002, loaded: held by the viewer, or in review. */
-async function openPage(t: TestContext, held: boolean) {
+async function openPage(
+  t: TestContext,
+  held: boolean,
+  {
+    status = held ? "encoding_required" : "validation_required",
+    ...tables
+  }: { status?: string; taskDefs?: object[]; locks?: object[] } = {},
+) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const none = { addEventListener() {}, removeEventListener() {} };
   const items = new Map<string, string>();
@@ -44,7 +51,6 @@ async function openPage(t: TestContext, held: boolean) {
       writable: true,
       value,
     });
-  const status = held ? "encoding_required" : "validation_required";
   t.mock.method(commands.readTables, "run", async () => ({
     rows: [{ task_id: "P0002", subtask_id: "", status }],
     taskDefs: [],
@@ -55,6 +61,7 @@ async function openPage(t: TestContext, held: boolean) {
     pieces: [],
     logins: {},
     headSha: "h1",
+    ...tables,
   }));
   t.mock.method(setupCommands.readFacsimile, "run", async () => ({
     holdsLock: held,
@@ -234,4 +241,79 @@ test("a task the campaign does not have is missing, one that could not be read i
   await session.load();
   assert.equal(session.missing, false);
   assert.match(session.loadError ?? "", /^Could not load P0002/);
+});
+
+// The task as another person's claim leaves it, and as it is open.
+const claimOf = (user_id: string) => ({
+  task_id: "P0002",
+  subtask_id: "",
+  user_id,
+  kind: "encoding",
+  timestamp: "2026-01-02T00:00:00Z",
+  expires: "2999-01-01T00:00:00Z",
+});
+const withClaims = (
+  session: InstanceType<typeof PreTaskSession>,
+  ...users: string[]
+) => ({ ...session.tables!, locks: users.map(claimOf) });
+
+/** The page of P0002 before the viewer holds it, with the locks it has when
+    it opens; counts the claims the page makes. */
+async function openUnheld(t: TestContext, ...holders: string[]) {
+  const claims: unknown[] = [];
+  t.mock.method(setupCommands.claimTask, "run", async (input: unknown) => {
+    claims.push(input);
+    return { error: "Claim rejected: someone already holds this claim." };
+  });
+  const { session } = await openPage(t, false, {
+    status: "encoding_required",
+    taskDefs: [
+      {
+        task_id: "P0002",
+        subtask_id: "",
+        locator: "repeats",
+        fragment: "sources/a/score.mei",
+        depends_on: "",
+      },
+    ],
+    locks: holders.map(claimOf),
+  });
+  await settled();
+  return { session, claims };
+}
+
+test("an open task is claimed as its page opens, and not offered once another person holds it", async (t) => {
+  const { session, claims } = await openUnheld(t);
+  assert.deepEqual(claims, [{ task_id: "P0002" }]);
+  session.tables = withClaims(session, "9");
+  await settled();
+  assert.equal(session.claimable, null);
+  assert.equal(session.footerMode, null);
+});
+
+test("a task given back while its page is open is offered, not claimed", async (t) => {
+  const { session, claims } = await openUnheld(t, "9");
+  assert.equal(session.claimable, null);
+  session.tables = withClaims(session);
+  await settled();
+  assert.deepEqual(claims, []);
+  assert.equal(session.claimable, "");
+  assert.equal(session.footerMode, "claim");
+});
+
+test("a claim of the viewer's own that the page was not loaded under can be taken up", async (t) => {
+  const { session } = await openUnheld(t, "9");
+  session.tables = withClaims(session, "7");
+  await settled();
+  assert.equal(session.holds, false);
+  assert.equal(session.claimable, "");
+});
+
+test("a task sent back while its page is open is offered", async (t) => {
+  const { session } = await openUnheld(t, "9");
+  session.data = { ...session.data!, status: "validation_required" };
+  session.tables = withClaims(session);
+  await settled();
+  assert.equal(session.claimable, "");
+  assert.equal(session.footerMode, "claim");
 });
