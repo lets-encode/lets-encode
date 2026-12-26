@@ -6,7 +6,13 @@
 
 import { isPassVerdict } from "./campaign-tables.ts";
 import { claimRefusal, waitsFor, waitsForAll } from "./campaign-claim.ts";
-import type { TaskRow, StateRow, LockRow } from "./campaign-tables.ts";
+import type {
+  CommentRow,
+  HistoryRow,
+  TaskRow,
+  StateRow,
+  LockRow,
+} from "./campaign-tables.ts";
 import { segmentName } from "./mei-segments.ts";
 
 /**
@@ -78,7 +84,7 @@ export interface TaskNode {
   slots: NodeSlot[];
   passes: number;
   threshold: number;
-  /** The first node the viewer can act on right now. */
+  /** The viewer's next step (nextUpRank). */
   nextUp: boolean;
 }
 
@@ -364,7 +370,7 @@ export function taskAction(
     label: claim ? claimLabel(task.locator) : "Continue in mei-friend",
     short,
     title: claim
-      ? `Claims this task and opens the score in mei-friend.${term}`
+      ? `Claims this task and opens the score in mei-friend.${term} On the first login there, GitHub asks for access to all your repositories, private ones too.`
       : `Opens the task you hold in mei-friend. Completing it there submits it${isReviewed(task) ? " for review" : ""}.`,
     target: "mei-friend",
     stage: "enc",
@@ -688,20 +694,58 @@ function slotState(
   };
 }
 
+/** What the campaign has recorded besides the tables' state. */
+export interface TaskLog {
+  comments: CommentRow[];
+  history: HistoryRow[];
+}
+
+// Where a task the viewer can act on stands among those offered as their next
+// step, the lowest first: work they hold, their own submission sent back with a
+// change request, any other task, and last an open task they requested changes
+// on themselves. The state table no longer names who submitted a task that was
+// sent back; the history does.
+function nextUpRank(
+  task: string,
+  viewer: string,
+  { held, open }: { held: boolean; open: boolean },
+  { comments, history }: TaskLog,
+): number {
+  if (held) return 0;
+  const requests = open
+    ? comments.filter(
+        (c) => c.task_id === task && c.kind === "fail" && c.resolved !== "true",
+      )
+    : [];
+  if (requests.length === 0) return 2;
+  const submitted = history
+    .filter(
+      (h) =>
+        h.task_id === task &&
+        h.action === "submit_encoding" &&
+        h.outcome === "accepted",
+    )
+    .at(-1);
+  if (submitted?.user_id === viewer) return 1;
+  return requests.some((c) => c.author_id === viewer) ? 3 : 2;
+}
+
 /**
- * Project the tables into one node per task, in task.csv order. `viewer` is
- * only used to pick the "next up" node — the first one the viewer can act on.
+ * Project the tables into one node per task, in task.csv order. `viewer` and
+ * `log` are only used to pick the "next up" node: of the tasks the viewer can
+ * act on, the first of the lowest nextUpRank.
  */
 export function buildGraph(
   d: GraphData,
   viewer = "",
   logins: Logins = {},
+  log: TaskLog = { comments: [], history: [] },
 ): TaskNode[] {
   const reqVal = d.validationColumns.length;
   const defs = d.taskDefs.filter((t) => t.subtask_id === "");
   const nodes: TaskNode[] = [];
 
-  let nextUpTaken = false;
+  let next: { node: TaskNode; rank: number } | null = null;
   for (const def of defs) {
     const task = def.task_id;
     const statusKey = mainStatusKey(d, task);
@@ -727,28 +771,31 @@ export function buildGraph(
       }),
     );
 
-    // The viewer's next step: work they already hold, else the first open
-    // claim (encoding, or a validation they are allowed to take).
     const mineLock =
       viewer !== "" &&
       d.locks.some((l) => l.task_id === task && l.user_id === viewer);
     const claimableEncoding = canClaim(d, viewer, task);
     const claimableValidation = slots.some((slot) => slot.claimable);
-    const nextUp =
-      viewer !== "" &&
-      !nextUpTaken &&
-      (mineLock || claimableEncoding || claimableValidation);
-    if (nextUp) nextUpTaken = true;
-
-    nodes.push({
+    const node: TaskNode = {
       task,
       kind: isPreTask(def.locator) ? "pre" : "encode",
       statusKey,
       slots,
       passes: subRows.reduce((n, r) => n + passesOf(d, r), 0),
       threshold: taskThreshold(d.passThreshold, subRows.length),
-      nextUp,
-    });
+      nextUp: false,
+    };
+    nodes.push(node);
+    if (mineLock || claimableEncoding || claimableValidation) {
+      const rank = nextUpRank(
+        task,
+        viewer,
+        { held: mineLock, open: claimableEncoding },
+        log,
+      );
+      if (!next || rank < next.rank) next = { node, rank };
+    }
   }
+  if (next) next.node.nextUp = true;
   return nodes;
 }

@@ -66,8 +66,9 @@ async function holdsClaim(
   return claimOf(locks, claim, viewer) !== undefined;
 }
 
-// Whether a decided claim was refused as `already_locked` while the viewer
-// holds that claim.
+// Whether a decided claim was refused while the viewer holds that claim. Their
+// own claim on the last review a task needs is refused as
+// `no_open_validation_slot`.
 const claimedElsewhere = async (
   ctx: CommandContext,
   verdict: PrProcessingResult,
@@ -75,10 +76,38 @@ const claimedElsewhere = async (
   subtask_id: string,
   kind: string,
 ): Promise<boolean> =>
-  verdict.state === "decided" &&
-  !verdict.accepted &&
-  verdict.detail === "already_locked" &&
+  (refusedAsHeld(verdict) || refusedAs(verdict, "no_open_validation_slot")) &&
   (await holdsClaim(ctx, { task_id, subtask_id, kind }));
+
+// What a viewer is told whose claim of a task was refused because somebody
+// else holds it, with that person's login where it can be read.
+async function heldByOther(
+  ctx: CommandContext,
+  task_id: string,
+): Promise<string> {
+  const { forge: f, owner, repo } = ctx;
+  const login = await (async () => {
+    const lockCsv = await f.getRepoFile(owner, repo, LOCK_PATH);
+    const lock = liveLocks(parseLockCsv(lockCsv ?? "")).find(
+      (l) =>
+        l.task_id === task_id &&
+        l.kind === "encoding" &&
+        l.user_id !== ctx.viewer,
+    );
+    return lock ? await f.getUserLogin(Number(lock.user_id)) : null;
+  })().catch(() => null);
+  return login
+    ? `${login} claimed this task first.`
+    : "Someone else holds this task.";
+}
+
+const refusedAs = (verdict: PrProcessingResult, reason: string): boolean =>
+  verdict.state === "decided" && !verdict.accepted && verdict.detail === reason;
+
+// Whether the campaign automation refused a claim of a task because it is
+// held.
+const refusedAsHeld = (verdict: PrProcessingResult): boolean =>
+  refusedAs(verdict, "already_locked");
 
 // Open a PR that adds a lock row (the Action re-authors who/when), carrying
 // the invoking command's envelope in its body. Shared by the claim command
@@ -98,7 +127,15 @@ async function openClaimPr(
     files: [lockCsv, configYaml],
   } = await readAtHead(ctx, [LOCK_PATH, CONFIG_PATH]);
   const lockRows = parseLockCsv(lockCsv ?? "");
-  const limited = claimLimitError(liveLocks(lockRows), viewer, configYaml);
+  // A claim of the viewer's on this very task, made in another tab, takes no
+  // further place: the automation answers that it is held.
+  const limited = claimLimitError(
+    liveLocks(lockRows).filter(
+      (l) => !isClaim(l, { task_id, subtask_id, kind }, viewer),
+    ),
+    viewer,
+    configYaml,
+  );
   if (limited) throw new Error(limited);
   lockRows.push({
     task_id,
@@ -167,6 +204,8 @@ async function claimAndWait(
       );
     if (verdict.state === "decided" && verdict.accepted)
       rememberClaimRepo(ctx, pr.number, pr.head);
+    if (kind === "encoding" && refusedAsHeld(verdict))
+      return { error: await heldByOther(ctx, task_id), prUrl: pr.html_url };
     return verdictResult(verdict, pr.number, pr.html_url);
   } catch (e) {
     return { error: `Claim failed: ${(e as Error).message}` };
@@ -273,5 +312,7 @@ export {
   claimTask,
   claimValidation,
   claimedElsewhere,
+  heldByOther,
   openClaimPr,
+  refusedAsHeld,
 };

@@ -293,13 +293,20 @@ class PendingVerdictStore {
    * task's controls hold until it lands. The check is limited to the
    * campaign `repoId`. */
   taskProcessing(taskId: string, repoId: number): boolean {
-    return this.entries.some(
-      (e) =>
-        e.key.task === taskId &&
-        !DISCUSSION_KINDS.has(e.key.kind) &&
-        e.repoId === repoId &&
-        (e.state === "processing" || e.state === "opening"),
-    );
+    return this.reposProcessing(taskId).includes(repoId);
+  }
+
+  /** The campaigns, by repository id, in which taskProcessing holds for a task
+   * of this id. */
+  reposProcessing(taskId: string): number[] {
+    return this.entries
+      .filter(
+        (e) =>
+          e.key.task === taskId &&
+          !DISCUSSION_KINDS.has(e.key.kind) &&
+          (e.state === "processing" || e.state === "opening"),
+      )
+      .map((e) => e.repoId);
   }
 
   settle(

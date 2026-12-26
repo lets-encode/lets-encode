@@ -218,9 +218,14 @@ export function volStandingOf(
   const reviewing = locks.filter(
     (l) => l.user_id === viewer && l.kind === "validation",
   ).length;
+  const waiting = allCards.filter(
+    (c) => c.column === "validation" && c.submittedByViewer,
+  ).length;
   // A newcomer has nothing to count yet; the line appears with the first.
-  if (!done && !claimed && !reviewing) return "";
+  if (!done && !claimed && !waiting && !reviewing) return "";
   const parts = [`${done} done`, `${claimed} claimed`];
+  if (waiting) parts.push(`${waiting} in review`);
   if (reviewing) parts.push(`${reviewing} reviewing`);
-  return `You: ${parts.join(" · ")}`;
+  // A narrow header breaks the line between the counts, not within one.
+  return `You: ${parts.map((p) => p.replaceAll(" ", "\u00a0")).join(" · ")}`;
 }

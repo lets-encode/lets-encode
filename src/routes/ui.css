@@ -75,8 +75,9 @@ a.btn {
   opacity: 0.5;
   cursor: not-allowed;
 }
-/* A link styled as a button, disabled: it takes no pointer input. */
-a.btn[aria-disabled="true"] {
+/* A link styled as a button, disabled, or a button that waits and keeps the
+   focus: it takes no pointer input. */
+.btn[aria-disabled="true"] {
   opacity: 0.5;
   pointer-events: none;
 }

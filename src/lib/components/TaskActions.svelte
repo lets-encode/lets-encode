@@ -29,6 +29,7 @@
     runner,
     onclaim,
     oneditor,
+    unsubmitted,
     onabandon,
   }: {
     /** The campaign's repository id; task ids repeat across campaigns. */
@@ -40,6 +41,9 @@
     onclaim: (task_id: string, subtask_id: string) => Promise<unknown>;
     /** Claim or open the task in mei-friend. */
     oneditor: (task_id: string) => Promise<void>;
+    /** Whether the viewer has unsubmitted changes on a task worked on in the
+        app; mei-friend keeps some that only it knows. */
+    unsubmitted: (task_id: string) => Promise<boolean>;
     /** Give back the viewer's claim: the task's ('' subtask) or a review. */
     onabandon: (task_id: string, subtask_id: string) => Promise<unknown>;
   } = $props();
@@ -53,6 +57,10 @@
     askingFor === card.task &&
       (mode === "continue" || mode === "continue-review"),
   );
+  // A question left for another task is asked anew.
+  $effect(() => {
+    if (!asking) askingFor = "";
+  });
   // Every action holds while a submission on the task is processed.
   const held = $derived(
     runner.busy || pendingVerdicts.taskProcessing(card.task, repoId),
@@ -109,6 +117,7 @@
           }
           review={mode === "continue-review"}
           disabled={held}
+          unsubmitted={card.pre ? () => unsubmitted(card.task) : undefined}
           onabandon={() =>
             onabandon(card.task, mode === "continue-review" ? myReviewSub : "")}
         />

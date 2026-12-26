@@ -189,9 +189,9 @@ export const nextTaskMode = (n: NextTask): TaskActionMode =>
         : "continue";
 
 /**
- * The campaign's suggested next task: the first task the viewer can act on
- * (work they hold, an open encoding claim, or a validation slot they may
- * take), else the first task open to anyone — for logged-out viewers, and for
+ * The campaign's suggested next task: the viewer's next step (nextUpRank in
+ * campaign-graph.ts: work they hold, an open encoding claim, or a validation
+ * slot they may take), else the first task open to anyone — for logged-out viewers, and for
  * viewers the remaining open tasks are closed to. Null when nothing is open.
  */
 export function nextTask(
@@ -206,7 +206,7 @@ export function nextTask(
     passThreshold: stats.passThreshold,
     allowSelfValidation: stats.allowSelfValidation,
   };
-  const nodes = buildGraph(d, viewer);
+  const nodes = buildGraph(d, viewer, {}, stats);
   const describe = ({
     task,
     threshold,

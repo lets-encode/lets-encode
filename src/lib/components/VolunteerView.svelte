@@ -334,8 +334,18 @@
   {/if}
 {/snippet}
 
+{#snippet ownChip()}
+  <span class="chip" title="You submitted this task. It waits for a review."
+    >your submission</span
+  >
+{/snippet}
+{#snippet ownEnd()}
+  <span class="vspacer"></span>
+  {@render ownChip()}
+{/snippet}
+
 <!-- A task in the lists above the pieces, with what stands at the row's end. -->
-{#snippet listRow(card: BoardCard, end?: Snippet<[BoardCard]>)}
+{#snippet listRow(card: BoardCard, end: Snippet<[BoardCard]>)}
   <div class="trow" style={tintOf(pieceIndex.get(card.task) ?? 0)}>
     <span class="piecedot sdot"></span>
     <span class="stext">
@@ -350,7 +360,7 @@
       >
       <span class="spiece" title={card.piece}>{clipTitle(card.piece)}</span>
     </span>
-    {#if end}{@render end(card)}{:else}<span class="vspacer"></span>{/if}
+    {@render end(card)}
     <span class="chev"><Icon name="chevron-right" /></span>
   </div>
 {/snippet}
@@ -480,7 +490,7 @@
         </h2>
         <div class="tlist face-tile">
           {#each waitingCards as card (card.task)}
-            {@render listRow(card)}
+            {@render listRow(card, ownEnd)}
           {/each}
         </div>
       </div>
@@ -616,11 +626,7 @@
                         {:else if card.nextUp && !completedCard && !pendingVerdicts.taskProcessing(card.task, repoId)}
                           <span class="taskbadge">your next task</span>
                         {:else if card.column === "validation" && card.submittedByViewer}
-                          <span
-                            class="chip"
-                            title="You submitted it; another volunteer needs to review it."
-                            >your submission</span
-                          >
+                          {@render ownChip()}
                         {:else}
                           <span class="chip">{cardPill(card, viewer)}</span>
                         {/if}

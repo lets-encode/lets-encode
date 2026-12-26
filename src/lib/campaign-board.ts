@@ -440,7 +440,7 @@ export function buildBoard(
   now = Date.now(),
   preparations: PiecePreparations = {},
 ): Board {
-  const nodes = buildGraph(d, viewer, logins);
+  const nodes = buildGraph(d, viewer, logins, { comments, history });
   const columns: BoardColumn[] = (
     Object.keys(COLUMN_LABELS) as ColumnKey[]
   ).map((key) => ({

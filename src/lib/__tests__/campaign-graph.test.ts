@@ -26,6 +26,8 @@ import {
 } from "../campaign-graph.ts";
 import type { GraphData } from "../campaign-graph.ts";
 import {
+  commentTable,
+  historyTable,
   lockTable,
   stateTable,
   stateTable2,
@@ -148,6 +150,86 @@ test("buildGraph: nextUp marks the first task the viewer can act on", () => {
   assert.deepEqual(
     buildGraph(d, "you").map((n) => n.nextUp),
     [false, false, true],
+  );
+});
+
+test("buildGraph: after a change request the task comes first for who submitted it and last for who requested it", () => {
+  // Three open tasks; ada submitted T0002, ben and cem requested changes.
+  const tasks = ["T0001", "T0002", "T0003"];
+  const d: GraphData = {
+    taskDefs: taskTable(...tasks.map((t) => `${t},,sources/${t}.mei`)),
+    ...stateTable(...tasks.map((t) => `${t},,encoding_required`)),
+    locks: [],
+    passThreshold: 1,
+  };
+  const history = historyTable(
+    "2026-01-01T00:00:00Z,T0002,,old,submit_encoding,accepted",
+    "2026-01-02T00:00:00Z,T0002,,ada,submit_encoding,accepted",
+    "2026-01-03T00:00:00Z,T0002,,dan,submit_encoding,rejected",
+  );
+  const request = (task: string, by: string, resolved = "") =>
+    `${by}-${task},${task},S0001,fail,,,,${by},2026-01-04T00:00:00Z,${resolved},,Wrong clef`;
+  const next = (
+    viewer: string,
+    requests = [request("T0002", "ben"), request("T0002", "cem")],
+    over: Partial<GraphData> = {},
+  ) =>
+    buildGraph(
+      { ...d, ...over },
+      viewer,
+      {},
+      { comments: commentTable(...requests), history },
+    ).find((n) => n.nextUp)?.task;
+
+  assert.equal(next("ada"), "T0002");
+  // Resolved, it is a task like any other, for its submitter too.
+  assert.equal(next("ada", [request("T0002", "ben", "true")]), "T0001");
+  assert.equal(next("old"), "T0001");
+
+  // Requested by the viewer, alone or with others: after all other tasks.
+  const first = [request("T0001", "ben"), request("T0001", "cem")];
+  assert.equal(next("ben", first), "T0002");
+  assert.equal(next("cem", first), "T0002");
+  // By others only, it keeps its place.
+  assert.equal(next("eve", first), "T0001");
+  // It is still offered when nothing else is open.
+  const others = lockTable(
+    "T0002,,eve,2026-01-05T00:00:00Z,encoding",
+    "T0003,,eve,2026-01-05T00:00:00Z,encoding",
+  );
+  assert.equal(next("ben", first, { locks: others }), "T0001");
+  // Requested on one's own submission.
+  assert.equal(next("ada", [request("T0002", "ada")]), "T0002");
+  // Work held comes before all of it, also a correction of what the viewer
+  // requested.
+  const held = (task: string, by: string) => ({
+    locks: lockTable(`${task},,${by},2026-01-05T00:00:00Z,encoding`),
+  });
+  assert.equal(next("ada", undefined, held("T0003", "ada")), "T0003");
+  assert.equal(next("ben", first, held("T0001", "ben")), "T0001");
+});
+
+test("buildGraph: the corrected task is offered for review to who requested the changes", () => {
+  const d: GraphData = {
+    taskDefs: taskTable(
+      "T0001,,sources/a.mei",
+      "T0001,S0001,sources/a.mei",
+      "T0002,,sources/b.mei",
+    ),
+    ...stateTable(
+      "T0001,,validation_required,ada,2026-01-05T00:00:00Z",
+      "T0001,S0001,validation_required",
+      "T0002,,encoding_required",
+    ),
+    locks: [],
+    passThreshold: 1,
+  };
+  const comments = commentTable(
+    "c1,T0001,S0001,fail,,,,ben,2026-01-04T00:00:00Z,,,Wrong clef",
+  );
+  assert.deepEqual(
+    buildGraph(d, "ben", {}, { comments, history: [] }).map((n) => n.nextUp),
+    [true, false],
   );
 });
 
@@ -285,6 +367,10 @@ test("taskAction: one button per task and mode, wherever the task is offered", (
   );
   assert.equal(taskAction(encode, "claim").label, "Claim & open in mei-friend");
   assert.equal(taskAction(encode, "claim").target, "mei-friend");
+  assert.match(
+    taskAction(encode, "claim").title,
+    / GitHub asks for access to all your repositories, private ones too\.$/,
+  );
   assert.equal(taskAction(encode, "continue").label, "Continue in mei-friend");
   assert.equal(taskAction(encode, "claim").stage, "enc");
   assert.equal(taskAction(pre, "claim").stage, "pre");

@@ -15,6 +15,7 @@
 
 export { invoke } from "./commands/core.ts";
 export type { CommandContext, Result } from "./commands/core.ts";
+export { hasSavedWork } from "./commands/task-branch.ts";
 export type { FileSource } from "./commands/task-branch.ts";
 export {
   RUN_REQUIREMENTS,

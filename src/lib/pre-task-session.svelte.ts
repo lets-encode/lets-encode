@@ -13,7 +13,7 @@ import { auth, forge } from "./auth.svelte.ts";
 import type { ForgeClient } from "./forge/types.ts";
 import { RateLimitError } from "./forge/github-rest.ts";
 import { campaignLoadFailure } from "./campaign-resolve.ts";
-import { commands, invoke } from "./commands.ts";
+import { commands, hasSavedWork, invoke } from "./commands.ts";
 import type {
   CampaignTables,
   CommandContext,
@@ -106,6 +106,10 @@ export class PreTaskSession {
   // Whether a load has been attempted for the current params; a failed load
   // stays on its error banner instead of retrying.
   #attempted = $state(false);
+  // The campaigns in which a submission on a task of this id was processed
+  // since the page opened, noted before the page knows its campaign's
+  // repository.
+  #seenProcessing = new Set<number>();
   // The task whose claim on opening was decided (constructor).
   #openedFor = $state<string | null>(null);
   #taskId: () => string;
@@ -376,19 +380,26 @@ export class PreTaskSession {
     // Opening the editor claims the task, the same way opening a score in
     // mei-friend does — a read-only look is served by the app's score
     // preview, so reaching the editor means intent to edit. Decided once per
-    // task, as its page opens and no submission on it is still being
-    // processed, and only when the campaign automation would grant the claim —
-    // any other would only come back rejected. A task that others give back,
-    // send back or unblock while its page is open is claimed with the footer's
-    // button.
+    // task, as its page opens, and only when the campaign automation would
+    // grant the claim — any other would only come back rejected. A page opened
+    // while a submission of the viewer's on the task is being processed (a
+    // change request, giving it back) claims nothing, also when that is decided
+    // before the page has loaded. A task that others give back, send back or
+    // unblock while its page is open is claimed with the footer's button.
     $effect(() => {
+      const task = taskId();
+      if (this.#openedFor === task) return;
       const d = this.data;
       const t = this.tables;
-      if (!d || !t || this.busy || this.#openedFor === taskId()) return;
-      this.#openedFor = taskId();
+      for (const repo of pendingVerdicts.reposProcessing(task))
+        this.#seenProcessing.add(repo);
+      const processing = this.#seenProcessing.has(this.campaign.repoId);
+      if (!processing && (!d || !t || this.runner.busy)) return;
+      this.#openedFor = task;
       if (
-        !d.holdsLock &&
-        canClaim({ ...t, locks: liveLocks(t.locks) }, this.viewer, taskId())
+        !processing &&
+        !d!.holdsLock &&
+        canClaim({ ...t!, locks: liveLocks(t!.locks) }, this.viewer, task)
       )
         this.claim();
     });
@@ -511,6 +522,16 @@ export class PreTaskSession {
     this.#saving = save;
     await save;
   }
+
+  /** Whether giving the task back deletes unsubmitted changes: made here, or
+      saved from here or another tab. */
+  unsubmitted = async (): Promise<boolean> => {
+    const f = forge();
+    const here = () => this.#edited || this.draftState !== "idle";
+    if (!f || here()) return true;
+    // An edit can be made while GitHub answers.
+    return (await hasSavedWork(this.ctx(f), this.#taskId())) || here();
+  };
 
   async #saveDraft(f: ForgeClient, input: DraftInput) {
     const { task_id: _, ...state } = input;

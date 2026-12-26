@@ -5,6 +5,7 @@ import {
   commands,
   commentInput,
   invoke,
+  hasSavedWork,
   resumeFollowing,
   setVerdictSink,
   type CommandContext,
@@ -1592,6 +1593,126 @@ test("openEditor leaves the task branch alone while someone else holds the claim
   );
 
   assert.equal(result.error, "Someone else holds this task.");
+});
+
+// History and lock table once the claim of pull request 12 was refused because
+// `holder` holds P0001.
+const refusedClaim = (holder: string, overrides: ForgeOverrides = {}) =>
+  claimForge(12, {
+    ...decided(
+      "❌ Claim rejected: `already_locked` — someone already holds this claim. No changes were made.",
+    ),
+    getRepoFile: async (_owner, _repo, path) =>
+      path === HISTORY_PATH
+        ? historyCsv(
+            "2026-01-01T00:00:00Z,P0001,,9001,claim_encoding,rejected,already_locked,,,,12",
+          )
+        : path === "tracking/lock.csv"
+          ? lockCsv(
+              `P0001,,${holder},2026-01-01T00:00:00Z,encoding,2999-01-01T00:00:00Z`,
+            )
+          : null,
+    ...overrides,
+  });
+
+test("a claim refused because the task is held names who holds it", async () => {
+  const named = await claimP0001(
+    refusedClaim("4242", {
+      getUserLogin: async (id) => (id === 4242 ? "ada" : null),
+    }),
+  );
+  assert.equal(named.error, "ada claimed this task first.");
+  assert.equal(named.ok, undefined);
+  for (const getUserLogin of [
+    async () => null,
+    async () => {
+      throw new Error("502");
+    },
+  ])
+    assert.equal(
+      (await claimP0001(refusedClaim("4242", { getUserLogin }))).error,
+      "Someone else holds this task.",
+    );
+});
+
+test("openEditor names who holds the task", async () => {
+  const files = editorFiles(
+    `T0001,,4242,${new Date().toISOString()},encoding,2999-01-01T00:00:00Z`,
+  );
+  const result = await openEditor(
+    "T0001",
+    editorForge(files, { getUserLogin: async () => "ada" }),
+  );
+  assert.equal(result.error, "ada claimed this task first.");
+});
+
+test("at the claim limit the viewer's own claim from another tab is taken up, another task is refused", async () => {
+  const limit = (held: string) =>
+    refusedClaim("9001", {
+      getRepoFile: async (_owner, _repo, path) =>
+        path === "config.yaml"
+          ? "locking:\n  max_claims_per_person: 1\n"
+          : path === HISTORY_PATH
+            ? historyCsv(
+                "2026-01-01T00:00:00Z,P0001,,9001,claim_encoding,rejected,already_locked,,,,12",
+              )
+            : lockCsv(claimed(undefined, held)),
+    });
+  const own = await claimP0001(limit("P0001"));
+  assert.equal(own.error, undefined);
+  assert.equal(own.message, "You already hold this task.");
+  assert.match((await claimP0001(limit("P0002"))).error ?? "", /You hold 1 /);
+});
+
+test("a review the viewer holds from another tab is recognised where it is the last one needed", async () => {
+  const claimReview = (holder: string) =>
+    withImmediateTimeouts(() =>
+      invoke(
+        commands.claimValidation,
+        { task_id: "P0001", subtask_id: "S0001" },
+        context(
+          refusedClaim("", {
+            getRepoFile: async (_owner, _repo, path) =>
+              path === HISTORY_PATH
+                ? historyCsv(
+                    "2026-01-01T00:00:00Z,P0001,S0001,9001,claim_validation,rejected,no_open_validation_slot,,,,12",
+                  )
+                : path === "tracking/lock.csv"
+                  ? lockCsv(
+                      `P0001,S0001,${holder},2026-01-01T00:00:00Z,validation,2999-01-01T00:00:00Z`,
+                    )
+                  : null,
+          }),
+        ),
+      ),
+    );
+  const own = await claimReview("9001");
+  assert.equal(own.ok, true);
+  assert.equal(own.message, "You already hold this review.");
+  assert.match((await claimReview("4242")).error ?? "", /^❌ Claim rejected/);
+});
+
+test("hasSavedWork knows any task branch of the viewer's, whichever tab saved it", async () => {
+  const saved = (sha: string | null) =>
+    hasSavedWork(
+      context(
+        fakeForge({
+          getRepoHead: async () => ({
+            sha: "head1",
+            treeSha: "tree1",
+            branch: "main",
+            canPush: true,
+          }),
+          getRepoFile: async (_owner, _repo, path) =>
+            path === "tracking/lock.csv" ? lockCsv(claimed()) : null,
+          getBranchHead: async (_owner, _repo, branch) =>
+            branch === "encode-T0001" ? sha : null,
+        }),
+      ),
+      "T0001",
+    );
+  assert.equal(await saved(null), false);
+  assert.equal(await saved("abc"), true);
 });
 
 test("openEditor without a configured mei-friend address fails before reading the campaign", async () => {

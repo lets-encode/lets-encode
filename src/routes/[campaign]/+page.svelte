@@ -223,6 +223,7 @@
       {runner}
       onclaim={actions.claimValidate}
       oneditor={actions.editor}
+      unsubmitted={actions.unsubmitted}
       onabandon={actions.abandon}
     />
   {/if}

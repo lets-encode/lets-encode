@@ -26,8 +26,15 @@ async function openPage(
   held: boolean,
   {
     status = held ? "encoding_required" : "validation_required",
+    unresolved,
     ...tables
-  }: { status?: string; taskDefs?: object[]; locks?: object[] } = {},
+  }: {
+    status?: string;
+    taskDefs?: object[];
+    locks?: object[];
+    /** Runs while the page does not know the campaign's repository yet. */
+    unresolved?: () => void;
+  } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const none = { addEventListener() {}, removeEventListener() {} };
@@ -94,9 +101,14 @@ async function openPage(
       () => "P0002",
       { loaded: () => void loads++ },
     );
-    session.campaign.resolved = { repoId: 1, owner: "o", repo: "r" };
   });
   t.after(close);
+  if (unresolved) {
+    await settled();
+    unresolved();
+    await settled();
+  }
+  session.campaign.resolved = { repoId: 1, owner: "o", repo: "r" };
   await settled();
   assert.equal(loads, 1);
   return { session, drafts, loads: () => loads };
@@ -259,7 +271,11 @@ const withClaims = (
 
 /** The page of P0002 before the viewer holds it, with the locks it has when
     it opens; counts the claims the page makes. */
-async function openUnheld(t: TestContext, ...holders: string[]) {
+async function openUnheld(
+  t: TestContext,
+  holders: string[] = [],
+  unresolved?: () => void,
+) {
   const claims: unknown[] = [];
   t.mock.method(setupCommands.claimTask, "run", async (input: unknown) => {
     claims.push(input);
@@ -277,6 +293,7 @@ async function openUnheld(t: TestContext, ...holders: string[]) {
       },
     ],
     locks: holders.map(claimOf),
+    unresolved,
   });
   await settled();
   return { session, claims };
@@ -292,7 +309,7 @@ test("an open task is claimed as its page opens, and not offered once another pe
 });
 
 test("a task given back while its page is open is offered, not claimed", async (t) => {
-  const { session, claims } = await openUnheld(t, "9");
+  const { session, claims } = await openUnheld(t, ["9"]);
   assert.equal(session.claimable, null);
   session.tables = withClaims(session);
   await settled();
@@ -302,7 +319,7 @@ test("a task given back while its page is open is offered, not claimed", async (
 });
 
 test("a claim of the viewer's own that the page was not loaded under can be taken up", async (t) => {
-  const { session } = await openUnheld(t, "9");
+  const { session } = await openUnheld(t, ["9"]);
   session.tables = withClaims(session, "7");
   await settled();
   assert.equal(session.holds, false);
@@ -310,10 +327,89 @@ test("a claim of the viewer's own that the page was not loaded under can be take
 });
 
 test("a task sent back while its page is open is offered", async (t) => {
-  const { session } = await openUnheld(t, "9");
+  const { session } = await openUnheld(t, ["9"]);
   session.data = { ...session.data!, status: "validation_required" };
   session.tables = withClaims(session);
   await settled();
   assert.equal(session.claimable, "");
   assert.equal(session.footerMode, "claim");
+});
+
+test("a page opened while the viewer's change request is processed does not claim the task once it settles", async (t) => {
+  const id = pendingVerdicts.begin({
+    label: "",
+    key: { kind: "validate", task: "P0002", sub: "S0001" },
+    target,
+  });
+  const { session, claims } = await openUnheld(t);
+  assert.deepEqual(claims, []);
+  pendingVerdicts.settle(id, "accepted", "");
+  await settled();
+  await settled();
+  assert.deepEqual(claims, []);
+  assert.equal(session.claimable, "");
+});
+
+test("a change request settled before the page knows its campaign's repository claims nothing either", async (t) => {
+  const own = pendingVerdicts.begin({
+    label: "",
+    key: { kind: "validate", task: "P0002", sub: "S0001" },
+    target,
+  });
+  const { claims } = await openUnheld(t, [], () =>
+    pendingVerdicts.settle(own, "accepted", ""),
+  );
+  assert.deepEqual(claims, []);
+});
+
+test("a submission on the same task id in another campaign does not count", async (t) => {
+  const id = pendingVerdicts.begin({
+    label: "",
+    key: { kind: "validate", task: "P0002", sub: "S0001" },
+    target: { ...target, repoId: 2 },
+  });
+  t.after(() => pendingVerdicts.settle(id, "accepted", ""));
+  const { claims } = await openUnheld(t);
+  assert.equal(claims.length, 1);
+});
+
+test("a comment being sent does not keep the page from claiming the task it opens", async (t) => {
+  const id = pendingVerdicts.begin({
+    label: "",
+    key: { kind: "comment", task: "P0002" },
+    target,
+  });
+  t.after(() => pendingVerdicts.settle(id, "accepted", ""));
+  const { claims } = await openUnheld(t);
+  assert.equal(claims.length, 1);
+});
+
+test("giving back asks about changes made here or saved from any tab only", async (t) => {
+  const { session } = await openPage(t, true);
+  let branch: string | null = null;
+  auth.token = "session";
+  t.mock.method(session, "ctx", () => ({
+    repoId: 1,
+    owner: "o",
+    repo: "r",
+    viewer: "7",
+    forge: {
+      getRepoHead: async () => ({ sha: "h1", canPush: true }),
+      getRepoFile: async () => "",
+      getBranchHead: async () => branch,
+    },
+  }));
+  assert.equal(await session.unsubmitted(), false);
+  branch = "b1";
+  assert.equal(await session.unsubmitted(), true);
+  branch = null;
+  const pages = (value: string) => ({ pages: [value] }) as never;
+  session.draft(pages("as loaded"));
+  const asked = session.unsubmitted();
+  session.draft(pages("edited while GitHub answers"));
+  assert.equal(await asked, true);
+  session.draft(pages("as loaded"));
+  assert.equal(await session.unsubmitted(), false);
+  session.draft(pages("edited just now"));
+  assert.equal(await session.unsubmitted(), true);
 });

@@ -205,6 +205,8 @@ test("the lane tabs fall back to the first lane with cards: review, encoding, op
 });
 
 test("volStandingOf counts the viewer's done encodings, claims and reviews", () => {
+  const standing = (...args: Parameters<typeof volStandingOf>) =>
+    volStandingOf(...args).replaceAll("\u00a0", " ");
   const history = [
     {
       user_id: "7",
@@ -220,13 +222,23 @@ test("volStandingOf counts the viewer's done encodings, claims and reviews", () 
   ] as LockRow[];
   const cards = [card("T1", "done")];
   assert.equal(
-    volStandingOf("7", history, cards, locks),
+    standing("7", history, cards, locks),
     "You: 1 done · 1 claimed · 1 reviewing",
   );
+  assert.equal(standing("8", history, cards, locks), "You: 0 done · 1 claimed");
+  assert.equal(standing("9", history, cards, locks), "");
+  // Own submissions waiting for a review, also as the only thing to count.
+  const waiting = [
+    card("T4", "validation", { submittedByViewer: true }),
+    card("T5", "validation", { submittedByViewer: false }),
+  ];
   assert.equal(
-    volStandingOf("8", history, cards, locks),
-    "You: 0 done · 1 claimed",
+    standing("7", history, [...cards, ...waiting], locks),
+    "You: 1 done · 1 claimed · 1 in review · 1 reviewing",
   );
-  assert.equal(volStandingOf("9", history, cards, locks), "");
-  assert.equal(volStandingOf("", history, cards, locks), "");
+  assert.equal(
+    standing("9", history, waiting, []),
+    "You: 0 done · 0 claimed · 1 in review",
+  );
+  assert.equal(standing("", history, cards, locks), "");
 });

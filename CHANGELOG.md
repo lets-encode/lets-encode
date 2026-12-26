@@ -6,6 +6,7 @@ parentheses.
 ## 2026-12-26
 
 - While others work in a campaign, an open page no longer claims the task they give back, and an unsent comment stays.
+- The next task, the volunteer's header, a rejected claim and giving a task back say more exactly whose work it is and what is lost.
 
 ## 2026-12-25
 

@@ -6,6 +6,7 @@
   the row and the confirming button at the right, where the control stood that
   asked. The second click of a double click on that control confirms nothing.
   Rich text goes in `children`. Cancel takes the keyboard focus, which the control that asked had; the host gives it back.
+  With `yields` it does so only when no other control has the focus by then.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -21,6 +22,8 @@
     stacked = false,
     ends = false,
     small = false,
+    yields = false,
+    waiting = false,
   }: {
     question?: string;
     /** The question as markup, in place of `question`. */
@@ -36,6 +39,11 @@
     ends?: boolean;
     /** Small buttons. */
     small?: boolean;
+    /** The question comes after a wait: the focus stays where it has gone. */
+    yields?: boolean;
+    /** The answer is being worked on: the confirming button looks disabled and
+        keeps the focus. */
+    waiting?: boolean;
   } = $props();
 </script>
 
@@ -49,7 +57,11 @@
       class="btn"
       class:btn-small={small}
       onclick={oncancel}
-      {@attach (el) => el.focus({ preventScroll: true })}>Cancel</button
+      {@attach (el) => {
+        const at = document.activeElement;
+        if (!yields || !at || at === document.body)
+          el.focus({ preventScroll: true });
+      }}>Cancel</button
     >
     <button
       type="button"
@@ -57,6 +69,7 @@
       class:btn-danger={!soft}
       class:btn-small={small}
       {disabled}
+      aria-disabled={waiting}
       onclick={(e) => {
         if (e.detail < 2) onconfirm();
       }}>{confirm}</button

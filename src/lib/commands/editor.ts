@@ -34,7 +34,13 @@ import {
   verdictResult,
   waitForPrProcessed,
 } from "./change-request.ts";
-import { claimLimitError, claimedElsewhere, openClaimPr } from "./claim.ts";
+import {
+  claimLimitError,
+  claimedElsewhere,
+  heldByOther,
+  openClaimPr,
+  refusedAsHeld,
+} from "./claim.ts";
 
 // The tables the hand-off is prepared from, and the head they were read at.
 async function readEditorTables(ctx: CommandContext) {
@@ -97,7 +103,7 @@ const openEditor: CommandDef<
           author: viewer,
         });
         if (refusal === "already_locked")
-          return { error: "Someone else holds this task." };
+          return { error: await heldByOther(ctx, task_id) };
         if (refusal)
           return {
             error: `This task cannot be claimed: ${REASON_TEXT[refusal] ?? refusal}.`,
@@ -164,7 +170,9 @@ const openEditor: CommandDef<
           !(await claimedElsewhere(ctx, verdict, task_id, "", "encoding"))
         ) {
           return {
-            error: res.error,
+            error: refusedAsHeld(verdict)
+              ? await heldByOther(ctx, task_id)
+              : res.error,
             prUrl,
           };
         }

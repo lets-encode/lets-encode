@@ -481,6 +481,7 @@
     {#snippet status()}
       <AbandonButton
         disabled={session.busy}
+        unsubmitted={session.unsubmitted}
         onabandon={() => session.commands.abandon("")}
       />
     {/snippet}

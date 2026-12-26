@@ -6,7 +6,7 @@ import { goto } from "$app/navigation";
 import { forge } from "../auth.svelte.ts";
 import { openMeiFriend, type CommandRunner } from "../command-runner.svelte.ts";
 import type { ForgeClient } from "../forge/types.ts";
-import { commands, invoke, commentInput } from "../commands.ts";
+import { commands, commentInput, hasSavedWork, invoke } from "../commands.ts";
 import type {
   CommandContext,
   CommentAnchorInput,
@@ -100,6 +100,12 @@ export class CampaignActions {
 
   submitpr = (task_id: string) =>
     this.run((c) => invoke(commands.submitEncoding, { task_id }, c));
+
+  /** Whether giving the task back deletes changes saved in its editor. */
+  unsubmitted = async (task_id: string): Promise<boolean> => {
+    const f = forge();
+    return !f || hasSavedWork(this.#h.ctx(f), task_id);
+  };
 
   abandon = (task_id: string, subtask_id: string) => {
     this.#h.actedOn(task_id);

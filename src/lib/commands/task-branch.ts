@@ -150,6 +150,13 @@ async function taskBranch(
   };
 }
 
+/** Whether giving the task back deletes work of the viewer's that GitHub has:
+    any task branch, of this claim or left over from an earlier one. */
+export const hasSavedWork = async (
+  ctx: CommandContext,
+  task_id: string,
+): Promise<boolean> => (await taskBranch(ctx, task_id)).state !== "none";
+
 const DELETE_TRIES = 3;
 
 // Delete the viewer's task branch when it is left over from an earlier claim,

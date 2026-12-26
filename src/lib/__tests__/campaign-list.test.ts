@@ -41,6 +41,7 @@ const campaign = (over: Partial<CampaignStats>): CampaignStats =>
     rows: [],
     validationColumns: [],
     locks: [],
+    comments: [],
     passThreshold: 2,
     allowSelfValidation: false,
     ...over,
